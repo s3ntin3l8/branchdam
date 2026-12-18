@@ -183,12 +183,18 @@ SELECT CAST(COALESCE(MAX(captured_at_corrected_unix), 0) AS INTEGER) AS last_uni
 FROM media_nodes
 WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
 
--- name: LastCaptureWallUnix :one
--- The latest stored capture time (captured_at_unix, before any camera clock
--- offset) among node_ids (a JSON array), 0 if none has one.
-SELECT CAST(COALESCE(MAX(captured_at_unix), 0) AS INTEGER) AS last_unix
-FROM media_nodes
-WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
+-- name: ListCaptureWallInputs :many
+-- Each of node_ids (a JSON array) that has a stored capture time
+-- (captured_at_unix, before any camera clock offset), with the capture zone
+-- recorded for that node itself ('' when none), so a caller can show each
+-- frame's instant on its own wall clock.
+SELECT CAST(n.captured_at_unix AS INTEGER) AS captured_at_unix,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal'
+                        AND m.key = 'internal:capture_tz'), '') AS TEXT) AS capture_tz
+FROM media_nodes n
+WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND n.captured_at_unix IS NOT NULL;
 
 -- name: ListFrameSetSourcesByStoredCapture :many
 -- Like ListFrameSetSourcesInWindow, over the stored capture time

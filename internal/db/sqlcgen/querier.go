@@ -1004,9 +1004,6 @@ type Querier interface {
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
-	// The latest stored capture time (captured_at_unix, before any camera clock
-	// offset) among node_ids (a JSON array), 0 if none has one.
-	LastCaptureWallUnix(ctx context.Context, nodeIds string) (int64, error)
 	// Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
 	// where both endpoints have a frame-set filename prefix, keyset-batched by id.
 	// Human CONFIRMED/REJECTED edges are excluded.
@@ -1151,6 +1148,11 @@ type Querier interface {
 	// already applied. Keyset-paged so no statement holds the reader longer than
 	// one batch.
 	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
+	// Each of node_ids (a JSON array) that has a stored capture time
+	// (captured_at_unix, before any camera clock offset), with the capture zone
+	// recorded for that node itself ('' when none), so a caller can show each
+	// frame's instant on its own wall clock.
+	ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]ListCaptureWallInputsRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.

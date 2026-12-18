@@ -745,7 +745,10 @@ func TestFrameSetResultCameraClock(t *testing.T) {
 					assert.Empty(t, f.results())
 					f.djiClockSet(tc.folder, tc.framesModel, wall(6, 1, 38))
 				} else {
+					// Frames first, scanned alone: no video yet, so no result.
 					f.djiClockSet(tc.folder, tc.framesModel, wall(6, 1, 38))
+					f.scan()
+					assert.Empty(t, f.results())
 					f.djiVideo(tc.video, tc.videoModel, tc.utc)
 				}
 				f.scan()
@@ -776,5 +779,47 @@ func TestFrameSetResultCameraClockRejects(t *testing.T) {
 		f.djiVideo("DJI_001/DJI_20260809060132_0023_D.MP4", "OsmoAction4", wall(3, 1, 32))
 		f.scan()
 		assert.Empty(t, f.results())
+	})
+}
+
+// gpsFirstFrame rewrites the set's first frame with a Berlin GPS position, so
+// its capture zone resolves to Europe/Berlin while the other frames fall back
+// to the default zone.
+func (f *resultFixture) gpsFirstFrame(folder, rawModel string, wall time.Time) {
+	f.t.Helper()
+	rel := folder + "/TIMELAPSE_0001.DNG"
+	writeFile(f.t, filepath.Join(f.root, rel), fmt.Sprintf(
+		"EXIF:SerialNumber=\nEXIF:Make=DJI\nEXIF:Model=%s\nEXIF:DateTimeOriginal=%s\nComposite:GPSLatitude=52.52\nComposite:GPSLongitude=13.405\nFile:Comment=%s\n",
+		rawModel, wall.Format("2006:01:02 15:04:05"), rel))
+}
+
+// Frames of one set can resolve different capture zones (only some carry GPS):
+// the wall span uses each frame's own zone, not the first frame's.
+func TestFrameSetResultCameraClockMixedZones(t *testing.T) {
+	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
+	const folder = "timelapse_AC003_001_0022"
+	setup := func(t *testing.T) *resultFixture {
+		f := newResultFixture(t)
+		f.djiClockSet(folder, "AC003", wall(6, 1, 38))
+		f.gpsFirstFrame(folder, "AC003", wall(6, 1, 38))
+		return f
+	}
+	t.Run("name time two hours past the last frame is not linked", func(t *testing.T) {
+		f := setup(t)
+		f.djiVideo("DJI_001/DJI_20260809080400_0022_D.MP4", "OsmoAction4", wall(9, 30, 0))
+		f.scan()
+		first := f.node(folder + "/TIMELAPSE_0001.DNG")
+		tz, err := f.database.Reader.GetNodeMetadataValue(context.Background(), sqlcgen.GetNodeMetadataValueParams{
+			NodeID: first.ID, Source: "internal", Key: "internal:capture_tz"})
+		require.NoError(t, err)
+		require.Equal(t, "Europe/Berlin", tz, "fixture must give the first frame its own zone")
+		assert.Empty(t, f.results())
+	})
+	t.Run("name time inside the true window is linked", func(t *testing.T) {
+		f := setup(t)
+		f.djiVideo("DJI_001/DJI_20260809060137_0022_D.MP4", "OsmoAction4", wall(3, 1, 38))
+		f.scan()
+		assert.Len(t, f.results(), 1)
+		assert.Contains(t, f.resultEvidence("DJI_001/DJI_20260809060137_0022_D.MP4"), `"time_match":"camera_clock"`)
 	})
 }

@@ -78,7 +78,7 @@ type resultReader interface {
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
 	ListTier3Candidates(ctx context.Context, arg sqlcgen.ListTier3CandidatesParams) ([]sqlcgen.MediaNode, error)
 	ListDJIResultCandidatesByName(ctx context.Context, arg sqlcgen.ListDJIResultCandidatesByNameParams) ([]sqlcgen.MediaNode, error)
-	LastCaptureWallUnix(ctx context.Context, nodeIds string) (int64, error)
+	ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]sqlcgen.ListCaptureWallInputsRow, error)
 	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
 }
 
@@ -89,8 +89,7 @@ type cameraClock struct{ first, last int64 }
 // setCameraClock reads the wall-clock span of the set led by first. ok is
 // false unless first's time came from a zone-less EXIF tag (exif_local): only
 // then is the file name's wall time comparable. A frame's wall time is its
-// stored instant shown in the zone recorded for the first frame (a set's frames
-// share one camera, so one zone); the clock offset of a camera is not applied,
+// stored instant shown in the zone recorded for that frame; the clock offset of a camera is not applied,
 // as a DJI file name is written from the raw camera clock.
 func setCameraClock(ctx context.Context, r resultReader, first sqlcgen.MediaNode, ids string) (cameraClock, bool, error) {
 	if !first.CapturedAtUnix.Valid {
@@ -106,18 +105,26 @@ func setCameraClock(ctx context.Context, r resultReader, first sqlcgen.MediaNode
 	if src != captureSourceLocal {
 		return cameraClock{}, false, nil
 	}
+	rows, err := r.ListCaptureWallInputs(ctx, ids)
+	if err != nil {
+		return cameraClock{}, false, fmt.Errorf("list frame capture times: %w", err)
+	}
+	// Each frame's wall time is its own instant in its own zone: the zone is
+	// resolved per node, so frames of one set can differ.
+	var clock cameraClock
+	for i, row := range rows {
+		w := instantToWallUnix(row.CapturedAtUnix, row.CaptureTz)
+		if i == 0 || w > clock.last {
+			clock.last = w
+		}
+	}
 	zone, err := r.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: first.ID, Source: "internal", Key: captureTZKey})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return cameraClock{}, false, fmt.Errorf("get capture zone: %w", err)
 	}
-	last, err := r.LastCaptureWallUnix(ctx, ids)
-	if err != nil {
-		return cameraClock{}, false, fmt.Errorf("get last stored capture time: %w", err)
-	}
-	return cameraClock{
-		first: instantToWallUnix(first.CapturedAtUnix.Int64, zone),
-		last:  instantToWallUnix(max(last, first.CapturedAtUnix.Int64), zone),
-	}, true, nil
+	clock.first = instantToWallUnix(first.CapturedAtUnix.Int64, zone)
+	clock.last = max(clock.last, clock.first)
+	return clock, true, nil
 }
 
 // instantToWallUnix shows the instant in zone and reads that wall time as UTC

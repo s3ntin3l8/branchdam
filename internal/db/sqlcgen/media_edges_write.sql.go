@@ -276,21 +276,6 @@ func (q *Queries) LastCaptureUnix(ctx context.Context, nodeIds string) (int64, e
 	return last_unix, err
 }
 
-const lastCaptureWallUnix = `-- name: LastCaptureWallUnix :one
-SELECT CAST(COALESCE(MAX(captured_at_unix), 0) AS INTEGER) AS last_unix
-FROM media_nodes
-WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-`
-
-// The latest stored capture time (captured_at_unix, before any camera clock
-// offset) among node_ids (a JSON array), 0 if none has one.
-func (q *Queries) LastCaptureWallUnix(ctx context.Context, nodeIds string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, lastCaptureWallUnix, nodeIds)
-	var last_unix int64
-	err := row.Scan(&last_unix)
-	return last_unix, err
-}
-
 const listActiveFilenameStemEdgesForSetRetire = `-- name: ListActiveFilenameStemEdgesForSetRetire :many
 SELECT e.id, e.source_node_id, e.target_node_id,
        s.file_path AS source_file_path, s.file_name AS source_file_name,
@@ -352,6 +337,48 @@ func (q *Queries) ListActiveFilenameStemEdgesForSetRetire(ctx context.Context, a
 			&i.TargetFileName,
 			&i.TargetRootPath,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCaptureWallInputs = `-- name: ListCaptureWallInputs :many
+SELECT CAST(n.captured_at_unix AS INTEGER) AS captured_at_unix,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal'
+                        AND m.key = 'internal:capture_tz'), '') AS TEXT) AS capture_tz
+FROM media_nodes n
+WHERE n.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND n.captured_at_unix IS NOT NULL
+`
+
+type ListCaptureWallInputsRow struct {
+	CapturedAtUnix int64
+	CaptureTz      string
+}
+
+// Each of node_ids (a JSON array) that has a stored capture time
+// (captured_at_unix, before any camera clock offset), with the capture zone
+// recorded for that node itself (” when none), so a caller can show each
+// frame's instant on its own wall clock.
+func (q *Queries) ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]ListCaptureWallInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCaptureWallInputs, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCaptureWallInputsRow{}
+	for rows.Next() {
+		var i ListCaptureWallInputsRow
+		if err := rows.Scan(&i.CapturedAtUnix, &i.CaptureTz); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
