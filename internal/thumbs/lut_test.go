@@ -150,7 +150,7 @@ func TestCacheLUTLifecycle(t *testing.T) {
 	lutDir := filepath.Join(t.TempDir(), "luts")
 	c.SetLUTDir(lutDir)
 
-	if got := c.lutPath(probe.ColorProfileDLogM); got != "" {
+	if got := c.lutPath(probe.ColorProfileDLogM, ""); got != "" {
 		t.Fatalf("expected no LUT initially, got %q", got)
 	}
 
@@ -165,7 +165,7 @@ func TestCacheLUTLifecycle(t *testing.T) {
 	if !st.Configured || st.FileName != "dlog_m.cube" || st.SizeBytes != int64(len(data)) {
 		t.Errorf("unexpected status: %+v", st)
 	}
-	if got := c.lutPath(probe.ColorProfileDLogM); got != filepath.Join(lutDir, "dlog_m.cube") {
+	if got := c.lutPath(probe.ColorProfileDLogM, ""); got != filepath.Join(lutDir, "dlog_m.cube") {
 		t.Errorf("lutPath = %q", got)
 	}
 
@@ -207,7 +207,7 @@ func TestCacheLUTLifecycle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(lutDir, "dlog_m.cube")); !os.IsNotExist(err) {
 		t.Errorf("expected file removed, stat err = %v", err)
 	}
-	if got := c.lutPath(probe.ColorProfileDLogM); got != "" {
+	if got := c.lutPath(probe.ColorProfileDLogM, ""); got != "" {
 		t.Errorf("expected empty lutPath after remove, got %q", got)
 	}
 }
@@ -226,7 +226,7 @@ func TestCacheLUTStageRollback(t *testing.T) {
 		t.Fatalf("StageSaveLUT fresh: %v", err)
 	}
 	staged.Rollback()
-	if got := c.lutPath(probe.ColorProfileDLogM); got != "" {
+	if got := c.lutPath(probe.ColorProfileDLogM, ""); got != "" {
 		t.Fatalf("expected no LUT after fresh rollback, got %q", got)
 	}
 
@@ -272,5 +272,106 @@ func TestCacheLUTStageRollback(t *testing.T) {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("expected stale file %s swept by SetLUTDir, stat err = %v", p, err)
 		}
+	}
+}
+
+func TestLUTPathCameraFallback(t *testing.T) {
+	c := New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	lutDir := filepath.Join(t.TempDir(), "luts")
+	c.SetLUTDir(lutDir)
+	const cam = "Osmo Pocket 3"
+
+	if got := c.lutPath(probe.ColorProfileDLogM, cam); got != "" {
+		t.Fatalf("neither LUT: lutPath = %q, want empty", got)
+	}
+	if _, _, err := c.SaveLUT(probe.ColorProfileDLogM, makeIdentityCube(2)); err != nil {
+		t.Fatal(err)
+	}
+	def := filepath.Join(lutDir, "dlog_m.cube")
+	if got := c.lutPath(probe.ColorProfileDLogM, cam); got != def {
+		t.Fatalf("default only: lutPath = %q, want %q", got, def)
+	}
+	staged, err := c.StageSaveCameraLUT(probe.ColorProfileDLogM, cam, "pocket3.cube", makeIdentityCube(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged.Commit()
+	got := c.lutPath(probe.ColorProfileDLogM, cam)
+	if got == def || filepath.Dir(got) != filepath.Join(lutDir, "dlog_m") {
+		t.Fatalf("camera LUT: lutPath = %q", got)
+	}
+	if other := c.lutPath(probe.ColorProfileDLogM, "Osmo Action 4"); other != def {
+		t.Errorf("other camera: lutPath = %q, want default", other)
+	}
+	if staged.Status.Camera != cam || staged.Status.FileName != "pocket3.cube" {
+		t.Errorf("status = %+v", staged.Status)
+	}
+
+	// The listing reports the default and the camera LUT with the uploaded name.
+	var camStatus *LUTStatus
+	for _, st := range c.ListLUTs() {
+		if st.Camera == cam {
+			camStatus = &st
+		}
+	}
+	if camStatus == nil || !camStatus.Configured || camStatus.FileName != "pocket3.cube" {
+		t.Fatalf("ListLUTs camera entry = %+v", camStatus)
+	}
+
+	rm, removed, err := c.StageRemoveCameraLUT(probe.ColorProfileDLogM, cam)
+	if err != nil || !removed {
+		t.Fatalf("StageRemoveCameraLUT: %v %v", removed, err)
+	}
+	rm.Commit()
+	if got := c.lutPath(probe.ColorProfileDLogM, cam); got != def {
+		t.Errorf("after remove: lutPath = %q, want default", got)
+	}
+}
+
+func TestCameraLUTPathsStayInsideProfileDir(t *testing.T) {
+	c := New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	lutDir := filepath.Join(t.TempDir(), "luts")
+	c.SetLUTDir(lutDir)
+	profileDir := filepath.Join(lutDir, "dlog_m")
+	for _, cam := range []string{"../../etc/passwd", "a/b", "..", "Kamera Äü 相机", `a\b`} {
+		staged, err := c.StageSaveCameraLUT(probe.ColorProfileDLogM, cam, "../../evil.cube", makeIdentityCube(2))
+		if err != nil {
+			t.Fatalf("%q: %v", cam, err)
+		}
+		staged.Commit()
+		p := c.lutPath(probe.ColorProfileDLogM, cam)
+		if p == "" || filepath.Dir(p) != profileDir {
+			t.Errorf("%q: path %q not directly inside %q", cam, p, profileDir)
+		}
+		if staged.Status.FileName != "evil.cube" {
+			t.Errorf("%q: upload name = %q", cam, staged.Status.FileName)
+		}
+	}
+	// Nothing was written anywhere but the two LUT directories.
+	err := filepath.WalkDir(filepath.Dir(lutDir), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && filepath.Dir(p) != profileDir {
+			t.Errorf("stray file %s", p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "  ", "a\nb", strings.Repeat("x", 129)} {
+		if _, err := ValidateLUTCamera(bad); err == nil {
+			t.Errorf("ValidateLUTCamera(%q) accepted", bad)
+		}
+	}
+}
+
+func TestCameraLUTInvalidLeavesNoFile(t *testing.T) {
+	c := New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
+	lutDir := filepath.Join(t.TempDir(), "luts")
+	c.SetLUTDir(lutDir)
+	if _, err := c.StageSaveCameraLUT(probe.ColorProfileDLogM, "Cam", "x.cube", []byte("not a cube")); !errors.Is(err, ErrInvalidLUT) {
+		t.Fatalf("err = %v, want ErrInvalidLUT", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(lutDir, "dlog_m")); len(entries) != 0 {
+		t.Errorf("leftover files: %v", entries)
 	}
 }

@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1418,5 +1420,93 @@ func TestWorkerStaleReadyUnsupportedIsNotRetried(t *testing.T) {
 	got, err := database.Reader.GetMediaNodeByID(ctx, node.ID)
 	if err != nil || got.ThumbState != "READY" || got.ThumbVersion != GenerationVersion {
 		t.Fatalf("node = %+v, %v; want READY stamped with the current version", got, err)
+	}
+}
+
+// TestWorkerUsesCameraLUT: a dlog_m node recorded by a camera with its own LUT
+// is generated with that LUT in the filter; another camera's node gets the
+// profile default.
+func TestWorkerUsesCameraLUT(t *testing.T) {
+	dir := t.TempDir()
+	var poster bytes.Buffer
+	if err := jpeg.Encode(&poster, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	posterPath := filepath.Join(dir, "poster.jpg")
+	if err := os.WriteFile(posterPath, poster.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(t.TempDir(), "ffmpeg.log")
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(`#!/bin/sh
+echo "$@" >> "$FFMPEG_LOG"
+exec /bin/cat "$POSTER_JPEG"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("POSTER_JPEG", posterPath)
+	t.Setenv("FFMPEG_LOG", logPath)
+
+	database := openWorkerTestDB(t)
+	locDir := t.TempDir()
+	locationID := seedTestLocation(t, database, locDir)
+	for i, cam := range []string{"Osmo Pocket 3", "Osmo Action 4"} {
+		path := filepath.Join(locDir, fmt.Sprintf("clip%d.mp4", i))
+		if err := os.WriteFile(path, []byte("video fixture"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("0198abcd-1234-7000-8000-0000000001%02d", i), StorageLocationID: locationID,
+				FilePath: path, FileName: filepath.Base(path), FileExt: "mp4",
+				IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				CameraModel: sql.NullString{String: cam, Valid: true},
+			})
+			if err != nil {
+				return err
+			}
+			return q.InsertNodeMetadata(context.Background(), sqlcgen.InsertNodeMetadataParams{
+				NodeID: n.ID, Source: "internal", Key: probe.ColorProfileMetadataKey, Value: probe.ColorProfileDLogM,
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cache := New(t.TempDir(), tempDirGuard(t), probe.New(), 500)
+	cache.SetLUTDir(filepath.Join(t.TempDir(), "luts"))
+	if _, _, err := cache.SaveLUT(probe.ColorProfileDLogM, makeIdentityCube(2)); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := cache.StageSaveCameraLUT(probe.ColorProfileDLogM, "Osmo Pocket 3", "p3.cube", makeIdentityCube(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged.Commit()
+
+	if _, err := NewWorker(database, cache, nil).ProcessPending(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	camLUT := cache.lutPath(probe.ColorProfileDLogM, "Osmo Pocket 3")
+	defLUT := cache.lutPath(probe.ColorProfileDLogM, "Osmo Action 4")
+	if camLUT == defLUT {
+		t.Fatal("camera and default LUT paths are equal")
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		switch {
+		case strings.Contains(line, "clip0.mp4"):
+			if !strings.Contains(line, camLUT) {
+				t.Errorf("Pocket 3 ffmpeg call lacks camera LUT %s: %s", camLUT, line)
+			}
+		case strings.Contains(line, "clip1.mp4"):
+			if !strings.Contains(line, defLUT) || strings.Contains(line, camLUT) {
+				t.Errorf("Action 4 ffmpeg call should use default LUT %s: %s", defLUT, line)
+			}
+		}
 	}
 }
