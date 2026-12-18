@@ -2,12 +2,14 @@ package pipeline
 
 import (
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tz"
@@ -19,7 +21,8 @@ import (
 // taken in instead, chosen in this order:
 //
 //  1. the zone at the node's OWN GPS position: its own EXIF tags, or its own
-//     DJI .srt sidecar. Never an inherited or suggested location (a
+//     DJI .srt sidecar. A (0, 0) position is a camera's "no fix" and counts as
+//     no position (geo.Valid). Never an inherited or suggested location (a
 //     node_locations row, a parent's position): those are derived from capture
 //     times and edges, so using them would be circular;
 //  2. the camera's configured zone (config cameraTimezones, keyed by serial,
@@ -70,7 +73,8 @@ type ZoneInput struct {
 // and the step that chose it. It always returns a loadable zone (UTC at the
 // end of the order), so a bad configured name degrades instead of failing.
 func ChooseCaptureZone(zs ZoneSettings, in ZoneInput) (name, source string) {
-	if in.Lat != nil && in.Lon != nil {
+	// (0, 0) is what cameras write when GPS never locked (geo.Valid): no position.
+	if in.Lat != nil && in.Lon != nil && geo.Valid(*in.Lat, *in.Lon) {
 		if z, ok := tz.Lookup(*in.Lat, *in.Lon); ok && loadable(z) {
 			return z, CaptureTZGPS
 		}
@@ -140,13 +144,36 @@ func ResolveCaptureZone(r *Result, zs ZoneSettings, in ZoneInput) {
 	r.CaptureTZ, r.CaptureTZSource = name, source
 }
 
+// SidecarStatus says what a DJI .srt sidecar lookup found.
+type SidecarStatus int
+
+const (
+	// SidecarUnreadable: no usable evidence (not an mp4/mov, no sidecar, an
+	// unreadable file or a sidecar with no telemetry coordinates at all).
+	SidecarUnreadable SidecarStatus = iota
+	// SidecarValid: the sidecar carries a usable fix.
+	SidecarValid
+	// SidecarInvalidFix: the sidecar was read and has telemetry cues but no
+	// usable fix (for example the (0, 0) "no GPS lock" placeholder). That is
+	// evidence of no position, not a missing one.
+	SidecarInvalidFix
+)
+
 // SidecarGPS reads the first GPS fix of the DJI .srt telemetry sidecar beside
 // a video (same directory, same stem) through the Guard. It reports false when
 // the file is not an mp4/mov, has no such sidecar, or the sidecar carries no
-// fix. It does file I/O, so call it outside any database transaction.
+// usable fix (a 0, 0 fix counts as none). It does file I/O, so call it outside
+// any database transaction.
 func SidecarGPS(guard *storage.Guard, videoPath string) (lat, lon float64, ok bool) {
+	lat, lon, st := SidecarGPSStatus(guard, videoPath)
+	return lat, lon, st == SidecarValid
+}
+
+// SidecarGPSStatus is SidecarGPS that also tells a parsed 0, 0 fix apart from
+// an unreadable sidecar.
+func SidecarGPSStatus(guard *storage.Guard, videoPath string) (lat, lon float64, st SidecarStatus) {
 	if guard == nil || !isTelemetryVideoExt(filepath.Ext(videoPath)) {
-		return 0, 0, false
+		return 0, 0, SidecarUnreadable
 	}
 	stem := strings.TrimSuffix(videoPath, filepath.Ext(videoPath))
 	for _, ext := range []string{".srt", ".SRT", ".Srt"} {
@@ -155,16 +182,32 @@ func SidecarGPS(guard *storage.Guard, videoPath string) (lat, lon float64, ok bo
 			continue
 		}
 		pt, perr := djisrt.ParseFirstPoint(f)
-		_ = f.Close()
 		if perr != nil {
+			// ParseFirstPoint skips (0, 0) placeholders, so a sidecar whose
+			// only fixes are (0, 0) reports ErrNoGPSData too. Telemetry cues
+			// without a usable fix are a read "no fix", not a missing file.
+			invalid := false
 			if errors.Is(perr, djisrt.ErrNoGPSData) {
-				return 0, 0, false
+				if _, serr := f.Seek(0, io.SeekStart); serr == nil {
+					invalid, _ = djisrt.IsTelemetry(f)
+				}
+			}
+			_ = f.Close()
+			if invalid {
+				return 0, 0, SidecarInvalidFix
+			}
+			if errors.Is(perr, djisrt.ErrNoGPSData) {
+				return 0, 0, SidecarUnreadable
 			}
 			continue
 		}
-		return pt.Latitude, pt.Longitude, true
+		_ = f.Close()
+		if !geo.Valid(pt.Latitude, pt.Longitude) {
+			return 0, 0, SidecarInvalidFix
+		}
+		return pt.Latitude, pt.Longitude, SidecarValid
 	}
-	return 0, 0, false
+	return 0, 0, SidecarUnreadable
 }
 
 // isTelemetryVideoExt limits sidecar telemetry pairing to MP4 and MOV, as the

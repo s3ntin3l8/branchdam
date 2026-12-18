@@ -10,6 +10,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+
+	"github.com/stretchr/testify/require"
 )
 
 func f64(v float64) *float64 { return &v }
@@ -45,6 +47,8 @@ func TestChooseCaptureZoneOrder(t *testing.T) {
 		{"default", zs, ZoneInput{CameraModel: "Other"}, "Europe/Berlin", CaptureTZDefault, -2 * 3600},
 		{"empty default is UTC", ZoneSettings{}, ZoneInput{}, "UTC", CaptureTZDefault, 0},
 		{"invalid default is UTC", ZoneSettings{Default: "Mars/Base"}, ZoneInput{}, "UTC", CaptureTZDefault, 0},
+		{"0,0 position is no position: camera", zs, ZoneInput{Lat: f64(0), Lon: f64(0), CameraSerial: "1234"}, "America/New_York", CaptureTZCamera, 4 * 3600},
+		{"0,0 position is no position: default", ZoneSettings{Default: "Europe/Berlin"}, ZoneInput{Lat: f64(0), Lon: f64(0)}, "Europe/Berlin", CaptureTZDefault, -2 * 3600},
 		{"open-water GPS still resolves", zs, ZoneInput{Lat: f64(0), Lon: f64(-30)}, "Etc/GMT+2", CaptureTZGPS, 2 * 3600},
 	}
 	for _, c := range cases {
@@ -170,5 +174,31 @@ func TestSidecarGPSFeedsTheZone(t *testing.T) {
 	deps.resolveCaptureZone(&r)
 	if r.CaptureTZSource != CaptureTZDefault || r.CaptureTZ != "Europe/Berlin" {
 		t.Errorf("no sidecar: %q/%q", r.CaptureTZ, r.CaptureTZSource)
+	}
+}
+
+// A DJI .srt sidecar fix of 0, 0 (no lock) is no position, so the clip falls
+// through to the default zone; a Result's own 0, 0 EXIF position likewise.
+func TestZeroZeroPositionIsIgnored(t *testing.T) {
+	root := t.TempDir()
+	guard := storage.NewGuard([]storage.Location{{ID: 1, Name: "t", RootPath: root, Tier: "TIER2_EXPORTS"}})
+	srt := "1\n00:00:00,000 --> 00:00:00,033\n<font size=\"28\">FrameCnt: 1, DiffTime: 33ms\n2025-01-05 10:00:00.000\n" +
+		"[iso: 100] [latitude: 0.0] [longitude: 0.0] [rel_alt: 6.500 abs_alt: 20.000] </font>\n"
+	require.NoError(t, os.WriteFile(filepath.Join(root, "DJI_0003.MP4"), []byte("x"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "DJI_0003.SRT"), []byte(srt), 0o644))
+	if _, _, ok := SidecarGPS(guard, filepath.Join(root, "DJI_0003.MP4")); ok {
+		t.Error("0,0 sidecar fix accepted")
+	}
+	if _, _, st := SidecarGPSStatus(guard, filepath.Join(root, "DJI_0003.MP4")); st != SidecarInvalidFix {
+		t.Errorf("0,0 sidecar status = %v, want SidecarInvalidFix", st)
+	}
+
+	deps := ScanDeps{Guard: guard, CaptureZones: func() ZoneSettings { return ZoneSettings{Default: "Europe/Berlin"} }}
+	r := localResult(filepath.Join(root, "DJI_0003.MP4"))
+	r.GPSLatitude, r.GPSLongitude = f64(0), f64(0)
+	raw := r.CapturedAt.Unix()
+	deps.resolveCaptureZone(&r)
+	if r.CaptureTZ != "Europe/Berlin" || r.CaptureTZSource != CaptureTZDefault || r.CapturedAt.Unix()-raw != -2*3600 {
+		t.Errorf("0,0: %q/%q shift %d", r.CaptureTZ, r.CaptureTZSource, r.CapturedAt.Unix()-raw)
 	}
 }

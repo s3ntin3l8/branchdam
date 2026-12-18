@@ -586,7 +586,7 @@ rows with a `NULL` or stale `captured_at_unix` are repaired on the next full
 scan without a backfill migration.
 
 A zone-less time (`exif_local`) is then read in a zone chosen by the node's own
-GPS, the camera's `cameraTimezones` entry or `metadata.defaultTimezone`, in that
+GPS (a `0, 0` position counts as none), the camera's `cameraTimezones` entry or `metadata.defaultTimezone`, in that
 order, and `captured_at_unix` holds the real instant. Two more `internal`
 `node_metadata` rows record the choice: `internal:capture_tz` (an IANA name,
 `UTC` when nothing else applies) and `internal:capture_tz_source` (`gps`,

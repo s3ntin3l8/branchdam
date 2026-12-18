@@ -29,6 +29,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tz"
@@ -274,15 +275,18 @@ func (w *Worker) plan(zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfil
 	in := pipeline.ZoneInput{CameraSerial: row.CameraSerial.String, CameraModel: row.CameraModel.String}
 	lat, latErr := strconv.ParseFloat(row.OwnLat, 64)
 	lon, lonErr := strconv.ParseFloat(row.OwnLon, 64)
-	if row.OwnLat != "" && row.OwnLon != "" && latErr == nil && lonErr == nil {
+	hasOwn := row.OwnLat != "" && row.OwnLon != "" && latErr == nil && lonErr == nil
+	if hasOwn && geo.Valid(lat, lon) {
 		in.Lat, in.Lon = &lat, &lon
-	} else if sl, so, ok := pipeline.SidecarGPS(w.guard, row.FilePath); ok {
+	} else if sl, so, st := pipeline.SidecarGPSStatus(w.guard, row.FilePath); st == pipeline.SidecarValid {
 		in.Lat, in.Lon = &sl, &so
-	} else if row.AppliedTz != "" && row.AppliedTzSource == pipeline.CaptureTZGPS {
+	} else if !hasOwn && st != pipeline.SidecarInvalidFix && row.AppliedTz != "" && row.AppliedTzSource == pipeline.CaptureTZGPS {
 		// A previous run placed this node by its own position, and that
 		// evidence is unreadable now (a .srt on an offline drive, a MISSING
 		// file). The recorded zone is still the best answer: falling through
 		// to camera/default would rewrite a correct instant with a wrong one.
+		// A stored or sidecar (0, 0) position is not evidence of unreadability:
+		// it is a read "no fix", so it falls through to camera/default.
 		return change{row: row, keep: true}
 	}
 	zone, source := pipeline.ChooseCaptureZone(zs, in)
