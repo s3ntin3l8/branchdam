@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.1](https://github.com/s3ntin3l8/branchdam/compare/v0.38.0...v0.38.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **graph:** review a frame set's location once, not per frame ([3707576](https://github.com/s3ntin3l8/branchdam/commit/3707576a2659dbf7d4f82e299e84b5dfcde28ed3))
+
 ## [0.38.0](https://github.com/s3ntin3l8/branchdam/compare/v0.37.0...v0.38.0) (2026-12-18)
 
 
