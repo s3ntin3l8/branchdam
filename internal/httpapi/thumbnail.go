@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -38,7 +41,51 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	node, err := s.db.Reader.GetMediaNodeByID(r.Context(), id)
-	if err != nil || node.ThumbState != "READY" {
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveThumbnail(w, r, node)
+}
+
+// handleAgentThumbnail serves the same cached JPEG to a paired device, keyed
+// by the node UUID the agent asset list returns. It is a separate route under
+// the agent prefix (so only the agent chain authenticates it) and shares
+// serveThumbnail with handleThumbnail so both keep identical READY and
+// self-heal rules. Only nodes GET /api/v1/agent/assets would list are served.
+func (s *Server) handleAgentThumbnail(w http.ResponseWriter, r *http.Request) {
+	if p, ok := auth.From(r.Context()); !ok || p.Kind != auth.KindMachine {
+		apierr.WriteBody(w, http.StatusForbidden, apierr.New(http.StatusForbidden, apierr.CodeAuthForbidden, "agent machine principal required"))
+		return
+	}
+	notFound := func() {
+		apierr.WriteBody(w, http.StatusNotFound, apierr.New(http.StatusNotFound, apierr.CodeNotFound, "thumbnail not found"))
+	}
+	if s.thumbs == nil || s.db == nil || s.db.Reader == nil {
+		notFound()
+		return
+	}
+	node, err := s.db.Reader.GetMediaNodeByUUID(r.Context(), r.PathValue("nodeUuid"))
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			s.log.Warn("agent thumbnail: node lookup failed", "err", err)
+		}
+		notFound()
+		return
+	}
+	listed, err := s.db.Reader.IsAgentListedNode(r.Context(), node.ID)
+	if err != nil || listed == 0 || node.ThumbState != "READY" {
+		notFound()
+		return
+	}
+	s.serveThumbnail(w, r, node)
+}
+
+// serveThumbnail writes node's cached thumbnail, or a 404 when it is not
+// READY or its cache file is gone (self-healing the latter). Callers have
+// already decided the principal may see the node.
+func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode) {
+	if node.ThumbState != "READY" {
 		http.NotFound(w, r)
 		return
 	}

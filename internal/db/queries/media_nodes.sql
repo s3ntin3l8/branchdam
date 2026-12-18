@@ -3435,6 +3435,23 @@ WHERE n.node_uuid = sqlc.arg(node_uuid)
                   WHERE comp.node_id = n.id
                     AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'));
 
+-- name: IsAgentListedNode :one
+-- Whether ListAgentAssets would list this node: the same live predicate
+-- (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
+-- parent). Gates GET /api/v1/agent/assets/{nodeUuid}/thumbnail so a device
+-- can fetch a picture only of what it can list. Keep in step with
+-- ListAgentAssets.
+SELECT CAST(EXISTS (
+    SELECT 1 FROM media_nodes n
+    WHERE n.id = sqlc.arg(node_id)
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                      JOIN media_nodes pn ON pn.id = comp.parent_id
+                      WHERE comp.node_id = n.id
+                        AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+) AS INTEGER) AS listed;
+
 -- name: GetLatestNodeByPath :one
 -- Retrieves the most recent media node at a given path, including archived rows.
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,

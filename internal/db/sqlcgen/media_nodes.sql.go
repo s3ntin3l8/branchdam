@@ -2206,6 +2206,31 @@ func (q *Queries) InvalidateThumbnail(ctx context.Context, id int64) error {
 	return err
 }
 
+const isAgentListedNode = `-- name: IsAgentListedNode :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM media_nodes n
+    WHERE n.id = ?1
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                      JOIN media_nodes pn ON pn.id = comp.parent_id
+                      WHERE comp.node_id = n.id
+                        AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+) AS INTEGER) AS listed
+`
+
+// Whether ListAgentAssets would list this node: the same live predicate
+// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
+// parent). Gates GET /api/v1/agent/assets/{nodeUuid}/thumbnail so a device
+// can fetch a picture only of what it can list. Keep in step with
+// ListAgentAssets.
+func (q *Queries) IsAgentListedNode(ctx context.Context, nodeID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, isAgentListedNode, nodeID)
+	var listed int64
+	err := row.Scan(&listed)
+	return listed, err
+}
+
 const listAgentAssets = `-- name: ListAgentAssets :many
 SELECT n.id, n.node_uuid, n.full_hash, n.file_name, n.file_ext, n.size_bytes,
        n.captured_at_unix, n.created_at, n.lifecycle_state, s.tier,
