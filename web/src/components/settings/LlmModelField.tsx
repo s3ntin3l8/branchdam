@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { LLM_MODELS_QUERY_KEY } from "../../hooks/queries";
 import { SelectField } from "../form/SelectField";
-import { TextField } from "../form/TextField";
 import { INPUT_CLASS } from "../form/inputStyles";
 import { useFieldIds } from "../form/fieldContext";
 
@@ -42,7 +41,14 @@ export function LlmModelField({ value, onChange }: LlmModelFieldProps) {
     const reason = data?.error || (error as Error | null)?.message || "the server lists no models.";
     return (
       <div className="space-y-1">
-        <TextField value={value} onChange={onChange} />
+        <input
+          id={ids?.controlId}
+          aria-describedby={[ids?.describedBy, hintId].filter(Boolean).join(" ") || undefined}
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={INPUT_CLASS}
+        />
         <p id={hintId} className="text-xs text-neutral-400">
           Model list unavailable: {reason}
         </p>

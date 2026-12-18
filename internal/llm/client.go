@@ -171,7 +171,7 @@ const maxModelsBytes = 1 << 20
 
 // ListModels returns the model ids the endpoint offers (GET /v1/models,
 // OpenAI shape {"data":[{"id":"..."}]}), sorted, de-duplicated, empty ids
-// dropped. Failures map like Chat: transport errors, redirects, 401/403/404/
+// dropped. Failures map like Chat (minus its LM Studio swap-text ErrBusy arm): transport errors, redirects, 401/403/404/
 // 429 and 5xx wrap ErrUnavailable (a 503 with Retry-After also ErrBusy);
 // any other non-200 or an undecodable body is a plain error.
 func (c *Client) ListModels(ctx context.Context) ([]string, error) {

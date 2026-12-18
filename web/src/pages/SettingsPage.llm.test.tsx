@@ -191,4 +191,33 @@ describe("SettingsPage: LLM group", () => {
     await user.click(await screen.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.getLLMModels).toHaveBeenCalledTimes(2));
   });
+
+  it("lets Other… enter a model name the server does not list", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const select = await loadedModelSelect();
+    await user.selectOptions(select, "Other…");
+    const custom = await screen.findByLabelText("Custom model name");
+    await user.clear(custom);
+    await user.type(custom, "my-private-model");
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.putSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ set: expect.objectContaining({ "llm.model": "my-private-model" }) }),
+      ),
+    );
+  });
+
+  it("refetches the model list after reverting the endpoint URL", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loadedModelSelect();
+    expect(api.getLLMModels).toHaveBeenCalledTimes(1);
+    const row = screen.getByText("LLM Endpoint URL").closest("div");
+    const revert = within(row!.parentElement as HTMLElement).queryByRole("button", { name: /revert|reset/i });
+    expect(revert).not.toBeNull();
+    await user.click(revert!);
+    await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith(expect.objectContaining({ unset: ["llm.baseUrl"] })));
+    await waitFor(() => expect(api.getLLMModels).toHaveBeenCalledTimes(2));
+  });
 });
