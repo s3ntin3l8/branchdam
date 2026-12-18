@@ -2235,6 +2235,142 @@ func TestAuditQueueTotalConsistentWithEntries(t *testing.T) {
 	}
 }
 
+func setAuditNodeLifecycle(t *testing.T, database *db.DB, nodeID int64, state string) {
+	t.Helper()
+	if _, err := database.ExecInTx(context.Background(),
+		`UPDATE media_nodes SET lifecycle_state = ?, updated_at = unixepoch() WHERE id = ?`, state, nodeID); err != nil {
+		t.Fatalf("set lifecycle %s: %v", state, err)
+	}
+}
+
+type auditHideBody struct {
+	Entries []struct {
+		ID int64 `json:"id"`
+	} `json:"entries"`
+	Total     int64    `json:"total"`
+	Resolvers []string `json:"resolvers"`
+}
+
+func getAuditHide(t *testing.T, srv *Server, path string) auditHideBody {
+	t.Helper()
+	rr := doJSON(t, srv.Handler(), http.MethodGet, path, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", path, rr.Code, rr.Body.String())
+	}
+	var got auditHideBody
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestAuditQueueHidesTrashedAndArchivedEnds(t *testing.T) {
+	srv, database := fullTestServer(t)
+	locID := seedAuditLocation(t, database)
+
+	_, _, okEdge := seedAuditQueueEntry(t, database, locID, 0.9, 2, "visible_res")
+	trashedParent, _, trashedEdge := seedAuditQueueEntry(t, database, locID, 0.8, 2, "trashed_res")
+	_, archivedChild, archivedEdge := seedAuditQueueEntry(t, database, locID, 0.7, 2, "archived_res")
+	missingParent, _, missingEdge := seedAuditQueueEntry(t, database, locID, 0.6, 2, "missing_res")
+	setAuditNodeLifecycle(t, database, trashedParent, "TRASHED")
+	setAuditNodeLifecycle(t, database, archivedChild, "ARCHIVED")
+	setAuditNodeLifecycle(t, database, missingParent, "MISSING")
+
+	got := getAuditHide(t, srv, "/api/v1/edges/audit")
+	if got.Total != 2 || len(got.Entries) != 2 || got.Entries[0].ID != okEdge || got.Entries[1].ID != missingEdge {
+		t.Fatalf("queue = %+v, want edges %d and %d (MISSING stays), total 2", got, okEdge, missingEdge)
+	}
+	for _, r := range got.Resolvers {
+		if r == "trashed_res" || r == "archived_res" {
+			t.Errorf("resolver %q of a hidden edge is listed: %v", r, got.Resolvers)
+		}
+	}
+	if len(got.Resolvers) != 2 {
+		t.Errorf("resolvers = %v, want visible_res and missing_res", got.Resolvers)
+	}
+
+	// Restore: the edge returns with its review state untouched.
+	setAuditNodeLifecycle(t, database, trashedParent, "ACTIVE")
+	got = getAuditHide(t, srv, "/api/v1/edges/audit")
+	found := false
+	for _, e := range got.Entries {
+		found = found || e.ID == trashedEdge
+	}
+	if !found || got.Total != 3 {
+		t.Fatalf("after restore queue = %+v, want edge %d back, total 3", got, trashedEdge)
+	}
+	_ = archivedEdge
+	edge, err := database.Reader.GetMediaEdge(context.Background(), trashedEdge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := edge.ReviewState
+	if state != "NEEDS_REVIEW" {
+		t.Errorf("review_state after hide/restore = %q, want NEEDS_REVIEW", state)
+	}
+}
+
+func TestAuditQueueAssistantViewHidesTrashedAndArchivedEnds(t *testing.T) {
+	srv, database := fullTestServer(t)
+	locID := seedAuditLocation(t, database)
+
+	_, _, liveEdge := seedAuditQueueEntry(t, database, locID, 0.9, 2, "assist")
+	trashedParent, _, trashedEdge := seedAuditQueueEntry(t, database, locID, 0.8, 2, "assist")
+	_, archivedChild, archivedEdge := seedAuditQueueEntry(t, database, locID, 0.7, 2, "assist")
+	for _, id := range []int64{liveEdge, trashedEdge, archivedEdge} {
+		if _, err := database.ExecInTx(context.Background(),
+			`UPDATE media_edges SET review_state = 'CONFIRMED', review_source = 'assistant', reviewed_at = unixepoch() WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAuditNodeLifecycle(t, database, trashedParent, "TRASHED")
+	setAuditNodeLifecycle(t, database, archivedChild, "ARCHIVED")
+
+	got := getAuditHide(t, srv, "/api/v1/edges/audit?reviewSource=assistant")
+	if got.Total != 1 || len(got.Entries) != 1 || got.Entries[0].ID != liveEdge {
+		t.Fatalf("assistant view = %+v, want only edge %d, total 1", got, liveEdge)
+	}
+}
+
+func TestAuditQueueKeysetPagingSkipsHiddenEdges(t *testing.T) {
+	srv, database := fullTestServer(t)
+	locID := seedAuditLocation(t, database)
+
+	want := map[int64]bool{}
+	for i := 0; i < 6; i++ {
+		parent, child, id := seedAuditQueueEntry(t, database, locID, 0.9-float64(i)*0.05, 2, "paging")
+		switch i % 3 {
+		case 1:
+			setAuditNodeLifecycle(t, database, parent, "TRASHED")
+		case 2:
+			setAuditNodeLifecycle(t, database, child, "ARCHIVED")
+		default:
+			want[id] = true
+		}
+	}
+	seen := map[int64]int{}
+	path := "/api/v1/edges/audit?limit=1"
+	for i := 0; i < 10; i++ {
+		got := getAuditHide(t, srv, path)
+		if len(got.Entries) == 0 {
+			break
+		}
+		if got.Total != int64(len(want)) {
+			t.Fatalf("total = %d, want %d", got.Total, len(want))
+		}
+		seen[got.Entries[0].ID]++
+		path = fmt.Sprintf("/api/v1/edges/audit?limit=1&beforeId=%d", got.Entries[0].ID)
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("paged %v, want exactly %v", seen, want)
+	}
+	for id, n := range seen {
+		if !want[id] || n != 1 {
+			t.Errorf("edge %d seen %d times (visible=%v)", id, n, want[id])
+		}
+	}
+}
+
 func TestListStorageLocations(t *testing.T) {
 	srv, database := fullTestServer(t)
 	ctx := context.Background()

@@ -1071,6 +1071,10 @@ type Querier interface {
 	// lexicographic order. When `before_id` is 0, the first page is returned
 	// (no cursor constraint).
 	//
+	// Edges with a trashed or archived parent or child are left out of the queue,
+	// the total and the review_source view alike (a read-side hide: the rows are
+	// untouched, so a restore brings them back).
+	//
 	// Keyset over offset: a confirm/reject while the user is on page N
 	// shifts the offset window in the offset-based query, so page N+1 may
 	// duplicate or skip rows. Keyset pagination is stable across mutations
@@ -1110,7 +1114,9 @@ type Querier interface {
 	// Distinct resolvers across the whole NEEDS_REVIEW queue, for the audit
 	// page's resolver filter -- the options must come from the server now that
 	// filtering is server-side, not from whichever page happens to be loaded.
-	// Active edges only, like the queue's own view (v_media_edges_resolved).
+	// Active edges only, like the queue's own view (v_media_edges_resolved), and
+	// without edges whose parent or child is trashed or archived (hidden from the
+	// queue, so their resolvers are not filter options either).
 	ListAuditQueueResolvers(ctx context.Context) ([]string, error)
 	// Every node holding an auto row: the rule sweep reconciles them too, so a
 	// deleted or disabled rule's rows go even where the node is not indexed.
