@@ -13,6 +13,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
@@ -819,10 +820,25 @@ func persistAllMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, r
 	if err := persistMetadata(ctx, q, nodeID, "internal", internalMetadata(r), metadataCap, log); err != nil {
 		return err
 	}
+	if err := refreshRawModelClockOffset(ctx, q, nodeID); err != nil {
+		return err
+	}
 	if err := refreshEmbeddedFields(ctx, q, nodeID, exif, nil, r.ExifProbed); err != nil {
 		return err
 	}
 	return refreshEmbeddedTags(ctx, q, nodeID, exif, nil, r.ExifProbed)
+}
+
+// refreshRawModelClockOffset projects the clock offset keyed by the file's own
+// model onto a node stored under another camera name. The insert and update
+// queries see only camera_model, so this runs once the raw row is written. A
+// reconcile also calls it when the raw row was removed, so the applied offset
+// follows the view; the query no-ops when the offset is unchanged.
+func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error {
+	if err := q.RefreshNodeClockOffset(ctx, nodeID); err != nil {
+		return fmt.Errorf("refresh clock offset for raw camera model: %w", err)
+	}
+	return nil
 }
 
 // refreshEmbeddedTags re-derives nodeID's embedded tags (internal/tags) in
@@ -1027,6 +1043,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			log.Debug("pipeline: media_nodes promoted columns reconciled", "nodeID", node.ID)
 		}
 	}
+	// After the promoted columns: their update recomputes the offset from the
+	// stored camera_model alone.
+	if err := refreshRawModelClockOffset(ctx, q, node.ID); err != nil {
+		return err
+	}
 	if r.ProbeFingerprint != "" && r.ProbeFingerprint != node.ProbeFingerprint {
 		if err := q.UpdateMediaNodeProbeFingerprint(ctx, sqlcgen.UpdateMediaNodeProbeFingerprintParams{
 			ID:               node.ID,
@@ -1133,7 +1154,7 @@ func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID 
 	}
 	for row := range prior {
 		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix) &&
-			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey) {
+			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey && row.key != cameramodel.RawKey) {
 			continue
 		}
 		if _, ok := internal[row.key]; !ok {
@@ -1386,6 +1407,9 @@ func internalMetadata(r Result) map[string]string {
 	if r.PHashSource != "" {
 		kv[probe.PHashSourceMetadataKey] = r.PHashSource
 	}
+	if r.CameraModelRaw != "" {
+		kv[cameramodel.RawKey] = r.CameraModelRaw
+	}
 	if r.FFProbe != nil && r.FFProbe.ColorProfile != "" {
 		kv[probe.ColorProfileMetadataKey] = r.FFProbe.ColorProfile
 	}
@@ -1479,7 +1503,8 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		// so the zone a scan or the backfill recorded must survive it. Its
 		// stored instant is already corrected, and without these rows the
 		// backfill would read it as a wall time and shift it again.
-		for _, key := range []string{CaptureTZMetadataKey, CaptureTZSourceMetadataKey} {
+		// The raw model likewise: this path never sets CameraModel.
+		for _, key := range []string{CaptureTZMetadataKey, CaptureTZSourceMetadataKey, cameramodel.RawKey} {
 			if v, ok := prior[metadataRowKey{"internal", key}]; ok {
 				internal[key] = v
 			}

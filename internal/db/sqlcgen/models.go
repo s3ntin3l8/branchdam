@@ -521,6 +521,11 @@ type PendingCameraClockOffset struct {
 	AfterID int64
 }
 
+type PendingCameraNameReapply struct {
+	ID      int64
+	AfterID int64
+}
+
 type PendingCaptureTimeResolution struct {
 	NodeID int64
 }

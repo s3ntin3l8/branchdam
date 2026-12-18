@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -59,6 +60,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/config/path-rewrites", s.handleListPathRewrites)
 
 	huma.Get(api, "/api/v1/settings", s.handleGetSettings)
+	huma.Get(api, "/api/v1/cameras", s.handleListCameras)
 	huma.Put(api, "/api/v1/settings", s.handlePutSettings)
 	huma.Post(api, "/api/v1/settings/naming-template/preview", s.handleNamingTemplatePreview)
 	huma.Post(api, "/api/v1/settings/retry-failed-thumbnails", s.handleRetryFailedThumbnails)
@@ -2611,6 +2613,8 @@ func (s *Server) inheritDeps() pipeline.InheritDeps {
 		Guard:  s.guard,
 		Prober: s.prober,
 		Log:    s.log,
+
+		CameraNames: s.cameraNames,
 	}
 }
 
@@ -3577,6 +3581,7 @@ func (s *Server) handleStartScan(ctx context.Context, in *StartScanInput) (*Star
 			return true
 		},
 		CaptureZones: s.captureZones,
+		CameraNames:  s.cameraNames,
 		Tracker:      s.tracker, Shutdown: s.shutdown,
 		Nudge: func() {
 			if s.hub != nil {
@@ -6384,6 +6389,15 @@ func (s *Server) handleListUsers(ctx context.Context, in *ListUsersInput) (*List
 	}
 	out.Body.Total = total
 	return out, nil
+}
+
+// cameraNames is the live camera name table (built-in defaults plus config
+// cameraNames) every writer of media_nodes.camera_model stores names through.
+func (s *Server) cameraNames() *cameramodel.Names {
+	if cfg := s.cfg(); cfg != nil {
+		return cameramodel.New(cfg.CameraNames)
+	}
+	return nil
 }
 
 // captureZones is the live zone-less capture time configuration

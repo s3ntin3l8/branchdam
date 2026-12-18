@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -59,6 +60,7 @@ type Drainer struct {
 	engine                *graph.Engine
 	immichScanner         ImmichScanner
 	trashOnDeviceDeletion func() bool
+	cameraNames           func() *cameramodel.Names
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -105,6 +107,12 @@ func WithImmichScanner(scanner ImmichScanner) DrainerOption {
 // callback leaves device-reported deletions disabled.
 func WithTrashOnDeviceDeletion(enabled func() bool) DrainerOption {
 	return func(d *Drainer) { d.trashOnDeviceDeletion = enabled }
+}
+
+// WithCameraNames supplies the live camera name table. Without it a device's
+// camera model is stored under the built-in defaults only.
+func WithCameraNames(names func() *cameramodel.Names) DrainerOption {
+	return func(d *Drainer) { d.cameraNames = names }
 }
 
 // NewDrainer creates an agent event queue drainer. guard and log may be
@@ -532,8 +540,24 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 		nullPhash = sql.NullInt64{Int64: *p.Phash, Valid: true}
 	}
 	var nullCameraModel sql.NullString
+	// The payload carries no camera make, so only a user entry (any make) can
+	// rename it; the make-bound built-in defaults do not apply. This matches
+	// what internal/cameranames makes of a node with no camera_make, so the
+	// worker never flips it back. The device's own value is kept.
+	var rawCameraModel string
 	if p.CameraModel != nil && *p.CameraModel != "" {
-		nullCameraModel = sql.NullString{String: *p.CameraModel, Valid: true}
+		raw := strings.TrimSpace(*p.CameraModel)
+		var names *cameramodel.Names
+		if d.cameraNames != nil {
+			names = d.cameraNames()
+		}
+		canonical := names.Name("", raw)
+		if canonical != "" {
+			nullCameraModel = sql.NullString{String: canonical, Valid: true}
+		}
+		if canonical != raw {
+			rawCameraModel = raw
+		}
 	}
 	var nullCameraSerial sql.NullString
 	if p.CameraSerial != nil && *p.CameraSerial != "" {
@@ -635,6 +659,13 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	// back the node too rather than leaving it without its GPS point.
 	if err := writeGPSMetadata(ctx, q, inserted.ID, p); err != nil {
 		return 0, err
+	}
+	if rawCameraModel != "" {
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: inserted.ID, Source: "internal", Key: cameramodel.RawKey, Value: rawCameraModel,
+		}); err != nil {
+			return 0, fmt.Errorf("insert node_metadata %s: %w", cameramodel.RawKey, err)
+		}
 	}
 
 	return inserted.ID, nil

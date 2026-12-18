@@ -104,7 +104,7 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 
 	var videoResp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &videoResp))
-	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.MP4", videoResp.RelativePath)
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0001.MP4", videoResp.RelativePath)
 
 	// Upload the matching .SRT without camera model or timestamp: it must land
 	// in the same directory as its master and gain a PROXY_OF edge.
@@ -118,7 +118,7 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 
 	var srtResp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(srtRec.Body.Bytes(), &srtResp))
-	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.SRT", srtResp.RelativePath)
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0001.SRT", srtResp.RelativePath)
 
 	// Upload the matching .LRF proxy even with a different client camera model:
 	// companion placement must still keep it in the master's directory.
@@ -133,7 +133,7 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 
 	var lrfResp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(lrfRec.Body.Bytes(), &lrfResp))
-	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.LRF", lrfResp.RelativePath)
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0001.LRF", lrfResp.RelativePath)
 
 	ctx := context.Background()
 	videoNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, videoResp.NodeUUID)
@@ -456,10 +456,10 @@ func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {
 	}
 
 	videoUUID, videoRel := tusAgentUpload("DJI_0002.MP4", []byte("QuickTime:Encoder=DJI NEO2\nQuickTime:CreateDate=2026:08:16 09:10:11\n"))
-	assert.Equal(t, "2026/2026-08-16_NEO2/DJI_0002.MP4", videoRel)
+	assert.Equal(t, "2026/2026-08-16_Neo%202/DJI_0002.MP4", videoRel)
 
 	srtUUID, srtRel := tusAgentUpload("DJI_0002.SRT", []byte("1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n"))
-	assert.Equal(t, "2026/2026-08-16_NEO2/DJI_0002.SRT", srtRel)
+	assert.Equal(t, "2026/2026-08-16_Neo%202/DJI_0002.SRT", srtRel)
 
 	ctx := context.Background()
 	videoNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, videoUUID)
@@ -497,6 +497,29 @@ func TestAgentUpload_ClientCameraAndTimestampWinOverProbe(t *testing.T) {
 	var resp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.Equal(t, "2025/2025-01-02_ClientCam/DJI_0003.MP4", resp.RelativePath)
+	assertNoPartFiles(t, archiveDir)
+}
+
+func TestAgentUpload_ClientCameraAndTimestampStillMapThroughMake(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, archiveDir := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+
+	// The client supplies both the model and the time, so only the make-bound
+	// DJI default (NEO2 -> Neo 2) needs the probe, for the file's make.
+	payload := []byte("EXIF:Make=DJI\nEXIF:Model=NEO2\n")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(payload))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "DJI_0009.MP4")
+	req.Header.Set("X-Camera-Model", "NEO2")
+	req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(time.Date(2026, 8, 15, 3, 4, 5, 0, time.UTC).Unix(), 10))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0009.MP4", resp.RelativePath)
 	assertNoPartFiles(t, archiveDir)
 }
 

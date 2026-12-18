@@ -193,6 +193,10 @@ WITH ids AS (
     UNION
     SELECT nm.id AS id FROM media_nodes nm WHERE nm.camera_model = ?2 AND NULLIF(nm.camera_serial, '') IS NULL
       AND nm.id > ?3
+    UNION
+    SELECT nr.id AS id FROM node_metadata mr JOIN media_nodes nr ON nr.id = mr.node_id
+    WHERE mr.source = 'internal' AND mr.key = 'internal:camera_model_raw' AND mr.value = ?2
+      AND NULLIF(nr.camera_serial, '') IS NULL AND nr.id > ?3
     ORDER BY id LIMIT ?1
 )
 SELECT n.id, n.captured_at_unix, n.capture_clock_offset_seconds, o.offset_seconds
@@ -297,6 +301,20 @@ INSERT INTO pending_capture_time_resolution (node_id) VALUES (?) ON CONFLICT DO 
 
 func (q *Queries) QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error {
 	_, err := q.db.ExecContext(ctx, queueCaptureTimeResolution, nodeID)
+	return err
+}
+
+const refreshNodeClockOffset = `-- name: RefreshNodeClockOffset :exec
+UPDATE media_nodes SET capture_clock_offset_seconds = (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
+WHERE media_nodes.id = ?1
+  AND capture_clock_offset_seconds IS NOT (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
+`
+
+// A node whose camera_model differs from the file's own (internal:camera_model_raw)
+// may match a clock offset keyed by the raw model; the insert and update queries
+// see only the stored model, so the pipeline calls this once the raw row is written.
+func (q *Queries) RefreshNodeClockOffset(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, refreshNodeClockOffset, id)
 	return err
 }
 

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -66,7 +67,11 @@ type ScanDeps struct {
 	// CaptureZones returns the live zone settings (config cameraTimezones and
 	// metadata.defaultTimezone) a zone-less capture time is resolved with
 	// (ResolveCaptureZone). nil resolves every such time in UTC, as before.
-	CaptureZones          func() ZoneSettings
+	CaptureZones func() ZoneSettings
+	// CameraNames returns the live camera name table (built-in defaults plus
+	// config cameraNames) a file's camera model is stored under. nil holds the
+	// built-in defaults only.
+	CameraNames           func() *cameramodel.Names
 	FullHashPolicy        string // "always" | "tier3_and_collision" (default) | "never"
 	DisablePerceptualHash bool   // when true, disables pHash extraction for images
 	Log                   *slog.Logger
@@ -152,6 +157,8 @@ func (d ScanDeps) InheritDeps() InheritDeps {
 		Guard:  d.Guard,
 		Prober: d.Prober,
 		Log:    d.Log,
+
+		CameraNames: d.CameraNames,
 	}
 }
 
@@ -1435,8 +1442,8 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.DerivedFromID = exif.DerivedFromID
 			result.CapturedAt = exif.CapturedAt
 			result.CapturedAtSource = exif.CapturedAtSource
-			result.CameraModel = exif.Model
 			result.Make = exif.Make
+			result.SetCameraModel(deps.cameraNames(), exif.Model)
 			result.LensModel = exif.LensModel
 			result.SerialNumber = exif.SerialNumber
 			result.GPSLatitude = exif.GPSLatitude
@@ -1589,4 +1596,12 @@ func (d ScanDeps) resolveCaptureZone(result *Result) {
 		}
 	}
 	ResolveCaptureZone(result, zs, in)
+}
+
+// cameraNames is the live camera name table, or the defaults when none is wired.
+func (d ScanDeps) cameraNames() *cameramodel.Names {
+	if d.CameraNames == nil {
+		return nil
+	}
+	return d.CameraNames()
 }

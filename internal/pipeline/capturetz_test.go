@@ -44,6 +44,8 @@ func TestChooseCaptureZoneOrder(t *testing.T) {
 		{"gps beats camera and default", zs, ZoneInput{Lat: f64(-8.65), Lon: f64(115.2167), CameraSerial: "1234"}, "Asia/Makassar", CaptureTZGPS, -8 * 3600},
 		{"camera serial", zs, ZoneInput{CameraSerial: "1234", CameraModel: "Canon EOS 600D"}, "America/New_York", CaptureTZCamera, 4 * 3600},
 		{"camera model fallback", zs, ZoneInput{CameraSerial: "other", CameraModel: "Canon EOS 600D"}, "Asia/Tokyo", CaptureTZCamera, -9 * 3600},
+		{"raw model beats mapped name", ZoneSettings{Cameras: []config.CameraTimezone{{Camera: "Osmo Pocket 3", Timezone: "Asia/Tokyo"}, {Camera: "PP-101", Timezone: "America/New_York"}}},
+			ZoneInput{CameraModel: "Osmo Pocket 3", CameraModelRaw: "PP-101"}, "America/New_York", CaptureTZCamera, 4 * 3600},
 		{"default", zs, ZoneInput{CameraModel: "Other"}, "Europe/Berlin", CaptureTZDefault, -2 * 3600},
 		{"empty default is UTC", ZoneSettings{}, ZoneInput{}, "UTC", CaptureTZDefault, 0},
 		{"invalid default is UTC", ZoneSettings{Default: "Mars/Base"}, ZoneInput{}, "UTC", CaptureTZDefault, 0},

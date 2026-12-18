@@ -24,6 +24,8 @@ func (q *Queries) GetNodeCapturedAt(ctx context.Context, id int64) (sql.NullInt6
 const listCaptureTZBackfillCandidates = `-- name: ListCaptureTZBackfillCandidates :many
 SELECT n.id, n.file_path, n.file_ext, n.captured_at_unix, n.camera_serial, n.camera_model,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLatitude'), '') AS TEXT) AS own_lat,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
@@ -53,6 +55,7 @@ type ListCaptureTZBackfillCandidatesRow struct {
 	CapturedAtUnix  sql.NullInt64
 	CameraSerial    sql.NullString
 	CameraModel     sql.NullString
+	CameraModelRaw  string
 	OwnLat          string
 	OwnLon          string
 	AppliedTz       string
@@ -82,6 +85,7 @@ func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListC
 			&i.CapturedAtUnix,
 			&i.CameraSerial,
 			&i.CameraModel,
+			&i.CameraModelRaw,
 			&i.OwnLat,
 			&i.OwnLon,
 			&i.AppliedTz,

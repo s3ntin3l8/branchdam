@@ -65,8 +65,10 @@ func ZoneSettingsFromConfig(cfg config.Config) ZoneSettings {
 type ZoneInput struct {
 	// Lat and Lon are the node's own GPS position, nil when it has none.
 	Lat, Lon *float64
-	// CameraSerial and CameraModel key the per-camera zone.
-	CameraSerial, CameraModel string
+	// CameraSerial and CameraModel key the per-camera zone. CameraModelRaw is
+	// the model the file itself reported when CameraModel is a different name
+	// (internal:camera_model_raw); a configured model matches either.
+	CameraSerial, CameraModel, CameraModelRaw string
 }
 
 // ChooseCaptureZone applies the zone order and returns the zone's IANA name
@@ -79,7 +81,7 @@ func ChooseCaptureZone(zs ZoneSettings, in ZoneInput) (name, source string) {
 			return z, CaptureTZGPS
 		}
 	}
-	for _, key := range []string{strings.TrimSpace(in.CameraSerial), strings.TrimSpace(in.CameraModel)} {
+	for _, key := range []string{strings.TrimSpace(in.CameraSerial), strings.TrimSpace(in.CameraModelRaw), strings.TrimSpace(in.CameraModel)} {
 		if key == "" {
 			continue
 		}
@@ -137,6 +139,9 @@ func ResolveCaptureZone(r *Result, zs ZoneSettings, in ZoneInput) {
 	}
 	if in.CameraModel == "" {
 		in.CameraModel = r.CameraModel
+	}
+	if in.CameraModelRaw == "" {
+		in.CameraModelRaw = r.CameraModelRaw
 	}
 	name, source := ChooseCaptureZone(zs, in)
 	fixed := WallToInstant(*r.CapturedAt, name)

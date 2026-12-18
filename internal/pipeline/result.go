@@ -5,8 +5,10 @@
 package pipeline
 
 import (
+	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
@@ -45,6 +47,10 @@ type Result struct {
 	CaptureTZ       string
 	CaptureTZSource string
 	CameraModel     string
+	// CameraModelRaw is the model the file itself reported, set only when it
+	// differs from CameraModel (the canonical name, internal/cameramodel).
+	// Stored as node_metadata internal:camera_model_raw.
+	CameraModelRaw string
 
 	// New in #33. Typed fields mirror probe.ExifResult; persisted as
 	// node_metadata rows with source='exiftool' (keyed by the same grouped tag
@@ -203,4 +209,16 @@ func selectExifRaw(raw map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// SetCameraModel stores the name names gives the camera that reported raw
+// under r.Make, and keeps the file's own value in CameraModelRaw when the two
+// differ. A nil names holds the built-in defaults only.
+func (r *Result) SetCameraModel(names *cameramodel.Names, raw string) {
+	raw = strings.TrimSpace(raw)
+	r.CameraModel = names.Name(r.Make, raw)
+	r.CameraModelRaw = ""
+	if r.CameraModel != raw {
+		r.CameraModelRaw = raw
+	}
 }

@@ -181,7 +181,7 @@ session-cookie signing — that path is closed off entirely.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `namingTemplate` | string | `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}` | Path and filename pattern evaluated by server when ingesting media (`POST /api/v1/agent/upload`). The template accepts `{yyyy}`, `{mm}`, `{dd}`, `{hh}`, `{min}`, `{ss}` (capture date and time in UTC, with two-digit time values), `{camera_make}` (fallback `unknown_make`), `{camera_model}` (fallback `unknown_camera`), `{media_type}` (`timelapse` and `panorama` for frame stills in their original or kept set folders, `video` for video and camera RAW video, `photo` for other images and still RAW, `audio` for standalone audio, `other` otherwise; when `{media_type}` is a whole folder in the directory part, a frame set's folder drops its `<set>_` prefix; a repath plan moves a lone audio file like any other media, places a `.aac` next to the video of the same directory and filename stem as upload does, and places every other indexed audio file, including a `.aac` with no such video, by the template itself), `{lens_model}` (sanitized EXIF lens model, fallback `unknown_lens`), `{original_name}`, `{stem}`, `{ext}`. On upload, companion files follow their master's directory. Devices receive the template in the handshake. Older desktop agents do not recognize `{camera_make}`, `{hh}`, `{min}`, `{ss}`, `{media_type}`, or `{lens_model}`. Editable live via web UI settings. |
+| `namingTemplate` | string | `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}` | Path and filename pattern evaluated by server when ingesting media (`POST /api/v1/agent/upload`). The template accepts `{yyyy}`, `{mm}`, `{dd}`, `{hh}`, `{min}`, `{ss}` (capture date and time in UTC, with two-digit time values), `{camera_make}` (fallback `unknown_make`), `{camera_model}` (the canonical camera name, so a DJI still and video of one camera share a folder; folders already made with a raw name such as `PP-101` are not moved, and a repath preview proposes it only on request; fallback `unknown_camera`), `{media_type}` (`timelapse` and `panorama` for frame stills in their original or kept set folders, `video` for video and camera RAW video, `photo` for other images and still RAW, `audio` for standalone audio, `other` otherwise; when `{media_type}` is a whole folder in the directory part, a frame set's folder drops its `<set>_` prefix; a repath plan moves a lone audio file like any other media, places a `.aac` next to the video of the same directory and filename stem as upload does, and places every other indexed audio file, including a `.aac` with no such video, by the template itself), `{lens_model}` (sanitized EXIF lens model, fallback `unknown_lens`), `{original_name}`, `{stem}`, `{ext}`. On upload, companion files follow their master's directory. Devices receive the template in the handshake. Older desktop agents do not recognize `{camera_make}`, `{hh}`, `{min}`, `{ss}`, `{media_type}`, or `{lens_model}`. Editable live via web UI settings. |
 | `hashBackfillConcurrency` | int | `1` | Files the background full-hash backfill (`internal/hashbackfill`) reads at once. The backfill computes a missing BLAKE3 `full_hash` for live nodes the `workers.fullHashPolicy` covers (Tier-3 masters by default), which a differential scan never does, so such a master can authorise Tier-1 pruning. It pauses while a scan runs; the remaining backlog shows on Storage Health. Applied at restart. |
 | `hashWorkers` | int | `0` (auto: 4, or `workers.hashWorkers` when that is set) | Goroutine count for the **hash stage** of a scan: open through `storage.Guard`, xxHash64 `fast_hash`, and the optional BLAKE3 `full_hash`. Hashing is I/O-bound, so a slow mount is governed by this and by each location's `maxConcurrentReads`, not by going wider. Restart to change. |
 | `probeWorkers` | int | `0` (auto: 4) | Goroutine count for the **probe stage**: exiftool, ffprobe and the image/video perceptual hashes. A hashed file is handed from the hash pool to this one over a bounded queue, so a 50 GB video's read no longer occupies the worker that would have probed the next files, and one slow probe cannot stall hashing. Restart to change. |
@@ -424,7 +424,9 @@ pathRewrites:
 
 An offset corrects a camera clock by a constant number of seconds, bounded to ±7 days.
 The catalogue adds it to the recorded capture time after resolving the time zone.
-Use the camera serial as the key. For assets without a serial, use the camera model.
+Use the camera serial as the key. For assets without a serial, use the camera model, either the name the asset is
+stored under or the model its file reported (see `cameraNames`). A key that is the file's own model keeps matching
+when the camera is renamed, so a rename never moves a capture time.
 
 ```yaml
 cameraClockOffsets:
@@ -444,10 +446,44 @@ Select the same moment in a clip from a different camera, or enter the true UTC 
 the selected frame. The server uses the reference clip's corrected time when available,
 rounds the result to the nearest second, and saves an audited settings override.
 
+## `cameraNames`
+
+One camera can report different model names in different files: DJI stills carry an internal code
+(`PP-101`) while its videos carry a product name (`OsmoPocket3`). `media_nodes.camera_model` stores one
+name per camera, taken from this table of built-in defaults plus your entries
+(`internal/cameramodel`, docs/schema.md "Camera names").
+
+Built-in defaults, for make `DJI` (case-insensitive): `PP-101` and `OsmoPocket3` become `Osmo Pocket 3`,
+`AC003` and `OsmoAction4` become `Osmo Action 4`, `Mini4 Pro` becomes `Mini 4 Pro`, `NEO2` becomes `Neo 2`.
+
+```yaml
+cameraNames:
+  - camera: "OsmoPocket3"   # the model a file reports, exact after trimming, any make
+    name: "Pocket 3"
+  - camera: "AC003"         # a name equal to its camera switches the default off
+    name: "AC003"
+```
+
+An entry overrides a default for the same raw model. A model with no entry maps to itself. `camera` and `name`
+must be non-empty, at most 128 characters, free of control characters and `/`; each `camera` appears once, and a
+`name` may not be another entry's `camera` (no chains). A bad list is refused with the entry's index.
+
+`cameraNames` is `applyMode: "live"` and `editable: true`, shown in no Settings editor yet. A save queues the
+re-apply of existing assets in the same transaction, and the camera-name worker (`internal/cameranames`,
+docs/operations.md) renames them in batches. Removing an entry restores the name its default or the file gives,
+because the file's own model is kept as `internal:camera_model_raw`. `GET /api/v1/cameras` lists the distinct
+models with their name, source (`default`, `user` or `none`) and asset count. The naming template's
+`{camera_model}` renders the stored name; folders already made with another name are not moved, and a repath
+preview proposes it only on request.
+
 ## `cameraTimezones`
 
 The IANA time zone a camera's clock shows, for capture times that carry no zone. Keyed by
 `media_nodes.camera_serial`, falling back to `media_nodes.camera_model` (the serial is tried first).
+A configured model matches a node by the name it is stored under or by the model its file reported
+(`internal:camera_model_raw`, see `cameraNames`), so `PP-101` and `Osmo Pocket 3` both match a still stored as
+`Osmo Pocket 3`. A zone keyed by a stored name follows that name: after renaming the camera, re-key it, or key it by the
+file's own model, which a rename never changes.
 Names are validated against the IANA database (`Local` is refused). Editable in Settings.
 
 ```yaml

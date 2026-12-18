@@ -14,6 +14,9 @@ import (
 
 const cameraClockOffsetsKey = "cameraClockOffsets"
 
+// cameraNamesKey is the registry key of the camera name table.
+const cameraNamesKey = "cameraNames"
+
 // syncCameraClockOffsetsTx publishes the desired offsets and queues affected
 // cameras in the same transaction as the settings write. Ingest can use the
 // new offsets immediately while the worker brings older rows up to date.

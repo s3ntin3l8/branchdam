@@ -1111,6 +1111,7 @@ export default function SettingsPage() {
       if (f.key === "pathRewrites") continue; // Rendered in dedicated PathRewritesEditor
       if (f.key === "cameraClockOffsets") continue; // Rendered in dedicated CameraClockOffsetsEditor
       if (f.key === "cameraTimezones") continue; // Rendered in dedicated CameraTimezonesEditor
+      if (f.key === "cameraNames") continue; // No editor yet: the generic list renderer cannot edit it
       const list = byGroup.get(f.group) ?? [];
       list.push(f);
       byGroup.set(f.group, list);

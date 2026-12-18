@@ -16,12 +16,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
+	"github.com/s3ntin3l8/branchdam/internal/cameranames"
 	"github.com/s3ntin3l8/branchdam/internal/captureclock"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
@@ -395,6 +398,9 @@ func main() {
 	captureZones := func() pipeline.ZoneSettings {
 		return pipeline.ZoneSettingsFromConfig(*settingsStore.Effective())
 	}
+	cameraNames := func() *cameramodel.Names {
+		return cameramodel.New(settingsStore.Effective().CameraNames)
+	}
 	// Finish or roll back archive re-path moves a crash interrupted, before
 	// any scan or watcher can see a file under two names.
 	if err := repath.NewRunner(database, guard, log, nil, nil).RecoverAtStartup(ctx); err != nil {
@@ -417,6 +423,7 @@ func main() {
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 			CaptureZones:  captureZones,
+			CameraNames:   cameraNames,
 			// The watcher's self-heal sweeps are background scans like the
 			// sweeper's passes: they nudge the SSE hub when they change
 			// something, terminalize as CANCELLED once the shutdown begins,
@@ -441,6 +448,7 @@ func main() {
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
 			AutoInheritFn:   func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 			CaptureZones:    captureZones,
+			CameraNames:     cameraNames,
 			Nudge:           func() { hub.Broadcast() },
 			Shutdown:        ctx.Done(),
 			StartedByUserID: attributionSvc.SystemUserID(),
@@ -458,6 +466,7 @@ func main() {
 	drainer := agent.NewDrainer(database, guard, log,
 		agent.WithNudge(func() { hub.Broadcast() }),
 		agent.WithEngine(engine),
+		agent.WithCameraNames(cameraNames),
 		agent.WithTrashOnDeviceDeletion(func() bool { return settingsStore.Effective().Agent.TrashOnDeviceDeletion }),
 		agent.WithImmichScanner(immichSupervisor))
 	drainer.Start(ctx, 0)
@@ -526,6 +535,7 @@ func main() {
 		FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash,
 		AutoInheritFn:   func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 		CaptureZones:    captureZones,
+		CameraNames:     cameraNames,
 		StartedByUserID: attributionSvc.SystemUserID(),
 	}, log, reprobe.WithNotify(hub.Broadcast))
 	reprobeWorker.Start(ctx, 0)
@@ -545,6 +555,7 @@ func main() {
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
+		geotag.WithCameraNames(cameraNames),
 		geotag.WithTelemetryReader(prober),
 		geotag.WithNotify(hub.Broadcast),
 		geotag.WithKicks(geotagKicks))
@@ -558,6 +569,20 @@ func main() {
 	})
 	settingsStore.Subscribe(func(_ *config.Config) {
 		captureClockWorker.Kick()
+	})
+	// Re-applies the camera name table to existing assets: once now (so the
+	// built-in defaults reach an existing library) and after every save.
+	cameraNamesWorker := cameranames.Start(ctx, database, cameraNames, log, hub.Broadcast)
+	// Store.Apply queues the pass in the save's own transaction only when
+	// cameraNames changes; requeue here (a batch may have used the old table)
+	// only then too, so an unrelated save does not restart a pass.
+	prevCameraNames := settingsStore.Effective().CameraNames
+	settingsStore.Subscribe(func(c *config.Config) {
+		if c == nil || slices.Equal(c.CameraNames, prevCameraNames) {
+			return
+		}
+		prevCameraNames = c.CameraNames
+		cameraNamesWorker.Requeue(ctx)
 	})
 
 	// Face recognition (docs/people.md): opt-in (faces.enabled), detection in
@@ -631,6 +656,7 @@ func main() {
 	tzBackfillDeps := pipeline.ScanDeps{
 		DB: database, Guard: guard, Prober: prober, Engine: engine, Log: log,
 		AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+		CameraNames:   cameraNames,
 	}
 	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
 		tzbackfill.WithNotify(hub.Broadcast),
@@ -873,7 +899,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, cameraNamesWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -922,7 +948,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, clipWorker *thumbs.ClipWorker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
 	reprobeWorker *reprobe.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, cameraNamesWorker *cameranames.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -1105,6 +1131,11 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	}
 	if captureClockWorker != nil {
 		if !waitBounded(joinCtx, log, "captureClockWorker.Wait()", captureClockWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if cameraNamesWorker != nil {
+		if !waitBounded(joinCtx, log, "cameraNamesWorker.Wait()", cameraNamesWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

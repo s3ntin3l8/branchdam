@@ -42,6 +42,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -136,6 +137,7 @@ type Worker struct {
 	notify          func()
 	batchSize       int
 	inheritBudget   int
+	cameraNames     func() *cameramodel.Names
 	suggestBudget   int
 	telemetryBudget int
 	minGap          time.Duration
@@ -177,6 +179,12 @@ func WithAutoInherit(enabled func() bool, prober *probe.Prober) Option {
 		w.autoInherit = enabled
 		w.prober = prober
 	}
+}
+
+// WithCameraNames sets the live camera name table the inherit pass maps a
+// backfilled camera_model with. Nil keeps the built-in defaults only.
+func WithCameraNames(fn func() *cameramodel.Names) Option {
+	return func(w *Worker) { w.cameraNames = fn }
 }
 
 // WithTelemetryReader sets the reader used to extract embedded per-frame
@@ -1082,10 +1090,11 @@ func (w *Worker) drainPendingInherit(ctx context.Context) {
 	w.inheritMu.Unlock()
 
 	deps := pipeline.InheritDeps{
-		DB:     w.db,
-		Guard:  w.guard,
-		Prober: w.prober,
-		Log:    w.log,
+		DB:          w.db,
+		Guard:       w.guard,
+		Prober:      w.prober,
+		Log:         w.log,
+		CameraNames: w.cameraNames,
 	}
 	var retry []pendingInheritItem
 	for i, item := range batch {
