@@ -228,17 +228,30 @@ func (q *Queries) QueueCaptureOffsetNeighbours(ctx context.Context, arg QueueCap
 	return err
 }
 
+const queueUnresolvedCaptureOffsets = `-- name: QueueUnresolvedCaptureOffsets :exec
+INSERT INTO pending_capture_offset (node_id)
+SELECT id FROM media_nodes WHERE captured_at_unix IS NOT NULL AND capture_utc_offset_min IS NULL
+ON CONFLICT DO NOTHING
+`
+
+// Dated nodes with no offset yet: the startup pass. A node whose offset stays
+// NULL is queued once per boot, not per tick.
+func (q *Queries) QueueUnresolvedCaptureOffsets(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, queueUnresolvedCaptureOffsets)
+	return err
+}
+
 const setNodeCaptureUTCOffset = `-- name: SetNodeCaptureUTCOffset :exec
-UPDATE media_nodes SET capture_utc_offset_min = ?2
-WHERE id = ?1 AND capture_utc_offset_min IS NOT ?2
+UPDATE media_nodes SET capture_utc_offset_min = ?1
+WHERE id = ?2 AND capture_utc_offset_min IS NOT ?1
 `
 
 type SetNodeCaptureUTCOffsetParams struct {
-	ID                  int64
 	CaptureUtcOffsetMin sql.NullInt64
+	ID                  int64
 }
 
 func (q *Queries) SetNodeCaptureUTCOffset(ctx context.Context, arg SetNodeCaptureUTCOffsetParams) error {
-	_, err := q.db.ExecContext(ctx, setNodeCaptureUTCOffset, arg.ID, arg.CaptureUtcOffsetMin)
+	_, err := q.db.ExecContext(ctx, setNodeCaptureUTCOffset, arg.CaptureUtcOffsetMin, arg.ID)
 	return err
 }

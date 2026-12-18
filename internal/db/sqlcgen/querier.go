@@ -2332,6 +2332,9 @@ type Querier interface {
 	QueueCaptureOffsetNeighbours(ctx context.Context, arg QueueCaptureOffsetNeighboursParams) error
 	QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error
 	QueuePreviewClips(ctx context.Context, batchSize int64) (int64, error)
+	// Dated nodes with no offset yet: the startup pass. A node whose offset stays
+	// NULL is queued once per boot, not per tick.
+	QueueUnresolvedCaptureOffsets(ctx context.Context) error
 	// Pillar 5 move detection, applied: the id and node_uuid never change, so
 	// every edge referencing this node (as parent or child) survives the move
 	// untouched -- no CASCADE, no rewrite needed.

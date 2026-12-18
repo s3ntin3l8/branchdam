@@ -69,10 +69,11 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 7 re-reads files so a sweep deletes picture rows an earlier probe stored
+// 8 re-reads files so the offset a capture time states (CapturedAtOffsetMin,
+// internal:capture_file_offset_min) reaches existing nodes. 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
 // exiftool's width and height. 6 is the DJI exposure bump and does not.
-const Version = "7"
+const Version = "8"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -560,6 +561,11 @@ func videoPosterArgs(path, seekSeconds string, vfPrefix ...string) []string {
 // "internal") storing which tag produced media_nodes.captured_at_unix.
 const CaptureTimeSourceMetadataKey = "internal:capture_time_source"
 
+// CaptureFileOffsetMetadataKey is the node_metadata key (under source
+// "internal") holding the UTC offset in minutes the file itself states for its
+// capture time (ExifResult.CapturedAtOffsetMin). Absent when it states none.
+const CaptureFileOffsetMetadataKey = "internal:capture_file_offset_min"
+
 // PHashSourceMetadataKey is the node_metadata key (under source "internal")
 // storing where a video's perceptual hash was sampled from (e.g.
 // "video_frame@1000"), or PHashSourceUnavailable when extraction yielded no
@@ -598,10 +604,14 @@ type ExifResult struct {
 
 	CapturedAt       *time.Time // from the precedence list in capturedAt()
 	CapturedAtSource string     // CaptureSource* constant identifying which tag produced CapturedAt
-	Make             string
-	Model            string
-	LensModel        string
-	SerialNumber     string
+	// CapturedAtOffsetMin is the UTC offset in minutes the file itself states
+	// for CapturedAt. Only the exif_offset and keys sources state one; nil
+	// for any other.
+	CapturedAtOffsetMin *int
+	Make                string
+	Model               string
+	LensModel           string
+	SerialNumber        string
 
 	// GPSLatitude/GPSLongitude come from the Composite group, NOT the raw
 	// EXIF group: EXIF:GPSLatitude/GPSLongitude are unsigned magnitudes --
@@ -704,6 +714,7 @@ func exifResultWithSidecar(row, sidecar map[string]any) *ExifResult {
 	result.MetadataConflicts = conflicts
 	if captureTime != nil {
 		result.CapturedAt, result.CapturedAtSource = captureTime, captureSource
+		result.CapturedAtOffsetMin = statedOffsetMin(captureTime, captureSource)
 	}
 	if lat, lon := conflictGPS(sidecar); lat != nil && lon != nil {
 		result.GPSLatitude, result.GPSLongitude = lat, lon
@@ -727,6 +738,7 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 	}
 	result.Width, result.Height = imageSize(row)
 	result.CapturedAt, result.CapturedAtSource = capturedAt(row)
+	result.CapturedAtOffsetMin = statedOffsetMin(result.CapturedAt, result.CapturedAtSource)
 	result.Make, result.Model = cameraMakeModel(row)
 	result.SerialNumber = cameraSerial(row)
 	return result
@@ -1096,6 +1108,19 @@ func capturedAt(row map[string]any) (*time.Time, string) {
 	}
 
 	return nil, ""
+}
+
+// statedOffsetMin is the UTC offset a capture time carries in the file: only
+// the exif_offset and keys sources (EXIF OffsetTime*, QuickTime CreationDate)
+// state a zone for the place of the shot. The parsed time keeps that zone;
+// the other sources are UTC or zone-less and say nothing about it.
+func statedOffsetMin(t *time.Time, source string) *int {
+	if t == nil || (source != CaptureSourceExifOffset && source != CaptureSourceKeys) {
+		return nil
+	}
+	_, secs := t.Zone()
+	m := secs / 60
+	return &m
 }
 
 func valString(row map[string]any, key string) string {

@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
@@ -988,6 +989,9 @@ func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeo
 		}
 		if n > 0 {
 			stats.Removed++
+			if err := captureoffset.Enqueue(ctx, q, row.NodeID); err != nil {
+				return false, err
+			}
 			return false, q.DeleteNodePlacesForNode(ctx, row.NodeID)
 		}
 		return false, nil
@@ -1013,6 +1017,11 @@ func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeo
 		return false, nil
 	}
 	stats.Written++
+	// A DJI sidecar fix is a first-hand position (captureoffset). Other
+	// derived rows are not, but the node is cheap to revisit.
+	if err := captureoffset.Enqueue(ctx, q, row.NodeID); err != nil {
+		return false, err
+	}
 	return true, syncNodePlaces(ctx, q, row.NodeID, row.WantLat, row.WantLon, places)
 }
 

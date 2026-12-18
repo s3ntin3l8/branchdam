@@ -1,6 +1,6 @@
 -- name: SetNodeCaptureUTCOffset :exec
-UPDATE media_nodes SET capture_utc_offset_min = ?2
-WHERE id = ?1 AND capture_utc_offset_min IS NOT ?2;
+UPDATE media_nodes SET capture_utc_offset_min = sqlc.narg('capture_utc_offset_min')
+WHERE id = sqlc.arg('id') AND capture_utc_offset_min IS NOT sqlc.narg('capture_utc_offset_min');
 
 -- name: QueueCaptureOffset :exec
 INSERT INTO pending_capture_offset (node_id) VALUES (?) ON CONFLICT DO NOTHING;
@@ -76,4 +76,11 @@ WHERE n.id <> a.self_id
   AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND NOT EXISTS (SELECT 1 FROM v_node_first_hand_position p WHERE p.node_id = n.id)
+ON CONFLICT DO NOTHING;
+
+-- name: QueueUnresolvedCaptureOffsets :exec
+-- Dated nodes with no offset yet: the startup pass. A node whose offset stays
+-- NULL is queued once per boot, not per tick.
+INSERT INTO pending_capture_offset (node_id)
+SELECT id FROM media_nodes WHERE captured_at_unix IS NOT NULL AND capture_utc_offset_min IS NULL
 ON CONFLICT DO NOTHING;

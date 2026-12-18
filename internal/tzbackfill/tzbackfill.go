@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
@@ -324,6 +325,11 @@ func (w *Worker) apply(ctx context.Context, plan []change) (moved []string, skip
 				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: c.row.ID, Source: "internal", Key: key, Value: val}); err != nil {
 					return fmt.Errorf("record zone of node %d: %w", c.row.ID, err)
 				}
+			}
+			// The recorded zone (and maybe the instant) is what the local
+			// capture offset reads.
+			if err := captureoffset.Enqueue(ctx, q, c.row.ID); err != nil {
+				return fmt.Errorf("queue capture offset of node %d: %w", c.row.ID, err)
 			}
 		}
 		return nil
