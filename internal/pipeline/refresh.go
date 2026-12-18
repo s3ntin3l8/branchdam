@@ -38,7 +38,7 @@ func probeStale(deps ScanDeps, recorded string) bool {
 // the same two stages) and what internal/reprobe runs one file at a time.
 // rec is the file's current size and mtime, which the caller took through
 // storage.Guard; location is the Guard-resolved location of rec.Path.
-// Every read goes through deps.Guard; nothing is written to the file.
+// Every read goes through deps.Guard; nothing is written to the file (auto-inherit is switched off for the edge pass).
 func RefreshMetadata(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record) error {
 	if deps.DB == nil || deps.Guard == nil {
 		return errors.New("pipeline: RefreshMetadata needs a database and a storage guard")
@@ -57,15 +57,18 @@ func RefreshMetadata(ctx context.Context, deps ScanDeps, location storage.Locati
 		}
 		defer deps.Dedup.Release(rec.Path)
 	}
+	// Like the scan, hold the read slot for the hash stage only, so a slow
+	// probe cannot starve a scan's reads of the same location.
+	release := func() {}
 	if deps.ReadLimiter != nil {
-		release, ok := deps.ReadLimiter.Acquire(ctx, location.ID)
+		rel, ok := deps.ReadLimiter.Acquire(ctx, location.ID)
 		if !ok {
 			return ctx.Err()
 		}
-		defer release()
+		release = rel
 	}
-
 	result, err := deps.hashStage(ctx, location, rec, true)
+	release()
 	if err != nil {
 		return err
 	}
@@ -81,6 +84,9 @@ func RefreshMetadata(ctx context.Context, deps ScanDeps, location storage.Locati
 		return err
 	}
 	if deps.Engine != nil {
+		// Never auto-inherit here: it rewrites the file in place and clears
+		// full_hash, which a metadata refresh must not do.
+		deps.AutoInheritMetadata, deps.AutoInheritFn = false, nil
 		resolveEdgesForBatch(ctx, deps, []Result{*result}, log)
 	}
 	return nil
