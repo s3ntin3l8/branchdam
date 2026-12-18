@@ -8,6 +8,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/tz"
@@ -19,7 +20,8 @@ import (
 // taken in instead, chosen in this order:
 //
 //  1. the zone at the node's OWN GPS position: its own EXIF tags, or its own
-//     DJI .srt sidecar. Never an inherited or suggested location (a
+//     DJI .srt sidecar. A (0, 0) position is a camera's "no fix" and counts as
+//     no position (geo.Valid). Never an inherited or suggested location (a
 //     node_locations row, a parent's position): those are derived from capture
 //     times and edges, so using them would be circular;
 //  2. the camera's configured zone (config cameraTimezones, keyed by serial,
@@ -70,7 +72,8 @@ type ZoneInput struct {
 // and the step that chose it. It always returns a loadable zone (UTC at the
 // end of the order), so a bad configured name degrades instead of failing.
 func ChooseCaptureZone(zs ZoneSettings, in ZoneInput) (name, source string) {
-	if in.Lat != nil && in.Lon != nil {
+	// (0, 0) is what cameras write when GPS never locked (geo.Valid): no position.
+	if in.Lat != nil && in.Lon != nil && geo.Valid(*in.Lat, *in.Lon) {
 		if z, ok := tz.Lookup(*in.Lat, *in.Lon); ok && loadable(z) {
 			return z, CaptureTZGPS
 		}
@@ -161,6 +164,9 @@ func SidecarGPS(guard *storage.Guard, videoPath string) (lat, lon float64, ok bo
 				return 0, 0, false
 			}
 			continue
+		}
+		if !geo.Valid(pt.Latitude, pt.Longitude) {
+			return 0, 0, false
 		}
 		return pt.Latitude, pt.Longitude, true
 	}

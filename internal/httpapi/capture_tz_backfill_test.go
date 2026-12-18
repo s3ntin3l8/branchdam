@@ -255,3 +255,54 @@ func TestCaptureTZBackfill_InvalidatesUploadCapturedAtWhenChanged(t *testing.T) 
 	require.True(t, unchanged.UploadCapturedAtUnix.Valid)
 	require.Equal(t, uploadTs, unchanged.UploadCapturedAtUnix.Int64)
 }
+
+// A node stored as Etc/GMT/gps from a 0, 0 position (what scans did before
+// 0, 0 counted as no fix) moves to the default zone on the next backfill.
+func TestCaptureTZBackfill_ZeroZeroPositionMovesToDefault(t *testing.T) {
+	_, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	var locID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "tz0", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+	wall := time.Date(2026, 8, 9, 6, 1, 38, 0, time.UTC)
+	_, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{{
+		Path: "/zero.dng", FileName: "zero.dng", FileExt: "dng", Size: 1, ModTime: wall, FastHash: "bbbbbbbbbbbbbbb1",
+		CapturedAt: &wall, CapturedAtSource: probe.CaptureSourceExifLocal,
+		GPSLatitude: ptrF(0), GPSLongitude: ptrF(0),
+	}}, 0)
+	require.NoError(t, err)
+	node, err := database.Reader.GetLiveNodeByPath(ctx, "/zero.dng")
+	require.NoError(t, err)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for k, v := range map[string]string{pipeline.CaptureTZMetadataKey: "Etc/GMT", pipeline.CaptureTZSourceMetadataKey: "gps"} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "internal", Key: k, Value: v}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	worker := tzbackfill.New(database, nil, func() pipeline.ZoneSettings { return pipeline.ZoneSettings{Default: "Europe/Berlin"} }, nil)
+	worker.Start(ctx)
+	t.Cleanup(worker.Wait)
+	jobID, err := worker.StartBackfill(ctx, 0)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		job, err := database.Reader.GetScanJob(ctx, jobID)
+		require.NoError(t, err)
+		return job.State == "COMPLETED"
+	}, 10*time.Second, 20*time.Millisecond)
+
+	node, err = database.Reader.GetLiveNodeByPath(ctx, "/zero.dng")
+	require.NoError(t, err)
+	require.Equal(t, wall.Add(-2*time.Hour).Unix(), node.CapturedAtUnix.Int64)
+	zone, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: pipeline.CaptureTZMetadataKey})
+	require.NoError(t, err)
+	require.Equal(t, "Europe/Berlin", zone)
+	src, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: pipeline.CaptureTZSourceMetadataKey})
+	require.NoError(t, err)
+	require.Equal(t, "default", src)
+}

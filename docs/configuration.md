@@ -469,7 +469,8 @@ the first zone this order yields, and `media_nodes.captured_at_unix` stores the 
 1. **The zone at the node's own GPS position**: its own EXIF position, or for a DJI MP4/MOV the first
    fix of its own `.srt` sidecar (same directory and stem, read through `storage.Guard`; DJI Neo 2
    clips carry no GPS in the MP4). An inherited or suggested location is never used: it is derived
-   from capture times and edges, so it would be circular. The zone comes from an embedded,
+   from capture times and edges, so it would be circular. A `0, 0` position (what many cameras
+   write when GPS never locked) counts as no position, in the EXIF tags and the `.srt` alike. The zone comes from an embedded,
    offline timezone-boundary dataset (`internal/tz`), including the `Etc/GMT±N` zones over open water.
 2. **`cameraTimezones`** for the camera (serial, then model).
 3. **`metadata.defaultTimezone`**, UTC when empty.
