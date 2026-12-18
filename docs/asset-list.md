@@ -288,13 +288,15 @@ configuration has arrived.
   is full. The tiles beside it keep reading order: the ones before it to its left in
   the top half, then top right, bottom left and bottom right, cropped by up to
   about a third (or down to a 1:2 shape in a narrow space) so that each space
-  is filled edge to edge. No space is left empty, except after the last asset.
+  is filled edge to edge. Spaces are filled edge to edge while assets remain.
   Those before it that don't fit on its left flow on in the same order, so
   they can end up to its right or below it. A space that no count of tiles
   fills within that limit (a thin tile followed by a panorama), or that is
   narrower than half the target height, is closed by widening the expanded
-  tile over it (by up to two target heights; beyond that, rarely, a strip is
-  left). A tile too wide to leave that much
+  tile over it (by up to two target heights). Rarely (a few
+  layouts in a hundred) neither closes a space, and a strip of up to about
+  one and a half target heights stays empty at its end rather than crop its
+  tiles past that limit; so does a space after the last asset. A tile too wide to leave that much
   takes the full width. On the square grid it takes 2 x 2 cells from its own
   column (the last two in the last column). Up and down arrows go to the
   nearest tile in the next row or half of the band.

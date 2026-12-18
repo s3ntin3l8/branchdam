@@ -14,9 +14,10 @@ const mixed = Array.from({ length: 41 }, (_, i) => ({
   aspect: [1.5, 0.667, 1.778, 1, 4, undefined][i % 6],
 }));
 
-// How many spaces beside the expanded tile don't end at their right edge.
-function unfilled(rows: LayoutTile[][], expanded: number, width: number) {
-  let count = 0;
+// The gaps (px) at the end of the spaces beside the expanded tile that don't
+// end at their right edge.
+function gaps(rows: LayoutTile[][], expanded: number, width: number) {
+  const found: number[] = [];
   const band = rows[bandOf(rows, expanded)];
   const tile = band.find((t) => t.index === expanded)!;
   const spaces: [number, number][] = [];
@@ -30,11 +31,16 @@ function unfilled(rows: LayoutTile[][], expanded: number, width: number) {
       if (to - from < 0.5 * T - 0.5 || !tiles.length) continue;
       const last = tiles.reduce((a, b) => (a.left! > b.left! ? a : b));
       expect(tiles[0].left!).toBeCloseTo(from, 0);
-      if (Math.abs(last.left! + last.width - to) >= 0.5) count++;
+      if (Math.abs(last.left! + last.width - to) >= 0.5)
+        found.push(to - (last.left! + last.width));
     }
   }
-  return count;
+  return found;
 }
+
+// How many spaces beside the expanded tile don't end at their right edge.
+const unfilled = (rows: LayoutTile[][], expanded: number, width: number) =>
+  gaps(rows, expanded, width).length;
 
 // Every space beside the expanded tile ends at its right edge.
 function expectFilled(rows: LayoutTile[][], expanded: number, width: number) {
@@ -294,6 +300,7 @@ describe("justifiedLayout with an expanded tile", () => {
     let seed = 1;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let short = 0;
+    let worst = 0;
     let banded = 0;
     for (let n = 0; n < 250; n++) {
       const mix = Array.from({ length: 1 + Math.floor(random() * 30) }, () => ({
@@ -320,12 +327,18 @@ describe("justifiedLayout with an expanded tile", () => {
         expanded,
       );
       expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
-      // A bottom left space that no count fills within the crop limit stays
-      // short rather than crop past it; that is rare.
-      short += unfilled(rows, expanded, width);
+      // A space that neither a count of tiles within the crop limit nor widening
+      // the preview closes stays short rather than crop past the limit. That is
+      // rare and the strip is bounded (a thin tile followed by a panorama).
+      const found = gaps(rows, expanded, width);
+      short += found.length;
+      worst = Math.max(worst, ...found, 0);
       banded++;
     }
-    expect(short / banded).toBeLessThan(0.1);
+    // Pins this seed's measured residual: 2 of 53 banded layouts, 78 px at most.
+    expect(banded).toBeGreaterThan(0);
+    expect(short).toBeLessThanOrEqual(2);
+    expect(worst).toBeLessThan(80);
   });
 });
 
@@ -337,7 +350,8 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
 
   it("ends every space's tiles at its right edge while items are left", () => {
     for (const width of [2520, 1400]) {
-      for (let expanded = 0; expanded < 30; expanded++) {
+      for (let expanded = 0; expanded < 50; expanded++) {
+        // The last ten leave too few items to fill the band.
         const rows = justifiedLayout(items, width, T, GAP, expanded);
         expectFilled(rows, expanded, width);
         check(rows, items, width, expanded);
@@ -414,6 +428,10 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
     const list = of(2.268, 2.316, 0.558, 0.697, 0.949, 0.439, 1.525, 1.614);
     const rows = justifiedLayout(list, 696, T, GAP, 6);
     check(rows, list, 696, 6);
+    // The tile is cropped to the limit, not past it, and a strip is left.
+    expect(unfilled(rows, 6, 696)).toBe(1);
+    const tile = rows.flat().find((t) => t.index === 5)!;
+    expect(tile.width / (0.439 * T)).toBeCloseTo(1.35, 2);
   });
 
   it("puts one tile in a 210 px space beside a portrait preview", () => {

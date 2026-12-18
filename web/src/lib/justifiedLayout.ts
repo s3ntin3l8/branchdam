@@ -271,9 +271,10 @@ function pourBand(
 // spaces beside it. `next` is the first item not placed. Where a space can't
 // be filled within MAX_FILL_CROP, the expanded tile is widened over the rest
 // (it is cropped a little, as it is shown with object-cover). A space that
-// widening on the right does not close (a bottom left one, which the tile may
-// not move for, as items after it must not move it) keeps its tiles within
-// MAX_FILL_CROP and stays short rather than stretch them past it.
+// widening does not close (a bottom left one, which the tile may not move for,
+// as items after it must not move it; rarely a right one when the next tile
+// can't join within the limit) keeps its tiles within MAX_FILL_CROP and stays
+// short rather than stretch them past it.
 function fillBand(
   aspects: number[],
   start: number,
