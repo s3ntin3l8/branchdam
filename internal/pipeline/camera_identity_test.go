@@ -55,8 +55,8 @@ func TestVideoCameraIdentityFromContainerTags(t *testing.T) {
 			t.Fatalf("stats = %+v, want Inserted=1", stats)
 		}
 		got := mustGetLiveNode(t, database, path)
-		if got.CameraModel.String != "NEO2" {
-			t.Errorf("camera_model = %q, want NEO2", got.CameraModel.String)
+		if got.CameraModel.String != "Neo 2" {
+			t.Errorf("camera_model = %q, want Neo 2", got.CameraModel.String)
 		}
 	})
 

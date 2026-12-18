@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -532,8 +533,18 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 		nullPhash = sql.NullInt64{Int64: *p.Phash, Valid: true}
 	}
 	var nullCameraModel sql.NullString
+	// The payload carries no camera make, so the canonical name comes from the
+	// model alone (cameramodel.Canonicalize). The device's own value is kept.
+	var rawCameraModel string
 	if p.CameraModel != nil && *p.CameraModel != "" {
-		nullCameraModel = sql.NullString{String: *p.CameraModel, Valid: true}
+		raw := strings.TrimSpace(*p.CameraModel)
+		canonical := cameramodel.Canonicalize("", raw)
+		if canonical != "" {
+			nullCameraModel = sql.NullString{String: canonical, Valid: true}
+		}
+		if canonical != raw {
+			rawCameraModel = raw
+		}
 	}
 	var nullCameraSerial sql.NullString
 	if p.CameraSerial != nil && *p.CameraSerial != "" {
@@ -635,6 +646,13 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	// back the node too rather than leaving it without its GPS point.
 	if err := writeGPSMetadata(ctx, q, inserted.ID, p); err != nil {
 		return 0, err
+	}
+	if rawCameraModel != "" {
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: inserted.ID, Source: "internal", Key: cameramodel.RawKey, Value: rawCameraModel,
+		}); err != nil {
+			return 0, fmt.Errorf("insert node_metadata %s: %w", cameramodel.RawKey, err)
+		}
 	}
 
 	return inserted.ID, nil

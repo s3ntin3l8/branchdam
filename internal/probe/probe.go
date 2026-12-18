@@ -72,7 +72,9 @@ import (
 // 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
 // exiftool's width and height. 6 is the DJI exposure bump and does not.
-const Version = "7"
+// 8 re-reads files so camera_model carries the canonical camera name
+// (internal/cameramodel) and internal:camera_model_raw the file's own value.
+const Version = "8"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.

@@ -1435,8 +1435,8 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.DerivedFromID = exif.DerivedFromID
 			result.CapturedAt = exif.CapturedAt
 			result.CapturedAtSource = exif.CapturedAtSource
-			result.CameraModel = exif.Model
 			result.Make = exif.Make
+			result.SetCameraModel(exif.Model)
 			result.LensModel = exif.LensModel
 			result.SerialNumber = exif.SerialNumber
 			result.GPSLatitude = exif.GPSLatitude

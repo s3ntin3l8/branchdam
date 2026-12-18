@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/zeebo/blake3"
@@ -491,7 +492,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			relPath = naming.RenderPath(namingTpl, naming.TemplateVars{
 				CapturedAt:   capturedAt,
 				CameraMake:   cameraMake,
-				CameraModel:  cameraModel,
+				CameraModel:  cameramodel.Canonicalize(cameraMake, cameraModel),
 				LensModel:    lensModel,
 				OriginalName: cleanFilename,
 				SourceFolder: sourceFolder,
@@ -580,14 +581,14 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		return nil, fmt.Errorf("failed to process uploaded file: %w", err)
 	}
 	if procResult.CameraModel == "" && cameraModel != "unknown_camera" {
-		procResult.CameraModel = cameraModel
+		procResult.SetCameraModel(cameraModel)
 	}
 	if procResult.CapturedAt == nil || procResult.CapturedAt.IsZero() {
 		t := capturedAt
 		procResult.CapturedAt = &t
 	}
 	if params.ApplyNamingTemplate && !placedWithMaster {
-		procResult.UploadCameraModel = cameraModel
+		procResult.UploadCameraModel = cameramodel.Canonicalize(procResult.Make, cameraModel)
 		uploadTs := capturedAt.Unix()
 		procResult.UploadCapturedAtUnix = &uploadTs
 	}

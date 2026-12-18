@@ -13,6 +13,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
@@ -1133,7 +1134,7 @@ func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID 
 	}
 	for row := range prior {
 		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix) &&
-			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey) {
+			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey && row.key != cameramodel.RawKey) {
 			continue
 		}
 		if _, ok := internal[row.key]; !ok {
@@ -1386,6 +1387,9 @@ func internalMetadata(r Result) map[string]string {
 	if r.PHashSource != "" {
 		kv[probe.PHashSourceMetadataKey] = r.PHashSource
 	}
+	if r.CameraModelRaw != "" {
+		kv[cameramodel.RawKey] = r.CameraModelRaw
+	}
 	if r.FFProbe != nil && r.FFProbe.ColorProfile != "" {
 		kv[probe.ColorProfileMetadataKey] = r.FFProbe.ColorProfile
 	}
@@ -1479,7 +1483,8 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		// so the zone a scan or the backfill recorded must survive it. Its
 		// stored instant is already corrected, and without these rows the
 		// backfill would read it as a wall time and shift it again.
-		for _, key := range []string{CaptureTZMetadataKey, CaptureTZSourceMetadataKey} {
+		// The raw model likewise: this path never sets CameraModel.
+		for _, key := range []string{CaptureTZMetadataKey, CaptureTZSourceMetadataKey, cameramodel.RawKey} {
 			if v, ok := prior[metadataRowKey{"internal", key}]; ok {
 				internal[key] = v
 			}

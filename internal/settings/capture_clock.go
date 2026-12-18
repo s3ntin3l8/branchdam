@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
@@ -27,7 +28,9 @@ func syncCameraClockOffsetsTx(ctx context.Context, q *sqlcgen.Queries, offsets [
 		existing[row.Camera] = row.OffsetSeconds
 	}
 	for _, entry := range offsets {
-		camera := strings.TrimSpace(entry.Camera)
+		// Nodes store the canonical model name, so a configured raw name
+		// (PP-101) is keyed by the camera it maps to.
+		camera := cameramodel.CanonicalKey(entry.Camera)
 		old, found := existing[camera]
 		delete(existing, camera)
 		if found && old == int64(entry.OffsetSeconds) {
@@ -87,7 +90,7 @@ func (s *Store) ApplyCaptureClockReference(ctx context.Context, in CaptureClockR
 
 		offsets := make([]config.CameraClockOffset, 0, len(s.Effective().CameraClockOffsets)+1)
 		for _, prior := range s.Effective().CameraClockOffsets {
-			if strings.TrimSpace(prior.Camera) != entry.Camera {
+			if cameramodel.CanonicalKey(prior.Camera) != entry.Camera {
 				offsets = append(offsets, prior)
 			}
 		}

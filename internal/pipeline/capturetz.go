@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -80,7 +81,9 @@ func ChooseCaptureZone(zs ZoneSettings, in ZoneInput) (name, source string) {
 			continue
 		}
 		for _, c := range zs.Cameras {
-			if strings.TrimSpace(c.Camera) == key && loadable(strings.TrimSpace(c.Timezone)) {
+			// A configured model matches when it names the node's camera by
+			// the canonical name or by a raw name that maps to it.
+			if cameramodel.SameCamera(c.Camera, key) && loadable(strings.TrimSpace(c.Timezone)) {
 				return strings.TrimSpace(c.Timezone), CaptureTZCamera
 			}
 		}

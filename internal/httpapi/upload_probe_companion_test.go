@@ -104,7 +104,7 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 
 	var videoResp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &videoResp))
-	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.MP4", videoResp.RelativePath)
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0001.MP4", videoResp.RelativePath)
 
 	// Upload the matching .SRT without camera model or timestamp: it must land
 	// in the same directory as its master and gain a PROXY_OF edge.
@@ -118,7 +118,7 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 
 	var srtResp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(srtRec.Body.Bytes(), &srtResp))
-	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.SRT", srtResp.RelativePath)
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0001.SRT", srtResp.RelativePath)
 
 	// Upload the matching .LRF proxy even with a different client camera model:
 	// companion placement must still keep it in the master's directory.
@@ -133,7 +133,7 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 
 	var lrfResp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(lrfRec.Body.Bytes(), &lrfResp))
-	assert.Equal(t, "2026/2026-08-15_NEO2/DJI_0001.LRF", lrfResp.RelativePath)
+	assert.Equal(t, "2026/2026-08-15_Neo 2/DJI_0001.LRF", lrfResp.RelativePath)
 
 	ctx := context.Background()
 	videoNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, videoResp.NodeUUID)
@@ -456,10 +456,10 @@ func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {
 	}
 
 	videoUUID, videoRel := tusAgentUpload("DJI_0002.MP4", []byte("QuickTime:Encoder=DJI NEO2\nQuickTime:CreateDate=2026:08:16 09:10:11\n"))
-	assert.Equal(t, "2026/2026-08-16_NEO2/DJI_0002.MP4", videoRel)
+	assert.Equal(t, "2026/2026-08-16_Neo%202/DJI_0002.MP4", videoRel)
 
 	srtUUID, srtRel := tusAgentUpload("DJI_0002.SRT", []byte("1\n00:00:00,000 --> 00:00:01,000\n[latitude: 30.335120] [longitude: -81.655480]\n"))
-	assert.Equal(t, "2026/2026-08-16_NEO2/DJI_0002.SRT", srtRel)
+	assert.Equal(t, "2026/2026-08-16_Neo%202/DJI_0002.SRT", srtRel)
 
 	ctx := context.Background()
 	videoNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, videoUUID)
