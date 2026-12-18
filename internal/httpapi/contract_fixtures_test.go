@@ -344,6 +344,17 @@ func contractFixtures(t *testing.T) map[string]any {
 		LastPruneDurationMs:    250,
 		PrunedItemCounts:       map[string]int{"mirrors": 3},
 	}
+	tIn.Body.Mobile = &AgentMobileTelemetryDTO{
+		PendingQueueCount: 12,
+		FailedQueueCount:  2,
+		BackedUpBytes:     8000000000,
+		BackedUpCount:     640,
+		SafeToFreeBytes:   6000000000,
+		SafeToFreeCount:   500,
+		BatteryLevel:      35,
+		IsCharging:        true,
+		NetworkType:       "wifi",
+	}
 	fx["telemetry_request"] = tIn.Body
 
 	var tOut AgentTelemetryOutput

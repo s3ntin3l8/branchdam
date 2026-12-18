@@ -49,6 +49,51 @@ func (q *Queries) GetAgentScratchTelemetry(ctx context.Context, agentID string) 
 	return i, err
 }
 
+const listAgentMobileTelemetry = `-- name: ListAgentMobileTelemetry :many
+SELECT agent_id, timestamp_unix, total_bytes, free_bytes, used_bytes, pending_queue_count, failed_queue_count, backed_up_bytes, backed_up_count, safe_to_free_bytes, safe_to_free_count, battery_level, is_charging, network_type, reported_at
+FROM agent_mobile_telemetry
+ORDER BY agent_id ASC
+`
+
+func (q *Queries) ListAgentMobileTelemetry(ctx context.Context) ([]AgentMobileTelemetry, error) {
+	rows, err := q.db.QueryContext(ctx, listAgentMobileTelemetry)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentMobileTelemetry{}
+	for rows.Next() {
+		var i AgentMobileTelemetry
+		if err := rows.Scan(
+			&i.AgentID,
+			&i.TimestampUnix,
+			&i.TotalBytes,
+			&i.FreeBytes,
+			&i.UsedBytes,
+			&i.PendingQueueCount,
+			&i.FailedQueueCount,
+			&i.BackedUpBytes,
+			&i.BackedUpCount,
+			&i.SafeToFreeBytes,
+			&i.SafeToFreeCount,
+			&i.BatteryLevel,
+			&i.IsCharging,
+			&i.NetworkType,
+			&i.ReportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAgentScratchTelemetry = `-- name: ListAgentScratchTelemetry :many
 SELECT agent_id, client_version, timestamp_unix, mount_path, total_bytes, free_bytes, used_bytes, mirrors_size_bytes, render_cache_size_bytes, proxies_size_bytes, prunable_bytes, last_prune_timestamp_unix, last_reclaimed_bytes, last_prune_duration_ms, pruned_item_counts, updated_at
 FROM agent_scratch_telemetry
@@ -93,6 +138,154 @@ func (q *Queries) ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratch
 		return nil, err
 	}
 	return items, nil
+}
+
+const listPhonePairings = `-- name: ListPhonePairings :many
+SELECT
+    p.agent_id,
+    p.friendly_label,
+    p.created_at AS paired_at,
+    CAST(COALESCE((SELECT sn.last_seen_at FROM device_pairing_seen sn WHERE sn.agent_id = p.agent_id), 0) AS INTEGER) AS last_seen_at,
+    CAST((SELECT COUNT(*) FROM node_creators nc WHERE nc.agent_id = p.agent_id) AS INTEGER) AS upload_count,
+    CAST(COALESCE((SELECT MAX(nc.created_at) FROM node_creators nc WHERE nc.agent_id = p.agent_id), 0) AS INTEGER) AS last_upload_at
+FROM device_pairings p
+WHERE p.revoked_at IS NULL
+  AND (
+    p.agent_id IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
+    OR p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
+  )
+ORDER BY p.friendly_label ASC, p.id ASC
+`
+
+type ListPhonePairingsRow struct {
+	AgentID       string
+	FriendlyLabel string
+	PairedAt      int64
+	LastSeenAt    int64
+	UploadCount   int64
+	LastUploadAt  int64
+}
+
+// The pairings the Phones card shows: active ones that sent a `mobile`
+// telemetry block, plus active ones that never sent workstation scratch
+// telemetry (a phone that has paired but not reported yet). Upload figures
+// come from node_creators (indexed by agent_id).
+func (q *Queries) ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPhonePairings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPhonePairingsRow{}
+	for rows.Next() {
+		var i ListPhonePairingsRow
+		if err := rows.Scan(
+			&i.AgentID,
+			&i.FriendlyLabel,
+			&i.PairedAt,
+			&i.LastSeenAt,
+			&i.UploadCount,
+			&i.LastUploadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const touchDevicePairingSeen = `-- name: TouchDevicePairingSeen :exec
+INSERT INTO device_pairing_seen (agent_id, last_seen_at)
+SELECT p.agent_id, unixepoch()
+FROM device_pairings p
+WHERE p.agent_id = ?1
+  AND p.revoked_at IS NULL
+ON CONFLICT (agent_id) DO UPDATE SET last_seen_at = excluded.last_seen_at
+`
+
+// Records that the pairing's device just reached the server (handshake or
+// telemetry). A revoked or unknown pairing records nothing.
+func (q *Queries) TouchDevicePairingSeen(ctx context.Context, agentID string) error {
+	_, err := q.db.ExecContext(ctx, touchDevicePairingSeen, agentID)
+	return err
+}
+
+const upsertAgentMobileTelemetry = `-- name: UpsertAgentMobileTelemetry :exec
+INSERT INTO agent_mobile_telemetry (
+    agent_id, timestamp_unix,
+    total_bytes, free_bytes, used_bytes,
+    pending_queue_count, failed_queue_count,
+    backed_up_bytes, backed_up_count,
+    safe_to_free_bytes, safe_to_free_count,
+    battery_level, is_charging, network_type,
+    reported_at
+) VALUES (
+    ?1, ?2,
+    ?3, ?4, ?5,
+    ?6, ?7,
+    ?8, ?9,
+    ?10, ?11,
+    ?12, ?13, ?14,
+    unixepoch()
+)
+ON CONFLICT (agent_id) DO UPDATE SET
+    timestamp_unix = excluded.timestamp_unix,
+    total_bytes = excluded.total_bytes,
+    free_bytes = excluded.free_bytes,
+    used_bytes = excluded.used_bytes,
+    pending_queue_count = excluded.pending_queue_count,
+    failed_queue_count = excluded.failed_queue_count,
+    backed_up_bytes = excluded.backed_up_bytes,
+    backed_up_count = excluded.backed_up_count,
+    safe_to_free_bytes = excluded.safe_to_free_bytes,
+    safe_to_free_count = excluded.safe_to_free_count,
+    battery_level = excluded.battery_level,
+    is_charging = excluded.is_charging,
+    network_type = excluded.network_type,
+    reported_at = unixepoch()
+`
+
+type UpsertAgentMobileTelemetryParams struct {
+	AgentID           string
+	TimestampUnix     int64
+	TotalBytes        int64
+	FreeBytes         int64
+	UsedBytes         int64
+	PendingQueueCount int64
+	FailedQueueCount  int64
+	BackedUpBytes     int64
+	BackedUpCount     int64
+	SafeToFreeBytes   int64
+	SafeToFreeCount   int64
+	BatteryLevel      int64
+	IsCharging        int64
+	NetworkType       string
+}
+
+func (q *Queries) UpsertAgentMobileTelemetry(ctx context.Context, arg UpsertAgentMobileTelemetryParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAgentMobileTelemetry,
+		arg.AgentID,
+		arg.TimestampUnix,
+		arg.TotalBytes,
+		arg.FreeBytes,
+		arg.UsedBytes,
+		arg.PendingQueueCount,
+		arg.FailedQueueCount,
+		arg.BackedUpBytes,
+		arg.BackedUpCount,
+		arg.SafeToFreeBytes,
+		arg.SafeToFreeCount,
+		arg.BatteryLevel,
+		arg.IsCharging,
+		arg.NetworkType,
+	)
+	return err
 }
 
 const upsertAgentScratchTelemetry = `-- name: UpsertAgentScratchTelemetry :one

@@ -991,10 +991,45 @@ export interface AgentScratchHealth {
   isStale: boolean;
 }
 
+export type PhoneNetworkType = "wifi" | "cellular" | "none";
+
+// The latest `mobile` telemetry report of a paired phone. safeToFree* is the
+// subset of backedUp* the server holds with a server-computed hash.
+export interface PhoneTelemetry {
+  timestampUnix: number;
+  reportedAtUnix: number;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  pendingQueueCount: number;
+  failedQueueCount: number;
+  backedUpBytes: number;
+  backedUpCount: number;
+  safeToFreeBytes: number;
+  safeToFreeCount: number;
+  batteryLevel: number;
+  isCharging: boolean;
+  networkType: PhoneNetworkType;
+}
+
+// A paired phone on Storage health, keyed by its pairing. A *Unix field of 0
+// means never. `telemetry` is absent until the phone has reported.
+export interface PhoneHealth {
+  agentId: string;
+  label: string;
+  pairedAtUnix: number;
+  lastSeenUnix: number;
+  lastUploadUnix: number;
+  uploadCount: number;
+  isStale: boolean;
+  telemetry?: PhoneTelemetry;
+}
+
 export interface StorageHealth {
   locations: StorageLocationHealth[];
   queues: StorageQueueHealth;
   agents?: AgentScratchHealth[];
+  phones?: PhoneHealth[];
 }
 
 export type StorageLocationMediaKind =

@@ -255,6 +255,50 @@ async function seedOcrFailure(dbPath) {
   }
 }
 
+// Two paired phones for Storage health's Phones card: one that reports (queued uploads, waiting for
+// Wi-Fi) and one that has paired and uploaded but never sent telemetry. Times are relative to the
+// server's clock so the card renders the same on every run. Upload rows reuse the first scanned nodes.
+async function seedPhones(dbPath, nowUnix) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  const GB = 1024 ** 3;
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'agent_mobile_telemetry'").get()) return;
+    db.exec("BEGIN IMMEDIATE");
+    const pair = db.prepare(
+      "INSERT INTO device_pairings (agent_id, friendly_label, created_at, created_by) VALUES (?, ?, ?, 'user:forward:demo')",
+    );
+    pair.run("demo-pixel-9", "Anna's Pixel 9", nowUnix - 30 * 86400);
+    pair.run("demo-iphone-15", "Ben's iPhone 15", nowUnix - 2 * 86400);
+    const seen = db.prepare("INSERT INTO device_pairing_seen (agent_id, last_seen_at) VALUES (?, ?)");
+    seen.run("demo-pixel-9", nowUnix - 5 * 60);
+    seen.run("demo-iphone-15", nowUnix - 26 * 3600);
+    db.prepare(
+      `INSERT INTO agent_mobile_telemetry (
+         agent_id, timestamp_unix, total_bytes, free_bytes, used_bytes,
+         pending_queue_count, failed_queue_count, backed_up_bytes, backed_up_count,
+         safe_to_free_bytes, safe_to_free_count, battery_level, is_charging, network_type, reported_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "demo-pixel-9", nowUnix - 5 * 60, 128 * GB, 18 * GB, 110 * GB,
+      14, 2, 42 * GB, 3120, 36 * GB, 2680, 64, 0, "cellular", nowUnix - 5 * 60,
+    );
+    const nodes = db.prepare("SELECT node_uuid FROM media_nodes ORDER BY id LIMIT 7").all();
+    const creator = db.prepare("INSERT OR IGNORE INTO node_creators (node_uuid, agent_id, created_at) VALUES (?, ?, ?)");
+    nodes.forEach((n, i) => {
+      if (i < 5) creator.run(n.node_uuid, "demo-pixel-9", nowUnix - 3600 - i * 600);
+      else creator.run(n.node_uuid, "demo-iphone-15", nowUnix - 30 * 3600 - i * 600);
+    });
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
+}
+
 const OLDER_BATCH_OFFSET_SECONDS = 3 * 3600;
 const NEWEST_BURST_SPREAD_SECONDS = 900;
 
@@ -514,6 +558,7 @@ export async function startDemo({ keep = false } = {}) {
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
     await seedIngestBatches(cfg.database.path);
+    await seedPhones(cfg.database.path, uploadUnix);
     // Smart collections (saved searches), including one shared with every user.
     // Seeded after the faces so "Anna" already matches.
     for (const body of [

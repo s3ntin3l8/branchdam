@@ -4191,6 +4191,13 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "handshake query failed", err)
 	}
 
+	// Last-seen is best effort: a failed write must not refuse a handshake.
+	if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.TouchDevicePairingSeen(ctx, p.Name)
+	}); err != nil {
+		s.log.Warn("record pairing last seen", "err", err)
+	}
+
 	namingTpl := naming.DefaultPathTemplate
 	if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
 		namingTpl = cfg.Ingest.NamingTemplate
@@ -5241,13 +5248,30 @@ type AgentPruneStatsDTO struct {
 	PrunedItemCounts       map[string]int `json:"prunedItemCounts,omitempty"`
 }
 
+// AgentMobileTelemetryDTO is the optional `mobile` block a paired phone adds
+// to its telemetry. Free/total/used space comes from the request's
+// scratchStorage block. SafeToFree* is the subset of BackedUp* the server
+// holds with a server-computed hash, so the local copy can go.
+type AgentMobileTelemetryDTO struct {
+	PendingQueueCount int64  `json:"pendingQueueCount" minimum:"0"`
+	FailedQueueCount  int64  `json:"failedQueueCount" minimum:"0"`
+	BackedUpBytes     int64  `json:"backedUpBytes" minimum:"0"`
+	BackedUpCount     int64  `json:"backedUpCount" minimum:"0"`
+	SafeToFreeBytes   int64  `json:"safeToFreeBytes" minimum:"0"`
+	SafeToFreeCount   int64  `json:"safeToFreeCount" minimum:"0"`
+	BatteryLevel      int64  `json:"batteryLevel" minimum:"0" maximum:"100"`
+	IsCharging        bool   `json:"isCharging"`
+	NetworkType       string `json:"networkType" enum:"wifi,cellular,none"`
+}
+
 type AgentTelemetryInput struct {
 	Body struct {
-		AgentID        string                 `json:"agentId" required:"true"`
-		ClientVersion  string                 `json:"clientVersion,omitempty"`
-		TimestampUnix  int64                  `json:"timestampUnix" required:"true"`
-		ScratchStorage AgentScratchStorageDTO `json:"scratchStorage"`
-		PruneStats     *AgentPruneStatsDTO    `json:"pruneStats,omitempty"`
+		AgentID        string                   `json:"agentId" required:"true"`
+		ClientVersion  string                   `json:"clientVersion,omitempty"`
+		TimestampUnix  int64                    `json:"timestampUnix" required:"true"`
+		ScratchStorage AgentScratchStorageDTO   `json:"scratchStorage"`
+		PruneStats     *AgentPruneStatsDTO      `json:"pruneStats,omitempty"`
+		Mobile         *AgentMobileTelemetryDTO `json:"mobile,omitempty"`
 	}
 }
 
@@ -5288,6 +5312,33 @@ func (s *Server) handleAgentTelemetry(ctx context.Context, in *AgentTelemetryInp
 	}
 
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.TouchDevicePairingSeen(ctx, in.Body.AgentID); err != nil {
+			return err
+		}
+		// A phone's report goes to its own table, so it never shows up as a
+		// workstation scratch card.
+		if m := in.Body.Mobile; m != nil {
+			var charging int64
+			if m.IsCharging {
+				charging = 1
+			}
+			return q.UpsertAgentMobileTelemetry(ctx, sqlcgen.UpsertAgentMobileTelemetryParams{
+				AgentID:           in.Body.AgentID,
+				TimestampUnix:     in.Body.TimestampUnix,
+				TotalBytes:        in.Body.ScratchStorage.TotalBytes,
+				FreeBytes:         in.Body.ScratchStorage.FreeBytes,
+				UsedBytes:         in.Body.ScratchStorage.UsedBytes,
+				PendingQueueCount: m.PendingQueueCount,
+				FailedQueueCount:  m.FailedQueueCount,
+				BackedUpBytes:     m.BackedUpBytes,
+				BackedUpCount:     m.BackedUpCount,
+				SafeToFreeBytes:   m.SafeToFreeBytes,
+				SafeToFreeCount:   m.SafeToFreeCount,
+				BatteryLevel:      m.BatteryLevel,
+				IsCharging:        charging,
+				NetworkType:       m.NetworkType,
+			})
+		}
 		_, err := q.UpsertAgentScratchTelemetry(ctx, sqlcgen.UpsertAgentScratchTelemetryParams{
 			AgentID:                in.Body.AgentID,
 			ClientVersion:          in.Body.ClientVersion,
@@ -5518,10 +5569,86 @@ type storageQueueHealthDTO struct {
 	HashBackfillBacklog int64 `json:"hashBackfillBacklog"`
 }
 
+// phoneTelemetryDTO is a phone's latest `mobile` report. Absent on a phone
+// that has paired but never reported.
+type phoneTelemetryDTO struct {
+	TimestampUnix     int64  `json:"timestampUnix"`
+	ReportedAtUnix    int64  `json:"reportedAtUnix"`
+	TotalBytes        int64  `json:"totalBytes"`
+	FreeBytes         int64  `json:"freeBytes"`
+	UsedBytes         int64  `json:"usedBytes"`
+	PendingQueueCount int64  `json:"pendingQueueCount"`
+	FailedQueueCount  int64  `json:"failedQueueCount"`
+	BackedUpBytes     int64  `json:"backedUpBytes"`
+	BackedUpCount     int64  `json:"backedUpCount"`
+	SafeToFreeBytes   int64  `json:"safeToFreeBytes"`
+	SafeToFreeCount   int64  `json:"safeToFreeCount"`
+	BatteryLevel      int64  `json:"batteryLevel"`
+	IsCharging        bool   `json:"isCharging"`
+	NetworkType       string `json:"networkType"`
+}
+
+// phoneHealthDTO is one paired phone on Storage health, keyed by the
+// pairing (agentId + the label an operator gave it). 0 in a *Unix field
+// means "never".
+type phoneHealthDTO struct {
+	AgentID        string             `json:"agentId"`
+	Label          string             `json:"label"`
+	PairedAtUnix   int64              `json:"pairedAtUnix"`
+	LastSeenUnix   int64              `json:"lastSeenUnix"`
+	LastUploadUnix int64              `json:"lastUploadUnix"`
+	UploadCount    int64              `json:"uploadCount"`
+	IsStale        bool               `json:"isStale"`
+	Telemetry      *phoneTelemetryDTO `json:"telemetry,omitempty"`
+}
+
+// phoneStaleAfterSecs matches the workstation cards' 24 h stale rule.
+const phoneStaleAfterSecs = 86400
+
+func toPhoneHealthDTOs(pairings []sqlcgen.ListPhonePairingsRow, reports []sqlcgen.AgentMobileTelemetry, nowUnix int64) []phoneHealthDTO {
+	byAgent := make(map[string]sqlcgen.AgentMobileTelemetry, len(reports))
+	for _, r := range reports {
+		byAgent[r.AgentID] = r
+	}
+	out := make([]phoneHealthDTO, len(pairings))
+	for i, p := range pairings {
+		d := phoneHealthDTO{
+			AgentID:        p.AgentID,
+			Label:          p.FriendlyLabel,
+			PairedAtUnix:   p.PairedAt,
+			LastSeenUnix:   p.LastSeenAt,
+			LastUploadUnix: p.LastUploadAt,
+			UploadCount:    p.UploadCount,
+		}
+		if r, ok := byAgent[p.AgentID]; ok {
+			d.IsStale = nowUnix-r.ReportedAt > phoneStaleAfterSecs
+			d.Telemetry = &phoneTelemetryDTO{
+				TimestampUnix:     r.TimestampUnix,
+				ReportedAtUnix:    r.ReportedAt,
+				TotalBytes:        r.TotalBytes,
+				FreeBytes:         r.FreeBytes,
+				UsedBytes:         r.UsedBytes,
+				PendingQueueCount: r.PendingQueueCount,
+				FailedQueueCount:  r.FailedQueueCount,
+				BackedUpBytes:     r.BackedUpBytes,
+				BackedUpCount:     r.BackedUpCount,
+				SafeToFreeBytes:   r.SafeToFreeBytes,
+				SafeToFreeCount:   r.SafeToFreeCount,
+				BatteryLevel:      r.BatteryLevel,
+				IsCharging:        r.IsCharging != 0,
+				NetworkType:       r.NetworkType,
+			}
+		}
+		out[i] = d
+	}
+	return out
+}
+
 type storageHealthDTO struct {
 	Locations []storageLocationHealthDTO `json:"locations"`
 	Queues    storageQueueHealthDTO      `json:"queues"`
 	Agents    []agentScratchHealthDTO    `json:"agents"`
+	Phones    []phoneHealthDTO           `json:"phones"`
 }
 
 type storageHealthOutput struct {
@@ -5628,6 +5755,8 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	var locations []sqlcgen.StorageLocation
 	var counts []sqlcgen.ListNodeCountsByLocationRow
 	var rawAgents []sqlcgen.AgentScratchTelemetry
+	var phonePairings []sqlcgen.ListPhonePairingsRow
+	var phoneReports []sqlcgen.AgentMobileTelemetry
 	var runningJobs, hashBackfillBacklog int64
 	fullHashPolicy := s.hashPolicy
 	if fullHashPolicy == "" {
@@ -5648,6 +5777,14 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			return err
 		}
 		rawAgents, err = q.ListAgentScratchTelemetry(ctx)
+		if err != nil {
+			return err
+		}
+		phonePairings, err = q.ListPhonePairings(ctx)
+		if err != nil {
+			return err
+		}
+		phoneReports, err = q.ListAgentMobileTelemetry(ctx)
 		if err != nil {
 			return err
 		}
@@ -5797,6 +5934,7 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 	for i, a := range rawAgents {
 		out.Body.Agents[i] = toAgentScratchHealthDTO(a, nowUnix)
 	}
+	out.Body.Phones = toPhoneHealthDTOs(phonePairings, phoneReports, nowUnix)
 
 	// Report both ingest stages: the hash pool (file I/O) and, when wired,
 	// the probe pool (exiftool/ffprobe/perceptual hashes). A scan whose

@@ -1046,6 +1046,7 @@ type Querier interface {
 	// (empty matches all; lower() folds ASCII only). verified is the same
 	// predicate ListMediaNodeStatusesByUUIDs reports.
 	ListAgentAssets(ctx context.Context, arg ListAgentAssetsParams) ([]ListAgentAssetsRow, error)
+	ListAgentMobileTelemetry(ctx context.Context) ([]AgentMobileTelemetry, error)
 	ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratchTelemetry, error)
 	// Global pending list -- used by the admin-UI pending-resets panel
 	// (PR #408). The query is intentionally cheap: the
@@ -1897,6 +1898,11 @@ type Querier interface {
 	// server-readable.
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
+	// The pairings the Phones card shows: active ones that sent a `mobile`
+	// telemetry block, plus active ones that never sent workstation scratch
+	// telemetry (a phone that has paired but not reported yet). Upload figures
+	// come from node_creators (indexed by agent_id).
+	ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	// Upload naming: paths of live frames under a timelapse or panorama set folder
 	// in one location, lowest frame name first. The stem range selects one kind of
@@ -2698,6 +2704,9 @@ type Querier interface {
 	// node back to PENDING for a real file change) wins and is not
 	// overwritten by an in-flight stale-READY regeneration.
 	StampReadyThumbVersion(ctx context.Context, arg StampReadyThumbVersionParams) (int64, error)
+	// Records that the pairing's device just reached the server (handshake or
+	// telemetry). A revoked or unknown pairing records nothing.
+	TouchDevicePairingSeen(ctx context.Context, agentID string) error
 	// Check the holder and any node at the copy path on the writer. A shallow
 	// node may reuse the copy check but still needs to reconcile metadata. A
 	// node with its own hash or a MISSING node needs the normal hash policy.
@@ -2822,6 +2831,7 @@ type Querier interface {
 	// Rotates the password hash. Used by /api/v1/password-reset/confirm
 	// (self-service) and /api/v1/admin/users/{id}/reset-password (admin).
 	UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPasswordHashParams) (UpdateUserPasswordHashRow, error)
+	UpsertAgentMobileTelemetry(ctx context.Context, arg UpsertAgentMobileTelemetryParams) error
 	UpsertAgentScratchTelemetry(ctx context.Context, arg UpsertAgentScratchTelemetryParams) (AgentScratchTelemetry, error)
 	// The row's mere existence is the override -- callers pass "" for value
 	// exactly when the operator wants "explicitly empty", never as a signal to
