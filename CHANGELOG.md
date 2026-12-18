@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.38.0](https://github.com/s3ntin3l8/branchdam/compare/v0.37.0...v0.38.0) (2026-12-18)
+
+
+### Features
+
+* **agent:** list collections and their capture-date ranges for a paired device ([77db5c7](https://github.com/s3ntin3l8/branchdam/commit/77db5c71cbf272d93f5e6a7d8aebb9a29bfff14c))
+* **agent:** return an asset's details to a paired device ([a5c5f53](https://github.com/s3ntin3l8/branchdam/commit/a5c5f53f0817767ea1880c082bb945ce1fc6fd74))
+* **agent:** serve an asset's thumbnail to a paired device ([#1204](https://github.com/s3ntin3l8/branchdam/issues/1204)) ([e88c906](https://github.com/s3ntin3l8/branchdam/commit/e88c906e54ab141d87cb6abb1f7edb47bffa29c0))
+* **agent:** stream an asset's original to a paired device ([32d664a](https://github.com/s3ntin3l8/branchdam/commit/32d664ae25734f56d80d0e0691145d1c7ff21347))
+* **api:** editable camera names with built-in defaults, so one camera has one name ([de7d01b](https://github.com/s3ntin3l8/branchdam/commit/de7d01b4ae7a1f0145507a8ebbcf972deba49685))
+* **api:** re-read files after a probe change in the background, without a sweep ([350ef05](https://github.com/s3ntin3l8/branchdam/commit/350ef05699779968e773448f75ed9a225dbd2979))
+* **api:** summarise several transcripts at once with a configurable LLM concurrency ([37f58ed](https://github.com/s3ntin3l8/branchdam/commit/37f58ed347f7374c8152f0feea6c697b1795f191))
+* **api:** use a separate display LUT per camera, falling back to the profile's default ([a22eb46](https://github.com/s3ntin3l8/branchdam/commit/a22eb46b2c84464b527454ffa690408e0044cc8f))
+* **web:** edit and merge camera names in Settings ([b2ba507](https://github.com/s3ntin3l8/branchdam/commit/b2ba50719c9604238705e964a9db6bbb9b4b92b8))
+* **web:** fill the space beside an expanded grid tile by cropping its neighbours ([#1231](https://github.com/s3ntin3l8/branchdam/issues/1231)) ([7d55f11](https://github.com/s3ntin3l8/branchdam/commit/7d55f110c52641ebac96ee95e984d3e1f732846a))
+* **web:** pick the LLM model from the endpoint's model list ([0bcf9ed](https://github.com/s3ntin3l8/branchdam/commit/0bcf9ed5fcfa4233fdca053aabb762f100971716))
+* **web:** upload a display LUT per camera in Settings ([7a453f8](https://github.com/s3ntin3l8/branchdam/commit/7a453f87fc3fd29cbc43c78db88fffbb69880535))
+
+
+### Bug Fixes
+
+* **api:** cap the length of LLM summary answers so a runaway generation stops early ([2765dc4](https://github.com/s3ntin3l8/branchdam/commit/2765dc43b9958c57bbd44134acde152dd7d2ff46))
+* **api:** ignore a 0,0 GPS position when choosing a capture time zone ([d9e39ca](https://github.com/s3ntin3l8/branchdam/commit/d9e39caf5f6edf21b3fd80fa9b3f4388759ecf2c))
+* **api:** leave edges with a trashed or archived end out of the audit queue ([e4e6be2](https://github.com/s3ntin3l8/branchdam/commit/e4e6be242282b0a7bfd618c3814ceeabec570ba9))
+* **api:** regenerate a video's thumbnail and preview clip when a re-read changes its colour profile ([90f2745](https://github.com/s3ntin3l8/branchdam/commit/90f274562a6f04ffc8433000a068c86de1169646))
+* **graph:** link a DJI timelapse video to its frame set across model codes and camera time zones ([63efe6e](https://github.com/s3ntin3l8/branchdam/commit/63efe6eb1ade235db3080d7b3c87a776e3e9612a))
+* **web:** open a preview where its tile was when switching from another open preview ([712cc3b](https://github.com/s3ntin3l8/branchdam/commit/712cc3bda5036cdbf4f0e7f720fcd3bab442f0a7))
+* **web:** settings Save and Revert buttons match the height of the input beside them ([39985ac](https://github.com/s3ntin3l8/branchdam/commit/39985ac078495ab98a7fc7afa18554e5bdd16b67))
+
 ## [0.37.0](https://github.com/s3ntin3l8/branchdam/compare/v0.36.0...v0.37.0) (2026-12-17)
 
 
