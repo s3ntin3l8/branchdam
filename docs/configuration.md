@@ -623,7 +623,7 @@ default is meant. A node is generated with, in this order:
 
 LUTs are keyed by the camera's **display name**, the `media_nodes.camera_model` value that
 [`cameraNames`](#cameranames) produces. Renaming a camera there detaches its LUT: upload it again
-under the new name, and remove the old one (it stays listed, with 0 files, until you do). A camera
+under the new name, and remove the old one (it stays listed, with a count of 0, until you do). A camera
 LUT is stored as `<dataDir>/luts/<profile>/<sha-256 of the name>.cube`, so no name can address a
 path outside that directory; the camera name and the uploaded file name are kept in two `#` comment
 lines at the top of the file.

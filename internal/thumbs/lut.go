@@ -500,7 +500,8 @@ func (c *Cache) StageSaveLUT(profile string, data []byte) (*StagedLUTChange, err
 // name, for display only) are recorded in two comment lines at the top of the
 // file.
 func (c *Cache) StageSaveCameraLUT(profile, camera, uploadName string, data []byte) (*StagedLUTChange, error) {
-	if _, err := ValidateLUTCamera(camera); err != nil {
+	camera, err := ValidateLUTCamera(camera)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidLUT, err)
 	}
 	return c.stageSave(profile, camera, uploadName, data)
@@ -662,7 +663,8 @@ func (c *Cache) StageRemoveLUT(profile string) (*StagedLUTChange, bool, error) {
 
 // StageRemoveCameraLUT is StageRemoveLUT for one camera's LUT of profile.
 func (c *Cache) StageRemoveCameraLUT(profile, camera string) (*StagedLUTChange, bool, error) {
-	if _, err := ValidateLUTCamera(camera); err != nil {
+	camera, err := ValidateLUTCamera(camera)
+	if err != nil {
 		return nil, false, fmt.Errorf("%w: %v", ErrInvalidLUT, err)
 	}
 	return c.stageRemove(profile, camera)
