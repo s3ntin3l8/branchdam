@@ -1,11 +1,26 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { Link, useNavigate } from "react-router";
 import type { Asset } from "../api/types";
 import { useGridKeyboard } from "../hooks/useGridKeyboard";
 import { useReveal, type Reveal } from "../hooks/useReveal";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { isVideo } from "../lib/assetView";
-import { justifiedLayout, rowHeight as heightOf, squareLayout, type LayoutTile } from "../lib/justifiedLayout";
+import {
+  justifiedLayout,
+  rowHeight as heightOf,
+  squareLayout,
+  type LayoutTile,
+} from "../lib/justifiedLayout";
 import { useExpandedId, useExpandedTile } from "../hooks/useExpandedTile";
 import { stripDetails } from "../lib/expandedTile";
 import { isPeekKey } from "../hooks/usePeek";
@@ -18,7 +33,15 @@ import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
 import PeekButton from "./PeekButton";
 import FrameSetBadge from "./FrameSetBadge";
-import { GAP, OVERSCAN_PX, scrolledPast, SMALL_SCREEN_COLUMNS, stickyHeight, useGridSize, useViewRange } from "../hooks/useGridWindow";
+import {
+  GAP,
+  OVERSCAN_PX,
+  scrolledPast,
+  SMALL_SCREEN_COLUMNS,
+  stickyHeight,
+  useGridSize,
+  useViewRange,
+} from "../hooks/useGridWindow";
 
 // On a narrower tile the widest problem marker would reach the checkbox and
 // the preview button, so the markers go below them.
@@ -82,8 +105,16 @@ export default function AssetGrid({
   const size = useGridSize(gridRef);
   const [range, updateRange] = useViewRange(gridRef);
   const [stickyTop, setStickyTop] = useState(0);
-  const [expandedId, setExpandedId, anchor] = useExpandedId(gridRef, selectedIds, selectAllMatching);
-  const indexById = useMemo(() => new Map(assets.map((a, i) => [a.id, i])), [assets]);
+  const [expandedId, setExpandedId, anchor] = useExpandedId(
+    gridRef,
+    selectedIds,
+    selectAllMatching,
+    `${size.width}|${size.small}|${rowHeight}`,
+  );
+  const indexById = useMemo(
+    () => new Map(assets.map((a, i) => [a.id, i])),
+    [assets],
+  );
   const found = expandedId === null ? -1 : (indexById.get(expandedId) ?? -1);
   // Gone from the list.
   if (expandedId !== null && found < 0) setExpandedId(null);
@@ -91,32 +122,49 @@ export default function AssetGrid({
 
   const place = useCallback(
     (expanded: number | undefined, anchorX?: number) => {
-    const rows = size.small
-      ? squareLayout(assets.length, size.width, SMALL_SCREEN_COLUMNS, GAP, expanded)
-      : justifiedLayout(
-          assets.map((a) => ({ aspect: a.displayWidth && a.displayHeight ? a.displayWidth / a.displayHeight : undefined })),
-          size.width,
-          rowHeight,
-          GAP,
-          expanded,
-          anchorX,
-        );
-    const placed: { top: number; tiles: LayoutTile[] }[] = [];
-    let height = 0;
-    for (const tiles of rows) {
-      placed.push({ top: height, tiles });
-      height += heightOf(tiles) + GAP;
-    }
-    return { rows: placed, height: Math.max(0, height - GAP) };
+      const rows = size.small
+        ? squareLayout(
+            assets.length,
+            size.width,
+            SMALL_SCREEN_COLUMNS,
+            GAP,
+            expanded,
+          )
+        : justifiedLayout(
+            assets.map((a) => ({
+              aspect:
+                a.displayWidth && a.displayHeight
+                  ? a.displayWidth / a.displayHeight
+                  : undefined,
+            })),
+            size.width,
+            rowHeight,
+            GAP,
+            expanded,
+            anchorX,
+          );
+      const placed: { top: number; tiles: LayoutTile[] }[] = [];
+      let height = 0;
+      for (const tiles of rows) {
+        placed.push({ top: height, tiles });
+        height += heightOf(tiles) + GAP;
+      }
+      return { rows: placed, height: Math.max(0, height - GAP) };
     },
     [assets, size, rowHeight],
   );
   const anchorX = anchor?.x;
-  const layout = useMemo(() => place(expandedIndex, anchorX), [place, expandedIndex, anchorX]);
+  const layout = useMemo(
+    () => place(expandedIndex, anchorX),
+    [place, expandedIndex, anchorX],
+  );
   // Back shows the list with nothing expanded, so the position is saved in
   // that layout's pixels.
   const open = expandedIndex !== undefined;
-  const closed = useMemo(() => (open ? place(undefined) : undefined), [place, open]);
+  const closed = useMemo(
+    () => (open ? place(undefined) : undefined),
+    [place, open],
+  );
 
   // Content above the grid can move it without a scroll, so re-check the
   // window and sticky offset after each render. Unchanged values are not state changes.
@@ -133,7 +181,8 @@ export default function AssetGrid({
     if (!grid || restored.current || layout.height === 0) return;
     restored.current = true;
     const saved = scrollPositions.get(restoreKey);
-    if (saved !== undefined) scrollParentOf(grid).scrollTop += saved - scrolledPast(grid);
+    if (saved !== undefined)
+      scrollParentOf(grid).scrollTop += saved - scrolledPast(grid);
     updateRange();
   }, [layout.height, restoreKey, updateRange]);
 
@@ -144,7 +193,14 @@ export default function AssetGrid({
   // has already happened.
   useEffect(() => {
     const grid = gridRef.current;
-    if (!reveal || !revealing.pending || !grid || !restored.current || layout.height === 0) return;
+    if (
+      !reveal ||
+      !revealing.pending ||
+      !grid ||
+      !restored.current ||
+      layout.height === 0
+    )
+      return;
     let target = indexById.get(reveal.id);
     if (target === undefined) {
       // Gone from the list (or moved): go to where it was, up to the end.
@@ -152,14 +208,20 @@ export default function AssetGrid({
       else if (!hasMore && !loadFailed) target = assets.length - 1;
       else {
         // Pages are loaded in order until the one holding the position is there.
-        if (hasMore && !busy && !loadFailed && askedAt.current !== assets.length) {
+        if (
+          hasMore &&
+          !busy &&
+          !loadFailed &&
+          askedAt.current !== assets.length
+        ) {
           askedAt.current = assets.length;
           onLoadMore();
         }
         return;
       }
     }
-    const row = layout.rows[lastAtOrBefore(layout.rows, target, (r) => r.tiles[0].index)];
+    const row =
+      layout.rows[lastAtOrBefore(layout.rows, target, (r) => r.tiles[0].index)];
     const tile = row?.tiles.find((t) => t.index === target);
     if (!row || !tile) return;
     // Below the sticky toolbar, like a tile scrolled to by the keyboard.
@@ -167,7 +229,18 @@ export default function AssetGrid({
     scrollParentOf(grid).scrollTop += want - scrolledPast(grid);
     updateRange();
     revealing.finish();
-  }, [reveal, revealing, layout, indexById, assets.length, hasMore, busy, loadFailed, onLoadMore, updateRange]);
+  }, [
+    reveal,
+    revealing,
+    layout,
+    indexById,
+    assets.length,
+    hasMore,
+    busy,
+    loadFailed,
+    onLoadMore,
+    updateRange,
+  ]);
 
   const savePosition = useCallback(() => {
     if (!gridRef.current || !restored.current) return;
@@ -175,7 +248,14 @@ export default function AssetGrid({
     if (closed && past > 0) {
       // The same row's first asset, where it is with the tile closed.
       const row = layout.rows[lastAtOrBefore(layout.rows, past, (r) => r.top)];
-      const same = closed.rows[lastAtOrBefore(closed.rows, row.tiles[0].index, (r) => r.tiles[0].index)];
+      const same =
+        closed.rows[
+          lastAtOrBefore(
+            closed.rows,
+            row.tiles[0].index,
+            (r) => r.tiles[0].index,
+          )
+        ];
       past += same.top - row.top;
     }
     scrollPositions.set(restoreKey, past);
@@ -186,7 +266,12 @@ export default function AssetGrid({
       savePosition();
       readView();
       // Only a scroll that can move the grid, not one in a dialog or a panel.
-      if (e.target instanceof Node && gridRef.current && e.target.contains(gridRef.current)) onScrolled();
+      if (
+        e.target instanceof Node &&
+        gridRef.current &&
+        e.target.contains(gridRef.current)
+      )
+        onScrolled();
     };
     // Capture: the scrolling element is <main>, and scroll doesn't bubble.
     window.addEventListener("scroll", onScroll, true);
@@ -207,7 +292,10 @@ export default function AssetGrid({
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) onLoadMore();
       },
-      { root: scroller === document.scrollingElement ? null : scroller, rootMargin: `${OVERSCAN_PX}px 0px` },
+      {
+        root: scroller === document.scrollingElement ? null : scroller,
+        rootMargin: `${OVERSCAN_PX}px 0px`,
+      },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -224,25 +312,34 @@ export default function AssetGrid({
     [assetLink, navigate, savePosition],
   );
   const assetsByPosition = useMemo(() => new Map(assets.entries()), [assets]);
-  const { tabStopId, tabStopIndex, focusedId, toggle, shiftClick, gridProps } = useGridKeyboard({
-    gridRef,
-    assets: assetsByPosition,
-    getTarget: (index, key, pageHeight) => navigateGrid(layout.rows, GAP, index, key, pageHeight),
-    selectedIds,
-    selectAllMatching,
-    canSelect,
-    onToggle,
-    onSelectRange,
-    onClearSelection,
-    onSelectAllMatching,
-    onOpen,
-    expandedId,
-    onExpand: setExpandedId,
-    hasMore,
-    onLoadMore: busy || loadFailed ? undefined : onLoadMore,
-  });
+  const { tabStopId, tabStopIndex, focusedId, toggle, shiftClick, gridProps } =
+    useGridKeyboard({
+      gridRef,
+      assets: assetsByPosition,
+      getTarget: (index, key, pageHeight) =>
+        navigateGrid(layout.rows, GAP, index, key, pageHeight),
+      selectedIds,
+      selectAllMatching,
+      canSelect,
+      onToggle,
+      onSelectRange,
+      onClearSelection,
+      onSelectAllMatching,
+      onOpen,
+      expandedId,
+      onExpand: setExpandedId,
+      hasMore,
+      onLoadMore: busy || loadFailed ? undefined : onLoadMore,
+    });
 
-  const expansion = useExpandedTile({ gridRef, expandedId, setExpandedId, anchor, stickyTop, onOpen });
+  const expansion = useExpandedTile({
+    gridRef,
+    expandedId,
+    setExpandedId,
+    anchor,
+    stickyTop,
+    onOpen,
+  });
 
   const someSelected = selectAllMatching || selectedIds.size > 0;
   const inWindow = (row: (typeof layout.rows)[number]) =>
@@ -274,7 +371,12 @@ export default function AssetGrid({
         // Unknown while there is more to load.
         aria-rowcount={hasMore ? -1 : layout.rows.length}
         className="relative w-full select-none"
-        style={{ height: layout.height, "--tile-scroll-top": `${stickyTop + 8}px` } as CSSProperties}
+        style={
+          {
+            height: layout.height,
+            "--tile-scroll-top": `${stickyTop + 8}px`,
+          } as CSSProperties
+        }
         tabIndex={tabStopMounted ? undefined : 0}
         {...gridProps}
         {...expansion.clickProps}
@@ -303,8 +405,14 @@ export default function AssetGrid({
                     tile={tile}
                     left={x}
                     top={tile.top ?? 0}
-                    cell={{ column: column + 1, tabStop: tile.index === tabStopIndex, position: tile.index }}
-                    selected={selectAllMatching ? selectable : selectedIds.has(asset.id)}
+                    cell={{
+                      column: column + 1,
+                      tabStop: tile.index === tabStopIndex,
+                      position: tile.index,
+                    }}
+                    selected={
+                      selectAllMatching ? selectable : selectedIds.has(asset.id)
+                    }
                     selectable={selectable}
                     locked={selectAllMatching}
                     selecting={someSelected}
@@ -329,14 +437,20 @@ export default function AssetGrid({
           </button>
         </div>
       ) : (
-        hasMore && busy && <p className="py-3 text-center text-xs text-neutral-400">Loading more…</p>
+        hasMore &&
+        busy && (
+          <p className="py-3 text-center text-xs text-neutral-400">
+            Loading more…
+          </p>
+        )
       )}
     </div>
   );
 }
 
 const marker = "rounded border px-1.5 py-0.5 text-[10px] font-medium";
-const badge = "rounded bg-neutral-900/90 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-neutral-100";
+const badge =
+  "rounded bg-neutral-900/90 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-neutral-100";
 
 interface TileProps {
   asset: Asset;
@@ -377,7 +491,9 @@ export function Tile({
   cell,
 }: TileProps) {
   // One asset can show at several positions; ids stay unique.
-  const infoId = cell ? `asset-tile-${a.id}-at-${cell.position}-info` : `asset-tile-${a.id}-info`;
+  const infoId = cell
+    ? `asset-tile-${a.id}-at-${cell.position}-info`
+    : `asset-tile-${a.id}-info`;
   const stepRef = useRef<((by: 1 | -1) => void) | null>(null);
   const assetLink = useAssetLink();
   const match =
@@ -388,7 +504,10 @@ export function Tile({
         : undefined;
   // A set's frames are companions too; the frame set badge counts those.
   const companions = (a.companionCount ?? 0) - (a.frameSet?.foldedCount ?? 0);
-  const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
+  const capturedAt =
+    a.capturedAtUnix === undefined
+      ? undefined
+      : new Date(a.capturedAtUnix * 1000).toLocaleString();
   const logLabel = logColorProfileLabel(a.colorProfile);
 
   // Once something is selected, a plain click toggles the tile, and a
@@ -420,7 +539,10 @@ export function Tile({
   // The grid's own keys are for the cell: a button or link of the expanded
   // tile keeps Enter and Space.
   const onControlKey = (e: KeyboardEvent) => {
-    if ((e.key === "Enter" || e.key === " ") && (e.target as Element).closest("[data-expanded-control]")) {
+    if (
+      (e.key === "Enter" || e.key === " ") &&
+      (e.target as Element).closest("[data-expanded-control]")
+    ) {
       e.stopPropagation();
     }
   };
@@ -470,9 +592,14 @@ export function Tile({
         aria-label={`Select ${a.fileName}`}
         checked={selected}
         disabled={!selectable || locked}
-        title={locked ? "Clear 'select all matching' to deselect individual assets" : undefined}
+        title={
+          locked
+            ? "Clear 'select all matching' to deselect individual assets"
+            : undefined
+        }
         onChange={(e) => {
-          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey) onShiftClick(a.id, cell?.position);
+          if (onShiftClick && (e.nativeEvent as globalThis.MouseEvent).shiftKey)
+            onShiftClick(a.id, cell?.position);
           else onToggle(a.id, cell?.position);
         }}
         className={`absolute left-1.5 top-1.5 h-4 w-4 rounded border-neutral-700 bg-neutral-800 accent-indigo-500 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 ${
@@ -492,7 +619,13 @@ export function Tile({
           className="left-7 top-1"
         />
       )}
-      {expanded && <ExpandedStrip asset={a} onClose={() => onExpandToggle(a.id)} beforeNavigate={beforeNavigate} />}
+      {expanded && (
+        <ExpandedStrip
+          asset={a}
+          onClose={() => onExpandToggle(a.id)}
+          beforeNavigate={beforeNavigate}
+        />
+      )}
     </>
   );
 
@@ -524,7 +657,9 @@ export function Tile({
           // An expanded tile shows its strip's text, which the name then holds.
           aria-label={[
             a.fileName,
-            ...(expanded ? [stripDetails(a).join(" · "), "Open details"] : [capturedAt]),
+            ...(expanded
+              ? [stripDetails(a).join(" · "), "Open details"]
+              : [capturedAt]),
             selected ? "selected" : "not selected",
           ]
             .filter(Boolean)
@@ -544,19 +679,40 @@ export function Tile({
           }`}
         >
           {a.lifecycleState === "MISSING" && (
-            <span className={`${marker} border-red-800/60 bg-red-950 text-red-300`}>MISSING</span>
+            <span
+              className={`${marker} border-red-800/60 bg-red-950 text-red-300`}
+            >
+              MISSING
+            </span>
           )}
           {a.graphStatus === "NEEDS_REVIEW" && (
-            <span className={`${marker} border-amber-800/60 bg-amber-950 text-amber-300`}>NEEDS_REVIEW</span>
+            <span
+              className={`${marker} border-amber-800/60 bg-amber-950 text-amber-300`}
+            >
+              NEEDS_REVIEW
+            </span>
           )}
           {a.hasMetadataConflicts && (
-            <span className={`${marker} border-amber-800/60 bg-amber-950 text-amber-300`}>Metadata conflict</span>
+            <span
+              className={`${marker} border-amber-800/60 bg-amber-950 text-amber-300`}
+            >
+              Metadata conflict
+            </span>
           )}
         </div>
-        <div className={expanded ? "sr-only" : "pointer-events-none absolute inset-x-0 bottom-0 flex flex-col"}>
+        <div
+          className={
+            expanded
+              ? "sr-only"
+              : "pointer-events-none absolute inset-x-0 bottom-0 flex flex-col"
+          }
+        >
           <div className="flex flex-col items-start gap-0.5 bg-neutral-900/90 px-1.5 py-1 text-[11px] text-neutral-100 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
             {/* A cell's name already says these two, so its description skips them. */}
-            <span aria-hidden={cell && true} className="w-full truncate font-medium">
+            <span
+              aria-hidden={cell && true}
+              className="w-full truncate font-medium"
+            >
               {a.fileName}
             </span>
             {capturedAt !== undefined && (
@@ -564,10 +720,14 @@ export function Tile({
                 {capturedAt}
               </span>
             )}
-            {a.qualityScore !== undefined && <span>Quality {Math.round(a.qualityScore)}/100</span>}
+            {a.qualityScore !== undefined && (
+              <span>Quality {Math.round(a.qualityScore)}/100</span>
+            )}
           </div>
           <div className="flex justify-end gap-1 p-1 empty:hidden">
-            {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="mr-auto" />}
+            {a.frameSet && (
+              <FrameSetBadge frameSet={a.frameSet} className="mr-auto" />
+            )}
             {companions > 0 && (
               <span className={badge}>
                 <span aria-hidden="true">⧉ {companions}</span>
@@ -577,9 +737,17 @@ export function Tile({
               </span>
             )}
             {logLabel && <span className={badge}>{logLabel}</span>}
-            {a.durationSec !== undefined && <span className={badge}>{formatMediaTime(a.durationSec * 1000)}</span>}
+            {a.durationSec !== undefined && (
+              <span className={badge}>
+                {formatMediaTime(a.durationSec * 1000)}
+              </span>
+            )}
           </div>
-          {match && <div className="truncate bg-neutral-900/90 px-1.5 py-0.5 text-[11px] text-neutral-100">{match}</div>}
+          {match && (
+            <div className="truncate bg-neutral-900/90 px-1.5 py-0.5 text-[11px] text-neutral-100">
+              {match}
+            </div>
+          )}
         </div>
       </div>
     </div>

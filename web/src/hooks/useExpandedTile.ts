@@ -1,6 +1,13 @@
 // The grid's expanded tile: which asset it is, and what happens on screen when
 // it changes (docs/asset-list.md, "Expanded tile").
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
 import { placeInGrid, revealDelta } from "../lib/expandedTile";
 import { scrollParentOf } from "../lib/scrollParent";
 import { useReducedMotion } from "../lib/useReducedMotion";
@@ -17,6 +24,9 @@ export interface ExpandedAnchor {
   id: number;
   x: number;
   viewportTop: number;
+  // The width and row height it was measured in. A resize or a change of the
+  // row height lays the tiles out anew, so the anchor no longer applies.
+  layoutKey: string;
 }
 
 // useExpandedId holds the expanded asset. It is not saved, and selecting
@@ -27,11 +37,18 @@ export function useExpandedId(
   gridRef: RefObject<HTMLDivElement | null>,
   selectedIds: Set<number>,
   selectAllMatching: boolean,
+  layoutKey: string,
 ) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<ExpandedAnchor | null>(null);
-  const [selection, setSelection] = useState({ selectedIds, selectAllMatching });
-  if (selection.selectedIds !== selectedIds || selection.selectAllMatching !== selectAllMatching) {
+  const [selection, setSelection] = useState({
+    selectedIds,
+    selectAllMatching,
+  });
+  if (
+    selection.selectedIds !== selectedIds ||
+    selection.selectAllMatching !== selectAllMatching
+  ) {
     setSelection({ selectedIds, selectAllMatching });
     const added = [...selectedIds].some((id) => !selection.selectedIds.has(id));
     if (added || (selectAllMatching && !selection.selectAllMatching)) {
@@ -45,16 +62,35 @@ export function useExpandedId(
     // Only from another open tile: from a closed grid the tile is where the
     // closed layout has it.
     if (id !== null && expandedId !== null && id !== expandedId && grid) {
-      const tile = grid.querySelector<HTMLElement>(`[data-tile="${id}"]`);
+      // An asset can sit at several positions: the copy being clicked has the
+      // focus, else the last one, which is the one that opens.
+      const focused =
+        document.activeElement?.closest<HTMLElement>("[data-tile]");
+      const copies = grid.querySelectorAll<HTMLElement>(`[data-tile="${id}"]`);
+      const tile =
+        focused?.dataset.tile === String(id)
+          ? focused
+          : copies[copies.length - 1];
       if (tile) {
         const place = placeInGrid(grid, tile);
-        taken = { id, x: place.x, viewportTop: grid.getBoundingClientRect().top + place.y };
+        taken = {
+          id,
+          x: place.x,
+          viewportTop: grid.getBoundingClientRect().top + place.y,
+          layoutKey,
+        };
       }
     }
     setAnchor(taken);
     setExpandedId(id);
   };
-  return [expandedId, expand, anchor?.id === expandedId ? anchor : undefined] as const;
+  return [
+    expandedId,
+    expand,
+    anchor?.id === expandedId && anchor.layoutKey === layoutKey
+      ? anchor
+      : undefined,
+  ] as const;
 }
 
 interface ExpandedTileOptions {
@@ -84,13 +120,15 @@ export function useExpandedTile({
   // The expanded tile is the one tile marked data-expanded; an asset shown
   // at several positions has only one open.
   const cellOf = (id: number) =>
-    gridRef.current?.querySelector<HTMLElement>(`[data-expanded] [data-asset-id="${id}"]`) ??
-    gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
+    gridRef.current?.querySelector<HTMLElement>(
+      `[data-expanded] [data-asset-id="${id}"]`,
+    ) ?? gridRef.current?.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
 
   const toggle = (id: number) => {
     // The copy being clicked keeps the focus it just took.
     const active = document.activeElement?.closest("[data-asset-id]");
-    if (active?.getAttribute("data-asset-id") !== String(id)) cellOf(id)?.focus({ preventScroll: true });
+    if (active?.getAttribute("data-asset-id") !== String(id))
+      cellOf(id)?.focus({ preventScroll: true });
     setExpandedId(id === expandedId ? null : id);
   };
 
@@ -102,7 +140,8 @@ export function useExpandedTile({
     focused.current = expandedId;
     if (expandedId === null) return;
     const cell = cellOf(expandedId);
-    if (cell && !cell.contains(document.activeElement)) cell.focus({ preventScroll: true });
+    if (cell && !cell.contains(document.activeElement))
+      cell.focus({ preventScroll: true });
   });
 
   // Tiles whose place changed move there. Only for a change of the expanded
@@ -120,9 +159,15 @@ export function useExpandedTile({
       const id = tile.dataset.tileKey ?? tile.dataset.tile!;
       next.set(id, place);
       const before = places.current.get(id);
-      if (!moved || !before || (before.x === place.x && before.y === place.y)) continue;
+      if (!moved || !before || (before.x === place.x && before.y === place.y))
+        continue;
       tile.animate?.(
-        [{ transform: `translate(${before.x - place.x}px, ${before.y - place.y}px)` }, { transform: "none" }],
+        [
+          {
+            transform: `translate(${before.x - place.x}px, ${before.y - place.y}px)`,
+          },
+          { transform: "none" },
+        ],
         { duration: MOVE_MS, easing: "ease-out" },
       );
     }
@@ -136,7 +181,11 @@ export function useExpandedTile({
     if (expandedId === null) revealed.current = null;
     if (!grid || expandedId === null) return;
     const opening = revealed.current?.id !== expandedId;
-    if (opening) revealed.current = { id: expandedId, until: performance.now() + SETTLE_MS };
+    if (opening)
+      revealed.current = {
+        id: expandedId,
+        until: performance.now() + SETTLE_MS,
+      };
     else if (performance.now() > revealed.current!.until) return;
     const tile =
       grid.querySelector<HTMLElement>("[data-tile][data-expanded]") ??
@@ -152,7 +201,8 @@ export function useExpandedTile({
     // Opening over another tile: the top goes where the clicked tile's was.
     // `top` is read after the sectioned grid has kept what is on screen where
     // it was, so a height change above is not corrected twice.
-    const shift = opening && anchor?.id === expandedId ? top - anchor.viewportTop : 0;
+    const shift =
+      opening && anchor?.id === expandedId ? top - anchor.viewportTop : 0;
     const by =
       shift +
       revealDelta(
@@ -160,7 +210,11 @@ export function useExpandedTile({
         view.top + stickyHeight(grid) + headerHeight,
         view.bottom,
       );
-    if (Math.abs(by) >= 1) scroller.scrollBy?.({ top: by, behavior: reducedMotion ? "instant" : "smooth" });
+    if (Math.abs(by) >= 1)
+      scroller.scrollBy?.({
+        top: by,
+        behavior: reducedMotion ? "instant" : "smooth",
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening, and on a change of the bars
   }, [expandedId, stickyTop]);
 
@@ -192,7 +246,8 @@ export function useExpandedTile({
       if (e.detail <= 1) clicked.current = linkedId(e);
     },
     onDoubleClick: (e: MouseEvent) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
+        return;
       const id = clicked.current === undefined ? linkedId(e) : clicked.current;
       if (id !== null) onOpen(id);
     },

@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { clampAspect, justifiedLayout, rowHeight, squareLayout, type LayoutTile } from "./justifiedLayout";
+import {
+  clampAspect,
+  justifiedLayout,
+  rowHeight,
+  squareLayout,
+  type LayoutTile,
+} from "./justifiedLayout";
 
 const GAP = 4;
-const rowWidth = (row: LayoutTile[]) => row.reduce((sum, t) => sum + t.width, 0) + GAP * (row.length - 1);
-const mixed = Array.from({ length: 41 }, (_, i) => ({ aspect: [1.5, 0.667, 1.778, 1, 4, undefined][i % 6] }));
+const rowWidth = (row: LayoutTile[]) =>
+  row.reduce((sum, t) => sum + t.width, 0) + GAP * (row.length - 1);
+const mixed = Array.from({ length: 41 }, (_, i) => ({
+  aspect: [1.5, 0.667, 1.778, 1, 4, undefined][i % 6],
+}));
 
 describe("justifiedLayout", () => {
   it("fills the width exactly with every row but the last", () => {
@@ -20,7 +29,12 @@ describe("justifiedLayout", () => {
   });
 
   it("caps a row that a following panorama can't join, still filling the width", () => {
-    const items = [{ aspect: 1 }, { aspect: 1.5 }, { aspect: 3 }, { aspect: 1.5 }];
+    const items = [
+      { aspect: 1 },
+      { aspect: 1.5 },
+      { aspect: 3 },
+      { aspect: 1.5 },
+    ];
     const [row] = justifiedLayout(items, 640, 180, GAP);
     expect(row.map((t) => t.index)).toEqual([0, 1]);
     expect(row[0].height).toBe(225);
@@ -28,9 +42,17 @@ describe("justifiedLayout", () => {
   });
 
   it("leaves the last row at the target height", () => {
-    const rows = justifiedLayout([{ aspect: 1.5 }, { aspect: 1.5 }], 1200, 180, GAP);
+    const rows = justifiedLayout(
+      [{ aspect: 1.5 }, { aspect: 1.5 }],
+      1200,
+      180,
+      GAP,
+    );
     expect(rows).toHaveLength(1);
-    expect(rows[0].map((t) => [t.width, t.height])).toEqual([[270, 180], [270, 180]]);
+    expect(rows[0].map((t) => [t.width, t.height])).toEqual([
+      [270, 180],
+      [270, 180],
+    ]);
   });
 
   it("keeps the rows already laid out when more items are appended", () => {
@@ -50,7 +72,12 @@ describe("justifiedLayout", () => {
   });
 
   it("gives one tile per row in a container narrower than one tile", () => {
-    const rows = justifiedLayout([{ aspect: 1.5 }, { aspect: 1.5 }, { aspect: 1 }], 100, 180, GAP);
+    const rows = justifiedLayout(
+      [{ aspect: 1.5 }, { aspect: 1.5 }, { aspect: 1 }],
+      100,
+      180,
+      GAP,
+    );
     expect(rows.map((row) => row.length)).toEqual([1, 1, 1]);
     for (const [tile] of rows) expect(tile.width).toBeCloseTo(100);
   });
@@ -64,19 +91,31 @@ describe("squareLayout", () => {
   it("builds three columns of squares", () => {
     const rows = squareLayout(7, 308, 3, GAP);
     expect(rows.map((row) => row.length)).toEqual([3, 3, 1]);
-    expect(rows.flat().every((t) => t.width === 100 && t.height === 100)).toBe(true);
+    expect(rows.flat().every((t) => t.width === 100 && t.height === 100)).toBe(
+      true,
+    );
   });
 });
 
 const T = 180;
 const BAND = 2 * T + GAP;
 const of = (...aspects: number[]) => aspects.map((aspect) => ({ aspect }));
-const many = (count: number, aspect = 1.5) => of(...Array<number>(count).fill(aspect));
-const bandOf = (rows: LayoutTile[][], index: number) => rows.findIndex((row) => row.some((t) => t.index === index && t.left !== undefined));
-const boxes = (row: LayoutTile[]) => row.map((t) => [t.index, Math.round(t.left!), t.top]);
+const many = (count: number, aspect = 1.5) =>
+  of(...Array<number>(count).fill(aspect));
+const bandOf = (rows: LayoutTile[][], index: number) =>
+  rows.findIndex((row) =>
+    row.some((t) => t.index === index && t.left !== undefined),
+  );
+const boxes = (row: LayoutTile[]) =>
+  row.map((t) => [t.index, Math.round(t.left!), t.top]);
 
 // Every item once and in order, inside the container, without overlap.
-function check(rows: LayoutTile[][], items: { aspect?: number }[], width: number, expanded: number) {
+function check(
+  rows: LayoutTile[][],
+  items: { aspect?: number }[],
+  width: number,
+  expanded: number,
+) {
   expect(rows.flat().map((t) => t.index)).toEqual(items.map((_, i) => i));
   const band = rows[bandOf(rows, expanded)];
   for (const a of band) {
@@ -84,8 +123,12 @@ function check(rows: LayoutTile[][], items: { aspect?: number }[], width: number
     expect(a.left! + a.width).toBeLessThanOrEqual(width + 0.001);
     for (const b of band) {
       if (a === b) continue;
-      const apart = a.left! + a.width <= b.left! + 0.001 || b.left! + b.width <= a.left! + 0.001;
-      expect(apart || a.top! + a.height <= b.top! || b.top! + b.height <= a.top!).toBe(true);
+      const apart =
+        a.left! + a.width <= b.left! + 0.001 ||
+        b.left! + b.width <= a.left! + 0.001;
+      expect(
+        apart || a.top! + a.height <= b.top! || b.top! + b.height <= a.top!,
+      ).toBe(true);
     }
     if (a.index !== expanded) {
       expect(a.height).toBe(T);
@@ -123,11 +166,15 @@ describe("justifiedLayout with an expanded tile", () => {
       const band = rows[1];
       const tile = band.find((t) => t.index === expanded)!;
       if (column === 0) expect(tile.left).toBe(0);
-      if (column === perRow - 1) expect(tile.left! + tile.width).toBeCloseTo(1200);
+      if (column === perRow - 1)
+        expect(tile.left! + tile.width).toBeCloseTo(1200);
       // Reading order: top left, top right, bottom left, bottom right.
-      const rank = (t: LayoutTile) => t.top! * 2 + (t.left! > tile.left! ? 1 : 0);
+      const rank = (t: LayoutTile) =>
+        t.top! * 2 + (t.left! > tile.left! ? 1 : 0);
       const others = band.filter((t) => t !== tile);
-      expect(others).toEqual([...others].sort((a, b) => rank(a) - rank(b) || a.left! - b.left!));
+      expect(others).toEqual(
+        [...others].sort((a, b) => rank(a) - rank(b) || a.left! - b.left!),
+      );
     }
   });
 
@@ -151,32 +198,50 @@ describe("justifiedLayout with an expanded tile", () => {
     const rows = justifiedLayout(wide, 1000, T, GAP, 2);
     expect(rows.flat().map((t) => t.index)).toEqual([0, 1, 2, 3, 4, 5]);
     const band = rows[bandOf(rows, 2)];
-    expect(band).toEqual([{ index: 2, width: 1000, height: 1000 / 3, left: 0, top: 0 }]);
+    expect(band).toEqual([
+      { index: 2, width: 1000, height: 1000 / 3, left: 0, top: 0 },
+    ]);
   });
 
   it("leaves the spaces partly empty when the items run out", () => {
     const rows = justifiedLayout(many(2), 1200, T, GAP, 0);
     expect(rows).toHaveLength(1);
     expect(rowHeight(rows[0])).toBe(BAND);
-    expect(boxes(rows[0])).toEqual([[0, 0, 0], [1, 550, 0]]);
+    expect(boxes(rows[0])).toEqual([
+      [0, 0, 0],
+      [1, 550, 0],
+    ]);
     expect(rows[0][1].width).toBe(270);
   });
 
   it("never moves the tile, or what is left of it, once its row is full", () => {
-    const mix = Array.from({ length: 30 }, (_, i) => ({ aspect: [1.5, 0.667, 1.778, 1, 2.4][(i * 3) % 5] }));
+    const mix = Array.from({ length: 30 }, (_, i) => ({
+      aspect: [1.5, 0.667, 1.778, 1, 2.4][(i * 3) % 5],
+    }));
     for (const width of [700, 977, 1200, 1913]) {
       const plainRows = justifiedLayout(mix, width, T, GAP);
       for (const row of plainRows.slice(0, -1)) {
         for (const { index } of row) {
           const before = (count: number) => {
-            const band = justifiedLayout(mix.slice(0, count), width, T, GAP, index);
-            const tiles = band[band.findIndex((r) => r.some((t) => t.index === index))];
+            const band = justifiedLayout(
+              mix.slice(0, count),
+              width,
+              T,
+              GAP,
+              index,
+            );
+            const tiles =
+              band[band.findIndex((r) => r.some((t) => t.index === index))];
             const left = tiles.find((t) => t.index === index)!.left!;
-            return { left, tiles: tiles.filter((t) => t.left! < left && t.top === 0) };
+            return {
+              left,
+              tiles: tiles.filter((t) => t.left! < left && t.top === 0),
+            };
           };
           const full = before(mix.length);
           // From the first item that closes the row.
-          for (let count = row.at(-1)!.index + 2; count < mix.length; count++) expect(before(count)).toEqual(full);
+          for (let count = row.at(-1)!.index + 2; count < mix.length; count++)
+            expect(before(count)).toEqual(full);
         }
       }
     }
@@ -192,19 +257,29 @@ describe("justifiedLayout with an expanded tile", () => {
     let seed = 1;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let n = 0; n < 250; n++) {
-      const mix = Array.from({ length: 1 + Math.floor(random() * 30) }, () => ({ aspect: 0.33 + random() ** 2 * 2.7 }));
+      const mix = Array.from({ length: 1 + Math.floor(random() * 30) }, () => ({
+        aspect: 0.33 + random() ** 2 * 2.7,
+      }));
       const width = 640 + Math.floor(random() * 1300);
       const expanded = Math.floor(random() * mix.length);
       const before = justifiedLayout(mix, width, T, GAP);
       const rows = justifiedLayout(mix, width, T, GAP, expanded);
       check(rows, mix, width, expanded);
-      const r = before.findIndex((row) => row.some((t) => t.index === expanded));
+      const r = before.findIndex((row) =>
+        row.some((t) => t.index === expanded),
+      );
       expect(rows.slice(0, r)).toEqual(before.slice(0, r));
 
       // A band with rows after it is filled, unless a space ran out before the end.
       const band = bandOf(rows, expanded);
       if (r === before.length - 1 || rows.length <= band + 2) continue;
-      const longer = justifiedLayout([...mix, ...many(10)], width, T, GAP, expanded);
+      const longer = justifiedLayout(
+        [...mix, ...many(10)],
+        width,
+        T,
+        GAP,
+        expanded,
+      );
       expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
     }
   });
@@ -214,7 +289,9 @@ describe("justifiedLayout with an anchor", () => {
   const T = 145;
   const width = 2520;
   const shapes = [16 / 9, 9 / 16, 4 / 3];
-  const items = Array.from({ length: 90 }, (_, i) => ({ aspect: shapes[(i * 7 + (i % 5)) % 3] }));
+  const items = Array.from({ length: 90 }, (_, i) => ({
+    aspect: shapes[(i * 7 + (i % 5)) % 3],
+  }));
   const place = (rows: LayoutTile[][], index: number) => {
     const row = rows.find((r) => r.some((t) => t.index === index))!;
     let x = 0;
@@ -237,7 +314,12 @@ describe("justifiedLayout with an anchor", () => {
         const centre = was.x + was.width / 2;
         expect(tile.left!).toBeLessThanOrEqual(centre);
         expect(tile.left! + tile.width).toBeGreaterThanOrEqual(centre);
-        expect(switched.flat().map((n) => n.index).sort((a, b) => a - b)).toEqual(items.map((_, i) => i));
+        expect(
+          switched
+            .flat()
+            .map((n) => n.index)
+            .sort((a, b) => a - b),
+        ).toEqual(items.map((_, i) => i));
         checked++;
       }
       expect(checked).toBeGreaterThan(20);
@@ -246,24 +328,37 @@ describe("justifiedLayout with an anchor", () => {
 
   it("is unchanged without an anchor", () => {
     for (const i of [0, 5, 44, 89]) {
-      expect(justifiedLayout(items, width, T, GAP, i, undefined)).toEqual(justifiedLayout(items, width, T, GAP, i));
+      expect(justifiedLayout(items, width, T, GAP, i, undefined)).toEqual(
+        justifiedLayout(items, width, T, GAP, i),
+      );
     }
   });
 });
 
 describe("squareLayout with an expanded tile", () => {
-  const places = (row: LayoutTile[]) => row.map((t) => [t.index, t.left, t.top, t.width]);
+  const places = (row: LayoutTile[]) =>
+    row.map((t) => [t.index, t.left, t.top, t.width]);
 
   it("takes 2 x 2 cells from its own column", () => {
     const rows = squareLayout(9, 308, 3, GAP, 3);
     expect(rows.map((row) => rowHeight(row))).toEqual([100, 204, 100]);
-    expect(places(rows[1])).toEqual([[3, 0, 0, 204], [4, 208, 0, 100], [5, 208, 104, 100]]);
-    expect(rows.flat().map((t) => t.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(places(rows[1])).toEqual([
+      [3, 0, 0, 204],
+      [4, 208, 0, 100],
+      [5, 208, 104, 100],
+    ]);
+    expect(rows.flat().map((t) => t.index)).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8,
+    ]);
   });
 
   it("spans the last two columns from the last one", () => {
     const rows = squareLayout(5, 308, 3, GAP, 2);
-    expect(places(rows[0])).toEqual([[0, 0, 0, 100], [1, 0, 104, 100], [2, 104, 0, 204]]);
+    expect(places(rows[0])).toEqual([
+      [0, 0, 0, 100],
+      [1, 0, 104, 100],
+      [2, 104, 0, 204],
+    ]);
     expect(rows[1].map((t) => t.index)).toEqual([3, 4]);
   });
 
@@ -277,6 +372,28 @@ describe("squareLayout with an expanded tile", () => {
   });
 
   it("is unchanged for an index outside the list", () => {
-    expect(squareLayout(7, 308, 3, GAP, 7)).toEqual(squareLayout(7, 308, 3, GAP));
+    expect(squareLayout(7, 308, 3, GAP, 7)).toEqual(
+      squareLayout(7, 308, 3, GAP),
+    );
+  });
+});
+
+describe("justifiedLayout anchored placement stays in the container", () => {
+  it("never places the expanded tile outside it, whatever the anchor", () => {
+    const items = Array.from({ length: 120 }, (_, i) => ({
+      aspect: [16 / 9, 9 / 16, 4 / 3][i % 3],
+    }));
+    for (const width of [1200, 2560]) {
+      for (const anchorX of [0, 300, 1703.5, 2400, 5000]) {
+        for (const expanded of [3, 32, 70]) {
+          const tile = justifiedLayout(items, width, 145, 8, expanded, anchorX)
+            .flat()
+            .find((t) => t.index === expanded)!;
+          const left = tile.left ?? 0;
+          expect(left).toBeGreaterThanOrEqual(0);
+          expect(left + tile.width).toBeLessThanOrEqual(width + 0.001);
+        }
+      }
+    }
   });
 });
