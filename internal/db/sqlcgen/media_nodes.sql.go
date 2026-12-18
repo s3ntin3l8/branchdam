@@ -1291,6 +1291,83 @@ func (q *Queries) DelayReadyThumbRegeneration(ctx context.Context, arg DelayRead
 	return result.RowsAffected()
 }
 
+const getAgentServableNodeByUUID = `-- name: GetAgentServableNodeByUUID :one
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+FROM media_nodes n
+WHERE n.node_uuid = ?1
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                  JOIN media_nodes pn ON pn.id = comp.parent_id
+                  WHERE comp.node_id = n.id
+                    AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+`
+
+// Backs GET /api/v1/agent/assets/{nodeUuid}/content: the node, only when
+// ListAgentAssets would list it (live ACTIVE/HIDDEN, not superseded, not a
+// companion folded under a live parent). No row otherwise.
+func (q *Queries) GetAgentServableNodeByUUID(ctx context.Context, nodeUuid string) (MediaNode, error) {
+	row := q.db.QueryRowContext(ctx, getAgentServableNodeByUUID, nodeUuid)
+	var i MediaNode
+	err := row.Scan(
+		&i.ID,
+		&i.NodeUuid,
+		&i.StorageLocationID,
+		&i.FilePath,
+		&i.FileName,
+		&i.FileExt,
+		&i.SizeBytes,
+		&i.MtimeUnix,
+		&i.FastHash,
+		&i.FullHash,
+		&i.Phash,
+		&i.IndexingStatus,
+		&i.GraphStatus,
+		&i.LifecycleState,
+		&i.SupersededBy,
+		&i.OriginalDocumentID,
+		&i.DocumentID,
+		&i.DerivedFromID,
+		&i.CapturedAtUnix,
+		&i.CameraModel,
+		&i.FilenameStem,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CameraSerial,
+		&i.LensModel,
+		&i.ThumbState,
+		&i.ThumbAttempts,
+		&i.SourcePathHash,
+		&i.UploadedByUserID,
+		&i.ThumbNextAttemptUnix,
+		&i.ThumbCapability,
+		&i.CaptureClockOffsetSeconds,
+		&i.CapturedAtCorrectedUnix,
+		&i.CameraMake,
+		&i.UploadCameraModel,
+		&i.UploadCapturedAtUnix,
+		&i.ProbeFingerprint,
+		&i.ThumbVersion,
+		&i.IngestFullHash,
+		&i.IngestFastHash,
+		&i.IngestSizeBytes,
+		&i.PreviewClipState,
+		&i.PreviewClipVersion,
+		&i.PreviewClipAttempts,
+		&i.PreviewClipNextAttemptUnix,
+	)
+	return i, err
+}
+
 const getLatestIngestBurst = `-- name: GetLatestIngestBurst :one
 WITH ordered AS (
     SELECT media_nodes.id AS id,

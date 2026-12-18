@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"database/sql"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/apierr"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
 var mediaMIMETypes = map[string]string{
@@ -201,6 +205,53 @@ func (w *shutdownStreamWriter) armWriteDeadline() {
 	}
 }
 
+// rfc5987Escape percent-encodes every byte outside RFC 5987's attr-char set,
+// for a Content-Disposition filename* value (UTF-8 bytes, so any name is safe
+// from header injection).
+func rfc5987Escape(name string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			strings.IndexByte("!#$&+-.^_`|~", c) >= 0:
+			b.WriteByte(c)
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&0xf])
+		}
+	}
+	return b.String()
+}
+
+// handleAgentAssetContent serves GET /api/v1/agent/assets/{nodeUuid}/content:
+// the stored master of a node the agent asset list would list, to a paired
+// device. Only machine principals pass; the agent chain has already
+// authenticated and signature-checked the request. The node is resolved by
+// UUID and its recorded path is opened through the guard (serveMasterFile).
+func (s *Server) handleAgentAssetContent(w http.ResponseWriter, r *http.Request) {
+	if p, ok := auth.From(r.Context()); !ok || p.Kind != auth.KindMachine {
+		apierr.Write(w, apierr.New(http.StatusForbidden, apierr.CodeAuthForbidden, "agent machine principal required"))
+		return
+	}
+	if s.db == nil || s.db.Reader == nil {
+		apierr.Write(w, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "database not available"))
+		return
+	}
+	node, err := s.db.Reader.GetAgentServableNodeByUUID(r.Context(), r.PathValue("nodeUuid"))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			apierr.Write(w, apierr.New(http.StatusNotFound, apierr.CodeNotFound, "asset not found"))
+			return
+		}
+		apierr.Write(w, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "asset lookup failed", err))
+		return
+	}
+	s.serveMasterFile(w, r, node, true)
+}
+
 // handleAssetStream serves an asset file with full HTTP Range request support
 // (RFC 7233 byte ranges), allowing browser HTML5 video seeking, progressive streaming,
 // and full-resolution image inspection. Gated identically to GET /thumbnail: any
@@ -222,14 +273,41 @@ func (s *Server) handleAssetStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f, err := s.guard.OpenRead(node.FilePath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+	s.serveMasterFile(w, r, node, false)
+}
+
+// serveMasterFile streams node's stored master with Range support. The file is
+// opened only through guard.OpenRead on the node's recorded path -- never a
+// path derived from the request -- and copied by http.ServeContent, so the body
+// is never buffered in memory. agentDownload (the device-key route) always
+// forces a download, names the file with an RFC 5987 filename* and adds
+// X-Blake3-Hash; the browser route keeps its inline/attachment decision.
+// Errors before the first byte use the plain-text form for the browser route and
+// the agent problem+json envelope for the device route.
+func (s *Server) serveMasterFile(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode, agentDownload bool) {
+	fail := func(status int, code, detail string) {
+		if agentDownload {
+			apierr.Write(w, apierr.New(status, code, detail))
+			return
+		}
+		if status == http.StatusNotFound {
 			http.NotFound(w, r)
 			return
 		}
+		http.Error(w, detail, status)
+	}
+	if s.guard == nil {
+		fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
+		return
+	}
+	f, err := s.guard.OpenRead(node.FilePath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
+			return
+		}
 		s.log.Warn("stream open failed", "nodeID", node.ID, "path", node.FilePath, "err", err)
-		http.Error(w, "failed to open media asset", http.StatusInternalServerError)
+		fail(http.StatusInternalServerError, apierr.CodeInternal, "failed to open media asset")
 		return
 	}
 	defer func() { _ = f.Close() }()
@@ -250,7 +328,13 @@ func (s *Server) handleAssetStream(w http.ResponseWriter, r *http.Request) {
 		disposition = "attachment"
 	}
 	w.Header().Set("Content-Type", contentType)
-	if disposition != "" {
+	switch {
+	case agentDownload:
+		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+rfc5987Escape(node.FileName))
+		if node.FullHash != nil && *node.FullHash != "" {
+			w.Header().Set("X-Blake3-Hash", *node.FullHash)
+		}
+	case disposition != "":
 		w.Header().Set("Content-Disposition", disposition+"; filename=\""+dispositionFilename(node.FileName)+"\"")
 	}
 	w.Header().Set("ETag", `"`+node.NodeUuid+"-"+strconv.FormatInt(node.UpdatedAt, 10)+`"`)

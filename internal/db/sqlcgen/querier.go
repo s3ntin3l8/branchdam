@@ -642,6 +642,10 @@ type Querier interface {
 	GetAgentEventByUUID(ctx context.Context, eventUuid string) (GetAgentEventByUUIDRow, error)
 	GetAgentEventByUUIDAndAgent(ctx context.Context, arg GetAgentEventByUUIDAndAgentParams) (GetAgentEventByUUIDAndAgentRow, error)
 	GetAgentScratchTelemetry(ctx context.Context, agentID string) (AgentScratchTelemetry, error)
+	// Backs GET /api/v1/agent/assets/{nodeUuid}/content: the node, only when
+	// ListAgentAssets would list it (live ACTIVE/HIDDEN, not superseded, not a
+	// companion folded under a live parent). No row otherwise.
+	GetAgentServableNodeByUUID(ctx context.Context, nodeUuid string) (MediaNode, error)
 	GetAssetTag(ctx context.Context, arg GetAssetTagParams) (AssetTag, error)
 	// users: one row per human principal that has ever authenticated via
 	// Authentik ForwardAuth. Lazily provisioned on first sight by
