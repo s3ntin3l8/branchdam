@@ -630,8 +630,9 @@ type Querier interface {
 	// actor_audit and scan_jobs.started_by_user_id. The DO UPDATE SET trick
 	// (see CreateAttributionUser) keeps RETURNING returning a row on conflict.
 	EnsureSystemUser(ctx context.Context) (int64, error)
-	// Expire pending proposals whose asset now has a node_locations row.
-	// CONFIRMED and REJECTED rows are untouched so human decisions persist
+	// Expire pending proposals whose asset now has a node_locations row, or
+	// whose asset is a frame of a set (an accepted FRAME_OF parent): the set's
+	// first frame is reviewed once for all of them. CONFIRMED and REJECTED rows are untouched so human decisions persist
 	// and a rejected point continues to block re-proposing.
 	ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error)
 	// Wait until both endpoints reflect their desired offsets. A later batch
@@ -1371,6 +1372,11 @@ type Querier interface {
 	ListFrameDirNodes(ctx context.Context, arg ListFrameDirNodesParams) ([]ListFrameDirNodesRow, error)
 	// Every FRAME_OF edge, in any state, touching one of node_ids (a JSON array).
 	ListFrameEdges(ctx context.Context, nodeIds string) ([]MediaEdge, error)
+	// Of the given node ids (a JSON array), those whose only accepted lineage
+	// parent edge is FRAME_OF. Metadata inheritance never writes such a frame
+	// (FRAME_OF is not an inheritance relationship), so the geotag worker leaves
+	// them out of its inherit queue.
+	ListFrameOnlyNodeIDs(ctx context.Context, ids interface{}) ([]int64, error)
 	// Every companion of each node in node_ids (JSON array) that heads a frame
 	// set, in the order ListCompanionsOfNode lists them. The caller picks the
 	// frames a whole-set trash or restore moves (httpapi loadFrameSets): under a
@@ -1406,7 +1412,8 @@ type Querier interface {
 	//      authorises nothing.
 	//   3. lineage: the winning parent's location. The winner ranks exactly as
 	//      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
-	//      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
+	//      DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF (a frame takes its set's
+	//      first frame's location), confidence, then manual
 	//      newest-first, then automatic oldest-first.
 	// Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
 	// for neither branch, as in ListEdgesByTarget.
@@ -1493,13 +1500,16 @@ type Querier interface {
 	// as a JSON array) a location could be suggested for: no location row yet, a
 	// capture time to match on, no own GPS fix (a node with its own GPS is located
 	// by the geotag pass, not by a suggestion), and no lineage parent edge
-	// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+	// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF
 	// targeting the node from a locatable photo or video source -- its location
 	// comes from that parent; an export of a project file stays a candidate
 	// because project files are not located automatically, so the export has
 	// nothing to inherit unless a person locates the project by hand). A node whose own
 	// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
 	// tag, but there is no point in it.
+	// A frame of a timelapse or panorama set (FRAME_OF from the set's first
+	// frame) is not a candidate: it takes the anchor's location, so a person
+	// reviews the set once.
 	// Keyset-paged by node id, like the geotag pass.
 	// A node with a pending suggestion is not a candidate: one proposal per
 	// asset, until a person decides.

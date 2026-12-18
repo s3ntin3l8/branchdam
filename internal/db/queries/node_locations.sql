@@ -14,7 +14,8 @@
 --      authorises nothing.
 --   3. lineage: the winning parent's location. The winner ranks exactly as
 --      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
---      DERIVED_FROM/FINAL_EXPORT/PROXY_OF, confidence, then manual
+--      DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF (a frame takes its set's
+--      first frame's location), confidence, then manual
 --      newest-first, then automatic oldest-first.
 -- Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
 -- for neither branch, as in ListEdgesByTarget.
@@ -45,7 +46,7 @@ WITH base AS (
               AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
               AND e.is_active = 1
               AND e.tier IN (1, 2)
-              AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+              AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'FRAME_OF')
             ORDER BY e.confidence DESC,
                      (e.resolver = 'manual') DESC,
                      CASE WHEN e.resolver = 'manual' THEN -e.id ELSE e.id END ASC
@@ -325,3 +326,23 @@ WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
   )
 ORDER BY l.node_id
 LIMIT sqlc.arg('lim');
+
+-- name: ListFrameOnlyNodeIDs :many
+-- Of the given node ids (a JSON array), those whose only accepted lineage
+-- parent edge is FRAME_OF. Metadata inheritance never writes such a frame
+-- (FRAME_OF is not an inheritance relationship), so the geotag worker leaves
+-- them out of its inherit queue.
+SELECT CAST(j.value AS INTEGER) AS node_id
+FROM json_each(sqlc.arg('ids')) AS j
+WHERE EXISTS (
+        SELECT 1 FROM media_edges e
+        WHERE e.target_node_id = CAST(j.value AS INTEGER)
+          AND e.relationship_type = 'FRAME_OF'
+          AND e.is_active = 1 AND e.tier IN (1, 2)
+          AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+  AND NOT EXISTS (
+        SELECT 1 FROM media_edges e
+        WHERE e.target_node_id = CAST(j.value AS INTEGER)
+          AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+          AND e.is_active = 1 AND e.tier IN (1, 2)
+          AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'));

@@ -34,6 +34,7 @@ package geotag
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -956,7 +957,7 @@ func (w *Worker) pass(ctx context.Context) (Stats, error) {
 			return stats, err
 		}
 		if len(written) > 0 {
-			w.enqueueInherit(written)
+			w.enqueueInherit(w.withoutFrameOnly(ctx, written))
 		}
 		after = rows[len(rows)-1].NodeID
 		if len(rows) < w.batchSize {
@@ -1019,6 +1020,35 @@ func applyCandidate(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListGeo
 // drainPendingInherit can re-run metadata inheritance outside any writer
 // transaction. Nodes are queued even when autoInherit is currently toggled off
 // so re-enabling the setting picks them up on the next Run.
+// withoutFrameOnly drops the frames of a timelapse or panorama set from the
+// ids: a frame's only lineage parent is FRAME_OF, which metadata inheritance
+// never writes, so queueing it only spends inherit budget on a certain skip.
+// On a lookup error the ids pass through unchanged.
+func (w *Worker) withoutFrameOnly(ctx context.Context, ids []int64) []int64 {
+	if w.autoInherit == nil || len(ids) == 0 {
+		return ids
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return ids
+	}
+	frames, err := w.db.Reader.ListFrameOnlyNodeIDs(ctx, string(raw))
+	if err != nil || len(frames) == 0 {
+		return ids
+	}
+	skip := make(map[int64]struct{}, len(frames))
+	for _, id := range frames {
+		skip[id] = struct{}{}
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := skip[id]; !ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func (w *Worker) enqueueInherit(nodeIDs []int64) {
 	if w.autoInherit == nil || w.prober == nil || !w.prober.HasExiftool() {
 		return

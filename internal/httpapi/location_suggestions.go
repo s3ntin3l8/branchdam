@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
+	"github.com/s3ntin3l8/branchdam/internal/naming"
 )
 
 // locationSuggestionNodeDTO is one side of a suggestion: the asset the
@@ -57,6 +58,9 @@ type locationSuggestionDTO struct {
 	// clip it came from.
 	Node      locationSuggestionNodeDTO `json:"node"`
 	BasisNode locationSuggestionNodeDTO `json:"basisNode"`
+	// FrameSet is set when the asset is a timelapse or panorama set's first
+	// frame: one confirm locates every frame of the set.
+	FrameSet *frameSetDTO `json:"frameSet,omitempty"`
 }
 
 func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSuggestionDTO {
@@ -140,8 +144,31 @@ func (s *Server) handleListLocationSuggestions(ctx context.Context, in *ListLoca
 	for i, row := range rows {
 		out.Body.Suggestions[i] = toLocationSuggestionDTO(row)
 	}
+	if err := fillSuggestionFrameSets(ctx, s.db.Reader, out.Body.Suggestions); err != nil {
+		return nil, huma.Error500InternalServerError("load frame sets", err)
+	}
 	out.Body.Total = total
 	return out, nil
+}
+
+// fillSuggestionFrameSets marks the proposals made for a frame set's first
+// frame.
+func fillSuggestionFrameSets(ctx context.Context, q *sqlcgen.Queries, dtos []locationSuggestionDTO) error {
+	ids := make([]int64, len(dtos))
+	for i, dto := range dtos {
+		ids[i] = dto.NodeID
+	}
+	sets, err := loadFrameSets(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	for i := range dtos {
+		set := sets[dtos[i].NodeID]
+		if kind, _, ok := naming.FrameFile(dtos[i].Node.FileName); ok && len(set.frames) > 0 {
+			dtos[i].FrameSet = &frameSetDTO{Kind: kind, FrameCount: 1 + len(set.frames), FoldedCount: set.folded}
+		}
+	}
+	return nil
 }
 
 // LocationSuggestionIDInput addresses one proposal.

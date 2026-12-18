@@ -475,6 +475,14 @@ function LocationSuggestionRow({
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             {state}
           </span>
+          {suggestion.frameSet && pending && (
+            <span
+              className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300"
+              title="Confirming this location also locates every frame of the set."
+            >
+              {suggestion.frameSet.kind} · {suggestion.frameSet.frameCount} frames
+            </span>
+          )}
           {stale && (
             <span
               className="rounded border border-amber-800/80 bg-amber-950/60 px-2 py-0.5 text-xs text-amber-300"

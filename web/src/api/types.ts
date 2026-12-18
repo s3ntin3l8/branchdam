@@ -645,6 +645,9 @@ export interface LocationSuggestion {
   // spread in km).
   evidenceJson: string;
   createdAt: number;
+  // Set when the asset is a timelapse or panorama set's first frame: one
+  // confirm locates every frame of the set.
+  frameSet?: FrameSet;
 }
 
 // GET /api/v1/location-suggestions?limit=&offset=

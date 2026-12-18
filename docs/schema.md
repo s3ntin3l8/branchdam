@@ -263,6 +263,7 @@ Every migration after `00001_init.sql`, in order:
 | `00093_media_nodes_location_size_idx.sql` | Partial covering index `ix_media_nodes_location_size` on `media_nodes(storage_location_id, lifecycle_state, size_bytes)` `WHERE lifecycle_state <> 'ARCHIVED'` | Lets `ListNodeCountsByLocation` sum live and trashed bytes without table lookups. Uses `<> 'ARCHIVED'` instead of `ix_media_nodes_file_path`'s `NOT IN ('ARCHIVED','TRASHED')` because `ListNodeCountsByLocation` also sums `TRASHED` bytes; the query's `WHERE lifecycle_state <> 'ARCHIVED'` must keep matching this predicate for the index to stay covering. Down drops the index |
 | `00094_node_tracks_angles.sql` | Nullable `REAL` columns `roll`, `pitch`, `yaw`, `gimbal_pitch`, `gimbal_yaw`, `gimbal_roll` on `node_tracks` | Stores per-frame drone and gimbal attitude angles extracted from a DJI video's embedded `djmd` stream (`exiftool -ee3`) alongside merged flight-track points. Additive only; existing rows keep `NULL` angles. Down drops the six columns |
 | `00095_camera_model_raw_clock.sql` | View `v_node_clock_offsets` recreated; partial index `ix_node_metadata_camera_model_raw` on `node_metadata(value)` for `internal:camera_model_raw`; table `pending_camera_name_reapply` | A serial-less node takes the clock offset keyed by its raw model (`internal:camera_model_raw`), else by its stored model, so renaming a camera never moves a capture time. The table is the camera-name worker's resumable queue: one row `(id = 1, after_id)`. Down restores the old view and drops the index and table |
+| `00096_expire_frame_location_suggestions.sql` | Data only | Expires (`expired_at`) pending location suggestions of nodes with an accepted `FRAME_OF` parent, since the set's first frame is reviewed once. Down is a no-op. The suggestion pass keeps expiring such rows |
 
 ### Camera names
 
@@ -918,7 +919,10 @@ first). MCP `get_asset` carries the same list as `fields`.
    a location authorises nothing.
 3. `lineage`: the winning parent's location (`source_node_id`). The
    winner ranks exactly as `pipeline.PickWinningParent` (the rule
-   metadata inheritance uses). Inactive edges (`is_active = 0`) count for
+   metadata inheritance uses), except that a `FRAME_OF` edge is a location
+   parent too: a frame of a timelapse or panorama set takes the location of
+   the set's first frame. Metadata inheritance never writes a frame's file,
+   so the worker does not queue frames for it. Inactive edges (`is_active = 0`) count for
    neither this nor the DJI branch.
 
 A `user` row (`set_by_user_id`) is a person's manual location and
@@ -1060,7 +1064,7 @@ like a manual location).
 The rule, for a live photo or video node N (`mediatype.LocatableExtensions` --
 never sidecars, audio or project files) with no `node_locations` row, no
 lineage parent edge from a locatable photo or video (active,
-`AUTO_ACCEPTED`/`CONFIRMED`, tier 1-2, `DERIVED_FROM`/`FINAL_EXPORT`/`PROXY_OF`
+`AUTO_ACCEPTED`/`CONFIRMED`, tier 1-2, `DERIVED_FROM`/`FINAL_EXPORT`/`PROXY_OF`/`FRAME_OF`
 targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
 
 1. The neighbours are the located live nodes whose own point is
