@@ -264,6 +264,7 @@ Every migration after `00001_init.sql`, in order:
 | `00094_node_tracks_angles.sql` | Nullable `REAL` columns `roll`, `pitch`, `yaw`, `gimbal_pitch`, `gimbal_yaw`, `gimbal_roll` on `node_tracks` | Stores per-frame drone and gimbal attitude angles extracted from a DJI video's embedded `djmd` stream (`exiftool -ee3`) alongside merged flight-track points. Additive only; existing rows keep `NULL` angles. Down drops the six columns |
 | `00095_camera_model_raw_clock.sql` | View `v_node_clock_offsets` recreated; partial index `ix_node_metadata_camera_model_raw` on `node_metadata(value)` for `internal:camera_model_raw`; table `pending_camera_name_reapply` | A serial-less node takes the clock offset keyed by its raw model (`internal:camera_model_raw`), else by its stored model, so renaming a camera never moves a capture time. The table is the camera-name worker's resumable queue: one row `(id = 1, after_id)`. Down restores the old view and drops the index and table |
 | `00096_expire_frame_location_suggestions.sql` | Data only | Expires (`expired_at`) pending location suggestions of nodes with an accepted `FRAME_OF` parent, since the set's first frame is reviewed once. Down is a no-op. The suggestion pass keeps expiring such rows |
+| `00097_capture_utc_offset.sql` | `media_nodes.capture_utc_offset_min` (`INTEGER`, nullable); view `v_node_first_hand_position`; view `v_node_date_groups` recreated with `offset_seconds`; table `pending_capture_offset` | The UTC offset, in minutes, of the local time at the place and moment of capture ("Local capture offset" below). A plain `ADD COLUMN`, so no partial index is touched. `v_node_first_hand_position` is a node's own EXIF GPS and DJI `.srt` fix (never an inherited, suggested or user-set location; a `0, 0` fix is left out). `v_node_date_groups` carries the offset so day, month and year groups bucket on it. `pending_capture_offset` is the background pass's queue (FK `RESTRICT`), seeded with every dated node. Down drops them in that order and the column |
 
 ### Camera names
 
@@ -635,6 +636,44 @@ order, and `captured_at_unix` holds the real instant. Two more `internal`
 `camera` or `default`). A node that has no `capture_tz` row still holds the
 wall time read as UTC; the `CAPTURE_TZ_BACKFILL` job fixes those. Details:
 [configuration.md](configuration.md) "Capture-time zones".
+
+### Local capture offset
+
+`media_nodes.capture_utc_offset_min` is the UTC offset, in minutes, of the wall clock where and when the
+shot was taken. `captured_at_unix` and `captured_at_corrected_unix` stay instants, and every sort keeps
+using them; the offset only says what a person there would have read, so a clip shot at 05:22 in East
+Java (UTC+7) groups on its own date for a viewer in Germany. `NULL` means nothing says where it was
+shot (the API omits `captureUtcOffsetMin`; `0` is a real offset). The first step that yields a value
+wins (`internal/captureoffset`, `Resolve`):
+
+1. the zone at the node's own first-hand position (its EXIF GPS or its own DJI `.srt` fix, the sources
+   `pipeline.ChooseCaptureZone` accepts, via `internal/tz`), at the corrected capture instant, so a
+   daylight-saving change is read at the moment of capture;
+2. the recorded `internal:capture_tz` zone of an `exif_local` node, at the instant (the unconfigured
+   `UTC` default is no evidence and is skipped);
+3. the offset the file itself states (`exif_offset` and the QuickTime `keys` source, recorded as
+   `internal:capture_file_offset_min`), unless a `cameraClockOffsets` entry applies to the node (an
+   offset was needed, so the camera's own zone is not trusted);
+4. geotagged neighbours: live nodes with a first-hand position whose corrected instant is within 6
+   hours, used only when at least 2 exist and the zones at their own positions all give the same
+   offset. A node with an uploader uses that uploader's neighbours when it has any, else everyone's.
+   A neighbour's stored offset never counts, so two nodes without a position cannot lend each other one;
+5. otherwise `NULL`.
+
+Ingest (`pipeline.commit`, every path that writes a node's metadata) resolves steps 1 to 3 from the
+database in the writer transaction. The `internal/captureoffset` worker resolves the rest without file
+I/O, in small writer transactions, from `pending_capture_offset`: the geotagger (a `dji_srt` fix added or
+removed), the camera clock projection, the capture-time zone backfill and ingest queue a node, and a
+node that gains a position queues the position-less nodes within 6 hours. The worker deletes a node's
+queue row before resolving it and queues nothing itself, so a node whose offset stays `NULL` is visited
+once per queueing, never in a loop. It also queues every dated node still `NULL` at startup. Probe version
+8 re-reads existing files so `internal:capture_file_offset_min` reaches them.
+
+Day, month and year groups (`v_node_date_groups`, `GET /api/v1/assets/groups` and the list behind it)
+bucket a node by its own offset when it has one and by the caller's `tzOffsetMin` otherwise. With
+`groupBy` the list orders by that bucket first, then by instant, so a group is a contiguous run of the
+list (the group's `offset` and the count agree) even though the offsets make days interleave in capture
+order. Without `groupBy` the sort is unchanged.
 
 ### Video perceptual hash extraction and source
 

@@ -534,6 +534,16 @@ runs at a time (`409` otherwise). Starting it is audited as
 
 Clock offsets are a separate concern and are not applied to the stored time.
 
+**Local capture offset.** Separately from the instant, each asset records the UTC offset of the local
+time where it was shot (`media_nodes.capture_utc_offset_min`, the API's `captureUtcOffsetMin`). The
+order is: the zone at the asset's own GPS position, then the zone recorded here for an `exif_local`
+time (the unconfigured `UTC` default is skipped), then the offset the file states itself, which is
+ignored when a `cameraClockOffsets` entry applies to the camera, then agreeing geotagged neighbours
+within 6 hours. Day, month and year groups use it, and the viewer's `tzOffsetMin` only for assets
+without one. A background pass fills existing assets after an upgrade, and again after a location, a
+clock offset or the zone backfill changes what it reads; see
+[schema.md](schema.md#local-capture-offset).
+
 ## `storageLocations`
 
 One entry per mounted storage tier. `tier` must be one of `TIER0_LOCAL_STAGING`,

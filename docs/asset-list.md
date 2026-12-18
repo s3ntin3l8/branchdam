@@ -119,12 +119,15 @@ the summary of those sections. `GET /api/v1/assets/groups` also takes
 
 ### Time zone
 
-Day, month and year boundaries use the caller's zone, given as
-`tzOffsetMin`, its current UTC offset in minutes (-840 to 840, default 0).
-The server applies that one offset to every capture time. A trip that crosses
-a daylight-saving change therefore uses one offset for all its days, and a
-capture near midnight on the other side of the change can land on the
-neighbouring day.
+Day, month and year boundaries follow the place of each shot: an asset with a
+recorded local capture offset (`captureUtcOffsetMin`, see
+[schema.md](schema.md#local-capture-offset)) is bucketed by it, so footage shot
+at sunrise in UTC+7 lands on that day for a viewer anywhere. An asset without
+one uses the caller's zone, given as `tzOffsetMin`, its current UTC offset in
+minutes (-840 to 840, default 0), applied as one offset to all such assets. A
+trip that crosses a daylight-saving change therefore uses one offset for all
+its offset-less days. With `groupBy` the list orders by the group first, then
+newest or oldest first within it, so a group is a contiguous run.
 
 ### `GET /api/v1/assets/groups`
 
