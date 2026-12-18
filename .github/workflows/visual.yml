@@ -47,7 +47,7 @@ jobs:
       pages: write
       id-token: write
       pull-requests: write
-    uses: s3ntin3l8/.github/.github/workflows/visual-check.yml@main
+    uses: s3ntin3l8/.github/.github/workflows/visual-check.yml@fix/visual-check-cache-path
     with:
       # Each push to main is checked against its parent: a change the merged PR did not show is drift.
       drift-check: true
