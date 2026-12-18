@@ -2979,6 +2979,27 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
 FROM media_nodes
 WHERE node_uuid = ?1;
 
+-- name: GetAgentServableNodeByUUID :one
+-- Backs GET /api/v1/agent/assets/{nodeUuid}/content: the node, only when
+-- ListAgentAssets would list it (live ACTIVE/HIDDEN, not superseded, not a
+-- companion folded under a live parent). No row otherwise.
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+FROM media_nodes n
+WHERE n.node_uuid = ?1
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                  JOIN media_nodes pn ON pn.id = comp.parent_id
+                  WHERE comp.node_id = n.id
+                    AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'));
+
 -- name: GetMediaNodeByFilePath :one
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,

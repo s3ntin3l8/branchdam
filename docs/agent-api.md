@@ -1079,6 +1079,29 @@ Lists the live assets the server holds, from every source, including ones this d
 
 ---
 
+## 10.2. Asset Content (`GET /api/v1/agent/assets/{nodeUuid}/content`)
+
+Streams the stored master of one asset to a paired device, so the device can download something the server holds but it does not (a server-only asset, or one it reclaimed). The request is signed like the other agent GETs (see "Request signing").
+
+**Authentication:** Requires an Agent Machine Principal (a paired device key). A browser session, a user token or a request without a valid `X-API-Key` gets `401 AUTH_INVALID_KEY`; any other principal that reaches the handler gets `403 AUTH_FORBIDDEN`.
+
+**Path Parameter:**
+- `nodeUuid`: the `nodeUuid` of an item from `GET /api/v1/agent/assets`.
+
+**Servable nodes:** exactly the nodes the asset list would list: `ACTIVE` or `HIDDEN`, not superseded, and not a companion folded under a live parent. Anything else (unknown UUID, `TRASHED`, `ARCHIVED`, `MISSING`, a folded companion) is `404 NOT_FOUND`, as is a node whose file is no longer on disk. Only the stored master is served; there are no renditions or transcodes.
+
+**Response (Status 200 OK, or 206 Partial Content):** the raw file bytes, streamed from disk and never buffered whole. `Range` (including `If-Range`) is supported, `Accept-Ranges: bytes` is sent, and a ranged request returns `206` with `Content-Range`.
+
+- `Content-Type`: the node's MIME type, the same value as `mimeType` in the asset list (types a browser would run, such as HTML, are `application/octet-stream`).
+- `Content-Length`: the number of bytes in this response.
+- `Content-Disposition: attachment; filename*=UTF-8''<percent-encoded fileName>`.
+- `ETag`: stable until the node changes.
+- `X-Blake3-Hash`: the node's `fullHash` (BLAKE3-256 hex), present when the node has one.
+
+**Verification:** a client MUST compute the BLAKE3-256 of the bytes it received and compare it with `fullHash` (the asset list item, or `X-Blake3-Hash`) before keeping the file, and discard the download on a mismatch. For a ranged download, verify the assembled file. A node whose `fullHash` is empty has no hash to verify against yet.
+
+---
+
 ## 11. Import Progress Reporting (`PUT /api/v1/agent/imports/{runId}`)
 
 Reports the full, idempotent progress snapshot for an agent-side import run so the server's **Ingest → Jobs** page can display active, paused, stalled, and recently finished imports.
