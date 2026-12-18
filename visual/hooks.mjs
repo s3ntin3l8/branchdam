@@ -153,6 +153,36 @@ export async function beforeScene({ context, page, scene }) {
       await route.fulfill({ response, json: { ...body, fields } });
     });
   }
+  // The Thumbnail LUTs card needs a camera row with its own LUT under D-Log M. The demo has no footage with a
+  // colour profile, and seeding some would put a camera and a D-Log M badge on a shared asset and shift other
+  // scenes, so only this scene sees the camera: its LUT list is rewritten on the way through.
+  if (scene.name === "settings-thumbnail-luts") {
+    const CAMERA = "Osmo Pocket 3";
+    await context.route(/\/api\/v1\/settings\/luts$/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      const dlog = body.luts.find((l) => l.profile === "dlog_m" && !l.camera);
+      const luts = [
+        ...body.luts,
+        {
+          profile: "dlog_m",
+          label: dlog?.label ?? "D-Log M",
+          camera: CAMERA,
+          configured: true,
+          fileName: "osmo-pocket-3-dlog-m.cube",
+          sizeBytes: 232,
+          updatedAt: 1792058400,
+        },
+      ];
+      const footage = body.footage.some((f) => f.profile === "dlog_m")
+        ? body.footage.map((f) =>
+            f.profile === "dlog_m" ? { ...f, cameras: [{ camera: CAMERA, count: 1, configured: true }] } : f,
+          )
+        : [...body.footage, { profile: "dlog_m", cameras: [{ camera: CAMERA, count: 1, configured: true }] }];
+      await route.fulfill({ response, json: { ...body, luts, footage } });
+    });
+  }
   // People are fetched from Immich in production; keep this UI fixture offline and deterministic.
   if (scene.name === "asset-people") {
     await context.route("**/api/v1/assets/*/people", (route) => route.fulfill({
