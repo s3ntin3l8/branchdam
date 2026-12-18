@@ -290,8 +290,11 @@ configuration has arrived.
   about a third (or down to a 1:2 shape in a narrow space) so that each space
   is filled edge to edge. No space is left empty, except after the last asset.
   Those before it that don't fit on its left flow on in the same order, so
-  they can end up to its right or below it. A space narrower than half the
-  target height is closed by widening the expanded tile over it. A tile too wide to leave that much
+  they can end up to its right or below it. A space that no count of tiles
+  fills within that limit (a thin tile followed by a panorama), or that is
+  narrower than half the target height, is closed by widening the expanded
+  tile over it (by up to two target heights; beyond that, rarely, a strip is
+  left). A tile too wide to leave that much
   takes the full width. On the square grid it takes 2 x 2 cells from its own
   column (the last two in the last column). Up and down arrows go to the
   nearest tile in the next row or half of the band.

@@ -269,9 +269,7 @@ describe("justifiedLayout with an expanded tile", () => {
       const expanded = Math.floor(random() * mix.length);
       const before = justifiedLayout(mix, width, T, GAP);
       const rows = justifiedLayout(mix, width, T, GAP, expanded);
-      // Random shapes can leave no count within the limit (a thin tile before
-      // a panorama), where a space is still filled, by more.
-      check(rows, mix, width, expanded, false);
+      check(rows, mix, width, expanded);
       const r = before.findIndex((row) =>
         row.some((t) => t.index === expanded),
       );
@@ -321,9 +319,7 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
             expect(tiles[0].left!).toBeCloseTo(from, 0);
           }
         }
-        // Where the natural widths skip over the limit (a thin tile before a
-        // wide one) a space is still filled, by more than MAX_FILL_CROP.
-        check(rows, items, width, expanded, false);
+        check(rows, items, width, expanded);
       }
     }
   });
@@ -338,6 +334,59 @@ describe("justifiedLayout fills the spaces beside an expanded tile", () => {
       expect(t.width / (T * (16 / 9))).toBeCloseTo(1.125, 1);
     const last = beside[1];
     expect(last.left! + last.width).toBeCloseTo(364 + GAP + 720, 0);
+  });
+
+  it("closes a top left space the preceding tiles can't fill by widening the preview", () => {
+    // 4:3 is 240 px of the 332 px left of a 1:1 preview; 332 / 240 is just over
+    // the limit, so the preview moves 8 px left and covers the rest.
+    const list = of(4 / 3, 1, ...Array<number>(10).fill(1.5));
+    const rows = justifiedLayout(list, 700, T, GAP, 1);
+    check(rows, list, 700, 1);
+    const band = rows[bandOf(rows, 1)];
+    const first = band.find((t) => t.index === 0)!;
+    const tile = band.find((t) => t.index === 1)!;
+    expect(first.left).toBe(0);
+    expect(first.width / 240).toBeLessThanOrEqual(1.35 + 1e-9);
+    expect(first.left! + first.width + GAP).toBeCloseTo(tile.left!, 3);
+  });
+
+  it("squeezes a lone tile in a space too narrow for one within the limit", () => {
+    // 175 px beside a 16:9 tile: 175 / 320 is below 0.65, over half a row.
+    const list = of(16 / 9, ...Array<number>(10).fill(16 / 9));
+    const width = Math.round((16 / 9) * BAND) + GAP + 175;
+    const rows = justifiedLayout(list, width, T, GAP, 0);
+    const beside = rows[0].filter((t) => t.index !== 0 && t.top === 0);
+    expect(beside).toHaveLength(1);
+    expect(beside[0].width).toBeCloseTo(175, 0);
+    check(rows, list, width, 0);
+  });
+
+  it("widens the preview over a space narrower than half a row", () => {
+    const list = of(1, ...Array<number>(10).fill(16 / 9));
+    const rows = justifiedLayout(list, BAND + GAP + 60, T, GAP, 0);
+    const tile = rows[0].find((t) => t.index === 0)!;
+    expect(tile.left! + tile.width).toBeCloseTo(BAND + GAP + 60, 3);
+    check(rows, list, BAND + GAP + 60, 0);
+  });
+
+  it("keeps the preview where it is as items are appended", () => {
+    const shapes = [16 / 9, 9 / 16, 4 / 3, 1, 3];
+    const list = Array.from({ length: 40 }, (_, i) => ({
+      aspect: shapes[(i * 3) % shapes.length],
+    }));
+    for (const width of [2520, 977, 700])
+      for (let expanded = 0; expanded < 12; expanded++) {
+        const left = (n: number) =>
+          justifiedLayout(list.slice(0, n), width, T, GAP, expanded)
+            .flat()
+            .find((t) => t.index === expanded)!.left;
+        const row = justifiedLayout(list, width, T, GAP).find((r) =>
+          r.some((t) => t.index === expanded),
+        )!;
+        // From the first item that closes the row.
+        for (let n = row.at(-1)!.index + 2; n < list.length; n++)
+          expect(left(n)).toBe(left(list.length));
+      }
   });
 
   it("puts one tile in a 210 px space beside a portrait preview", () => {
