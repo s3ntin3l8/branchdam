@@ -15,7 +15,6 @@ parameters) of every `/api/v1/agent/*` route, generated from the server's own DT
 | `check_content_query` / `check_content_response` | `GET /api/v1/agent/check-content` query parameters and response |
 | `assets_query` / `assets_response` | `GET /api/v1/agent/assets` query parameters and response |
 | `asset_detail_response` | `GET /api/v1/agent/assets/{nodeUuid}` response |
-
 | `collections_response` | `GET /api/v1/agent/collections` response |
 | `source_status_query` / `source_status_response` | `GET /api/v1/agent/source-status` query parameters and response |
 | `resolve_snapshot_request` / `resolve_snapshot_response` | `POST /api/v1/agent/resolve-snapshot` |

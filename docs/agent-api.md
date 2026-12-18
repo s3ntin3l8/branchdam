@@ -1172,7 +1172,7 @@ Lists the collections (saved searches) the paired device's owner can see in the 
 - Items are ordered by `name`, then `id`.
 - `capturedFrom` / `capturedTo` are the stored query's values verbatim (RFC 3339 instants, half-open `[capturedFrom, capturedTo)`); `""` when that bound is absent.
 - A device can only apply the capture range. `hasOtherFilters` is `true` when the stored query has any key besides `capturedFrom`/`capturedTo` (a tag, a person, a place...), the collection has hand-picked INCLUDE/EXCLUDE items, or the stored query is empty (a hand-picked-only collection, which matches nothing but its INCLUDE items), so the range alone over-approximates the collection: the device should present its phone-side view as approximate. When `false`, the range is the whole definition.
-- `queryValid` is `false` when the stored query no longer validates (the server answers 422 for that collection's assets); its range values are then `""`.
+- `queryValid` is `false` when the stored query no longer validates (the server answers 422 for that collection's assets); its range values are then `""` and `hasOtherFilters` is always `true`, so a blank range is never read as "matches everything".
 - Uploading a photo whose capture time falls in the range already makes it join the collection through its filter; there is no upload-into-collection call, and devices cannot write collections.
 
 ---
