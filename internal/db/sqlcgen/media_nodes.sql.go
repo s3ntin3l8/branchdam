@@ -3435,50 +3435,50 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?8, '[]')) AS j
+    FROM json_each(coalesce(?9, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?9, '[]')) AS j
+    FROM json_each(coalesce(?10, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 filtered AS (
 SELECT media_nodes.id AS fid, h.score AS hscore, th.tscore AS tscore, sm.sscore AS sscore
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?10 AS TEXT) AS name_query,
-                   CAST(?6 AS TEXT) AS fts_query,
-                   CAST(?11 AS TEXT) AS tag_query,
-                   CAST(?12 AS TEXT) AS person_query,
-                   CAST(?13 AS TEXT) AS location_query,
-                   CAST(?14 AS INTEGER) AS captured_from,
-                   CAST(?15 AS INTEGER) AS captured_to,
-                   CAST(?16 AS INTEGER) AS added_from,
-                   CAST(?17 AS INTEGER) AS added_to,
-                   CAST(?18 AS INTEGER) AS min_rating,
-                   CAST(?19 AS REAL) AS min_quality,
-                   CAST(?20 AS REAL) AS min_altitude,
-                   CAST(?21 AS REAL) AS max_altitude,
-                   CAST(?22 AS TEXT) AS label_query,
-                   CAST(?23 AS TEXT) AS hdr_query,
-                   CAST(?24 AS TEXT) AS color_profiles,
-                   CAST(?25 AS REAL) AS fps_query,
-                   CAST(?26 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?27 AS INTEGER) AS undescribed,
-                   CAST(?8 AS TEXT) AS smart_query,
-                   CAST(?9 AS TEXT) AS transcript_matches,
-                   CAST(?28 AS INTEGER) AS collection_id,
-                   CAST(?29 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?30 AS TEXT) AS media_extensions,
-                   CAST(?31 AS TEXT) AS frame_kind,
-                   CAST(?32 AS INTEGER) AS min_duration,
-                   CAST(?33 AS INTEGER) AS max_duration,
-                   CAST(?34 AS BOOLEAN) AS include_companions) AS p
+CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
+                   CAST(?7 AS TEXT) AS fts_query,
+                   CAST(?12 AS TEXT) AS tag_query,
+                   CAST(?13 AS TEXT) AS person_query,
+                   CAST(?14 AS TEXT) AS location_query,
+                   CAST(?15 AS INTEGER) AS captured_from,
+                   CAST(?16 AS INTEGER) AS captured_to,
+                   CAST(?17 AS INTEGER) AS added_from,
+                   CAST(?18 AS INTEGER) AS added_to,
+                   CAST(?19 AS INTEGER) AS min_rating,
+                   CAST(?20 AS REAL) AS min_quality,
+                   CAST(?21 AS REAL) AS min_altitude,
+                   CAST(?22 AS REAL) AS max_altitude,
+                   CAST(?23 AS TEXT) AS label_query,
+                   CAST(?24 AS TEXT) AS hdr_query,
+                   CAST(?25 AS TEXT) AS color_profiles,
+                   CAST(?26 AS REAL) AS fps_query,
+                   CAST(?27 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?28 AS INTEGER) AS undescribed,
+                   CAST(?9 AS TEXT) AS smart_query,
+                   CAST(?10 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS media_extensions,
+                   CAST(?32 AS TEXT) AS frame_kind,
+                   CAST(?33 AS INTEGER) AS min_duration,
+                   CAST(?34 AS INTEGER) AS max_duration,
+                   CAST(?35 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?6, '""')
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?7, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
 ) AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -3645,19 +3645,37 @@ FROM filtered AS f
 CROSS JOIN media_nodes ON media_nodes.id = f.fid
 CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
                    CAST(?5 AS TEXT) AS group_by,
-                   CAST(?6 AS TEXT) AS fts_query) AS p
-WHERE NOT CAST(?7 AS BOOLEAN)
+                   CAST(?6 AS INTEGER) AS tz_seconds,
+                   CAST(?7 AS TEXT) AS fts_query) AS p
+WHERE NOT CAST(?8 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
                     AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00097).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -3702,6 +3720,7 @@ type ListMediaNodesParams struct {
 	PreviewExtensions    interface{}
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 	FtsQuery             sql.NullString
 	Stack                bool
 	Smart                interface{}
@@ -3772,6 +3791,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.PreviewExtensions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 		arg.FtsQuery,
 		arg.Stack,
 		arg.Smart,
@@ -3879,50 +3899,50 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?8, '[]')) AS j
+    FROM json_each(coalesce(?9, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?9, '[]')) AS j
+    FROM json_each(coalesce(?10, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 filtered AS (
 SELECT media_nodes.id AS fid, h.score AS hscore, th.tscore AS tscore, sm.sscore AS sscore
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?10 AS TEXT) AS name_query,
-                   CAST(?6 AS TEXT) AS fts_query,
-                   CAST(?11 AS TEXT) AS tag_query,
-                   CAST(?12 AS TEXT) AS person_query,
-                   CAST(?13 AS TEXT) AS location_query,
-                   CAST(?14 AS INTEGER) AS captured_from,
-                   CAST(?15 AS INTEGER) AS captured_to,
-                   CAST(?16 AS INTEGER) AS added_from,
-                   CAST(?17 AS INTEGER) AS added_to,
-                   CAST(?18 AS INTEGER) AS min_rating,
-                   CAST(?19 AS REAL) AS min_quality,
-                   CAST(?20 AS REAL) AS min_altitude,
-                   CAST(?21 AS REAL) AS max_altitude,
-                   CAST(?22 AS TEXT) AS label_query,
-                   CAST(?23 AS TEXT) AS hdr_query,
-                   CAST(?24 AS TEXT) AS color_profiles,
-                   CAST(?25 AS REAL) AS fps_query,
-                   CAST(?26 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?27 AS INTEGER) AS undescribed,
-                   CAST(?8 AS TEXT) AS smart_query,
-                   CAST(?9 AS TEXT) AS transcript_matches,
-                   CAST(?28 AS INTEGER) AS collection_id,
-                   CAST(?29 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?30 AS TEXT) AS media_extensions,
-                   CAST(?31 AS TEXT) AS frame_kind,
-                   CAST(?32 AS INTEGER) AS min_duration,
-                   CAST(?33 AS INTEGER) AS max_duration,
-                   CAST(?34 AS BOOLEAN) AS include_companions) AS p
+CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
+                   CAST(?7 AS TEXT) AS fts_query,
+                   CAST(?12 AS TEXT) AS tag_query,
+                   CAST(?13 AS TEXT) AS person_query,
+                   CAST(?14 AS TEXT) AS location_query,
+                   CAST(?15 AS INTEGER) AS captured_from,
+                   CAST(?16 AS INTEGER) AS captured_to,
+                   CAST(?17 AS INTEGER) AS added_from,
+                   CAST(?18 AS INTEGER) AS added_to,
+                   CAST(?19 AS INTEGER) AS min_rating,
+                   CAST(?20 AS REAL) AS min_quality,
+                   CAST(?21 AS REAL) AS min_altitude,
+                   CAST(?22 AS REAL) AS max_altitude,
+                   CAST(?23 AS TEXT) AS label_query,
+                   CAST(?24 AS TEXT) AS hdr_query,
+                   CAST(?25 AS TEXT) AS color_profiles,
+                   CAST(?26 AS REAL) AS fps_query,
+                   CAST(?27 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?28 AS INTEGER) AS undescribed,
+                   CAST(?9 AS TEXT) AS smart_query,
+                   CAST(?10 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS media_extensions,
+                   CAST(?32 AS TEXT) AS frame_kind,
+                   CAST(?33 AS INTEGER) AS min_duration,
+                   CAST(?34 AS INTEGER) AS max_duration,
+                   CAST(?35 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?6, '""')
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?7, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
 ) AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -3937,19 +3957,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?35
+        AND (media_nodes.lifecycle_state = ?36
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?35
-       OR (?35 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?36 OR ?36 IS NULL)
-  AND (media_nodes.camera_model = ?37 OR ?37 IS NULL)
-  AND (media_nodes.graph_status = ?38 OR ?38 IS NULL)
-  AND (media_nodes.storage_location_id = ?39 OR ?39 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?40 OR ?40 IS NULL)
+  AND (media_nodes.lifecycle_state = ?36
+       OR (?36 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?37 OR ?37 IS NULL)
+  AND (media_nodes.camera_model = ?38 OR ?38 IS NULL)
+  AND (media_nodes.graph_status = ?39 OR ?39 IS NULL)
+  AND (media_nodes.storage_location_id = ?40 OR ?40 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?41 OR ?41 IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
   -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
@@ -4100,19 +4120,37 @@ FROM filtered AS f
 CROSS JOIN media_nodes ON media_nodes.id = f.fid
 CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
                    CAST(?5 AS TEXT) AS group_by,
-                   CAST(?6 AS TEXT) AS fts_query) AS p
-WHERE NOT CAST(?7 AS BOOLEAN)
+                   CAST(?6 AS INTEGER) AS tz_seconds,
+                   CAST(?7 AS TEXT) AS fts_query) AS p
+WHERE NOT CAST(?8 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
                     AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00097).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -4157,6 +4195,7 @@ type ListMediaNodesFilteredParams struct {
 	PreviewExtensions    interface{}
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 	FtsQuery             sql.NullString
 	Stack                bool
 	Smart                interface{}
@@ -4237,6 +4276,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.PreviewExtensions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 		arg.FtsQuery,
 		arg.Stack,
 		arg.Smart,
@@ -4415,7 +4455,8 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?30 AS INTEGER) AS max_duration,
                    CAST(?31 AS BOOLEAN) AS include_companions,
                    CAST(?32 AS TEXT) AS sort_key,
-                   CAST(?33 AS TEXT) AS group_by) AS p
+                   CAST(?33 AS TEXT) AS group_by,
+                   CAST(?34 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -4434,19 +4475,19 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
                  WHERE inc.saved_search_id = p.collection_id
                    AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?34
+        AND (media_nodes.lifecycle_state = ?35
              OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
        OR (NOT p.hand_picked_only
   AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
                  WHERE exc.saved_search_id = p.collection_id
                    AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?34
-       OR (?34 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?35 OR ?35 IS NULL)
-  AND (media_nodes.camera_model = ?36 OR ?36 IS NULL)
-  AND (media_nodes.graph_status = ?37 OR ?37 IS NULL)
-  AND (media_nodes.storage_location_id = ?38 OR ?38 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?39 OR ?39 IS NULL)
+  AND (media_nodes.lifecycle_state = ?35
+       OR (?35 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?36 OR ?36 IS NULL)
+  AND (media_nodes.camera_model = ?37 OR ?37 IS NULL)
+  AND (media_nodes.graph_status = ?38 OR ?38 IS NULL)
+  AND (media_nodes.storage_location_id = ?39 OR ?39 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?40 OR ?40 IS NULL)
   AND (p.media_extensions IS NULL
        OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
   -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
@@ -4568,11 +4609,28 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00097).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -4645,6 +4703,7 @@ type ListMediaNodesFilteredUnstackedParams struct {
 	IncludeCompanions    bool
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 	LifecycleState       sql.NullString
 	CameraMake           sql.NullString
 	CameraModel          sql.NullString
@@ -4715,6 +4774,7 @@ func (q *Queries) ListMediaNodesFilteredUnstacked(ctx context.Context, arg ListM
 		arg.IncludeCompanions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 		arg.LifecycleState,
 		arg.CameraMake,
 		arg.CameraModel,
@@ -5330,7 +5390,8 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?30 AS INTEGER) AS max_duration,
                    CAST(?31 AS BOOLEAN) AS include_companions,
                    CAST(?32 AS TEXT) AS sort_key,
-                   CAST(?33 AS TEXT) AS group_by) AS p
+                   CAST(?33 AS TEXT) AS group_by,
+                   CAST(?34 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -5472,11 +5533,28 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00097).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -5549,6 +5627,7 @@ type ListMediaNodesUnstackedParams struct {
 	IncludeCompanions    bool
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 }
 
 type ListMediaNodesUnstackedRow struct {
@@ -5609,6 +5688,7 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 		arg.IncludeCompanions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 	)
 	if err != nil {
 		return nil, err

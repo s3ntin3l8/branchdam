@@ -535,8 +535,12 @@ type assetDTO struct {
 	CameraSerial       string  `json:"cameraSerial,omitempty"`
 	CapturedAtUnix     *int64  `json:"capturedAtUnix,omitempty"`
 	CapturedAtRawUnix  *int64  `json:"capturedAtRawUnix,omitempty"`
-	IndexedAtUnix      int64   `json:"indexedAtUnix"`
-	ThumbState         string  `json:"thumbState"`
+	// CaptureUtcOffsetMin is the UTC offset, in minutes, of the local time at
+	// the place and moment of capture; omitted when unknown (including 0 is a
+	// real offset, so this is a pointer). capturedAtUnix stays an instant.
+	CaptureUtcOffsetMin *int64 `json:"captureUtcOffsetMin,omitempty"`
+	IndexedAtUnix       int64  `json:"indexedAtUnix"`
+	ThumbState          string `json:"thumbState"`
 	// ThumbVersion is the generation version of the cached thumbnail, empty
 	// until there is one. It changes when the thumbnail is regenerated.
 	ThumbVersion string `json:"thumbVersion,omitempty"`
@@ -757,6 +761,9 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		if n.CapturedAtUnix.Int64 != n.CapturedAtCorrectedUnix.Int64 {
 			dto.CapturedAtRawUnix = &n.CapturedAtUnix.Int64
 		}
+	}
+	if n.CaptureUtcOffsetMin.Valid {
+		dto.CaptureUtcOffsetMin = &n.CaptureUtcOffsetMin.Int64
 	}
 	return dto
 }
@@ -1429,7 +1436,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		params := sqlcgen.ListMediaNodesParams{
 			Stack:             f.stack,
 			PreviewExtensions: previewExtensions,
-			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
+			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy, TzSeconds: f.tzOffsetSec,
 			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Fps: f.meta.fps,
@@ -1453,7 +1460,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			}
 			rows, err := s.db.Reader.ListMediaNodesUnstacked(ctx, sqlcgen.ListMediaNodesUnstackedParams{
 				PreviewExtensions: previewExtensions,
-				Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy,
+				Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy, TzSeconds: f.tzOffsetSec,
 				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Fps: f.meta.fps,
@@ -1584,6 +1591,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			HandPickedOnly:       params.HandPickedOnly,
 			Sort:                 params.Sort,
 			GroupBy:              params.GroupBy,
+			TzSeconds:            params.TzSeconds,
 			CapturedFrom:         params.CapturedFrom,
 			CapturedTo:           params.CapturedTo,
 			AddedFrom:            params.AddedFrom,

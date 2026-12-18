@@ -177,6 +177,9 @@ export interface Asset {
   cameraSerial?: string;
   capturedAtUnix?: number;
   capturedAtRawUnix?: number;
+  // captureUtcOffsetMin: the UTC offset in minutes of the local time at the
+  // place and moment of capture. Absent when unknown; 0 is a real offset.
+  captureUtcOffsetMin?: number;
   // captureTimeSource: the tag capturedAtUnix came from. Set by the asset
   // list and the single asset read; absent when unknown.
   captureTimeSource?: string;
