@@ -38,6 +38,7 @@ const contractFixtureDir = "../../docs/contract/fixtures"
 // secrets to scanners.
 const (
 	fxFullHash  = "abababababababababababababababababababababababababababababababab"
+	fxFullHash2 = "bdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbdbd"
 	fxFastHash  = "cdcdcdcdcdcdcdcd"
 	fxPathHash  = "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
 	fxNodeUUID  = "11111111-1111-4111-8111-111111111111"
@@ -208,6 +209,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		Tier:              "TIER3_MASTER_ARCHIVE",
 		Verified:          true,
 		FullHash:          fxFullHash,
+		IngestFullHash:    fxFullHash2,
 	}}
 	fx["node_status_response"] = nsOut.Body
 

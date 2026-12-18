@@ -4535,6 +4535,14 @@ type AgentNodeStatusEntry struct {
 	// itself instead of trusting Verified alone. Omitted when the node is
 	// not found or has no full hash.
 	FullHash string `json:"fullHash,omitempty"`
+	// IngestFullHash is the BLAKE3-256 of the bytes as the node was ingested,
+	// kept once the server rewrote the file in place (which clears FullHash
+	// and later replaces it with the hash of the rewritten bytes). A client
+	// whose local copy was hashed at ingest compares against this when it is
+	// present. It describes bytes no longer on disk: it never feeds Verified
+	// and the server never authorises a prune with it. Omitted when the node
+	// is not found or was never rewritten.
+	IngestFullHash string `json:"ingestFullHash,omitempty"`
 }
 
 type AgentNodeStatusOutput struct {
@@ -4584,6 +4592,7 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 		tier           string
 		verified       bool
 		fullHash       string
+		ingestFullHash string
 	}
 	byUUID := make(map[string]nodeInfo, len(rows))
 	addRows := func(rows []sqlcgen.ListMediaNodeStatusesByUUIDsRow) {
@@ -4596,6 +4605,10 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 			if row.FullHash != nil {
 				fullHash = *row.FullHash
 			}
+			var ingestFullHash string
+			if row.IngestFullHash != nil {
+				ingestFullHash = *row.IngestFullHash
+			}
 			byUUID[row.NodeUuid] = nodeInfo{
 				lifecycleState: row.LifecycleState,
 				tier:           tier,
@@ -4604,8 +4617,9 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 				// that full_hash_provenance vouches for as server-computed. This
 				// endpoint's contract is to answer identically to that predicate, not
 				// a stricter one, so a caller can't observe a divergence between the two.
-				verified: row.FullHash != nil && len(*row.FullHash) == 64 && row.HashServerVerified != 0,
-				fullHash: fullHash,
+				verified:       row.FullHash != nil && len(*row.FullHash) == 64 && row.HashServerVerified != 0,
+				fullHash:       fullHash,
+				ingestFullHash: ingestFullHash,
 			}
 		}
 	}
@@ -4653,6 +4667,7 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 			entry.Tier = info.tier
 			entry.Verified = info.verified
 			entry.FullHash = info.fullHash
+			entry.IngestFullHash = info.ingestFullHash
 		}
 		out.Body.Statuses = append(out.Body.Statuses, entry)
 	}
