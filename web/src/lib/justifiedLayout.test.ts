@@ -330,9 +330,9 @@ describe("justifiedLayout with an expanded tile", () => {
     let banded = 0;
     for (let n = 0; n < 2500; n++) {
       const mix = Array.from({ length: 1 + Math.floor(random() * 30) }, () => ({
-        aspect: 0.33 + random() ** 2 * 2.7,
+        aspect: 1 / 3 + random() * (3 - 1 / 3),
       }));
-      const width = 640 + Math.floor(random() * 1300);
+      const width = 600 + Math.floor(random() * 2000);
       const expanded = Math.floor(random() * mix.length);
       const before = justifiedLayout(mix, width, T, GAP);
       const rows = justifiedLayout(mix, width, T, GAP, expanded);

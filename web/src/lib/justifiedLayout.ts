@@ -314,8 +314,12 @@ function pourBand(
     if (s > 0 && fit.exhausted) ranOut = true;
     // Only the end of the list excuses an empty space, and not on the top
     // left, which only takes items that are all there.
-    if (fit.short > 0.01 && s === 0 && start < expanded) openLeft = true;
-    else if (fit.short > 0.01 && !fit.exhausted) open = true;
+    if (fit.short > 0.01 && s === 0 && start < expanded) {
+      openLeft = true;
+      // Those items are all loaded, so the strip they leave is closed like any
+      // other: by moving or growing the tile.
+      if (fit.exhausted) unfilled += fit.short;
+    } else if (fit.short > 0.01 && !fit.exhausted) open = true;
     for (const tileWidth of fit.widths) {
       tiles.push({
         index: next,
@@ -385,26 +389,15 @@ function fillBand(
       targetHeight,
       gap,
     );
-  const first = pour(0, 0);
-  if (!first.open && !first.openLeft) return first;
-  // The tile only grows to the left for the items before it, which are all
-  // there: items appended later must not move it. Nothing precedes it at the
-  // start, so no left space is opened for it.
-  let left = 0;
-  if (first.openLeft) {
-    const maxLeft = Math.min(Math.ceil(2 * targetHeight), Math.floor(x));
-    while (left < maxLeft && pour(++left, 0).openLeft);
-    if (pour(left, 0).openLeft) left = 0;
-  }
-  let band = pour(left, 0);
+  let band = pour(0, 0);
   // A band that reaches the end of the items never moves or widens the tile.
   // The same when the band takes every item left: nothing follows it yet.
   const last = (c: Band) => c.ranOut || c.next >= aspects.length;
-  if (!band.open || last(band)) return band;
+  if ((!band.open && !band.openLeft) || last(band)) return band;
 
   // A complete band closes its strips by moving, growing, then stretching.
-  let at = x - left;
-  let wide = width + left;
+  let at = x;
+  let wide = width;
   const at0 = at;
   const place = (px: number, pw: number, stretch = false) =>
     pourBand(
