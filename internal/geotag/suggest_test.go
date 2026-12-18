@@ -840,3 +840,67 @@ func TestSuggestionLeavesRejectedWhenAssetLocated(t *testing.T) {
 		t.Fatalf("Run 3 suggested = %d, want 0 (rejected point must not be re-proposed)", s3.Suggested)
 	}
 }
+
+// A frame set gets one proposal, on its first frame: every other frame is
+// linked to it by FRAME_OF and takes its location by inheritance.
+func TestSuggestionProposesFrameSetOnceNotPerFrame(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	anchor := e.capturedNode("timelapse", ".JPG", 60, 0)
+	frames := make([]int64, 0, 3)
+	for i := 0; i < 3; i++ {
+		f := e.capturedNode("timelapse", ".JPG", 70+10*i, 0)
+		e.edge(anchor, f, "FRAME_OF", "AUTO_ACCEPTED", 0.9, "frame_set", "{}")
+		frames = append(frames, f)
+	}
+
+	s := e.run()
+	if s.Candidates != 1 || s.Suggested != 1 {
+		t.Fatalf("got %+v, want Candidates=1 Suggested=1", s)
+	}
+	if got := len(e.suggestions(anchor)); got != 1 {
+		t.Errorf("anchor suggestions = %d, want 1", got)
+	}
+	for _, f := range frames {
+		if got := len(e.suggestions(f)); got != 0 {
+			t.Errorf("frame %d suggestions = %d, want 0", f, got)
+		}
+	}
+}
+
+// Confirming the anchor's suggestion locates every frame through lineage; a
+// frame with a GPS fix of its own keeps it.
+func TestConfirmingFrameSetAnchorLocatesFrames(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+
+	anchor := e.capturedNode("timelapse", ".JPG", 60, 0)
+	plain := e.capturedNode("timelapse", ".JPG", 70, 0)
+	own := e.capturedNode("timelapse", ".JPG", 86400, 0)
+	e.edge(anchor, plain, "FRAME_OF", "AUTO_ACCEPTED", 0.9, "frame_set", "{}")
+	e.edge(anchor, own, "FRAME_OF", "AUTO_ACCEPTED", 0.9, "frame_set", "{}")
+	e.gps(own, berlinLat, berlinLon)
+
+	e.run()
+	sug := e.suggestions(anchor)
+	if len(sug) != 1 {
+		t.Fatalf("anchor suggestions = %d, want 1", len(sug))
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		if err := SetUserLocationTx(context.Background(), q, sug[0].NodeID, sug[0].Lat, sug[0].Lon, e.userID); err != nil {
+			return err
+		}
+		_, err := q.ConfirmLocationSuggestion(context.Background(), sqlcgen.ConfirmLocationSuggestionParams{
+			ID: sug[0].ID, ReviewedByUserID: sql.NullInt64{Int64: e.userID, Valid: true},
+		})
+		return err
+	})
+	e.run()
+	if l := e.mustLoc(plain, "lineage", "Lisbon"); l.SourceNodeID.Int64 != anchor {
+		t.Errorf("frame source = %v, want the anchor", l.SourceNodeID)
+	}
+	e.mustLoc(own, "exif", "Berlin")
+}

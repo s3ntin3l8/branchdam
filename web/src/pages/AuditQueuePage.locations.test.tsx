@@ -114,6 +114,25 @@ describe("AuditQueuePage location suggestions", () => {
     expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
   });
 
+  it("badges a suggestion on a frame set's first frame with its frame count", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion({ frameSet: { kind: "timelapse", frameCount: 312, foldedCount: 311 } })],
+      total: 1,
+    });
+    await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    expect(within(row).getByText("timelapse · 312 frames")).toBeInTheDocument();
+  });
+
+  it("shows no frame-set badge on a plain suggestion", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    expect(within(row).queryByText(/frames$/)).not.toBeInTheDocument();
+  });
+
   it("confirms a suggestion through the confirm endpoint", async () => {
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
     vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });

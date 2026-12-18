@@ -175,7 +175,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND e.is_active = 1
         AND e.tier IN (1, 2)
-        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'FRAME_OF')
         AND lower(ltrim(src.file_ext, '.')) IN (
             SELECT value FROM json_each(CAST(?2 AS TEXT))))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
@@ -221,13 +221,16 @@ type ListLocationSuggestionCandidatesRow struct {
 // as a JSON array) a location could be suggested for: no location row yet, a
 // capture time to match on, no own GPS fix (a node with its own GPS is located
 // by the geotag pass, not by a suggestion), and no lineage parent edge
-// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF
+// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF
 // targeting the node from a locatable photo or video source -- its location
 // comes from that parent; an export of a project file stays a candidate
 // because project files are not located automatically, so the export has
 // nothing to inherit unless a person locates the project by hand). A node whose own
 // GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
 // tag, but there is no point in it.
+// A frame of a timelapse or panorama set (FRAME_OF from the set's first
+// frame) is not a candidate: it takes the anchor's location, so a person
+// reviews the set once.
 // Keyset-paged by node id, like the geotag pass.
 // A node with a pending suggestion is not a candidate: one proposal per
 // asset, until a person decides.
@@ -302,7 +305,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND ce.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
         AND ce.is_active = 1
         AND ce.tier IN (1, 2)
-        AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF')
+        AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'FRAME_OF')
         AND lower(ltrim(src.file_ext, '.')) IN (
             SELECT value FROM json_each(CAST(?3 AS TEXT))))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs

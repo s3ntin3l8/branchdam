@@ -866,3 +866,55 @@ func TestExpiredLocatedSuggestionReportsAlreadyLocated(t *testing.T) {
 		assert.NotContains(t, rr.Body.String(), "capture clock changed", "%s body", action)
 	}
 }
+
+// A proposal on a timelapse's first frame says it covers the whole set.
+func TestLocationSuggestionsMarkAFrameSet(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	var basisID, firstID int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "frames", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		ids := make([]int64, 0, 4)
+		for i, name := range []string{"phone.mov", "TIMELAPSE_0001.JPG", "TIMELAPSE_0002.JPG", "TIMELAPSE_0003.JPG"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198ffff-0000-7000-8000-0000000001%02d", i),
+				StorageLocationID: loc.ID, FilePath: "/archive/001_0189/" + name, FileName: name,
+				FileExt: strings.TrimPrefix(filepath.Ext(name), "."), IndexingStatus: "INDEXED_FULL",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids = append(ids, node.ID)
+		}
+		basisID, firstID = ids[0], ids[1]
+		for _, frame := range ids[2:] {
+			if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: firstID, TargetNodeID: frame, RelationshipType: "FRAME_OF",
+				Confidence: 1, Tier: 1, Resolver: "frame_set", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	seedLocationSuggestion(t, database, firstID, basisID, 38.7223, -9.1393)
+
+	type listOut struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+	}
+	got := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	require.Len(t, got.Suggestions, 1)
+	require.NotNil(t, got.Suggestions[0].FrameSet)
+	assert.Equal(t, "timelapse", got.Suggestions[0].FrameSet.Kind)
+	assert.Equal(t, 3, got.Suggestions[0].FrameSet.FrameCount)
+}
