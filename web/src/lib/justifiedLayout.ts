@@ -130,8 +130,6 @@ function fitSpace(
   width: number,
   targetHeight: number,
   gap: number,
-  // Fill exactly even beyond the crop limit when no count lies within it.
-  force = false,
 ): SpaceFit {
   const none = (exhausted: boolean): SpaceFit => ({
     widths: [],
@@ -145,9 +143,6 @@ function fitSpace(
   let sum = 0;
   let best = 0;
   let bestOff = Infinity;
-  let any = 0;
-  let smallest = Infinity;
-  let anyOff = Infinity;
   // The last count that is too narrow for its space, and the first too wide.
   let under = 0;
   let over = 0;
@@ -158,16 +153,6 @@ function fitSpace(
     sum += natural;
     const room = width - gap * (naturals.length - 1);
     const ratio = room / sum;
-    smallest = Math.min(smallest, natural);
-    // Never below the narrowest a squeezed tile may be.
-    if (
-      room > 0 &&
-      smallest * ratio >= MIN_FILL_ASPECT * targetHeight &&
-      Math.abs(Math.log(ratio)) < anyOff
-    ) {
-      anyOff = Math.abs(Math.log(ratio));
-      any = naturals.length;
-    }
     if (room <= 0 || ratio < lo) {
       over = naturals.length;
       break;
@@ -185,9 +170,7 @@ function fitSpace(
   }
   // Without a count in the limit the tiles take the most change allowed when
   // the next one is too wide to join, and stay natural when the items ran out.
-  // Forced, a space the limit can't close is filled by the count that needs the
-  // least change, as the caller can't close it by moving the expanded tile.
-  const fill = best || (force && over && any ? any : 0);
+  const fill = best;
   const count = fill || under;
   const chosen = naturals.slice(0, count);
   const room = width - gap * (count - 1);
@@ -227,7 +210,6 @@ function pourBand(
   containerWidth: number,
   targetHeight: number,
   gap: number,
-  force: boolean,
 ): Band {
   const height = 2 * targetHeight + gap;
   const after = x + width + gap;
@@ -260,7 +242,6 @@ function pourBand(
       space.width,
       targetHeight,
       gap,
-      force,
     );
     // Only the end of the list excuses an empty space, and not on the top
     // left, which only takes items that are all there.
@@ -288,9 +269,11 @@ function pourBand(
 
 // Places the expanded tile at x and pours the items from `start` into the four
 // spaces beside it. `next` is the first item not placed. Where a space can't
-// be filled within MAX_FILL_CROP, the expanded tile is widened over the rest,
-// the least that does (it is cropped a little, as it is shown with
-// object-cover).
+// be filled within MAX_FILL_CROP, the expanded tile is widened over the rest
+// (it is cropped a little, as it is shown with object-cover). A space that
+// widening on the right does not close (a bottom left one, which the tile may
+// not move for, as items after it must not move it) keeps its tiles within
+// MAX_FILL_CROP and stays short rather than stretch them past it.
 function fillBand(
   aspects: number[],
   start: number,
@@ -314,7 +297,7 @@ function fillBand(
   ) {
     width = containerWidth - x;
   }
-  const pour = (left: number, wide: number, force = false) =>
+  const pour = (left: number, wide: number) =>
     pourBand(
       aspects,
       start,
@@ -324,7 +307,6 @@ function fillBand(
       containerWidth,
       targetHeight,
       gap,
-      force,
     );
   const first = pour(0, 0);
   if (!first.open && !first.openLeft) return first;
@@ -345,14 +327,6 @@ function fillBand(
   for (let wide = 1; band.open && wide <= maxRight; wide++) {
     const next = pour(left, wide);
     if (!next.open) band = next;
-  }
-  // Moving the expanded tile closed nothing (and it must not move for items
-  // after it): fill the space beyond the crop limit rather than leave a gap
-  // while items remain. The widest right widening tried is kept.
-  if (band.open || band.openLeft) {
-    let wide = 0;
-    for (let w = 1; w <= maxRight; w++) if (!pour(left, w).open) wide = w;
-    return pour(left, wide, true);
   }
   return band;
 }

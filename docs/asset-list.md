@@ -293,9 +293,8 @@ configuration has arrived.
   they can end up to its right or below it. A space that no count of tiles
   fills within that limit (a thin tile followed by a panorama), or that is
   narrower than half the target height, is closed by widening the expanded
-  tile over it (by up to two target heights). Where that does not close it
-  either, its tiles are scaled past the limit to fill it, never narrower than
-  half the target height. A tile too wide to leave that much
+  tile over it (by up to two target heights; beyond that, rarely, a strip is
+  left). A tile too wide to leave that much
   takes the full width. On the square grid it takes 2 x 2 cells from its own
   column (the last two in the last column). Up and down arrows go to the
   nearest tile in the next row or half of the band.
