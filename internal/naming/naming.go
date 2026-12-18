@@ -502,3 +502,51 @@ func RenderPathKeepingSetFolder(tpl string, vars TemplateVars) string {
 	}
 	return rendered
 }
+
+// filenameDatePatterns are the camera and messenger file names that carry
+// their capture date. Each captures year, month, day and, when present, hour,
+// minute and second. A name may continue after the match only with a
+// non-digit, so a longer digit run is not misread as a date.
+var filenameDatePatterns = []*regexp.Regexp{
+	// WhatsApp: IMG-20260817-WA0002.jpg, VID-20260817-WA0001.mp4 (date only).
+	regexp.MustCompile(`^(?i:IMG|VID)-(\d{4})(\d{2})(\d{2})-WA\d{4,}(?:\D|$)`),
+	// Android screenshots: Screenshot_20260817-143005.png
+	regexp.MustCompile(`^Screenshot_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:\D|$)`),
+	// Screenshot_2026-08-17-14-30-05-123_app.jpg
+	regexp.MustCompile(`^Screenshot_(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})(?:\D|$)`),
+	// Pixel: PXL_20260817_143005123.jpg (trailing milliseconds)
+	regexp.MustCompile(`^PXL_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\d{3}(?:\D|$)`),
+	// Android camera: IMG_20260817_143005.jpg
+	regexp.MustCompile(`^IMG_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:\D|$)`),
+}
+
+// CaptureTimeFromFilename reads a capture date from a known camera or
+// messenger file name. A name with only a date yields that day at 12:00. The
+// time carries no zone: it is a wall-clock time returned in UTC, like an
+// EXIF time without an offset, so the caller resolves the zone. ok is false
+// for any other name and for an impossible date such as month 13 or Feb 30.
+func CaptureTimeFromFilename(fileName string) (t time.Time, ok bool) {
+	base := path.Base(strings.ReplaceAll(fileName, `\`, "/"))
+	for _, re := range filenameDatePatterns {
+		m := re.FindStringSubmatch(base)
+		if m == nil {
+			continue
+		}
+		n := make([]int, 6)
+		n[3] = 12 // date-only names land at noon
+		for i := 1; i < len(m); i++ {
+			n[i-1], _ = strconv.Atoi(m[i])
+		}
+		if n[0] < 1990 || n[0] > 2099 {
+			return time.Time{}, false
+		}
+		t = time.Date(n[0], time.Month(n[1]), n[2], n[3], n[4], n[5], 0, time.UTC)
+		// time.Date normalizes overflow (Feb 30 -> Mar 2); reject that.
+		if t.Year() != n[0] || int(t.Month()) != n[1] || t.Day() != n[2] ||
+			t.Hour() != n[3] || t.Minute() != n[4] || t.Second() != n[5] {
+			return time.Time{}, false
+		}
+		return t, true
+	}
+	return time.Time{}, false
+}

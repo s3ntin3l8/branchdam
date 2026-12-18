@@ -582,6 +582,11 @@ const (
 	CaptureSourceXMP             = "xmp"
 	CaptureSourceQuickTimeUTC    = "quicktime_utc"
 	CaptureSourceQuickTimeUTCEnd = "quicktime_utc_end"
+	// The upload engine records these when a file has no embedded time: the
+	// client's X-Capture-Timestamp, a date in the file name, or the upload time.
+	CaptureSourceClient     = "client"
+	CaptureSourceFilename   = "filename"
+	CaptureSourceUploadTime = "upload_time"
 )
 
 // ExifResult holds the fields spec Pillar 4 inherits from parent to child

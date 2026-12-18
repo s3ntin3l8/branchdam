@@ -43,7 +43,7 @@ export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
               {captureTimeSource && (
                 <span className="mt-1 block text-neutral-400">
                   {captureTimeLabels.get(captureTimeSource) ?? captureTimeSource}
-                  {captureTimeSource === "exif_local" && captureTz && (
+                  {(captureTimeSource === "exif_local" || captureTimeSource === "filename") && captureTz && (
                     <> · {captureTz}{zoneLabel && `, ${zoneLabel}`}</>
                   )}
                 </span>

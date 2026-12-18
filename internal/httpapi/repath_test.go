@@ -387,7 +387,8 @@ func TestRepathPlan_PreservesUploadNamingOverDisagreeingEXIF(t *testing.T) {
 
 	var up1 AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &up1))
-	assert.Equal(t, "2025/2025-01-02_HeaderCam/IMG_0001.JPG", up1.RelativePath)
+	// EXIF outranks the client time for the date; the client camera still names the folder.
+	assert.Equal(t, "2026/2026-08-15_HeaderCam/IMG_0001.JPG", up1.RelativePath)
 
 	// Probed metadata on media_nodes is preserved (not overwritten by headers).
 	node1, err := srv.db.Reader.GetMediaNodeByUUID(context.Background(), up1.NodeUUID)
@@ -395,7 +396,7 @@ func TestRepathPlan_PreservesUploadNamingOverDisagreeingEXIF(t *testing.T) {
 	assert.Equal(t, "EXIFCam", node1.CameraModel.String)
 	assert.Equal(t, probedTs.Unix(), node1.CapturedAtUnix.Int64)
 	assert.Equal(t, "HeaderCam", node1.UploadCameraModel.String)
-	assert.Equal(t, headerTs.Unix(), node1.UploadCapturedAtUnix.Int64)
+	assert.Equal(t, probedTs.Unix(), node1.UploadCapturedAtUnix.Int64)
 
 	// 2. Upload with no headers uses probed values.
 	payload2 := []byte("EXIF:Make=Canon\nEXIF:Model=ProbedCam\nEXIF:DateTimeOriginal=2026:08:15 12:34:56\n")
@@ -457,7 +458,7 @@ func TestRepathPlan_PreservesUploadNamingOverDisagreeingEXIF(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rrEdited.Body.Bytes(), &editedResp))
 	require.Len(t, editedResp.Items, 1)
 	assert.Equal(t, node1.ID, editedResp.Items[0].NodeID)
-	assert.Equal(t, "2025/2025-01-02_HeaderCam/IMG_0001.JPG", editedResp.Items[0].From)
+	assert.Equal(t, "2026/2026-08-15_HeaderCam/IMG_0001.JPG", editedResp.Items[0].From)
 	assert.Equal(t, "2024/2024-04-05_CorrectedCam/IMG_0001.JPG", editedResp.Items[0].To)
 	assert.Equal(t, "move", editedResp.Items[0].Status)
 }

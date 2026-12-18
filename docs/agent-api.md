@@ -561,10 +561,13 @@ server's Master Archive without intermediate staging mounts.
   and prefers other video extensions over `.lrf`. Other companions require a non-companion
   match. The newest node ID wins among equally preferred matches. If none matches, the
   normal template applies.
-- `X-Capture-Timestamp`: Optional EXIF capture Unix timestamp. When omitted or `0` and
-  `ingest.namingTemplate` applies, the server probes the staged file's capture timestamp in UTC
-  (falling back to the current UTC time). Client-supplied values win, except for companion files
-  placed with their matching master.
+- `X-Capture-Timestamp`: Optional capture Unix timestamp, used only when the file has no embedded
+  capture time. The server dates an upload by, in order: the file's own EXIF/QuickTime time, this
+  header, a date in the file name (WhatsApp `IMG-YYYYMMDD-WAnnnn`, `Screenshot_...`, `PXL_...`,
+  `IMG_YYYYMMDD_HHMMSS`; a date-only name means 12:00, and a name time has no offset, so it is read
+  like a zone-less EXIF time), then the upload time. The winner is recorded as the asset's capture
+  time source: `client`, `filename` or `upload_time` (EXIF values keep their own source). The header
+  does not apply to companion files placed with their matching master.
 - `X-Source-Folder`: Optional name of the card folder the file came from (`001_0189`), the
   immediate parent only, never a path. With `X-Filename` it identifies a timelapse or panorama
   frame, whose set folder is kept in the rendered path (see
