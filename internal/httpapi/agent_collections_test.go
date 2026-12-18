@@ -135,6 +135,7 @@ func TestAgentCollections_RangeAndOtherFilters(t *testing.T) {
 	assert.False(t, res.Items[3].QueryValid)
 	assert.Equal(t, "", res.Items[3].CapturedFrom, "an invalid query reports no range")
 	assert.Equal(t, "", res.Items[3].CapturedTo)
+	assert.True(t, res.Items[3].HasOtherFilters, "an invalid query that still carries other keys is not range-only")
 	assert.True(t, res.Items[4].HasOtherFilters, "a hand-picked INCLUDE item flips hasOtherFilters")
 	assert.Equal(t, agentCollFrom, res.Items[4].CapturedFrom)
 	assert.True(t, res.Items[5].HasOtherFilters, "an empty query is hand-picked-only")

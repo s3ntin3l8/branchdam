@@ -49,7 +49,10 @@ func agentCollectionItem(r sqlcgen.GetVisibleSavedSearchRow) AgentCollectionItem
 		HasOtherFilters: len(dto.Query) == 0 || dto.IncludedCount > 0 || dto.ExcludedCount > 0,
 	}
 	if !dto.QueryValid {
-		// A stored query that no longer validates yields no usable range.
+		// A stored query that no longer validates yields no usable range, and
+		// the (blank) range is never the whole definition: it may still carry
+		// other keys, so never let a device read it as "matches everything".
+		item.HasOtherFilters = true
 		return item
 	}
 	for k, v := range dto.Query {
