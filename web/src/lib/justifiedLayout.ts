@@ -8,8 +8,18 @@ export const MAX_ASPECT = 3;
 export const MAX_ROW_SCALE = 1.25;
 // The shape of an asset whose size is unknown.
 export const DEFAULT_ASPECT = 3 / 2;
-// The most a tile beside an expanded one is cropped, as a share of its width.
-export const MAX_CROP = 0.1;
+// The most a tile beside an expanded one is stretched or squeezed to fill its
+// space, as a share of its natural width.
+export const MAX_FILL_CROP = 0.35;
+// The narrowest a lone tile is squeezed to in a space too narrow for one within
+// MAX_FILL_CROP, as a share of the row height.
+export const MIN_FILL_ASPECT = 0.5;
+// How far a space that no count of tiles fills within MAX_FILL_CROP may stretch
+// its tiles as a last resort, as a multiple of their natural width.
+export const MAX_STRETCH = 2;
+// How much wider than its natural width the expanded tile may grow to close a
+// strip, as a share of that width.
+export const MAX_PREVIEW_GROW = 0.15;
 
 export interface LayoutItem {
   // width / height; undefined or 0 when unknown.
@@ -100,10 +110,67 @@ function justifiedRows(
   return rows;
 }
 
+interface SpaceFit {
+  widths: number[];
+  // How much of the space the tiles leave empty.
+  short: number;
+  // Whether the items ran out before the space was full.
+  exhausted: boolean;
+}
+
+// The last resort for a space no count of tiles fills within MAX_FILL_CROP: the
+// count whose tiles fill it with the least change, each stretched up to
+// MAX_STRETCH or squeezed, the wider ones the most, but none narrower than
+// MIN_FILL_ASPECT of the row height (as a lone squeezed tile) or than its
+// natural width if that is less. Undefined when no count can fill it.
+function forceFill(
+  naturals: number[],
+  width: number,
+  targetHeight: number,
+  gap: number,
+): number[] | undefined {
+  const floor = (natural: number) =>
+    Math.min(natural, MIN_FILL_ASPECT * targetHeight);
+  let best: number[] | undefined;
+  let bestOff = Infinity;
+  for (let count = 1; count <= naturals.length; count++) {
+    const chosen = naturals.slice(0, count);
+    const room = width - gap * (count - 1);
+    const total = chosen.reduce((sum, n) => sum + n, 0);
+    const least = chosen.reduce((sum, n) => sum + floor(n), 0);
+    if (room < least - 1e-9 || room > MAX_STRETCH * total + 1e-9) continue;
+    const widths =
+      room >= total
+        ? chosen.map((n) => (n * room) / total)
+        : chosen.map(
+            (n) =>
+              floor(n) +
+              ((n - floor(n)) * (room - least)) / Math.max(1e-9, total - least),
+          );
+    // The last tile takes the remainder, so rounding never leaves a sliver.
+    widths[count - 1] = room - widths.slice(0, -1).reduce((s, w) => s + w, 0);
+    const off = Math.max(
+      ...widths.map((w, i) => Math.abs(Math.log(w / chosen[i]))),
+    );
+    if (off < bestOff) {
+      bestOff = off;
+      best = widths;
+    }
+  }
+  return best;
+}
+
 // The widths of the tiles that go into one space beside an expanded tile, taken
 // from the items from `from` up to `end`, leaving the expanded one out: the
-// count whose natural widths come closest to the space among those within the
-// crop cap, stretched to fill it, else all that fit, uncropped.
+// count whose natural widths need the smallest change of scale to fill the
+// space exactly, with every tile between 1 - MAX_FILL_CROP and 1 + MAX_FILL_CROP
+// of its natural width. A space too narrow for one tile within that takes one
+// squeezed to no less than MIN_FILL_ASPECT, and none if narrower. Where no count
+// lies within the limit (a thin tile before a panorama), the tiles are scaled
+// as far as the limit allows and `short` says what is left: the caller closes
+// it by widening the expanded tile. With `stretch`, such a space is filled by
+// forceFill instead where it can be. Once the items run out the space may stay
+// partly empty.
 function fitSpace(
   aspects: number[],
   from: number,
@@ -112,53 +179,99 @@ function fitSpace(
   width: number,
   targetHeight: number,
   gap: number,
-): number[] {
+  stretch = false,
+): SpaceFit {
+  const none = (exhausted: boolean): SpaceFit => ({
+    widths: [],
+    short: Math.max(0, width),
+    exhausted,
+  });
+  if (width < MIN_FILL_ASPECT * targetHeight) return none(false);
+  const lo = 1 - MAX_FILL_CROP;
+  const hi = 1 + MAX_FILL_CROP;
   const naturals: number[] = [];
   let sum = 0;
-  let count = 0;
-  let fitting = 0;
-  let best = Infinity;
+  let best = 0;
+  let bestOff = Infinity;
+  // The last count that is too narrow for its space, and the first too wide.
+  let under = 0;
+  let over = 0;
   for (let i = from; i < end; i++) {
     if (i === expanded) continue;
     const natural = aspects[i] * targetHeight;
     naturals.push(natural);
     sum += natural;
     const room = width - gap * (naturals.length - 1);
-    if (room < (1 - MAX_CROP) * sum) break;
-    if (room > (1 + MAX_CROP) * sum) fitting = naturals.length;
-    else if (Math.abs(room - sum) < best) {
-      best = Math.abs(room - sum);
-      count = naturals.length;
+    const ratio = room / sum;
+    const off = Math.abs(Math.log(ratio));
+    if (room <= 0 || ratio < lo) {
+      over ||= naturals.length;
+      break;
+    }
+    if (ratio > hi) under = naturals.length;
+    if (ratio <= hi && off < bestOff) {
+      bestOff = off;
+      best = naturals.length;
     }
   }
-  if (!count) return naturals.slice(0, fitting);
+  if (!best && over && !under) {
+    // One tile, squeezed as far as it may go.
+    return { widths: [width], short: 0, exhausted: false };
+  }
+  if (stretch && !best && over) {
+    const forced = forceFill(naturals, width, targetHeight, gap);
+    if (forced) return { widths: forced, short: 0, exhausted: false };
+  }
+  // Without a count in the limit the tiles take the most change allowed when
+  // the next one is too wide to join, and stay natural when the items ran out.
+  const fill = best;
+  const count = fill || under;
   const chosen = naturals.slice(0, count);
   const room = width - gap * (count - 1);
-  const scale = room / chosen.reduce((total, natural) => total + natural, 0);
+  const total = chosen.reduce((total, natural) => total + natural, 0);
+  const reach = room / total;
+  const scale = fill ? reach : over ? hi : 1;
   let used = 0;
-  // The last tile takes the remainder, so rounding never leaves a sliver.
-  return chosen.map((natural, i) => {
-    const tileWidth = i === count - 1 ? room - used : natural * scale;
+  const widths = chosen.map((natural, i) => {
+    // The last tile takes the remainder, so rounding never leaves a sliver.
+    const tileWidth = fill && i === count - 1 ? room - used : natural * scale;
     used += tileWidth;
     return tileWidth;
   });
+  const short = Math.max(0, width - used - gap * Math.max(0, count - 1));
+  // Only a space left short for want of items says the items ran out: one
+  // filled exactly can't change when more load.
+  return { widths, short, exhausted: !over && short > 0.01 };
 }
 
-// Places the expanded tile at x and pours the items from `start` into the four
-// spaces beside it: top left, top right, bottom left, bottom right. Top left
-// only takes items that precede the expanded one. `next` is the first item not
-// placed.
-function fillBand(
+interface Band {
+  tiles: LayoutTile[];
+  next: number;
+  // Whether the top left space, or another one, should be full and is not.
+  openLeft: boolean;
+  open: boolean;
+  // The width the spaces that should be full leave empty, summed.
+  unfilled: number;
+  // Whether a space after the first took every item left, so more items could
+  // still change the band.
+  ranOut: boolean;
+}
+
+// Places the expanded tile of `width` at x and pours the items from `start`
+// into the four spaces beside it: top left, top right, bottom left, bottom
+// right. Top left only takes items that precede the expanded one.
+function pourBand(
   aspects: number[],
   start: number,
   expanded: number,
   x: number,
+  width: number,
   containerWidth: number,
   targetHeight: number,
   gap: number,
-): { tiles: LayoutTile[]; next: number } {
+  stretch = false,
+): Band {
   const height = 2 * targetHeight + gap;
-  const width = aspects[expanded] * height;
   const after = x + width + gap;
   const end = aspects.length;
   const spaces = [
@@ -177,10 +290,13 @@ function fillBand(
   ];
   const skip = (i: number) => (i === expanded ? i + 1 : i);
   let next = skip(start);
-  for (const space of spaces) {
-    if (space.width < targetHeight / 2) continue;
+  let open = false;
+  let openLeft = false;
+  let unfilled = 0;
+  let ranOut = false;
+  spaces.forEach((space, s) => {
     let left = space.left;
-    for (const tileWidth of fitSpace(
+    const fit = fitSpace(
       aspects,
       next,
       space.end,
@@ -188,7 +304,23 @@ function fillBand(
       space.width,
       targetHeight,
       gap,
-    )) {
+      stretch,
+    );
+    // A top left space with nothing before the tile to go in it is empty for
+    // good: count it, so that the tile is moved or grown over it.
+    const empty = s === 0 && start >= expanded && space.width > 0.01;
+    if (!fit.exhausted || empty) unfilled += fit.short;
+    if (empty) open = true;
+    if (s > 0 && fit.exhausted) ranOut = true;
+    // Only the end of the list excuses an empty space, and not on the top
+    // left, which only takes items that are all there.
+    if (fit.short > 0.01 && s === 0 && start < expanded) {
+      openLeft = true;
+      // Those items are all loaded, so the strip they leave is closed like any
+      // other: by moving or growing the tile.
+      if (fit.exhausted) unfilled += fit.short;
+    } else if (fit.short > 0.01 && !fit.exhausted) open = true;
+    for (const tileWidth of fit.widths) {
       tiles.push({
         index: next,
         width: tileWidth,
@@ -199,8 +331,133 @@ function fillBand(
       left += tileWidth + gap;
       next = skip(next + 1);
     }
+  });
+  return {
+    tiles: tiles.sort((a, b) => a.index - b.index),
+    next,
+    openLeft,
+    open,
+    unfilled,
+    ranOut,
+  };
+}
+
+// Places the expanded tile at x and pours the items from `start` into the four
+// spaces beside it. `next` is the first item not placed. A band is complete
+// when no space ran short for want of items. Appending more can still change
+// it while few items follow it, as a place for the tile that needs more items
+// than have loaded becomes possible. Where a space of a complete band can't be filled within
+// MAX_FILL_CROP, in this order and stopping at the first that leaves no strip:
+// the expanded tile moves sideways by up to a target height, then grows by up
+// to MAX_PREVIEW_GROW of its natural width (it is cropped a little, as it is
+// shown with object-cover), then the tiles of the space are stretched up to
+// MAX_STRETCH. `over` is a stretch of the container the tile must keep covering.
+// A band that reaches the end of the items never moves or widens the tile.
+function fillBand(
+  aspects: number[],
+  start: number,
+  expanded: number,
+  x: number,
+  containerWidth: number,
+  targetHeight: number,
+  gap: number,
+  over?: [number, number],
+): { tiles: LayoutTile[]; next: number } {
+  const natural = aspects[expanded] * (2 * targetHeight + gap);
+  let width = natural;
+  // A space too narrow for even a squeezed tile is closed by widening the
+  // expanded tile over it.
+  const narrow = MIN_FILL_ASPECT * targetHeight;
+  if (x > 0 && x - gap < narrow) {
+    width += x;
+    x = 0;
   }
-  return { tiles: tiles.sort((a, b) => a.index - b.index), next };
+  if (
+    containerWidth - (x + width + gap) < narrow &&
+    x + width < containerWidth
+  ) {
+    width = containerWidth - x;
+  }
+  const pour = (left: number, wide: number) =>
+    pourBand(
+      aspects,
+      start,
+      expanded,
+      x - left,
+      width + left + wide,
+      containerWidth,
+      targetHeight,
+      gap,
+    );
+  let band = pour(0, 0);
+  // A band that reaches the end of the items never moves or widens the tile.
+  // The same when the band takes every item left: nothing follows it yet.
+  const last = (c: Band) => c.ranOut || c.next >= aspects.length;
+  if ((!band.open && !band.openLeft) || last(band)) return band;
+
+  // A complete band closes its strips by moving, growing, then stretching.
+  let at = x;
+  let wide = width;
+  const at0 = at;
+  const place = (px: number, pw: number, stretch = false) =>
+    pourBand(
+      aspects,
+      start,
+      expanded,
+      px,
+      pw,
+      containerWidth,
+      targetHeight,
+      gap,
+      stretch,
+    );
+  // Whether a candidate leaves the items before the tile as they are, the
+  // band complete, and no new column too narrow for a tile.
+  const usable = (px: number, pw: number, c: Band) => {
+    const right = containerWidth - (px + pw);
+    return (
+      !last(c) &&
+      (!c.openLeft || band.openLeft) &&
+      // Nothing before the tile could fill a space opened on its left.
+      (start < expanded || px <= at0 + 0.01) &&
+      (px < 0.01 || px - gap >= narrow) &&
+      (right < 0.01 || right - gap >= narrow)
+    );
+  };
+  const better = (c: Band) => c.unfilled < band.unfilled - 0.01;
+  const maxX = containerWidth - wide;
+  for (let shift = 1; shift <= targetHeight && band.unfilled > 0.01; shift++) {
+    for (const px of [at - shift, at + shift]) {
+      if (px < 0 || px > maxX) continue;
+      if (over && !(px <= over[0] && px + wide >= over[1])) continue;
+      const c = place(px, wide);
+      if (usable(px, wide, c) && better(c)) {
+        band = c;
+        at = px;
+      }
+    }
+  }
+  const grow = Math.floor(MAX_PREVIEW_GROW * natural - (wide - natural));
+  const baseAt = at;
+  const baseWide = wide;
+  for (let total = 1; total <= grow && band.unfilled > 0.01; total++) {
+    for (let l = 0; l <= total; l++) {
+      const px = baseAt - l;
+      const pw = baseWide + total;
+      if (px < 0 || px + pw > containerWidth) continue;
+      const c = place(px, pw);
+      if (usable(px, pw, c) && better(c)) {
+        band = c;
+        at = px;
+        wide = pw;
+      }
+    }
+  }
+  if (band.open) {
+    const stretched = place(at, wide, true);
+    if (!last(stretched)) band = stretched;
+  }
+  return band;
 }
 
 // Where the expanded tile goes, starting from where it was. `start` is the
@@ -264,15 +521,8 @@ function placeExpanded(
     const widths =
       space < unusable
         ? []
-        : fitSpace(
-            aspects,
-            start,
-            expanded,
-            expanded,
-            space,
-            targetHeight,
-            gap,
-          );
+        : fitSpace(aspects, start, expanded, expanded, space, targetHeight, gap)
+            .widths;
     const used = widths.reduce((sum, width) => sum + width + gap, -gap);
     const crop = widths.reduce(
       (sum, width, i) =>
@@ -379,6 +629,7 @@ function expandRows(
       containerWidth,
       targetHeight,
       gap,
+      over,
     );
     if (band.next < expanded) continue;
     return [

@@ -14,6 +14,48 @@ const mixed = Array.from({ length: 41 }, (_, i) => ({
   aspect: [1.5, 0.667, 1.778, 1, 4, undefined][i % 6],
 }));
 
+// The gaps (px) at the end of the spaces beside the expanded tile that don't
+// end at their right edge.
+function gaps(rows: LayoutTile[][], expanded: number, width: number) {
+  const found: number[] = [];
+  const band = rows[bandOf(rows, expanded)];
+  const tile = band.find((t) => t.index === expanded)!;
+  const spaces: [number, number][] = [];
+  for (const top of [0, T + GAP]) {
+    spaces.push([0, tile.left! - GAP], [tile.left! + tile.width + GAP, width]);
+    const inRow = (t: LayoutTile) => t.top === top && t !== tile;
+    for (const [from, to] of spaces.slice(-2)) {
+      const tiles = band
+        .filter(inRow)
+        .filter((t) => t.left! >= from - 0.5 && t.left! < to - 0.5);
+      if (to - from < 0.5 * T - 0.5 || !tiles.length) continue;
+      const last = tiles.reduce((a, b) => (a.left! > b.left! ? a : b));
+      expect(tiles[0].left!).toBeCloseTo(from, 0);
+      if (Math.abs(last.left! + last.width - to) >= 0.5)
+        found.push(to - (last.left! + last.width));
+    }
+  }
+  return found;
+}
+
+// Whether items follow the band, so every item in it is loaded.
+const complete = (rows: LayoutTile[][], expanded: number) =>
+  bandOf(rows, expanded) < rows.length - 1;
+
+// Whether two rows or more follow the band: loading more can't change it then.
+// With one, it can change once (docs/asset-list.md).
+const settled = (rows: LayoutTile[][], expanded: number) =>
+  bandOf(rows, expanded) < rows.length - 2;
+
+// How many spaces beside the expanded tile don't end at their right edge.
+const unfilled = (rows: LayoutTile[][], expanded: number, width: number) =>
+  gaps(rows, expanded, width).length;
+
+// Every space beside the expanded tile ends at its right edge.
+function expectFilled(rows: LayoutTile[][], expanded: number, width: number) {
+  expect(unfilled(rows, expanded, width)).toBe(0);
+}
+
 describe("justifiedLayout", () => {
   it("fills the width exactly with every row but the last", () => {
     for (const width of [640, 977, 1280, 1913]) {
@@ -118,6 +160,18 @@ function check(
 ) {
   expect(rows.flat().map((t) => t.index)).toEqual(items.map((_, i) => i));
   const band = rows[bandOf(rows, expanded)];
+  // The preview grows by at most 15 %, plus a sliver at an edge it closes.
+  const tile = band.find((t) => t.index === expanded)!;
+  const natural = clampAspect(items[expanded].aspect) * BAND;
+  const sliver = T / 2 + GAP;
+  // (A tile too wide to leave room beside it takes the full width instead.)
+  if (Math.abs(tile.height - BAND) < 0.01)
+    expect(tile.width).toBeLessThanOrEqual(
+      1.15 * natural +
+        (tile.left! < 0.01 ? sliver : 0) +
+        (tile.left! + tile.width > width - 0.01 ? sliver : 0) +
+        0.01,
+    );
   for (const a of band) {
     expect(a.left!).toBeGreaterThanOrEqual(-0.001);
     expect(a.left! + a.width).toBeLessThanOrEqual(width + 0.001);
@@ -133,7 +187,12 @@ function check(
     if (a.index !== expanded) {
       expect(a.height).toBe(T);
       const natural = clampAspect(items[a.index].aspect) * T;
-      expect(Math.abs(a.width / natural - 1)).toBeLessThanOrEqual(0.1 + 1e-9);
+      // A space no count closes within the limit is stretched, but never past
+      // twice the natural width.
+      expect(a.width / natural).toBeLessThanOrEqual(2 + 1e-9);
+      // Only a lone tile in a space too narrow for it is squeezed further.
+      if (a.width / natural < 0.65 - 1e-9)
+        expect(a.width).toBeGreaterThanOrEqual(0.5 * T - 1e-9);
     }
   }
 }
@@ -239,9 +298,19 @@ describe("justifiedLayout with an expanded tile", () => {
             };
           };
           const full = before(mix.length);
-          // From the first item that closes the row.
-          for (let count = row.at(-1)!.index + 2; count < mix.length; count++)
-            expect(before(count)).toEqual(full);
+          // From the first item that completes the band (items after it), the
+          // band is as it is with every item. Before, it reaches the end of the
+          // items and may still change.
+          for (let count = row.at(-1)!.index + 2; count < mix.length; count++) {
+            const rows = justifiedLayout(
+              mix.slice(0, count),
+              width,
+              T,
+              GAP,
+              index,
+            );
+            if (settled(rows, index)) expect(before(count)).toEqual(full);
+          }
         }
       }
     }
@@ -256,11 +325,14 @@ describe("justifiedLayout with an expanded tile", () => {
   it("holds its rules for any mix of shapes and widths", () => {
     let seed = 1;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let n = 0; n < 250; n++) {
+    let short = 0;
+    let worst = 0;
+    let banded = 0;
+    for (let n = 0; n < 2500; n++) {
       const mix = Array.from({ length: 1 + Math.floor(random() * 30) }, () => ({
-        aspect: 0.33 + random() ** 2 * 2.7,
+        aspect: 1 / 3 + random() * (3 - 1 / 3),
       }));
-      const width = 640 + Math.floor(random() * 1300);
+      const width = 600 + Math.floor(random() * 2000);
       const expanded = Math.floor(random() * mix.length);
       const before = justifiedLayout(mix, width, T, GAP);
       const rows = justifiedLayout(mix, width, T, GAP, expanded);
@@ -272,7 +344,14 @@ describe("justifiedLayout with an expanded tile", () => {
 
       // A band with rows after it is filled, unless a space ran out before the end.
       const band = bandOf(rows, expanded);
-      if (r === before.length - 1 || rows.length <= band + 2) continue;
+      if (r === before.length - 1 || !complete(rows, expanded)) continue;
+      // With nothing before the preview in its band, nothing could fill a space
+      // on its left, so it stays at the left edge.
+      const tiles = rows[band];
+      if (Math.min(...tiles.map((t) => t.index)) === expanded)
+        expect(tiles.find((t) => t.index === expanded)!.left).toBeLessThan(
+          0.01,
+        );
       const longer = justifiedLayout(
         [...mix, ...many(10)],
         width,
@@ -280,8 +359,218 @@ describe("justifiedLayout with an expanded tile", () => {
         GAP,
         expanded,
       );
-      expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
+      // With two rows or more after it, loading more can't change the band. With
+      // one, it may change once: a place for the preview that needs more items
+      // than have loaded becomes possible (docs/asset-list.md).
+      if (settled(rows, expanded))
+        expect(longer.slice(0, band + 1)).toEqual(rows.slice(0, band + 1));
+      // Moving, growing the preview and stretching close every space but, in
+      // under 0.5 % of bands, a strip.
+      const found = gaps(rows, expanded, width);
+      if (found.length) short++;
+      if (settled(rows, expanded)) worst = Math.max(worst, ...found, 0);
+      banded++;
     }
+    expect(banded).toBeGreaterThan(300);
+    expect(short / banded).toBeLessThanOrEqual(0.005);
+    // With two rows or more after the band, what strip is left stays under half
+    // a target height. With one, the place that closes it may need the item
+    // after the band, so it can stay wider until another page loads.
+    expect(worst).toBeLessThan(T / 2);
+  });
+});
+
+describe("justifiedLayout fills the spaces beside an expanded tile", () => {
+  const shapes = [16 / 9, 9 / 16, 4 / 3, 1, 3, 16 / 9, 3 / 2, 9 / 16, 4 / 3];
+  const items = Array.from({ length: 60 }, (_, i) => ({
+    aspect: shapes[(i * 7) % shapes.length],
+  }));
+
+  it("shows a wide strip only until a second row follows the band", () => {
+    // The place for the preview that fills the top left would take the last
+    // loaded item, so the band keeps its strip until more items load.
+    const list = of(
+      1.5541,
+      1.2004,
+      1.8509,
+      2.7413,
+      1.2061,
+      1.7834,
+      1.6665,
+      2.3367,
+      2.3072,
+      1.3559,
+      1.7924,
+      0.3949,
+      2.8427,
+      1.4166,
+      1.3695,
+      1.9077,
+      2.2055,
+      2.196,
+      2.343,
+      1.5432,
+      1.9525,
+      0.3666,
+      2.8305,
+      2.9665,
+      0.4439,
+      2.9111,
+      1.4989,
+      0.5414,
+      1.2888,
+    );
+    const rows = justifiedLayout(list, 931, T, GAP, 26);
+    expect(complete(rows, 26)).toBe(true);
+    expect(settled(rows, 26)).toBe(false);
+    expect(Math.max(...gaps(rows, 26, 931))).toBeGreaterThan(T);
+    const more = [...list, ...many(10)];
+    const longer = justifiedLayout(more, 931, T, GAP, 26);
+    expect(settled(longer, 26)).toBe(true);
+    expectFilled(longer, 26, 931);
+    check(longer, more, 931, 26);
+  });
+
+  it("ends every space's tiles at its right edge while items are left", () => {
+    for (const width of [2520, 1400]) {
+      for (let expanded = 0; expanded < items.length; expanded++) {
+        const rows = justifiedLayout(items, width, T, GAP, expanded);
+        // A band that reaches the end of the items may leave a space empty.
+        if (complete(rows, expanded)) expectFilled(rows, expanded, width);
+        check(rows, items, width, expanded);
+      }
+    }
+  });
+
+  it("stretches two 16:9 tiles about 12 % to fill a 720 px space", () => {
+    // The tile is 1:1 (364 px wide) at x = 0; the space after it is 720 px.
+    const list = of(1, ...Array<number>(10).fill(16 / 9));
+    const rows = justifiedLayout(list, 364 + GAP + 720, T, GAP, 0);
+    const beside = rows[0].filter((t) => t.index !== 0 && t.top === 0);
+    expect(beside).toHaveLength(2);
+    for (const t of beside)
+      expect(t.width / (T * (16 / 9))).toBeCloseTo(1.125, 1);
+    const last = beside[1];
+    expect(last.left! + last.width).toBeCloseTo(364 + GAP + 720, 0);
+  });
+
+  it("closes a top left space the preceding tiles can't fill by widening the preview", () => {
+    // 4:3 is 240 px of the 332 px left of a 1:1 preview; 332 / 240 is just over
+    // the limit, so the preview moves 8 px left and covers the rest.
+    const list = of(4 / 3, 1, ...Array<number>(10).fill(1.5));
+    const rows = justifiedLayout(list, 700, T, GAP, 1);
+    check(rows, list, 700, 1);
+    const band = rows[bandOf(rows, 1)];
+    const first = band.find((t) => t.index === 0)!;
+    const tile = band.find((t) => t.index === 1)!;
+    expect(first.left).toBe(0);
+    expect(first.width / 240).toBeLessThanOrEqual(1.35 + 1e-9);
+    expect(first.left! + first.width + GAP).toBeCloseTo(tile.left!, 3);
+  });
+
+  it("squeezes a lone tile in a space too narrow for one within the limit", () => {
+    // 175 px beside a 16:9 tile: 175 / 320 is below 0.65, over half a row.
+    const list = of(16 / 9, ...Array<number>(10).fill(16 / 9));
+    const width = Math.round((16 / 9) * BAND) + GAP + 175;
+    const rows = justifiedLayout(list, width, T, GAP, 0);
+    const beside = rows[0].filter((t) => t.index !== 0 && t.top === 0);
+    expect(beside).toHaveLength(1);
+    expect(beside[0].width).toBeCloseTo(175, 0);
+    check(rows, list, width, 0);
+  });
+
+  it("widens the preview over a space narrower than half a row", () => {
+    const list = of(1, ...Array<number>(10).fill(16 / 9));
+    const rows = justifiedLayout(list, BAND + GAP + 60, T, GAP, 0);
+    const tile = rows[0].find((t) => t.index === 0)!;
+    expect(tile.left! + tile.width).toBeCloseTo(BAND + GAP + 60, 3);
+    check(rows, list, BAND + GAP + 60, 0);
+  });
+
+  it("keeps the preview where it is as items are appended", () => {
+    const shapes = [16 / 9, 9 / 16, 4 / 3, 1, 3];
+    const list = Array.from({ length: 40 }, (_, i) => ({
+      aspect: shapes[(i * 3) % shapes.length],
+    }));
+    for (const width of [2520, 977, 700])
+      for (let expanded = 0; expanded < 12; expanded++) {
+        const left = (n: number) =>
+          justifiedLayout(list.slice(0, n), width, T, GAP, expanded)
+            .flat()
+            .find((t) => t.index === expanded)!.left;
+        const row = justifiedLayout(list, width, T, GAP).find((r) =>
+          r.some((t) => t.index === expanded),
+        )!;
+        // From the first item that completes the band.
+        for (let n = row.at(-1)!.index + 2; n < list.length; n++) {
+          const rows = justifiedLayout(
+            list.slice(0, n),
+            width,
+            T,
+            GAP,
+            expanded,
+          );
+          if (settled(rows, expanded)) expect(left(n)).toBe(left(list.length));
+        }
+      }
+  });
+
+  it("neither moves nor grows a preview whose band takes the last items", () => {
+    // One space is short and the others filled exactly; nothing follows the band.
+    const list = of(1 / 3, 1, 9 / 16, 1, 9 / 16, 1 / 3, 4 / 3, 3, 1, 1 / 3, 3);
+    const rows = justifiedLayout(list, 653, T, GAP, 8);
+    expect(bandOf(rows, 8)).toBe(rows.length - 1);
+    const tile = rows.flat().find((t) => t.index === 8)!;
+    expect(tile.left).toBe(0);
+    expect(tile.width).toBeCloseTo(BAND, 6);
+  });
+
+  it("doesn't move or grow a preview into taking the last items", () => {
+    // Without the rescue a row follows the band; a moved or grown preview
+    // whose band took the last item would be a moved end-of-list band.
+    const list = of(
+      4 / 3,
+      3 / 2,
+      4 / 3,
+      3,
+      4 / 3,
+      3,
+      3,
+      3 / 2,
+      3 / 2,
+      1,
+      16 / 9,
+      3 / 2,
+    );
+    const rows = justifiedLayout(list, 873, T, GAP, 8);
+    expect(bandOf(rows, 8)).toBeLessThan(rows.length - 1);
+    check(rows, list, 873, 8);
+  });
+
+  it("closes a bottom left space no count fills within the limit", () => {
+    const list = of(2.268, 2.316, 0.558, 0.697, 0.949, 0.439, 1.525, 1.614);
+    const rows = justifiedLayout(list, 696, T, GAP, 6);
+    check(rows, list, 696, 6);
+    expect(unfilled(rows, 6, 696)).toBe(0);
+  });
+
+  it("fills beside a preview before a thin tile and a panorama", () => {
+    const list = of(1, 1 / 3, 3, ...Array<number>(10).fill(1.5));
+    const rows = justifiedLayout(list, 761.9, T, GAP, 0);
+    check(rows, list, 761.9, 0);
+    expect(unfilled(rows, 0, 761.9)).toBe(0);
+    // The panorama takes the squeeze; the thin tile keeps its width.
+    const thin = rows.flat().find((t) => t.index === 1)!;
+    expect(thin.width).toBeCloseTo(T / 3, 6);
+  });
+
+  it("puts one tile in a 210 px space beside a portrait preview", () => {
+    const list = of(9 / 16, ...Array<number>(10).fill(16 / 9));
+    const portrait = (9 / 16) * BAND;
+    const rows = justifiedLayout(list, portrait + GAP + 210, T, GAP, 0);
+    const beside = rows[0].filter((t) => t.index !== 0 && t.top === 0);
+    expect(beside).toHaveLength(1);
+    expect(beside[0].width).toBeCloseTo(210, 0);
   });
 });
 

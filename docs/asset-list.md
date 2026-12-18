@@ -285,13 +285,26 @@ configuration has arrived.
   (when another tile was expanded, where the clicked tile was on screen, and
   the band keeps the middle of that tile over it), moved left to fit, or sideways by up to the target height where that fits the
   tiles before it better. Loading another page doesn't move it once its old row
-  is full. The tiles beside it keep reading order: the ones before it to its left in
-  the top half, then top right, bottom left and bottom right, cropped by at most
-  10 %, with space left empty rather than cropped further. Those before it
-  that don't fit on its left flow on in the same order, so they can end up to
-  its right or below it. A space narrower
-  than half the target height is closed. A tile too wide to leave that much
-  takes the full width. On the square grid it takes 2 x 2 cells from its own
+  is full, except once when it completes its band (below). The tiles beside it keep reading order: the ones before it to its left in
+  the top half, then top right, bottom left and bottom right, cropped by up to
+  about a third (or down to a 1:2 shape in a narrow space) so that each space
+  is filled edge to edge while assets remain. A space narrower than half the
+  target height is closed by widening the expanded tile over it. Those before
+  it that don't fit on its left flow on in the same order, so they can end up to
+  its right or below it. Where no count of tiles fills a space within that limit
+  (a thin tile followed by a panorama) and items follow the band, the grid
+  prefers density: the expanded tile first moves sideways by up to one target
+  height (never right of the left edge when nothing comes before it in the
+  band), then grows by up to 15 % of its natural width (cropped with
+  `object-cover`), then the tiles of that space are stretched up to twice their
+  width or squeezed, the wider ones the most and none narrower than half the
+  row height. A strip stays in about one band in a thousand, under half a row
+  height once two rows follow the band; with only one row after it, a wider
+  strip can stay until the next page loads. After the last loaded asset the
+  band never moves or widens the tile. So an open
+  preview within a row or so of the last loaded asset can shift sideways or
+  grow once, by up to a few hundred pixels, when the next page arrives. A tile too wide to leave that
+  much takes the full width. On the square grid it takes 2 x 2 cells from its own
   column (the last two in the last column). Up and down arrows go to the
   nearest tile in the next row or half of the band.
 
