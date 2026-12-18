@@ -989,6 +989,12 @@ type Querier interface {
 	// while its node_uuid is preserved (the inherit-metadata endpoint's
 	// post-write DB sync, #188).
 	InvalidateThumbnail(ctx context.Context, id int64) error
+	// Whether ListAgentAssets would list this node: the same live predicate
+	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
+	// parent). Gates GET /api/v1/agent/assets/{nodeUuid}/thumbnail so a device
+	// can fetch a picture only of what it can list. Keep in step with
+	// ListAgentAssets.
+	IsAgentListedNode(ctx context.Context, nodeID int64) (int64, error)
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)

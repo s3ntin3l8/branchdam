@@ -622,6 +622,9 @@ func (s *Server) Handler() http.Handler {
 	// reason -- Huma's response model expects a JSON body, not a raw
 	// image/jpeg byte stream.
 	mux.HandleFunc("GET /api/v1/assets/{id}/thumbnail", s.handleThumbnail)
+	// The paired-device twin, keyed by node UUID and authenticated by the
+	// agent chain only (it sits under /api/v1/agent).
+	mux.HandleFunc("GET /api/v1/agent/assets/{nodeUuid}/thumbnail", s.handleAgentThumbnail)
 	mux.HandleFunc("GET /api/v1/assets/{id}/preview-clip", s.handlePreviewClip)
 	// Face crops, raw image/jpeg for the same reason.
 	mux.HandleFunc("GET /api/v1/faces/appearances/{id}/crop", s.handleFaceCrop)

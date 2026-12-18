@@ -1175,6 +1175,19 @@ Lists the collections (saved searches) the paired device's owner can see in the 
 - `queryValid` is `false` when the stored query no longer validates (the server answers 422 for that collection's assets); its range values are then `""` and `hasOtherFilters` is always `true`, so a blank range is never read as "matches everything".
 - Uploading a photo whose capture time falls in the range already makes it join the collection through its filter; there is no upload-into-collection call, and devices cannot write collections.
 
+## 10.5. Asset Thumbnail (`GET /api/v1/agent/assets/{nodeUuid}/thumbnail`)
+
+Serves the cached JPEG thumbnail of an asset from the asset list, so a device can show a picture of something it does not hold locally. The request is signed like the other agent GETs (see "Request signing").
+
+**Authentication:** Requires an Agent Machine Principal (a paired device key). A browser session, a user token or a missing/invalid `X-API-Key` gets `401 AUTH_INVALID_KEY`. A device key is still refused on the browser route `/api/v1/assets/{id}/thumbnail`.
+
+**Path Parameter:**
+- `nodeUuid`: the `nodeUuid` from `GET /api/v1/agent/assets`.
+
+**Response (Status 200 OK):** the JPEG bytes with `Content-Type: image/jpeg`, an `ETag` (it changes when the thumbnail is regenerated) and `Cache-Control: private, no-cache`. Send `If-None-Match` to revalidate; an unchanged thumbnail answers `304 Not Modified`.
+
+**Not found (`404 NOT_FOUND`):** an unknown UUID, a node the asset list would not list (`TRASHED`, `ARCHIVED`, superseded, or a companion folded under a live parent), or a node without a `READY` thumbnail (not generated yet, failed or unsupported). The server never generates a thumbnail on request. If a `READY` thumbnail's cache file has gone missing, the request answers 404 and the server queues the thumbnail for regeneration, the same as the browser route; ask again later.
+
 ---
 
 ## 11. Import Progress Reporting (`PUT /api/v1/agent/imports/{runId}`)
