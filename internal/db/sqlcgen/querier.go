@@ -1148,6 +1148,11 @@ type Querier interface {
 	// already applied. Keyset-paged so no statement holds the reader longer than
 	// one batch.
 	ListCaptureTZBackfillCandidates(ctx context.Context, arg ListCaptureTZBackfillCandidatesParams) ([]ListCaptureTZBackfillCandidatesRow, error)
+	// Each of node_ids (a JSON array) that has a stored capture time
+	// (captured_at_unix, before any camera clock offset), with the capture zone
+	// recorded for that node itself ('' when none), so a caller can show each
+	// frame's instant on its own wall clock.
+	ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]ListCaptureWallInputsRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
@@ -1211,6 +1216,11 @@ type Querier interface {
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
+	// Live, unsuperseded nodes of one storage location whose file name sorts
+	// between name_from and name_to. DJI file names are fixed width
+	// (DJI_YYYYMMDDHHMMSS_NNNN_D.ext), so that range is a camera wall-clock range.
+	// Backs the camera-clock match of a frame set's rendered video.
+	ListDJIResultCandidatesByName(ctx context.Context, arg ListDJIResultCandidatesByNameParams) ([]MediaNode, error)
 	// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
 	// is missing or stale. When include_unpaired is 0, only videos with a paired
 	// .srt are returned.
@@ -1372,6 +1382,11 @@ type Querier interface {
 	ListFrameSetMembers(ctx context.Context, nodeIds interface{}) ([]ListFrameSetMembersRow, error)
 	// Active, accepted FRAME_OF parents of node_id (the set's first frame).
 	ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error)
+	// Like ListFrameSetSourcesInWindow, over the stored capture time
+	// (captured_at_unix) instead of the corrected one. Backs the camera-clock match
+	// of a DJI video, whose zone-free frame times are known only to a zone's
+	// reach, so the window is wide.
+	ListFrameSetSourcesByStoredCapture(ctx context.Context, arg ListFrameSetSourcesByStoredCaptureParams) ([]int64, error)
 	// The sources of the frame sets with a frame captured between from_unix and
 	// to_unix. Each argument appears once: repeated across a UNION, sqlc binds it
 	// again and shifts the ones after it.

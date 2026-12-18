@@ -350,6 +350,48 @@ func (q *Queries) ListActiveFilenameStemEdgesForSetRetire(ctx context.Context, a
 	return items, nil
 }
 
+const listCaptureWallInputs = `-- name: ListCaptureWallInputs :many
+SELECT CAST(n.captured_at_unix AS INTEGER) AS captured_at_unix,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal'
+                        AND m.key = 'internal:capture_tz'), '') AS TEXT) AS capture_tz
+FROM media_nodes n
+WHERE n.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND n.captured_at_unix IS NOT NULL
+`
+
+type ListCaptureWallInputsRow struct {
+	CapturedAtUnix int64
+	CaptureTz      string
+}
+
+// Each of node_ids (a JSON array) that has a stored capture time
+// (captured_at_unix, before any camera clock offset), with the capture zone
+// recorded for that node itself (” when none), so a caller can show each
+// frame's instant on its own wall clock.
+func (q *Queries) ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]ListCaptureWallInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCaptureWallInputs, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCaptureWallInputsRow{}
+	for rows.Next() {
+		var i ListCaptureWallInputsRow
+		if err := rows.Scan(&i.CapturedAtUnix, &i.CaptureTz); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanionEdgesToCopy = `-- name: ListCompanionEdgesToCopy :many
 SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type,
        e.confidence, e.tier, e.resolver, e.evidence_json, e.review_state,
@@ -681,6 +723,56 @@ ORDER BY source_node_id
 // Active, accepted FRAME_OF parents of node_id (the set's first frame).
 func (q *Queries) ListFrameSetParentIDs(ctx context.Context, nodeID int64) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listFrameSetParentIDs, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var source_node_id int64
+		if err := rows.Scan(&source_node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFrameSetSourcesByStoredCapture = `-- name: ListFrameSetSourcesByStoredCapture :many
+WITH shot AS (
+  SELECT id
+  FROM media_nodes
+  WHERE captured_at_unix BETWEEN ?1 AND ?2
+)
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.target_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+UNION
+SELECT e.source_node_id
+FROM shot
+JOIN media_edges e ON e.source_node_id = shot.id
+WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1 AND e.review_state <> 'REJECTED'
+ORDER BY 1
+`
+
+type ListFrameSetSourcesByStoredCaptureParams struct {
+	FromUnix sql.NullInt64
+	ToUnix   sql.NullInt64
+}
+
+// Like ListFrameSetSourcesInWindow, over the stored capture time
+// (captured_at_unix) instead of the corrected one. Backs the camera-clock match
+// of a DJI video, whose zone-free frame times are known only to a zone's
+// reach, so the window is wide.
+func (q *Queries) ListFrameSetSourcesByStoredCapture(ctx context.Context, arg ListFrameSetSourcesByStoredCaptureParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFrameSetSourcesByStoredCapture, arg.FromUnix, arg.ToUnix)
 	if err != nil {
 		return nil, err
 	}

@@ -548,10 +548,14 @@ while IFS= read -r line; do
         *) key="$name" ;;
       esac
       value=$(printf '%s' "$value" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      case "$key" in
+        Composite:GPS*) item="\"$key\":$value" ;;
+        *) item="\"$key\":\"$value\"" ;;
+      esac
       if [ -z "$tags" ]; then
-        tags="\"$key\":\"$value\""
+        tags="$item"
       else
-        tags="$tags,\"$key\":\"$value\""
+        tags="$tags,$item"
       fi
       ;;
   esac

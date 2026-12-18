@@ -2628,6 +2628,104 @@ func (q *Queries) ListCompanionsOfNode(ctx context.Context, parentID int64) ([]M
 	return items, nil
 }
 
+const listDJIResultCandidatesByName = `-- name: ListDJIResultCandidatesByName :many
+SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
+       size_bytes, mtime_unix, fast_hash, full_hash, phash,
+       indexing_status, graph_status, lifecycle_state, superseded_by,
+       original_document_id, document_id, derived_from_id,
+       captured_at_unix, camera_model, filename_stem,
+       first_seen_at, last_seen_at, created_at, updated_at,
+       camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+FROM media_nodes
+WHERE storage_location_id = ?1
+  AND file_name >= ?2
+  AND file_name <= ?3
+  AND superseded_by IS NULL
+  AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+`
+
+type ListDJIResultCandidatesByNameParams struct {
+	StorageLocationID int64
+	NameFrom          string
+	NameTo            string
+}
+
+// Live, unsuperseded nodes of one storage location whose file name sorts
+// between name_from and name_to. DJI file names are fixed width
+// (DJI_YYYYMMDDHHMMSS_NNNN_D.ext), so that range is a camera wall-clock range.
+// Backs the camera-clock match of a frame set's rendered video.
+func (q *Queries) ListDJIResultCandidatesByName(ctx context.Context, arg ListDJIResultCandidatesByNameParams) ([]MediaNode, error) {
+	rows, err := q.db.QueryContext(ctx, listDJIResultCandidatesByName, arg.StorageLocationID, arg.NameFrom, arg.NameTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MediaNode{}
+	for rows.Next() {
+		var i MediaNode
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeUuid,
+			&i.StorageLocationID,
+			&i.FilePath,
+			&i.FileName,
+			&i.FileExt,
+			&i.SizeBytes,
+			&i.MtimeUnix,
+			&i.FastHash,
+			&i.FullHash,
+			&i.Phash,
+			&i.IndexingStatus,
+			&i.GraphStatus,
+			&i.LifecycleState,
+			&i.SupersededBy,
+			&i.OriginalDocumentID,
+			&i.DocumentID,
+			&i.DerivedFromID,
+			&i.CapturedAtUnix,
+			&i.CameraModel,
+			&i.FilenameStem,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CameraSerial,
+			&i.LensModel,
+			&i.ThumbState,
+			&i.ThumbAttempts,
+			&i.SourcePathHash,
+			&i.UploadedByUserID,
+			&i.ThumbNextAttemptUnix,
+			&i.ThumbCapability,
+			&i.CaptureClockOffsetSeconds,
+			&i.CapturedAtCorrectedUnix,
+			&i.CameraMake,
+			&i.UploadCameraModel,
+			&i.UploadCapturedAtUnix,
+			&i.ProbeFingerprint,
+			&i.ThumbVersion,
+			&i.IngestFullHash,
+			&i.IngestFastHash,
+			&i.IngestSizeBytes,
+			&i.PreviewClipState,
+			&i.PreviewClipVersion,
+			&i.PreviewClipAttempts,
+			&i.PreviewClipNextAttemptUnix,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilenameStemsForBackfill = `-- name: ListFilenameStemsForBackfill :many
 SELECT id, file_name, filename_stem
 FROM media_nodes
