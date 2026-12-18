@@ -681,7 +681,10 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 
 			if differential {
 				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
-					if fp := deps.probeFingerprint(); fp != "" && node.ProbeFingerprint != fp {
+					if probeStale(deps, node.ProbeFingerprint) {
+						// The same two stages RefreshMetadata runs (hash with
+						// skipFullHash=true, probe, Commit), here spread over
+						// the hash and probe pools.
 						submit(rec, true)
 						return nil
 					}

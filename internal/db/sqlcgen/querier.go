@@ -291,6 +291,8 @@ type Querier interface {
 	CountRemoteSyncStateExhausted(ctx context.Context, arg CountRemoteSyncStateExhaustedParams) (int64, error)
 	// Non-zero while a re-path run holds the location or has unfinished moves on it.
 	CountRepathBlocks(ctx context.Context, storageLocationID int64) (int64, error)
+	// Nodes ListReprobeCandidates would ever return: the pass log's "remaining".
+	CountReprobeBacklog(ctx context.Context, fingerprint string) (int64, error)
 	// Called in the same transaction as CreateScanJob for a job kind that runs
 	// one at a time (TAG_SUGGESTIONS).
 	CountRunningJobsByKind(ctx context.Context, kind string) (int64, error)
@@ -1926,6 +1928,14 @@ type Querier interface {
 	// ProcessPending(remote) must never list (or re-flip) another remote's rows.
 	ListRemoteSyncStateByStatus(ctx context.Context, arg ListRemoteSyncStateByStatusParams) ([]RemoteSyncState, error)
 	ListRepathMoves(ctx context.Context) ([]RepathMove, error)
+	// internal/reprobe's claim query: up to batch_limit live nodes, in id order
+	// after after_id, whose probe_fingerprint is not the current prober's
+	// (fingerprint) -- an older probe.Version or a different exiftool/ffprobe
+	// availability. Live means ACTIVE or HIDDEN and not superseded, on an
+	// active, non-virtual storage location. The location's sweep and watch
+	// settings are deliberately not consulted: a location nobody ever scans
+	// again is exactly the one that needs this.
+	ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
