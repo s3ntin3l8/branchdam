@@ -281,8 +281,9 @@ configuration has arrived.
   so it doesn't move when thumbnails load.
 - Expanded placement (see "Expanded tile"): the
   expanded tile takes a band two target rows tall in place of its row, and the
-  rows above don't move. It keeps its aspect ratio and starts where it was,
-  moved left to fit, or sideways by up to the target height where that fits the
+  rows above don't move. It keeps its aspect ratio and starts where it was
+  (when another tile was expanded, where the clicked tile was on screen, and
+  the band keeps the middle of that tile over it), moved left to fit, or sideways by up to the target height where that fits the
   tiles before it better. Loading another page doesn't move it once its old row
   is full. The tiles beside it keep reading order: the ones before it to its left in
   the top half, then top right, bottom left and bottom right, cropped by at most
@@ -329,7 +330,8 @@ tile until it is expanded. The table uses the popover instead, see "Peek".
 **Opening.**
 
 - A plain click (or tap) on a tile when nothing is selected. Clicking another
-  tile moves the expansion to it; clicking the same tile closes it.
+  tile moves the expansion to it, opening it where that tile was on screen;
+  clicking the same tile closes it.
   Double-clicking a tile, pressing `Enter` on a focused tile, or following
   "Open details" opens the asset page; Ctrl/Cmd-click and middle-click open it
   in a new tab. Hovering opens nothing.
@@ -355,7 +357,10 @@ instead of flipping. Stepping by hand stops the flipping.
 needed: down until the whole tile shows, with 8 px to spare, or up until it
 clears the sticky filter toolbar, bulk bar and section header. A tile taller
 than the space below them is lined up just under them. The scroll is smooth,
-and instant with reduced motion. Closing never scrolls.
+and instant with reduced motion. Switching from another open tile, by click
+or Left and Right, first scrolls so the new tile's top is where the clicked
+tile's top was, then by the above if it still doesn't fit. Closing never
+scrolls.
 
 **Moving.** Tiles whose place changes slide there in 200 ms, except with
 reduced motion.

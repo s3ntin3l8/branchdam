@@ -275,7 +275,12 @@ export async function settle({ page, scene }) {
   // The asset preview is opened here rather than by scene steps: the table's popover, or the grid's tile expanded in
   // place. A still keeps the render deterministic (a frame set flips), and it is named so that the markers on other
   // tiles don't change which one opens; a demo without it fails the scene. Last, as a scroll closes the popover.
-  const expands = ["assets-grid-peek", "assets-grid-expanded-edge", "assets-grid-mobile-expanded"];
+  const expands = [
+    "assets-grid-peek",
+    "assets-grid-expanded-edge",
+    "assets-grid-expanded-switch",
+    "assets-grid-mobile-expanded",
+  ];
   if (scene.name === "assets-peek" || expands.includes(scene.name)) {
     const info = 'button[aria-label="Preview DSC01103.jpg"]';
     if (!(await page.locator(info).count())) throw new Error(`${scene.name}: no ${info} to open the peek with`);
@@ -295,10 +300,60 @@ export async function settle({ page, scene }) {
         last = top;
       }
     });
-    if (scene.name !== "assets-peek") {
+    const stills = /\.(jpe?g|arw|dng|png)$/i;
+    // Waits for the preview image, then for the tiles to slide and the grid to scroll.
+    const settled = async () => {
+      await page.locator('[data-testid="asset-expanded"] img').first().waitFor();
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[data-testid="asset-expanded"] img')].every((img) => img.complete),
+      );
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(async () => {
+        const state = () =>
+          [document.querySelector("main")?.scrollTop, ...document.getAnimations().map((a) => a.playState)].join();
+        let last = "";
+        for (let i = 0, steady = 0; i < 40 && steady < 4; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          steady = state() === last ? steady + 1 : 0;
+          last = state();
+        }
+      });
+    };
+    if (scene.name === "assets-grid-expanded-switch") {
+      // Expand a still in the first visible row, then switch to a still that is two or more tiles along a row below
+      // its band: the new preview opens under where that tile was, not where the closed grid had it.
+      const first = await page.evaluate((stills) => {
+        const grid = document.querySelector('[role="grid"]');
+        const tiles = [...grid.querySelectorAll('[data-testid="asset-tile"]')]
+          .map((tile) => ({ r: tile.getBoundingClientRect(), label: tile.querySelector("a")?.getAttribute("aria-label") }))
+          .filter(({ r, label }) => r.top >= 0 && r.bottom <= window.innerHeight && new RegExp(stills, "i").test(label ?? ""));
+        const top = Math.min(...tiles.map(({ r }) => r.top));
+        return tiles.find(({ r }) => Math.abs(r.top - top) < 1)?.label;
+      }, stills.source);
+      if (!first) throw new Error(`${scene.name}: no still in the first row to expand`);
+      await page.locator(`[data-testid="asset-tile"] a[aria-label="${first}"]`).click();
+      await settled();
+      const name = await page.evaluate((stills) => {
+        const grid = document.querySelector('[role="grid"]');
+        const open = grid.querySelector('[data-testid="asset-tile"][data-expanded]').getBoundingClientRect();
+        const rows = new Map();
+        for (const tile of grid.querySelectorAll('[data-testid="asset-tile"]')) {
+          const r = tile.getBoundingClientRect();
+          if (r.top < open.bottom || r.bottom > window.innerHeight) continue;
+          rows.set(Math.round(r.top), [...(rows.get(Math.round(r.top)) ?? []), { r, tile }]);
+        }
+        for (const [, row] of [...rows].sort((a, b) => a[0] - b[0])) {
+          const along = row.sort((a, b) => a.r.left - b.r.left)[2];
+          const label = along?.tile.querySelector("a")?.getAttribute("aria-label");
+          if (label && new RegExp(stills, "i").test(label)) return label;
+        }
+      }, stills.source);
+      if (!name) throw new Error(`${scene.name}: no still below the band to switch to`);
+      target = page.locator(`[data-testid="asset-tile"] a[aria-label="${name}"]`);
+    } else if (scene.name !== "assets-peek") {
       // A still in the middle of a row, or the last one of a row that ends at the grid's right edge, which expands
       // leftwards. On the phone's square grid the named one does.
-      const name = await page.evaluate((scene) => {
+      const name = await page.evaluate(({ scene, stills }) => {
         if (scene === "assets-grid-mobile-expanded") return "DSC01103.jpg";
         const grid = document.querySelector('[role="grid"]');
         const box = grid.getBoundingClientRect();
@@ -310,8 +365,8 @@ export async function settle({ page, scene }) {
             return scene === "assets-grid-expanded-edge" ? atRight : !atRight && r.left > box.left + 1;
           })
           .map((tile) => tile.querySelector("a")?.getAttribute("aria-label"))
-          .filter((label) => /\.(jpe?g|arw|dng|png)$/i.test(label ?? ""))[2];
-      }, scene.name);
+          .filter((label) => new RegExp(stills, "i").test(label ?? ""))[2];
+      }, { scene: scene.name, stills: stills.source });
       if (!name) throw new Error(`${scene.name}: no still to expand`);
       target = page.locator(`[data-testid="asset-tile"] a[aria-label="${name}"]`);
     }

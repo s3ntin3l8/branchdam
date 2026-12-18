@@ -151,13 +151,14 @@ function uniformMetrics(aspect: number, width: number, rowHeight: number, gap: n
 // is an estimate from its count. A section is laid out again only when its
 // own input changes, and one with nothing loaded places its tiles only when
 // its rows are read, so a resize doesn't cost the whole library. `expanded`
-// names a section and a tile within it to lay out two rows tall.
+// names a section and a tile within it to lay out two rows tall, and `x`
+// where that tile was on screen.
 export function layoutSections(
   groups: AssetGroup[],
   assets: ReadonlyMap<number, { displayWidth?: number; displayHeight?: number }>,
   shape: SectionShape,
   cache: SectionCache,
-  expanded?: { key: string; index: number },
+  expanded?: { key: string; index: number; x?: number },
 ): { boxes: SectionBox[]; height: number; rowCount: number } {
   const boxes: SectionBox[] = [];
   let top = 0;
@@ -178,7 +179,9 @@ export function layoutSections(
     }
     const open =
       expanded?.key === group.key && expanded.index >= 0 && expanded.index < group.count ? expanded.index : undefined;
-    const signature = `${group.count}|${width}|${small}|${rowHeight}|${aspect}|${open}|${loaded}`;
+    // Where the open tile was on screen, which lays the section out again.
+    const anchorX = open === undefined || small ? undefined : expanded?.x;
+    const signature = `${group.count}|${width}|${small}|${rowHeight}|${aspect}|${open}|${anchorX}|${loaded}`;
     let entry = cache.get(group.key);
     if (entry?.signature !== signature) {
       let rows: SectionRow[] | undefined;
@@ -192,6 +195,7 @@ export function layoutSections(
                 rowHeight,
                 gap,
                 open,
+                anchorX,
               ),
           gap,
         ));

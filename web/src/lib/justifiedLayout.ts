@@ -27,7 +27,8 @@ export interface LayoutTile {
 }
 
 // 0 for an empty row.
-export const rowHeight = (tiles: LayoutTile[]) => Math.max(0, ...tiles.map((t) => (t.top ?? 0) + t.height));
+export const rowHeight = (tiles: LayoutTile[]) =>
+  Math.max(0, ...tiles.map((t) => (t.top ?? 0) + t.height));
 
 export function clampAspect(aspect: number | undefined): number {
   if (!aspect || !Number.isFinite(aspect) || aspect <= 0) return DEFAULT_ASPECT;
@@ -45,7 +46,8 @@ function justifiedRows(
 ): LayoutTile[][] {
   const rows: LayoutTile[][] = [];
   // The height at which `count` tiles with these summed aspects fill the width.
-  const fit = (sum: number, count: number) => Math.max(1, containerWidth - gap * (count - 1)) / sum;
+  const fit = (sum: number, count: number) =>
+    Math.max(1, containerWidth - gap * (count - 1)) / sum;
   // How far a height is from the target, as a ratio in either direction.
   const off = (height: number) => Math.abs(Math.log(height / targetHeight));
 
@@ -87,7 +89,11 @@ function justifiedRows(
   if (start < end) {
     const row: LayoutTile[] = [];
     for (let j = start; j < end; j++) {
-      row.push({ index: j, width: aspects[j] * targetHeight, height: targetHeight });
+      row.push({
+        index: j,
+        width: aspects[j] * targetHeight,
+        height: targetHeight,
+      });
     }
     rows.push(row);
   }
@@ -159,16 +165,37 @@ function fillBand(
     { left: 0, width: x - gap, top: 0, end: expanded },
     { left: after, width: containerWidth - after, top: 0, end },
     { left: 0, width: x - gap, top: targetHeight + gap, end },
-    { left: after, width: containerWidth - after, top: targetHeight + gap, end },
+    {
+      left: after,
+      width: containerWidth - after,
+      top: targetHeight + gap,
+      end,
+    },
   ];
-  const tiles: LayoutTile[] = [{ index: expanded, width, height, left: x, top: 0 }];
+  const tiles: LayoutTile[] = [
+    { index: expanded, width, height, left: x, top: 0 },
+  ];
   const skip = (i: number) => (i === expanded ? i + 1 : i);
   let next = skip(start);
   for (const space of spaces) {
     if (space.width < targetHeight / 2) continue;
     let left = space.left;
-    for (const tileWidth of fitSpace(aspects, next, space.end, expanded, space.width, targetHeight, gap)) {
-      tiles.push({ index: next, width: tileWidth, height: targetHeight, left, top: space.top });
+    for (const tileWidth of fitSpace(
+      aspects,
+      next,
+      space.end,
+      expanded,
+      space.width,
+      targetHeight,
+      gap,
+    )) {
+      tiles.push({
+        index: next,
+        width: tileWidth,
+        height: targetHeight,
+        left,
+        top: space.top,
+      });
       left += tileWidth + gap;
       next = skip(next + 1);
     }
@@ -187,8 +214,16 @@ function placeExpanded(
   containerWidth: number,
   targetHeight: number,
   gap: number,
+  stretch?: [number, number],
 ): number {
-  const maxX = containerWidth - aspects[expanded] * (2 * targetHeight + gap);
+  const width = aspects[expanded] * (2 * targetHeight + gap);
+  const maxX = containerWidth - width;
+  // A stretch that no x inside the container reaches over is dropped, and the
+  // tile is placed as without one.
+  const over =
+    stretch && Math.max(0, stretch[1] - width) <= Math.min(maxX, stretch[0])
+      ? stretch
+      : undefined;
   const unusable = targetHeight / 2;
   const clamp = (x: number) => Math.min(maxX, Math.max(0, x));
   // A space too narrow to use is closed by moving the tile to that edge, the
@@ -199,7 +234,14 @@ function placeExpanded(
     if (narrowLeft && narrowRight) return x <= maxX - x ? 0 : maxX;
     return narrowLeft ? 0 : narrowRight ? maxX : x;
   };
-  const base = snap(clamp(was));
+  // With a stretch to keep (the middle of the tile as it was), the tile must
+  // still reach over all of it. The x that do so meet 0..maxX, as the stretch
+  // lies inside the container.
+  const reaches = (x: number) =>
+    !over || (x <= over[0] && x + width >= over[1]);
+  const keep = (x: number) =>
+    over ? clamp(Math.min(over[0], Math.max(over[1] - width, x))) : x;
+  const base = keep(snap(clamp(was)));
   // With nothing before it there is no reason to open a space on the left, and
   // a tile moved to an edge to close a narrow space stays there.
   if (start === expanded || base !== clamp(was)) return base;
@@ -208,15 +250,35 @@ function placeExpanded(
   const rightAtBase = maxX - base - gap;
   const allowed = (x: number) => {
     const right = maxX - x - gap;
-    return x === maxX || right >= targetHeight || (rightAtBase > 0 && right >= rightAtBase);
+    return (
+      reaches(x) &&
+      (x === maxX ||
+        right >= targetHeight ||
+        (rightAtBase > 0 && right >= rightAtBase))
+    );
   };
   // In order: preceding tiles that don't fit on the left, the width left empty
   // there, the cropping there and the distance moved.
   const score = (x: number) => {
     const space = x - gap;
-    const widths = space < unusable ? [] : fitSpace(aspects, start, expanded, expanded, space, targetHeight, gap);
+    const widths =
+      space < unusable
+        ? []
+        : fitSpace(
+            aspects,
+            start,
+            expanded,
+            expanded,
+            space,
+            targetHeight,
+            gap,
+          );
     const used = widths.reduce((sum, width) => sum + width + gap, -gap);
-    const crop = widths.reduce((sum, width, i) => sum + Math.abs(width - aspects[start + i] * targetHeight), 0);
+    const crop = widths.reduce(
+      (sum, width, i) =>
+        sum + Math.abs(width - aspects[start + i] * targetHeight),
+      0,
+    );
     return [
       expanded - start - widths.length,
       Math.round(Math.max(0, space - Math.max(0, used))),
@@ -231,7 +293,10 @@ function placeExpanded(
   let x = base;
   let best = score(base);
   for (let shift = 1; shift <= targetHeight; shift++) {
-    for (const candidate of [snap(clamp(base - shift)), snap(clamp(base + shift))]) {
+    for (const candidate of [
+      snap(clamp(base - shift)),
+      snap(clamp(base + shift)),
+    ]) {
       if (!allowed(candidate)) continue;
       const next = score(candidate);
       if (less(next, best)) {
@@ -251,28 +316,77 @@ function expandRows(
   containerWidth: number,
   targetHeight: number,
   gap: number,
+  anchorX?: number,
 ): LayoutTile[][] {
-  const r = rows.findIndex((row) => row.some((tile) => tile.index === expanded));
+  const r = rows.findIndex((row) =>
+    row.some((tile) => tile.index === expanded),
+  );
   const row = rows[r];
   const start = row[0].index;
-  const was = row.slice(0, expanded - start).reduce((sum, tile) => sum + tile.width + gap, 0);
-  const justified = (from: number, to: number) => justifiedRows(aspects, from, to, containerWidth, targetHeight, gap);
+  // Where the tile was: in the closed layout, or where the person saw it.
+  const was =
+    anchorX ??
+    row
+      .slice(0, expanded - start)
+      .reduce((sum, tile) => sum + tile.width + gap, 0);
+  // The middle fifth of the tile as it was (its width is only about the
+  // natural one), which the expanded tile keeps over it.
+  const wasWidth = aspects[expanded] * targetHeight;
+  const over: [number, number] | undefined =
+    anchorX === undefined
+      ? undefined
+      : [anchorX + 0.4 * wasWidth, anchorX + 0.6 * wasWidth];
+  const justified = (from: number, to: number) =>
+    justifiedRows(aspects, from, to, containerWidth, targetHeight, gap);
   const above = rows.slice(0, r);
 
   const aspect = aspects[expanded];
   if (aspect * (2 * targetHeight + gap) > containerWidth - targetHeight / 2) {
     // Nothing fits beside it: the items before it get rows of their own.
-    const tile = { index: expanded, width: containerWidth, height: containerWidth / aspect, left: 0, top: 0 };
-    return [...above, ...justified(start, expanded), [tile], ...justified(expanded + 1, aspects.length)];
+    const tile = {
+      index: expanded,
+      width: containerWidth,
+      height: containerWidth / aspect,
+      left: 0,
+      top: 0,
+    };
+    return [
+      ...above,
+      ...justified(start, expanded),
+      [tile],
+      ...justified(expanded + 1, aspects.length),
+    ];
   }
 
   // Where the spaces can't take every preceding item, the first of them stay
   // in a row above, so that reading order holds.
   for (let from = start; ; from++) {
-    const x = placeExpanded(aspects, from, expanded, from < expanded ? was : 0, containerWidth, targetHeight, gap);
-    const band = fillBand(aspects, from, expanded, x, containerWidth, targetHeight, gap);
+    const x = placeExpanded(
+      aspects,
+      from,
+      expanded,
+      from < expanded || anchorX !== undefined ? was : 0,
+      containerWidth,
+      targetHeight,
+      gap,
+      over,
+    );
+    const band = fillBand(
+      aspects,
+      from,
+      expanded,
+      x,
+      containerWidth,
+      targetHeight,
+      gap,
+    );
     if (band.next < expanded) continue;
-    return [...above, ...justified(start, from), band.tiles, ...justified(band.next, aspects.length)];
+    return [
+      ...above,
+      ...justified(start, from),
+      band.tiles,
+      ...justified(band.next, aspects.length),
+    ];
   }
 }
 
@@ -282,19 +396,37 @@ function expandRows(
 // left at the target height. A row that would still be far taller than the
 // target (the next item is too wide to join it) is capped at MAX_ROW_SCALE,
 // and its wider tiles are cropped. The item at `expanded` takes a band two
-// target rows tall, with its neighbours beside and below it.
+// target rows tall, with its neighbours beside and below it. `anchorX` is where
+// that tile was on screen: the band opens there, not where the closed layout
+// has the tile.
 export function justifiedLayout(
   items: LayoutItem[],
   containerWidth: number,
   targetHeight: number,
   gap: number,
   expanded?: number,
+  anchorX?: number,
 ): LayoutTile[][] {
   if (containerWidth <= 0 || targetHeight <= 0) return [];
   const aspects = items.map((item) => clampAspect(item.aspect));
-  const rows = justifiedRows(aspects, 0, aspects.length, containerWidth, targetHeight, gap);
+  const rows = justifiedRows(
+    aspects,
+    0,
+    aspects.length,
+    containerWidth,
+    targetHeight,
+    gap,
+  );
   if (expanded === undefined || !(expanded in aspects)) return rows;
-  return expandRows(rows, aspects, expanded, containerWidth, targetHeight, gap);
+  return expandRows(
+    rows,
+    aspects,
+    expanded,
+    containerWidth,
+    targetHeight,
+    gap,
+    anchorX,
+  );
 }
 
 // squareLayout is the small-screen grid: fixed columns of squares. The item at
@@ -309,22 +441,43 @@ export function squareLayout(
   const rows: LayoutTile[][] = [];
   const size = (containerWidth - gap * (columns - 1)) / columns;
   if (size <= 0) return rows;
-  const open = expanded !== undefined && expanded >= 0 && expanded < count ? expanded : undefined;
+  const open =
+    expanded !== undefined && expanded >= 0 && expanded < count
+      ? expanded
+      : undefined;
   // With two columns or fewer the band leaves no cell for an item before it, so
   // it starts at its own item and those before it end the row above.
-  const openRow = open === undefined ? -1 : columns > 2 ? open - (open % columns) : open;
+  const openRow =
+    open === undefined ? -1 : columns > 2 ? open - (open % columns) : open;
   let start = 0;
   while (start < count) {
     if (open === undefined || start !== openRow) {
-      const length = Math.min(columns, (start < openRow ? openRow : count) - start);
-      rows.push(Array.from({ length }, (_, i) => ({ index: start + i, width: size, height: size })));
+      const length = Math.min(
+        columns,
+        (start < openRow ? openRow : count) - start,
+      );
+      rows.push(
+        Array.from({ length }, (_, i) => ({
+          index: start + i,
+          width: size,
+          height: size,
+        })),
+      );
       start += length;
       continue;
     }
     const span = Math.min(2, columns);
     const column = Math.min(open % columns, columns - span);
     const side = span * size + (span - 1) * gap;
-    const band: LayoutTile[] = [{ index: open, width: side, height: side, left: column * (size + gap), top: 0 }];
+    const band: LayoutTile[] = [
+      {
+        index: open,
+        width: side,
+        height: side,
+        left: column * (size + gap),
+        top: 0,
+      },
+    ];
     let next = start;
     for (let cell = 0; cell < span * columns; cell++) {
       const at = cell % columns;
@@ -332,7 +485,13 @@ export function squareLayout(
       if (next === open) next++;
       if (next >= count) break;
       const top = Math.floor(cell / columns) * (size + gap);
-      band.push({ index: next++, width: size, height: size, left: at * (size + gap), top });
+      band.push({
+        index: next++,
+        width: size,
+        height: size,
+        left: at * (size + gap),
+        top,
+      });
     }
     rows.push(band.sort((a, b) => a.index - b.index));
     start = next === open ? next + 1 : next;

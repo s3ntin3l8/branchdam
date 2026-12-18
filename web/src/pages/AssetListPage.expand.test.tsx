@@ -164,6 +164,59 @@ describe("expanded tile: clicks", () => {
     expect(cell(8)).toHaveFocus();
   });
 
+  // The place of a tile in the grid, and its width.
+  const at = (id: number) => ({
+    x: parseFloat(tile(id).style.left) || 0,
+    y: parseFloat(row(id).style.top) + (parseFloat(tile(id).style.top) || 0),
+    width: parseFloat(tile(id).style.width),
+  });
+  const holdsCentre = (id: number, was: { x: number; width: number }) => {
+    const left = parseFloat(tile(id).style.left);
+    const centre = was.x + was.width / 2;
+    expect(left).toBeLessThanOrEqual(centre);
+    expect(left + parseFloat(tile(id).style.width)).toBeGreaterThanOrEqual(centre);
+  };
+
+  it("opens another tile where it was on screen, scrolling by the change of its top", async () => {
+    await renderPage(assets(30));
+    click(2);
+    for (const id of [9, 13, 18, 25]) {
+      const was = at(id);
+      scrollBy.mockClear();
+      click(id);
+      expect(expandedIds()).toEqual([id]);
+      holdsCentre(id, was);
+      const now = at(id);
+      // The top lands where the clicked tile's was.
+      const moved = now.y - was.y;
+      if (Math.abs(moved) >= 1) expect(scrollBy).toHaveBeenCalledWith({ top: moved, behavior: "smooth" });
+      else expect(scrollBy).not.toHaveBeenCalled();
+    }
+  });
+
+  it("opens the next tile of Right where it was on screen", async () => {
+    await renderPage(assets(30));
+    click(7);
+    const was = at(8);
+    act(() => cell(7).focus());
+    fireEvent.keyDown(cell(7), { key: "ArrowRight" });
+    expect(expandedIds()).toEqual([8]);
+    holdsCentre(8, was);
+  });
+
+  it("opens from a closed grid as before, and forgets the anchor on closing", async () => {
+    await renderPage(assets(30));
+    click(13);
+    expect(scrollBy).not.toHaveBeenCalled();
+    const fromClosed = box(13);
+    click(13);
+    click(2);
+    click(13);
+    click(13);
+    click(13);
+    expect(box(13)).toEqual(fromClosed);
+  });
+
   it("expands from the button and P, and closes from the strip", async () => {
     await renderPage(assets(10));
     fireEvent.click(screen.getByRole("button", { name: "Preview photo3.jpg" }));
