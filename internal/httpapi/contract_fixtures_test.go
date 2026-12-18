@@ -247,6 +247,31 @@ func contractFixtures(t *testing.T) map[string]any {
 		NextCursor: encodeAgentAssetsCursor(1760000000, 4242),
 	}
 
+	fx["asset_detail_response"] = AgentAssetDetail{
+		AgentAssetItem: AgentAssetItem{
+			NodeUUID:       fxNodeUUID,
+			FullHash:       fxFullHash,
+			FileName:       "A001_C002.MOV",
+			SizeBytes:      1048576,
+			MimeType:       "video/quicktime",
+			CapturedAtUnix: 1759990000,
+			IndexedAtUnix:  1760000000,
+			LifecycleState: "ACTIVE",
+			Verified:       true,
+			Tier:           "TIER3_MASTER_ARCHIVE",
+		},
+		CapturedAt:        "2025-10-09T08:06:40+02:00",
+		CaptureTimeSource: "exif_local",
+		CameraMake:        "Canon",
+		CameraModel:       "EOS R5",
+		LensModel:         "RF24-70mm F2.8 L IS USM",
+		Width:             1920,
+		Height:            1080,
+		DurationMs:        12500,
+		ThumbState:        "READY",
+		Tags:              []string{"holiday", "sunset"},
+	}
+
 	fx["source_status_query"] = queryFixture(t, AgentSourceStatusInput{
 		SourcePathHash: fxPathHash,
 		SourcePath:     fxPathHash,

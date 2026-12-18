@@ -1291,6 +1291,72 @@ func (q *Queries) DelayReadyThumbRegeneration(ctx context.Context, arg DelayRead
 	return result.RowsAffected()
 }
 
+const getAgentAsset = `-- name: GetAgentAsset :one
+SELECT n.id, n.node_uuid, n.full_hash, n.file_name, n.file_ext, n.size_bytes,
+       n.captured_at_unix, n.captured_at_corrected_unix, n.created_at,
+       n.lifecycle_state, n.camera_make, n.camera_model, n.lens_model,
+       n.thumb_state, s.tier,
+       CAST(EXISTS (
+           SELECT 1 FROM full_hash_provenance p
+           WHERE p.node_id = n.id AND p.source = 'SERVER' AND p.full_hash = n.full_hash
+       ) AS INTEGER) AS hash_server_verified
+FROM media_nodes n
+LEFT JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE n.node_uuid = ?1
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                  JOIN media_nodes pn ON pn.id = comp.parent_id
+                  WHERE comp.node_id = n.id
+                    AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))
+`
+
+type GetAgentAssetRow struct {
+	ID                      int64
+	NodeUuid                string
+	FullHash                *string
+	FileName                string
+	FileExt                 string
+	SizeBytes               int64
+	CapturedAtUnix          sql.NullInt64
+	CapturedAtCorrectedUnix sql.NullInt64
+	CreatedAt               int64
+	LifecycleState          string
+	CameraMake              sql.NullString
+	CameraModel             sql.NullString
+	LensModel               sql.NullString
+	ThumbState              string
+	Tier                    sql.NullString
+	HashServerVerified      int64
+}
+
+// Backs GET /api/v1/agent/assets/{nodeUuid}: one node by UUID under exactly
+// the visibility of ListAgentAssets (live, not superseded, not a companion
+// folded under a live parent), with the detail columns the list leaves out.
+func (q *Queries) GetAgentAsset(ctx context.Context, nodeUuid string) (GetAgentAssetRow, error) {
+	row := q.db.QueryRowContext(ctx, getAgentAsset, nodeUuid)
+	var i GetAgentAssetRow
+	err := row.Scan(
+		&i.ID,
+		&i.NodeUuid,
+		&i.FullHash,
+		&i.FileName,
+		&i.FileExt,
+		&i.SizeBytes,
+		&i.CapturedAtUnix,
+		&i.CapturedAtCorrectedUnix,
+		&i.CreatedAt,
+		&i.LifecycleState,
+		&i.CameraMake,
+		&i.CameraModel,
+		&i.LensModel,
+		&i.ThumbState,
+		&i.Tier,
+		&i.HashServerVerified,
+	)
+	return i, err
+}
+
 const getAgentServableNodeByUUID = `-- name: GetAgentServableNodeByUUID :one
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,

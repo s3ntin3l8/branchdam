@@ -3413,6 +3413,28 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 ORDER BY n.created_at DESC, n.id DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: GetAgentAsset :one
+-- Backs GET /api/v1/agent/assets/{nodeUuid}: one node by UUID under exactly
+-- the visibility of ListAgentAssets (live, not superseded, not a companion
+-- folded under a live parent), with the detail columns the list leaves out.
+SELECT n.id, n.node_uuid, n.full_hash, n.file_name, n.file_ext, n.size_bytes,
+       n.captured_at_unix, n.captured_at_corrected_unix, n.created_at,
+       n.lifecycle_state, n.camera_make, n.camera_model, n.lens_model,
+       n.thumb_state, s.tier,
+       CAST(EXISTS (
+           SELECT 1 FROM full_hash_provenance p
+           WHERE p.node_id = n.id AND p.source = 'SERVER' AND p.full_hash = n.full_hash
+       ) AS INTEGER) AS hash_server_verified
+FROM media_nodes n
+LEFT JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE n.node_uuid = sqlc.arg(node_uuid)
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND NOT EXISTS (SELECT 1 FROM companion_nodes AS comp
+                  JOIN media_nodes pn ON pn.id = comp.parent_id
+                  WHERE comp.node_id = n.id
+                    AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'));
+
 -- name: GetLatestNodeByPath :one
 -- Retrieves the most recent media node at a given path, including archived rows.
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
