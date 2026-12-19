@@ -196,7 +196,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 | `reject_edge` | `id` | `REJECTED`, `review_source=assistant` |
 | `reset_edge_review` | `id` | back to `NEEDS_REVIEW`, `review_source` cleared |
 | `create_edge` | `sourceNodeId`, `targetNodeId`, `relationshipType` | same validation as `POST /api/v1/edges`, `review_source=assistant` |
-| `trash_asset` | `id` | trash the asset and its linked exports |
+| `trash_asset` | `id`, `removeFromDevices?` | trash the asset and its linked exports; `removeFromDevices` queues removals to the devices holding a copy (default: `trash.removeFromDevicesDefault`) |
 | `restore_asset` | `id` | restore a trashed or archived asset |
 | `retry_sync` | `id` | requeue failed sync rows for the asset |
 | `suggest_face_name` | `assetId`, `name`, `faceIndex?` or `appearanceId?`, `rationale?` | queue a name for a person to review |

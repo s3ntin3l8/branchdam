@@ -267,8 +267,7 @@ func TestAgentRemovals_AckRejectsUnknownResultAndAuth(t *testing.T) {
 	rec := agentRequest(t, e.srv.Handler(), http.MethodPost, "/api/v1/agent/removals/ack", e.keyA, map[string]any{
 		"results": []map[string]any{{"id": 1, "result": "cancelled"}},
 	})
-	assert.GreaterOrEqual(t, rec.Code, 400)
-	assert.Less(t, rec.Code, 500)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
 	for _, path := range []string{"/api/v1/agent/removals"} {
 		rec := agentRequest(t, e.srv.Handler(), http.MethodGet, path, "", nil)
@@ -349,4 +348,35 @@ func TestAgentHandshake_ReportsPendingRemovalsCount(t *testing.T) {
 	})
 	assert.Equal(t, int64(1), handshake(e.a, e.keyA))
 	assert.Equal(t, int64(2), handshake(e.b, e.keyB))
+}
+
+func TestRestoreCancelsPendingRemovalsOfCascadedExport(t *testing.T) {
+	e := newRemovalsEnv(t)
+	ctx := context.Background()
+	master, _, _ := e.node(t)
+	exp, _, _ := e.node(t)
+	_, err := e.database.ExecInTx(ctx, "UPDATE media_nodes SET file_path = '' WHERE id = ?", exp.ID)
+	require.NoError(t, err)
+	require.NoError(t, e.database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// The virtual test location has no bytes to move, and the cascade
+		// skips virtual exports; a path-less export is logically trashed.
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: master.ID, TargetNodeID: exp.ID, RelationshipType: "FINAL_EXPORT",
+			Confidence: 0.95, Tier: 2, Resolver: "test", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	e.trash(t, master.ID, map[string]any{"keepExports": false, "removeFromDevices": true})
+	require.NotEmpty(t, e.rows(t, exp.ID), "the cascaded export queues removals too")
+
+	rec := doAdmin(t, e.srv, http.MethodPost, fmt.Sprintf("/api/v1/assets/%d/restore", master.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	got, err := e.database.Reader.GetMediaNodeByID(ctx, exp.ID)
+	require.NoError(t, err)
+	require.Equal(t, "ACTIVE", got.LifecycleState)
+	for _, r := range e.rows(t, exp.ID) {
+		assert.NotEqual(t, "pending", r.State, "agent %s", r.AgentID)
+	}
+	assert.Empty(t, e.list(t, e.keyA, "").Items)
 }

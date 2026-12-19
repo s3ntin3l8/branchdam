@@ -93,7 +93,7 @@ type ListPendingDeviceRemovalsRow struct {
 	TrashedAt      int64
 }
 
-// One keyset page (newest first by id) of the caller's pending removals.
+// One keyset page (oldest first by id) of the caller's pending removals.
 func (q *Queries) ListPendingDeviceRemovals(ctx context.Context, arg ListPendingDeviceRemovalsParams) ([]ListPendingDeviceRemovalsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingDeviceRemovals, arg.AgentID, arg.AfterID, arg.RowLimit)
 	if err != nil {

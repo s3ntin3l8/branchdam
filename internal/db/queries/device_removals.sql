@@ -33,7 +33,7 @@ UPDATE device_removals SET state = 'cancelled', resolved_at = unixepoch()
 WHERE node_id = ?1 AND state = 'pending';
 
 -- name: ListPendingDeviceRemovals :many
--- One keyset page (newest first by id) of the caller's pending removals.
+-- One keyset page (oldest first by id) of the caller's pending removals.
 SELECT r.id, r.device_node_uuid, n.file_name, COALESCE(t.trashed_at, 0) AS trashed_at
 FROM device_removals AS r
 JOIN media_nodes AS n ON n.id = r.node_id

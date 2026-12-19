@@ -118,7 +118,7 @@ func (s *Server) handleAgentListRemovals(ctx context.Context, in *AgentListRemov
 // AgentRemovalResult is one entry of the ack body.
 type AgentRemovalResult struct {
 	ID     int64  `json:"id"`
-	Result string `json:"result" enum:"removed,declined,not_found,kept_modified"`
+	Result string `json:"result"`
 }
 
 type AgentAckRemovalsInput struct {

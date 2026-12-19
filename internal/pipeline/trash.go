@@ -946,6 +946,10 @@ func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storag
 		if err := markUntrashed(ctx, q, exp.ID); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
+		// The master's trash queued removals for this cascaded node too.
+		if err := q.CancelPendingRemovalsForNode(ctx, exp.ID); err != nil {
+			return fmt.Errorf("cancel pending device removals for export: %w", err)
+		}
 	}
 	return nil
 }
