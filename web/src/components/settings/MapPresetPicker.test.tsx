@@ -46,4 +46,13 @@ describe("MapPresetPicker", () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByRole("combobox", { name: "Map style" })).toHaveValue("custom");
   });
+
+  it("reads a preset URL saved after choosing Custom as that preset", async () => {
+    const { rerender } = render(<MapPresetPicker tileUrl={OSM} saving={false} onSelect={vi.fn()} />);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Map style" }), "custom");
+    expect(screen.getByRole("combobox", { name: "Map style" })).toHaveValue("custom");
+    rerender(<MapPresetPicker tileUrl={POSITRON} saving={false} onSelect={vi.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Map style" })).toHaveValue("carto-positron");
+    expect(screen.getByTestId("map-preset-attribution")).toBeInTheDocument();
+  });
 });

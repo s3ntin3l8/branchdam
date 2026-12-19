@@ -119,7 +119,9 @@ export default function AssetLocationPanel({
   const [mapShown, setMapShown] = useState(false);
 
   const mapCfg = config?.map;
-  const mapOn = !!(mapCfg?.enabled && mapCfg.tileUrl);
+  const effectiveTheme = useEffectiveTheme();
+  const themedTileUrl = tileUrlForTheme(mapCfg, effectiveTheme);
+  const mapOn = !!(mapCfg?.enabled && themedTileUrl);
   const pinLat = parseCoord(latInput, -90, 90);
   const pinLon = parseCoord(lonInput, -180, 180);
   const hasPin = pinLat != null && pinLon != null;
@@ -224,7 +226,7 @@ export default function AssetLocationPanel({
             <div className="space-y-1">
               <Suspense fallback={null}>
                 <LocationMap
-                  tileUrl={mapCfg!.tileUrl}
+                  tileUrl={themedTileUrl}
                   attribution={mapCfg!.attribution}
                   editable
                   onPick={pickFromPreview}
@@ -279,7 +281,7 @@ export default function AssetLocationPanel({
           {mapOn && !trackLoading && !hasTrack && !formOpen && (
             <Suspense fallback={null}>
               <LocationMap
-                tileUrl={mapCfg!.tileUrl}
+                tileUrl={themedTileUrl}
                 attribution={mapCfg!.attribution}
                 lat={loc.lat}
                 lon={loc.lon}
@@ -307,7 +309,7 @@ export default function AssetLocationPanel({
             <div className="w-full space-y-1">
               <Suspense fallback={null}>
                 <LocationMap
-                  tileUrl={mapCfg!.tileUrl}
+                  tileUrl={themedTileUrl}
                   attribution={mapCfg!.attribution}
                   lat={hasPin ? pinLat : null}
                   lon={hasPin ? pinLon : null}

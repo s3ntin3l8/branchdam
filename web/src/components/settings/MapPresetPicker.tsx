@@ -18,24 +18,27 @@ export function MapPresetPicker({
   onSelect: (preset: MapTilePreset, cb: { onSuccess: () => void; onError: (message: string) => void }) => void;
 }) {
   const selectId = useId();
-  const [customChosen, setCustomChosen] = useState(false);
+  // The saved tileUrl at which Custom was picked. Custom stays selected only
+  // while the URL is unchanged, so a preset URL saved through the Tile URL
+  // field (or Revert to config) reads as that preset.
+  const [customAt, setCustomAt] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>(null);
 
   const matched = presetForUrl(tileUrl);
-  const preset = customChosen ? null : matched;
+  const preset = customAt === tileUrl ? null : matched;
   const selectedId = preset?.id ?? CUSTOM_PRESET_ID;
 
   const handleChange = (id: string) => {
     setStatus(null);
     if (id === CUSTOM_PRESET_ID) {
-      setCustomChosen(true);
+      setCustomAt(tileUrl);
       return;
     }
     const next = MAP_TILE_PRESETS.find((p) => p.id === id);
     if (!next) return;
     onSelect(next, {
       onSuccess: () => {
-        setCustomChosen(false);
+        setCustomAt(null);
         setStatus({ kind: "saved" });
       },
       onError: (message) => setStatus({ kind: "error", message }),
