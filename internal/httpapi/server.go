@@ -568,6 +568,8 @@ func New(d Deps) *Server {
 // stream, which is same-origin.
 func (s *Server) contentSecurityPolicy() string {
 	imgSrc := "'self' data: blob:"
+	connectSrc := "'self'"
+	vectorTail := ""
 	if cfg := s.cfg(); cfg != nil && cfg.Map.Enabled {
 		seen := map[string]bool{}
 		for _, tileURL := range []string{cfg.Map.TileURL, cfg.Map.TileURLDark} {
@@ -578,13 +580,37 @@ func (s *Server) contentSecurityPolicy() string {
 				}
 			}
 		}
+		// The vector renderer fetches the style, tiles, glyphs and sprites
+		// from the style's origin and starts its bundled same-origin worker (or a blob worker).
+		if cfg.Map.Renderer == "vector" {
+			if origin := styleOrigin(cfg.Map.StyleURL); origin != "" {
+				connectSrc += " " + origin
+				imgSrc += " " + origin
+				vectorTail = "worker-src 'self' blob:; child-src 'self' blob:; "
+			}
+		}
 	}
 	return "default-src 'self'; " +
 		"img-src " + imgSrc + "; " +
 		"style-src 'self' 'unsafe-inline'; " +
 		"font-src 'self'; " +
-		"connect-src 'self'; " +
+		"connect-src " + connectSrc + "; " +
+		vectorTail +
 		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+}
+
+// styleOrigin returns the scheme://host[:port] of an https style URL, or ""
+// for anything else.
+func styleOrigin(styleURL string) string {
+	s := strings.TrimSpace(styleURL)
+	if strings.ContainsAny(s, " \t\r\n;") {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return ""
+	}
+	return "https://" + u.Host
 }
 
 // tileSubdomains are the subdomains a "{s}" in a tile URL host expands to.

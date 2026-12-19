@@ -1471,6 +1471,30 @@ var mapFields = []Field{
 		Doc:      "Optional tile URL template used instead of the Tile URL while the web UI is in dark theme. Same format as the Tile URL; leave empty to use the Tile URL in both themes.",
 	},
 	{
+		Key:      "map.renderer",
+		Type:     KindString,
+		Label:    "Map renderer",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.Renderer },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.Renderer = v.(string); return nil },
+		Validate: oneOf("raster", "vector"),
+		Editable: true,
+		Doc:      "`vector` draws the Map page with MapLibre GL (tilted 3D buildings) from the style below; browsers without WebGL fall back to raster.",
+	},
+	{
+		Key:      "map.styleUrl",
+		Type:     KindString,
+		Label:    "Vector style URL",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.StyleURL },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.StyleURL = v.(string); return nil },
+		Validate: validateMapStyleURL,
+		Editable: true,
+		Doc:      "HTTPS URL of a MapLibre style JSON used by the vector renderer, e.g. https://tiles.openfreemap.org/styles/liberty (no token needed). Its origin is allowed in Content-Security-Policy connect-src and img-src.",
+	},
+	{
 		Key:      "map.attribution",
 		Type:     KindString,
 		Label:    "Attribution",
@@ -1487,6 +1511,26 @@ func validateMapTileURL(v any) error { return validateTileTemplate(v, false) }
 
 // validateMapTileURLDark is validateMapTileURL that also accepts "" (unset).
 func validateMapTileURLDark(v any) error { return validateTileTemplate(v, true) }
+
+// validateMapStyleURL accepts an https:// URL with a host and no whitespace
+// or semicolons (the origin goes into the Content-Security-Policy).
+func validateMapStyleURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.ContainsAny(s, " \t\r\n;") {
+		return fmt.Errorf("must not contain whitespace or semicolons")
+	}
+	if !strings.HasPrefix(s, "https://") {
+		return fmt.Errorf("must start with https://")
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return fmt.Errorf("must be a valid https:// URL with a host")
+	}
+	return nil
+}
 
 func validateTileTemplate(v any, allowEmpty bool) error {
 	s, ok := v.(string)

@@ -372,3 +372,35 @@ func TestValidateMapTileURL(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateMapRendererAndStyleURL(t *testing.T) {
+	var renderer, style Field
+	for _, f := range mapFields {
+		switch f.Key {
+		case "map.renderer":
+			renderer = f
+		case "map.styleUrl":
+			style = f
+		}
+	}
+	for _, v := range []string{"raster", "vector"} {
+		if err := renderer.Validate(v); err != nil {
+			t.Errorf("map.renderer %q rejected: %v", v, err)
+		}
+	}
+	for _, v := range []any{"foo", "", "Vector", 1} {
+		if err := renderer.Validate(v); err == nil {
+			t.Errorf("map.renderer %v accepted", v)
+		}
+	}
+	for _, v := range []string{"https://tiles.openfreemap.org/styles/liberty", "https://maps.example.com:8443/style.json"} {
+		if err := style.Validate(v); err != nil {
+			t.Errorf("map.styleUrl %q rejected: %v", v, err)
+		}
+	}
+	for _, v := range []any{"http://tiles.openfreemap.org/styles/liberty", "", "https://", "https:///style.json", "https://a.com/x;y", "https://a.com/ x", 3} {
+		if err := style.Validate(v); err == nil {
+			t.Errorf("map.styleUrl %v accepted", v)
+		}
+	}
+}

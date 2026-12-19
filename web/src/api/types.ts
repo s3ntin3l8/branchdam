@@ -119,6 +119,10 @@ export interface MapConfig {
   tileUrl: string;
   // Used instead of tileUrl in dark theme; empty or absent means tileUrl.
   tileUrlDark?: string;
+  // "vector" draws the Map page with MapLibre GL from styleUrl; "raster" (or
+  // absent) is Leaflet with tileUrl.
+  renderer?: "raster" | "vector";
+  styleUrl?: string;
   attribution: string;
 }
 

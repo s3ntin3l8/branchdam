@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import L from "leaflet";
 import { api } from "../api/client";
 import TrackMap from "../components/TrackMap";
+import type { VectorMapProps } from "../components/VectorMap";
+import { formatBoundsBBox, type Viewport } from "../lib/mapViewport";
 import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
 import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { collectionSearchParams } from "../lib/collectionParams";
@@ -15,24 +17,17 @@ import {
   parseAssetFilterParams,
 } from "../lib/assetQuery";
 
-interface Viewport {
-  bbox: string;
-  zoom: number;
-}
+// maplibre-gl is large, so the vector map is a separate chunk that only the
+// vector renderer loads. A chunk that fails to load degrades to the Leaflet map.
+const VectorMap = lazy<ComponentType<VectorMapProps>>(() =>
+  import("../components/VectorMap").catch(() => ({ default: VectorMapLoadFailed })),
+);
 
-function wrapLon(lon: number): number {
-  if (lon === 180) return 180;
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
-}
-
-function formatBoundsBBox(bounds: L.LatLngBounds): string {
-  const south = Math.max(-90, bounds.getSouth());
-  const north = Math.min(90, bounds.getNorth());
-  const west = bounds.getWest();
-  const east = bounds.getEast();
-  const minLon = east - west >= 360 ? -180 : wrapLon(west);
-  const maxLon = east - west >= 360 ? 180 : wrapLon(east);
-  return `${minLon.toFixed(5)},${south.toFixed(5)},${maxLon.toFixed(5)},${north.toFixed(5)}`;
+function VectorMapLoadFailed({ onUnavailable }: { onUnavailable: () => void }) {
+  useEffect(() => {
+    onUnavailable();
+  }, [onUnavailable]);
+  return null;
 }
 
 export default function MapPage() {
@@ -84,6 +79,21 @@ export default function MapPage() {
   const effectiveTheme = useEffectiveTheme();
   const tileUrl = tileUrlForTheme(mapConfig, effectiveTheme);
   const attribution = mapConfig?.attribution;
+  const wantsVector = mapConfig?.renderer === "vector" && !!mapConfig.styleUrl;
+  const [vectorFailed, setVectorFailed] = useState(false);
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const useVector = wantsVector && !vectorFailed;
+  const handleVectorUnavailable = useCallback(() => setVectorFailed(true), []);
+  const handleSelectAsset = useCallback(
+    (assetId: number) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("assetId", String(assetId));
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
   const mapLayersRef = useRef<{ map: L.Map; pointsLayer: L.LayerGroup } | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
 
@@ -318,6 +328,43 @@ export default function MapPage() {
           Failed to load flight track: {String(trackError)}
         </div>
       )}
+      {wantsVector && vectorFailed && !noticeDismissed && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded border border-amber-800 bg-amber-950/40 px-3 py-2 text-sm text-amber-300"
+        >
+          <span>Vector map unavailable — showing the standard map.</span>
+          <button
+            type="button"
+            onClick={() => setNoticeDismissed(true)}
+            aria-label="Dismiss notice"
+            className="text-amber-300 hover:text-amber-400"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      {useVector ? (
+        <Suspense
+          fallback={
+            <div className="min-h-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900 p-6 text-sm text-neutral-400">
+              Loading vector map…
+            </div>
+          }
+        >
+          <VectorMap
+            styleUrl={mapConfig!.styleUrl!}
+            points={points}
+            selectedAssetId={selectedAssetId}
+            track={trackData}
+            label="Asset locations map"
+            className="min-h-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900"
+            onViewportChange={setViewport}
+            onSelectAsset={handleSelectAsset}
+            onUnavailable={handleVectorUnavailable}
+          />
+        </Suspense>
+      ) : (
       <TrackMap
         tileUrl={tileUrl}
         attribution={attribution}
@@ -327,6 +374,7 @@ export default function MapPage() {
         interactive
         onReady={handleMapReady}
       />
+      )}
     </div>
   );
 }
