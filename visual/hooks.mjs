@@ -34,7 +34,18 @@ async function hideAltitude(context, { metadata = true } = {}) {
 }
 
 // Scenes that switch map.renderer to vector, and the document path whose Content-Security-Policy gets the blob worker.
-const VECTOR_SCENE_PAGES = { "map-vector": "/map", "asset-flight-path-vector": "/assets" };
+const VECTOR_SCENE_PAGES = {
+  "map-vector": "/map",
+  "asset-flight-path-vector": "/assets",
+  "asset-flight-path-terrain": "/assets",
+};
+
+// A 256 px Terrarium elevation tile that is flat at 0 m (R=128, G=0, B=0), so the terrain scene has no real
+// relief to drift: the render is the same on every run and nothing leaves the machine.
+const FLAT_DEM_TILE_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAAB+0lEQVR42u3TQQkAAAjAwEU3un8reHAJBmsK3pIAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgAJMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAyAASTAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADADHAnGpB4FDLHHvAAAAAElFTkSuQmCC",
+  "base64",
+);
 
 export async function beforeScene({ context, page, scene }) {
   if (scene.name === "asset-duplicate-copies") await hideAltitude(context);
@@ -271,19 +282,35 @@ export async function beforeScene({ context, page, scene }) {
   });
   // The vector maps are opt-in (map.renderer), and the demo shares one config across every scene, so only these
   // scenes see it switched on: /api/v1/config says `vector` with a style served from the demo's own origin, and the
-  // page's Content-Security-Policy gets the blob worker the server adds for the same setting. The style is a
+  // page's Content-Security-Policy gets the blob worker the server adds for the same setting (and the terrain
+  // scene gets a flat elevation tile from the same origin, so its CSP needs nothing more). The style is a
   // background layer only, so nothing leaves the machine, as with the raster tiles below.
   const vectorPage = VECTOR_SCENE_PAGES[scene.name];
   if (vectorPage) {
     const STYLE_PATH = "/__visual/map-style.json";
+    // Not a /z/x/y.png path: the raster-tile stub below answers those with a 1 px blank.
+    const DEM_PREFIX = "/__visual/dem-";
+    const DEM_PATH = `${DEM_PREFIX}{z}-{x}-{y}.png`;
     await context.route(/\/api\/v1\/config$/, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       await route.fulfill({
         response,
-        json: { ...body, map: { ...body.map, renderer: "vector", styleUrl: new URL(STYLE_PATH, route.request().url()).href } },
+        json: {
+          ...body,
+          map: {
+            ...body.map,
+            renderer: "vector",
+            styleUrl: new URL(STYLE_PATH, route.request().url()).href,
+            // Only the terrain scene has terrain (and the "3D" toggle on the flight path map that comes with it).
+            terrainUrl: scene.name === "asset-flight-path-terrain" ? new URL(DEM_PATH, route.request().url()).href : "",
+          },
+        },
       });
     });
+    await context.route((url) => url.pathname.startsWith(DEM_PREFIX), (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: FLAT_DEM_TILE_PNG }),
+    );
     await context.route((url) => url.pathname === STYLE_PATH, (route) =>
       route.fulfill({
         json: { version: 8, name: "visual-stub", sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#d6dde5" } }] },
@@ -619,6 +646,18 @@ export async function settle({ page, scene }) {
     }
   }
 
+  // settle also runs right after goto, on the asset list: the Location panel (and its map) exists only after the click step.
+  if (scene.name === "asset-flight-path-terrain" && (await page.getByText("From DJI flight log").count()) > 0) {
+    // Turn 3D on here, not in a scene step, so a browser without WebGL still gets the Leaflet fallback shot (no 3D
+    // button then). The button enables once the style has loaded; the flat DEM tile and the 3D path then need a few frames.
+    const toggle = page.locator('button:text-is("3D")');
+    await toggle.waitFor({ timeout: 10000 }).catch(() => {});
+    if ((await toggle.count()) > 0) {
+      await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
+      if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+      await page.waitForTimeout(2500);
+    }
+  }
   if (scene.name === "asset-capture-clock") {
     // The app scrolls inside <main>, so the document is only as tall as the viewport and visual-kit clamps the
     // target's padding to it. Left to scrollIntoViewIfNeeded, this tall card can end flush with the viewport's

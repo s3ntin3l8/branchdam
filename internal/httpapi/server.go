@@ -588,6 +588,12 @@ func (s *Server) contentSecurityPolicy() string {
 				imgSrc += " " + origin
 				vectorTail = "worker-src 'self' blob:; child-src 'self' blob:; "
 			}
+			// The 3D terrain's raster-DEM tiles are fetched (connect-src)
+			// and decoded from an image (img-src) from their own origin.
+			if origin := styleOrigin(cfg.Map.TerrainURL); origin != "" {
+				connectSrc = addSourceOrigin(connectSrc, origin)
+				imgSrc = addSourceOrigin(imgSrc, origin)
+			}
 		}
 	}
 	return "default-src 'self'; " +
@@ -597,6 +603,17 @@ func (s *Server) contentSecurityPolicy() string {
 		"connect-src " + connectSrc + "; " +
 		vectorTail +
 		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+}
+
+// addSourceOrigin appends origin to a CSP source list unless it is already one
+// of its sources.
+func addSourceOrigin(sources, origin string) string {
+	for _, f := range strings.Fields(sources) {
+		if f == origin {
+			return sources
+		}
+	}
+	return sources + " " + origin
 }
 
 // styleOrigin returns the scheme://host[:port] of an https style URL, or ""

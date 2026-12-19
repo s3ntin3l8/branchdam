@@ -346,6 +346,10 @@ type Map struct {
 	// StyleURL is the HTTPS MapLibre style JSON the vector renderer loads
 	// (default OpenFreeMap "liberty", no token needed).
 	StyleURL string `yaml:"styleUrl"`
+	// TerrainURL is the raster-DEM tile URL template (Terrarium encoding)
+	// the vector maps draw 3D terrain from while the 3D toggle is on. Empty
+	// turns terrain off. Default: the free AWS open elevation tiles.
+	TerrainURL string `yaml:"terrainUrl"`
 	// Attribution is the attribution text shown on the map
 	// (default "© OpenStreetMap contributors").
 	Attribution string `yaml:"attribution"`
@@ -999,6 +1003,7 @@ func defaultConfig() Config {
 			Attribution: "© OpenStreetMap contributors",
 			Renderer:    "raster",
 			StyleURL:    "https://tiles.openfreemap.org/styles/liberty",
+			TerrainURL:  "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
 		},
 	}
 }

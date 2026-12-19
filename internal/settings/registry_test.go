@@ -404,3 +404,34 @@ func TestValidateMapRendererAndStyleURL(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateMapTerrainURL(t *testing.T) {
+	var terrain Field
+	for _, f := range mapFields {
+		if f.Key == "map.terrainUrl" {
+			terrain = f
+		}
+	}
+	for _, v := range []string{
+		"",
+		"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+		"https://dem.example.com:8443/{z}/{x}/{y}.png?key=abc",
+	} {
+		if err := terrain.Validate(v); err != nil {
+			t.Errorf("map.terrainUrl %q rejected: %v", v, err)
+		}
+	}
+	for _, v := range []any{
+		"http://s3.amazonaws.com/terrarium/{z}/{x}/{y}.png",
+		"https://s3.amazonaws.com/terrarium/{z}/{x}.png",
+		"https://{s}.example.com/{z}/{x}/{y}.png",
+		"https://example.com/{z}/{x}/{y}/{r}.png",
+		"https://example.com/{z}/{x}/{y}.png;x",
+		"https://example.com/ {z}/{x}/{y}.png",
+		3,
+	} {
+		if err := terrain.Validate(v); err == nil {
+			t.Errorf("map.terrainUrl %v accepted", v)
+		}
+	}
+}

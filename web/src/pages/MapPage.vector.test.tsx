@@ -28,6 +28,10 @@ const mapInstance = {
     h.sources[id] = { setData: vi.fn() };
   }),
   getSource: vi.fn((id: string) => h.sources[id]),
+  getLayer: vi.fn(() => undefined),
+  setTerrain: vi.fn(),
+  queryTerrainElevation: vi.fn(() => null),
+  off: vi.fn(),
   addLayer: vi.fn((layer: { id: string; type: string; source?: string; "source-layer"?: string }) => {
     h.layers.push(layer);
   }),
@@ -111,7 +115,7 @@ function stubWebGL(available: boolean) {
     available ? {} : null) as unknown as HTMLCanvasElement["getContext"]);
 }
 
-function configure(renderer: "raster" | "vector") {
+function configure(renderer: "raster" | "vector", terrainUrl?: string) {
   vi.mocked(api.config).mockResolvedValue({
     version: "v1",
     map: {
@@ -119,6 +123,7 @@ function configure(renderer: "raster" | "vector") {
       tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
       renderer,
       styleUrl: STYLE,
+      terrainUrl,
       attribution: "© Test",
     },
   });
@@ -148,9 +153,9 @@ describe("MapPage vector renderer", () => {
     vi.restoreAllMocks();
   });
 
-  async function loadVectorMap() {
+  async function loadVectorMap(terrainUrl?: string) {
     stubWebGL(true);
-    configure("vector");
+    configure("vector", terrainUrl);
     renderMapPage();
     await waitFor(() => expect(h.handlers.load).toBeDefined());
     act(() => h.handlers.load!());
@@ -188,6 +193,28 @@ describe("MapPage vector renderer", () => {
     expect(mapInstance.easeTo).toHaveBeenLastCalledWith({ pitch: 60 });
     fireEvent.click(screen.getByRole("button", { name: "3D" }));
     expect(mapInstance.easeTo).toHaveBeenLastCalledWith({ pitch: 0 });
+  });
+
+  it("draws terrain only while 3D is on and a terrain URL is set", async () => {
+    const dem = "https://dem.example.com/terrarium/{z}/{x}/{y}.png";
+    await loadVectorMap(dem);
+    expect(mapInstance.setTerrain).toHaveBeenLastCalledWith(null);
+    expect(mapInstance.addSource).not.toHaveBeenCalledWith("bdam-terrain-dem", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    expect(mapInstance.addSource).toHaveBeenCalledWith(
+      "bdam-terrain-dem",
+      expect.objectContaining({ type: "raster-dem", encoding: "terrarium", tiles: [dem] }),
+    );
+    expect(mapInstance.setTerrain).toHaveBeenLastCalledWith({ source: "bdam-terrain-dem", exaggeration: 1 });
+  });
+
+  it("stays flat with 3D on when no terrain URL is set", async () => {
+    await loadVectorMap();
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    expect(mapInstance.easeTo).toHaveBeenLastCalledWith({ pitch: 60 });
+    expect(mapInstance.addSource).not.toHaveBeenCalledWith("bdam-terrain-dem", expect.anything());
+    expect(mapInstance.setTerrain).not.toHaveBeenCalledWith(expect.objectContaining({ source: "bdam-terrain-dem" }));
   });
 
   it("does not add buildings when the style already extrudes them", async () => {

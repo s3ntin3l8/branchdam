@@ -6,6 +6,7 @@ import VectorTiltButton from "./VectorTiltButton";
 
 export interface VectorLocationCanvasProps {
   styleUrl: string;
+  terrainUrl?: string;
   lat?: number | null;
   lon?: number | null;
   editable: boolean;
@@ -24,6 +25,7 @@ const PIN_ZOOM = 12;
 // as the Leaflet map, saved through the same onPick.
 export default function VectorLocationCanvas({
   styleUrl,
+  terrainUrl,
   lat,
   lon,
   editable,
@@ -42,6 +44,7 @@ export default function VectorLocationCanvas({
 
   const { containerRef, mapRef, ready, tilted, toggleTilt } = useVectorMap({
     styleUrl,
+    terrainUrl,
     interactive: editable,
     // Like the Leaflet map, it sits in a scrolling page: the wheel scrolls the page and the zoom control zooms.
     scrollZoom: false,
