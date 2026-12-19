@@ -236,7 +236,8 @@ single-asset edit.
 ### Version stacks
 
 The table and the grid show one row or tile per original: its versions are
-folded into it ([schema.md](schema.md) "Version stacks"). A "+N versions" badge
+folded into it ([schema.md](schema.md) "Version stacks"). A "+N versions" button in the
+table, or a stack-icon "+N" badge in the grid tile's bottom-right badge row,
 expands them as indented rows below, or as tinted tiles right after the
 original in the grid (the **V** key does the same on the focused tile). The
 "Stack versions" checkbox turns this off and writes `stack=false` to the URL.

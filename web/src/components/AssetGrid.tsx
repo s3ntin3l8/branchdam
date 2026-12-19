@@ -759,10 +759,10 @@ export function Tile({
             {a.frameSet && (
               <FrameSetBadge frameSet={a.frameSet} className="mr-auto" />
             )}
-            {/* A cell of its own: a button may not sit inside the tile's
-                description, and beside the thumbnail's glyph the tile cell's
-                name would have to repeat the badge's text. Its tab stop is
-                the cell's V key. */}
+            {/* A gridcell of its own, so the button is reachable as a
+                separate cell even though it lives in the described subtree
+                (its label joins the tile's description). Its tab stop is the
+                cell's V key. */}
             {!expanded && versionCount > 0 && stacks && (
               <span role={cell && "gridcell"} className="pointer-events-auto">
                 <button
