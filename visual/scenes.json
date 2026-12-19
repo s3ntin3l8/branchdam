@@ -257,6 +257,16 @@
       "settle": "text=Multi-hop Lineage Graph"
     },
     {
+      "name": "asset-detail-trash-dialog",
+      "path": "/assets?q=DSC01101.ARW",
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "table >> text=DSC01101.ARW" },
+        { "click": "button:text-is(\"Trash\")" }
+      ],
+      "settle": "[role=dialog]"
+    },
+    {
       "name": "asset-detail-graded-playback",
       "path": "/assets?q=DJI_0001.mp4",
       "tags": ["check", "audit"],
