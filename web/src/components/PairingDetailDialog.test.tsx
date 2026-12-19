@@ -22,6 +22,7 @@ const detail: CompanionPairingDetail = {
   friendlyLabel: "Field laptop",
   createdAtUnix: 1700000000,
   createdBy: "user:admin",
+  deleteDefault: "ask",
   keys: [{ id: 42, keyPreview: "WXyZ", createdAtUnix: 1700000000 }],
   auditTail: [],
 };

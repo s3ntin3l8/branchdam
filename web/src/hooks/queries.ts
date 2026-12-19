@@ -1418,9 +1418,10 @@ export function useUpdatePairing() {
       id: number;
       input: import("../api/types").UpdateCompanionPairingRequest;
     }) => api.updatePairing(id, input),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: ["companion-pairing-audit"] });
       void queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
+      void queryClient.invalidateQueries({ queryKey: ["companion-pairing", vars.id] });
     },
   });
 }

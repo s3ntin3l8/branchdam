@@ -413,6 +413,7 @@ describe("CompanionPairingsPage", () => {
       createdAtUnix: 1700000000,
       createdBy: "user:admin",
       activeKeyCount: 1,
+      deleteDefault: "ask",
     };
     listPairingsMock.mockResolvedValue({ pairings: [samplePairing, second], total: 2 });
 

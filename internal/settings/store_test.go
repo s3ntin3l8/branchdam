@@ -635,3 +635,47 @@ func TestStoreApplyThumbnailMaxEdgeRange(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreLegacyTrashOnDeviceDeletionPrecedence(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		cfg      bool
+		override string // raw app_settings value; "" = no row
+		want     bool
+	}{
+		{"config off, no row", false, "", false},
+		{"config on, no row", true, "", true},
+		{"override true beats config off", false, "true", true},
+		{"override false beats config on", true, "false", false},
+		{"undecodable row falls back to config", true, "\"yes\"", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := testDB(t)
+			if tc.override != "" {
+				if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+					_, err := q.UpsertAppSetting(ctx, sqlcgen.UpsertAppSettingParams{
+						Key: LegacyTrashOnDeviceDeletionKey, Value: tc.override, UpdatedBy: "tester",
+					})
+					return err
+				}); err != nil {
+					t.Fatalf("seed: %v", err)
+				}
+			}
+			base := config.Config{}
+			base.Agent.TrashOnDeviceDeletion = tc.cfg
+			store, err := NewStore(ctx, database, base, testBox(t), nil)
+			if err != nil {
+				t.Fatalf("NewStore: %v", err)
+			}
+			got, err := store.LegacyTrashOnDeviceDeletion(ctx)
+			if err != nil {
+				t.Fatalf("LegacyTrashOnDeviceDeletion: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
