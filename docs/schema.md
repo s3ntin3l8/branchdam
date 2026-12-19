@@ -614,6 +614,12 @@ precedence list (first hit wins) and records which tag class produced it in
    subtracted to correct end-of-recording container timestamps
    (`quicktime_utc_end`).
 
+A file with none of these (an upload only; a scan leaves `captured_at_unix`
+empty) is dated by the upload engine: the client's `X-Capture-Timestamp`
+(`client`), else a date in a known camera or messenger file name
+(`filename`, zone resolved like `exif_local`), else the upload time
+(`upload_time`). An embedded time always outranks all three.
+
 A sidecar capture time takes precedence when it supplies an offset or the
 embedded time has no known offset. When either timestamp lacks an offset,
 the probe compares their recorded wall times to detect a conflict.

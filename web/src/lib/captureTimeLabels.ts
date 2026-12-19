@@ -7,4 +7,7 @@ export const captureTimeLabels = new Map([
   ["xmp", "XMP"],
   ["quicktime_utc", "QuickTime UTC"],
   ["quicktime_utc_end", "QuickTime UTC (end of recording, corrected)"],
+  ["client", "Time sent by the uploading device"],
+  ["filename", "Date in the file name"],
+  ["upload_time", "Upload time (no capture time found)"],
 ]);

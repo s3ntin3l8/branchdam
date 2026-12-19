@@ -312,3 +312,46 @@ func TestSanitizeSegmentRejectsWindowsTrimmedSegments(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureTimeFromFilename(t *testing.T) {
+	d := func(y int, mo time.Month, day, h, mi, s int) time.Time {
+		return time.Date(y, mo, day, h, mi, s, 0, time.UTC)
+	}
+	tests := []struct {
+		name string
+		want time.Time
+		ok   bool
+	}{
+		{"IMG-20260817-WA0002.jpg", d(2026, 8, 17, 12, 0, 0), true},
+		{"VID-20260817-WA0001.mp4", d(2026, 8, 17, 12, 0, 0), true},
+		{"Screenshot_20260817-143005.png", d(2026, 8, 17, 14, 30, 5), true},
+		{"Screenshot_2026-08-17-14-30-05-123_app.jpg", d(2026, 8, 17, 14, 30, 5), true},
+		{"PXL_20260817_143005123.jpg", d(2026, 8, 17, 14, 30, 5), true},
+		{"PXL_20260817_143005123.MP.jpg", d(2026, 8, 17, 14, 30, 5), true},
+		{"IMG_20260817_143005.jpg", d(2026, 8, 17, 14, 30, 5), true},
+		{"IMG_20260817_143005_1.jpg", d(2026, 8, 17, 14, 30, 5), true},
+		{"sub/dir/IMG-20260817-WA0002.jpg", d(2026, 8, 17, 12, 0, 0), true},
+		// Near misses.
+		{"IMG-20261317-WA0002.jpg", time.Time{}, false},   // month 13
+		{"IMG-20260230-WA0002.jpg", time.Time{}, false},   // Feb 30
+		{"IMG-20260817-WB0002.jpg", time.Time{}, false},   // not WhatsApp
+		{"IMG-20260817-WA02.jpg", time.Time{}, false},     // short counter
+		{"IMG-202608170-WA0002.jpg", time.Time{}, false},  // extra digit
+		{"IMG_20260817_250505.jpg", time.Time{}, false},   // hour 25
+		{"IMG_20260817_1430051.jpg", time.Time{}, false},  // extra digit
+		{"IMG_20260817.jpg", time.Time{}, false},          // no time
+		{"PXL_20260817_143005.jpg", time.Time{}, false},   // no millis
+		{"Screenshot_20260817.png", time.Time{}, false},   // no time
+		{"Screenshot_2026-08-17.png", time.Time{}, false}, // no time
+		{"MyIMG_20260817_143005.jpg", time.Time{}, false}, // not anchored
+		{"IMG_18000101_000000.jpg", time.Time{}, false},   // implausible year
+		{"DSC_0001.jpg", time.Time{}, false},
+		{"", time.Time{}, false},
+	}
+	for _, tc := range tests {
+		got, ok := CaptureTimeFromFilename(tc.name)
+		if ok != tc.ok || !got.Equal(tc.want) {
+			t.Errorf("CaptureTimeFromFilename(%q) = %v, %v; want %v, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}

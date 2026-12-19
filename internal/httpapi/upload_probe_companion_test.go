@@ -479,7 +479,7 @@ func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {
 	assertNoPartFiles(t, archiveDir)
 }
 
-func TestAgentUpload_ClientCameraAndTimestampWinOverProbe(t *testing.T) {
+func TestAgentUpload_ExifTimeWinsOverClientTimestamp(t *testing.T) {
 	installUploadExiftoolDouble(t)
 	srv, _, archiveDir := setupUploadTestArchive(t)
 	srv.prober = probe.New()
@@ -496,7 +496,8 @@ func TestAgentUpload_ClientCameraAndTimestampWinOverProbe(t *testing.T) {
 
 	var resp AgentUploadResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-	assert.Equal(t, "2025/2025-01-02_ClientCam/DJI_0003.MP4", resp.RelativePath)
+	// EXIF outranks the client timestamp; the client camera still names the folder.
+	assert.Equal(t, "2026/2026-08-15_ClientCam/DJI_0003.MP4", resp.RelativePath)
 	assertNoPartFiles(t, archiveDir)
 }
 

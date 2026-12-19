@@ -513,7 +513,7 @@ the first zone this order yields, and `media_nodes.captured_at_unix` stores the 
 
 The zone and the step that chose it are recorded as `node_metadata` rows (`source = internal`):
 `internal:capture_tz` (IANA name, `UTC` included) and `internal:capture_tz_source` (`gps`, `camera` or
-`default`). `capture_time_source` stays `exif_local`. Times that carry an offset, `quicktime_utc` and
+`default`). `capture_time_source` stays `exif_local`. A time read from an upload's file name (`capture_time_source = filename`; no offset either) is resolved through the same order and records `capture_tz` the same way, but keeps its `filename` source. Times that carry an offset, `quicktime_utc` and
 the other sources are never touched.
 
 A scan applies the order to every file it probes. For files indexed earlier, **Settings → Capture-time

@@ -561,10 +561,15 @@ server's Master Archive without intermediate staging mounts.
   and prefers other video extensions over `.lrf`. Other companions require a non-companion
   match. The newest node ID wins among equally preferred matches. If none matches, the
   normal template applies.
-- `X-Capture-Timestamp`: Optional EXIF capture Unix timestamp. When omitted or `0` and
-  `ingest.namingTemplate` applies, the server probes the staged file's capture timestamp in UTC
-  (falling back to the current UTC time). Client-supplied values win, except for companion files
-  placed with their matching master.
+- `X-Capture-Timestamp`: Optional capture Unix timestamp, used only when the file has no embedded
+  capture time. The server dates an upload by, in order: the file's own EXIF/QuickTime time, this
+  header, a date in the file name (WhatsApp `IMG-YYYYMMDD-WAnnnn`, `Screenshot_...`, `PXL_...`,
+  `IMG_YYYYMMDD_HHMMSS`; a date-only name means 12:00, and a name time has no offset, so it is read
+  like a zone-less EXIF time), then the upload time. The winner is recorded as the asset's capture
+  time source: `client`, `filename` or `upload_time` (EXIF values keep their own source). A
+  companion file (`.xmp`, `.srt`, `.lrf`, `.aac`) placed with its matching master follows the
+  master's folder whatever the header says, but its own stored capture time still follows the same
+  order, so a header on a companion is recorded as its time with source `client`.
 - `X-Source-Folder`: Optional name of the card folder the file came from (`001_0189`), the
   immediate parent only, never a path. With `X-Filename` it identifies a timelapse or panorama
   frame, whose set folder is kept in the rendered path (see
@@ -650,7 +655,7 @@ branchDAM reads these `Upload-Metadata` keys (all tus base64-encoded values):
 | `applyNamingTemplate` | `true` (default) renders `ingest.namingTemplate`; `false` stores under `relativePath` (or the location root). |
 | `relativePath` | subdirectory when `applyNamingTemplate=false`; `400` if it escapes the location root. |
 | `cameraModel` | optional device model, used by the naming template (`Pixel 9 Pro`). When omitted or empty and `applyNamingTemplate=true`, the server probes the staged file (falling back to `unknown_camera`); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
-| `capturedAt` | optional EXIF capture time as a Unix timestamp. When omitted or `0` and `applyNamingTemplate=true`, the server probes the staged file's UTC capture time (falling back to current UTC time); client-supplied values win, except companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
+| `capturedAt` | optional client capture time as a Unix timestamp. The server dates the file by, in order: the staged file's own embedded capture time, this value when non-zero (source `client`), a date in the file name (source `filename`), then the current UTC time (source `upload_time`), whether or not `applyNamingTemplate` is `true`. Companion files (`.xmp`, `.srt`, `.lrf`, `.aac`) follow their matching master's directory. |
 | `sourceFolder` | optional card folder name (`001_0189`), as `X-Source-Folder` above. Ignored if it is not three digits, `_` and four digits. The browser's multipart upload takes it as the `sourceFolder` form field or query parameter. |
 | `blake3` | pre-computed 64-character hex BLAKE3 of the whole file; the server verifies it at completion and responds `400` on a mismatch. A hash that already exists in the library still short-circuits to `DEDUPLICATED`. |
 | `sourcePathHash` | SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`. |

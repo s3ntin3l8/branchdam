@@ -431,6 +431,10 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	cameraModel := clientCameraModel
 	capturedAtUnix := params.CapturedAtUnix
 	var capturedAt time.Time
+	// captureSource names where a fallback capturedAt came from (client,
+	// filename or upload_time). It stays empty for an EXIF time, whose
+	// source ProcessFile records itself.
+	var captureSource string
 
 	// A companion goes next to its master, so an archive re-path must not
 	// move that master between the lookup and the placement.
@@ -457,15 +461,10 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			if cfg := s.cfg(); cfg != nil && cfg.Ingest.NamingTemplate != "" {
 				namingTpl = cfg.Ingest.NamingTemplate
 			}
-			var exifRes *probe.ExifResult
-			// A supplied model that a make-bound default (DJI) would rename
-			// needs the file's make, so it is probed for too.
-			names := s.cameraNames()
-			makeBound := cameraModel != "" && names.Name("DJI", cameraModel) != names.Name("", cameraModel)
-			if cameraModel == "" || capturedAtUnix == 0 || makeBound ||
-				strings.Contains(namingTpl, "{camera_make}") || strings.Contains(namingTpl, "{lens_model}") {
-				exifRes = s.probeStagedExif(ctx, partPath)
-			}
+			// EXIF outranks the client's time and the filename, so the file
+			// is always probed before the date is chosen (it also supplies
+			// the make, model and lens the template and camera names need).
+			exifRes := s.probeStagedExif(ctx, partPath)
 			var cameraMake, lensModel string
 			if exifRes != nil {
 				cameraMake = strings.TrimSpace(exifRes.Make)
@@ -474,18 +473,14 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			if cameraModel == "" && exifRes != nil {
 				cameraModel = strings.TrimSpace(exifRes.Model)
 			}
-			if capturedAtUnix == 0 && exifRes != nil && exifRes.CapturedAt != nil && !exifRes.CapturedAt.IsZero() {
+			if exifRes != nil && exifRes.CapturedAt != nil && !exifRes.CapturedAt.IsZero() {
 				capturedAt = exifRes.CapturedAt.UTC()
 			}
 			if cameraModel == "" {
 				cameraModel = "unknown_camera"
 			}
 			if capturedAt.IsZero() {
-				if capturedAtUnix != 0 {
-					capturedAt = time.Unix(capturedAtUnix, 0).UTC()
-				} else {
-					capturedAt = time.Unix(clock.Now().Unix(), 0).UTC()
-				}
+				capturedAt, captureSource = fallbackCaptureTime(capturedAtUnix, cleanFilename)
 			}
 			var sourceFolder string
 			_, isFrame := naming.FrameSet(params.SourceFolder, cleanFilename)
@@ -523,11 +518,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		cameraModel = "unknown_camera"
 	}
 	if capturedAt.IsZero() {
-		if capturedAtUnix != 0 {
-			capturedAt = time.Unix(capturedAtUnix, 0).UTC()
-		} else {
-			capturedAt = time.Unix(clock.Now().Unix(), 0).UTC()
-		}
+		capturedAt, captureSource = fallbackCaptureTime(capturedAtUnix, cleanFilename)
 	}
 
 	cleanRel, targetPath, targetFileName, err = s.placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel)
@@ -590,6 +581,16 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	if procResult.CapturedAt == nil || procResult.CapturedAt.IsZero() {
 		t := capturedAt
 		procResult.CapturedAt = &t
+		if captureSource != "" {
+			procResult.CapturedAtSource = captureSource
+			if captureSource == probe.CaptureSourceFilename {
+				// A filename time has no offset: resolve it like an EXIF
+				// time without one, then keep its own source.
+				procResult.CapturedAtSource = probe.CaptureSourceExifLocal
+				pipeline.ResolveCaptureZone(procResult, s.captureZones(), pipeline.ZoneInput{})
+				procResult.CapturedAtSource = probe.CaptureSourceFilename
+			}
+		}
 	}
 	if params.ApplyNamingTemplate && !placedWithMaster {
 		procResult.UploadCameraModel = s.cameraNames().Name(procResult.Make, cameraModel)
@@ -1371,4 +1372,19 @@ func (s *Server) placeStagedFile(safeArchiveDir, partPath, targetPath, cleanRel 
 		_ = s.removeFile(partPath)
 		return "", "", "", fmt.Errorf("failed to copy staged file: %w", copyErr)
 	}
+}
+
+// fallbackCaptureTime dates a file with no EXIF capture time: the client's
+// X-Capture-Timestamp, else a date in a known camera or messenger file name,
+// else the upload time. The source is the probe.CaptureSource* value to
+// record. A filename time is a wall-clock time labelled UTC here; the caller
+// resolves its zone.
+func fallbackCaptureTime(clientUnix int64, fileName string) (time.Time, string) {
+	if clientUnix > 0 {
+		return time.Unix(clientUnix, 0).UTC(), probe.CaptureSourceClient
+	}
+	if t, ok := naming.CaptureTimeFromFilename(fileName); ok {
+		return t, probe.CaptureSourceFilename
+	}
+	return time.Unix(clock.Now().Unix(), 0).UTC(), probe.CaptureSourceUploadTime
 }

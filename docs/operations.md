@@ -203,7 +203,7 @@ filename also determines the media type.
 - **Precedence:** for nodes placed by an upload using `ingest.namingTemplate`, the planner prefers
   the stored upload naming inputs (`upload_captured_at_unix`, `upload_camera_model`) over the probed
   `captured_at_unix` and `camera_model` columns. This keeps freshly uploaded files whose client-supplied
-  `X-Camera-Model` or `X-Capture-Timestamp` headers disagreed with embedded EXIF in place on a dry run
+  `X-Camera-Model` header disagreed with embedded EXIF in place on a dry run
   with the same template, while preserving the probed EXIF values on `media_nodes`.
 - **Existing and scanned nodes:** nodes created before `upload_*` columns existed, nodes indexed by a
   directory scan, and uploads that did not use `ingest.namingTemplate` have `NULL` upload naming inputs

@@ -29,6 +29,16 @@ describe("AssetCaptureTime", () => {
   });
 
   it.each([
+    ["client", "Time sent by the uploading device"],
+    ["filename", "Date in the file name"],
+    ["upload_time", "Upload time (no capture time found)"],
+  ])("labels the upload fallback source %s", (captureTimeSource, label) => {
+    render(<AssetCaptureTime asset={{ ...asset, captureTimeSource }} />);
+
+    expect(screen.getByText(label)).toBeVisible();
+  });
+
+  it.each([
     ["gps", "from GPS"],
     ["camera", "from camera setting"],
     ["default", "default time zone"],

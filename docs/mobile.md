@@ -53,7 +53,7 @@ graph TD
    - The device streams binary payloads directly to `POST /api/v1/agent/upload` using HTTP headers:
      - `X-Filename`: original media filename (e.g. `PXL_20260829_120000.jpg`).
      - `X-Camera-Model`: device model (e.g. `Pixel 9 Pro`).
-     - `X-Capture-Timestamp`: EXIF capture Unix timestamp.
+     - `X-Capture-Timestamp`: capture Unix timestamp (e.g. Android `DATE_TAKEN`); used only when the file has no embedded capture time, which outranks it.
      - `X-Blake3-Hash`: optional pre-computed BLAKE3 hash for end-to-end integrity.
      - `X-Source-Path-Hash`: optional SHA-256 of the device-side path, for `GET /api/v1/agent/source-status`.
      - `X-Storage-Location-Id`: optional target Tier-3 `storage_locations.id` from the handshake's `storageLocations` (omitted or `0` = the first writable Tier-3 location).
