@@ -303,7 +303,7 @@ export async function beforeScene({ context, page, scene }) {
             renderer: "vector",
             styleUrl: new URL(STYLE_PATH, route.request().url()).href,
             // Only the terrain scene has terrain (and the "3D" toggle on the flight path map that comes with it).
-            terrainUrl: scene.name === "asset-flight-path-terrain" ? new URL(DEM_PATH, route.request().url()).href : "",
+            terrainUrl: scene.name === "asset-flight-path-terrain" ? `${new URL(route.request().url()).origin}${DEM_PATH}` : "",
           },
         },
       });

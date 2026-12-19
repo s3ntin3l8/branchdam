@@ -53,6 +53,8 @@ describe("geometry", () => {
     expect(Array.from(g!.path.subarray(0, 2))).toEqual([0, 0]);
     // The curtain's top is higher than its ground.
     expect(g!.path[2]).toBeGreaterThan(g!.ground[2]);
+    // Heights stay in metres (MapLibre's camera matrix scales z itself).
+    expect([g!.path[2], g!.ground[2]]).toEqual([2000, 1900]);
     expect(buildTrack3D(points.slice(0, 1), [1], () => 0)).toBeNull();
   });
   it("translates a matrix in double precision", () => {

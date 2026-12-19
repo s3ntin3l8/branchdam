@@ -1,7 +1,8 @@
 import type { TrackPoint } from "../api/types";
 
 // Geometry for the 3D flight path: web-mercator positions with real heights,
-// relative to an origin so float32 vertices stay precise at street zoom.
+// relative to an origin so float32 vertices stay precise at street zoom. x and y are
+// mercator units; z is metres, which is what MapLibre's camera matrix takes.
 
 const EARTH_CIRCUMFERENCE_M = 2 * Math.PI * 6371008.8;
 /** The 3D geometry keeps at most this many samples of a track. */
@@ -91,7 +92,7 @@ export function buildCurtain(top: Float32Array, ground: Float32Array): Float32Ar
 export interface Track3DGeometry {
   /** Mercator x and y of the origin every position is relative to. */
   origin: [number, number];
-  /** Positions of the flight path (relative to the origin, xyz). */
+  /** Positions of the flight path (x and y relative to the origin in mercator units, z in metres). */
   path: Float32Array;
   /** The same lon/lat on the ground. */
   ground: Float32Array;
@@ -117,9 +118,10 @@ export function buildTrack3D(
   idx.forEach((pi, k) => {
     const p = points[pi];
     const top = toMercator(p.lon, p.lat, heights[pi]);
-    const bottom = toMercator(p.lon, p.lat, groundAt(p.lon, p.lat));
-    path.set([top.x - first.x, top.y - first.y, top.z], k * 3);
-    ground.set([bottom.x - first.x, bottom.y - first.y, bottom.z], k * 3);
+    const groundM = groundAt(p.lon, p.lat);
+    const bottom = toMercator(p.lon, p.lat, 0);
+    path.set([top.x - first.x, top.y - first.y, heights[pi]], k * 3);
+    ground.set([bottom.x - first.x, bottom.y - first.y, groundM], k * 3);
   });
   return {
     origin: [first.x, first.y],

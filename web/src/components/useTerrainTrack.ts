@@ -89,7 +89,8 @@ export function useTerrainTrack(
     const attempt = () => {
       if (build() && ++settled >= 2) m.off("idle", attempt);
     };
-    attempt();
+    // queryTerrainElevation answers 0 while the DEM is not loaded, so wait for the map to be idle first.
+    if (m.loaded()) attempt();
     if (settled < 2) m.on("idle", attempt);
     return () => {
       try {

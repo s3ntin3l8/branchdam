@@ -18,8 +18,8 @@ in vec3 a_start;
 in vec3 a_end;
 in vec2 a_corner;
 void main() {
-  vec4 cs = u_matrix * vec4(a_start * u_scale, 1.0);
-  vec4 ce = u_matrix * vec4(a_end * u_scale, 1.0);
+  vec4 cs = u_matrix * vec4(a_start.xy * u_scale, a_start.z, 1.0);
+  vec4 ce = u_matrix * vec4(a_end.xy * u_scale, a_end.z, 1.0);
   vec2 ss = cs.xy / cs.w * u_viewport * 0.5;
   vec2 se = ce.xy / ce.w * u_viewport * 0.5;
   vec2 d = se - ss;
@@ -41,7 +41,7 @@ uniform float u_scale;
 in vec3 a_pos;
 in float a_v;
 out float v_v;
-void main() { v_v = a_v; gl_Position = u_matrix * vec4(a_pos * u_scale, 1.0); }`;
+void main() { v_v = a_v; gl_Position = u_matrix * vec4(a_pos.xy * u_scale, a_pos.z, 1.0); }`;
 const CURTAIN_FS = `#version 300 es
 precision mediump float;
 uniform vec3 u_rgb;
@@ -54,7 +54,7 @@ uniform mat4 u_matrix;
 uniform float u_scale;
 uniform float u_size;
 in vec3 a_pos;
-void main() { gl_Position = u_matrix * vec4(a_pos * u_scale, 1.0); gl_PointSize = u_size; }`;
+void main() { gl_Position = u_matrix * vec4(a_pos.xy * u_scale, a_pos.z, 1.0); gl_PointSize = u_size; }`;
 const DOT_FS = `#version 300 es
 precision mediump float;
 uniform vec3 u_rgb;
@@ -190,7 +190,7 @@ export function createTrack3DLayer(): Track3DLayer {
       if (!position) marker = null;
       else {
         const m = toMercator(position.lon, position.lat, position.heightM);
-        marker = { x: m.x, y: m.y, z: m.z };
+        marker = { x: m.x, y: m.y, z: position.heightM };
       }
       dirty = true;
       map?.triggerRepaint();
@@ -234,7 +234,7 @@ export function createTrack3DLayer(): Track3DLayer {
         dirty = false;
       }
       // The camera matrix takes world pixels (the mercator square scaled by 512 * 2^zoom); the vertices are
-      // mercator units relative to the origin, scaled in the shader and moved by the origin here in double precision.
+      // mercator x/y relative to the origin (heights stay in metres, as the matrix expects), scaled in the shader and moved by the origin here in double precision.
       const scale = 512 * Math.pow(2, map?.getZoom() ?? 0);
       const matrix = new Float32Array(translateMatrix(args.modelViewProjectionMatrix, origin[0] * scale, origin[1] * scale));
       const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;

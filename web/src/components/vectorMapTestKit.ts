@@ -43,6 +43,7 @@ export function createMapLibreMock() {
     setTerrain: vi.fn(),
     // The ground elevation under a position (m); null while the DEM has not loaded.
     queryTerrainElevation: vi.fn((): number | null => 1000),
+    loaded: vi.fn(() => true),
     off: vi.fn(),
     triggerRepaint: vi.fn(),
     fitBounds: vi.fn(),
