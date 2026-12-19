@@ -27,6 +27,27 @@ export function spliceVersions(assets: readonly Asset[], versions: ReadonlyMap<n
   });
 }
 
+// placeVersions says which root each shown version sits under: the first open
+// root in display order that returns it. shownRoots are the roots with a
+// version under them. A flat list skips versions it holds as rows itself.
+export function placeVersions(
+  ordered: readonly Asset[],
+  versions: ReadonlyMap<number, Asset[]>,
+  flat: boolean,
+): { versionOf: Map<number, number>; shownRoots: Set<number> } {
+  const versionOf = new Map<number, number>();
+  const shownRoots = new Set<number>();
+  const listed = flat ? new Set(ordered.map((a) => a.id)) : new Set<number>();
+  for (const root of ordered) {
+    for (const v of versions.get(root.id) ?? []) {
+      if (versionOf.has(v.id) || listed.has(v.id)) continue;
+      versionOf.set(v.id, root.id);
+      shownRoots.add(root.id);
+    }
+  }
+  return { versionOf, shownRoots };
+}
+
 export interface FoldedSections {
   groups: AssetGroup[];
   assets: Map<number, Asset>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Asset, AssetGroup } from "../api/types";
-import { foldVersionsIntoSections, spliceVersions } from "./stackTiles";
+import { foldVersionsIntoSections, placeVersions, spliceVersions } from "./stackTiles";
 
 const a = (id: number) => ({ id, fileName: `f${id}` }) as Asset;
 const group = (key: string, offset: number, count: number) => ({ key, label: key, offset, count }) as AssetGroup;
@@ -37,5 +37,14 @@ describe("foldVersionsIntoSections", () => {
   it("maps a folded position back to the server's", () => {
     expect([0, 1, 2, 3, 4, 5, 6].map(folded.serverPosition)).toEqual([0, 0, 0, 1, 2, 3, 3]);
     expect(folded.original("d2")).toBe(groups[1]);
+  });
+});
+
+describe("placeVersions", () => {
+  it("gives a shared version to the first root in display order", () => {
+    const r = placeVersions([a(1), a(3)], new Map([[3, [a(11)]], [1, [a(11), a(12)]]]), true);
+    expect(r.versionOf.get(11)).toBe(1);
+    expect(r.versionOf.get(12)).toBe(1);
+    expect(r.shownRoots.has(3)).toBe(false);
   });
 });

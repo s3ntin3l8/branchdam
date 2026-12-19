@@ -45,7 +45,7 @@ import AssetGrid from "../components/AssetGrid";
 import { revealFrom } from "../hooks/useReveal";
 import VersionRows from "../components/VersionRows";
 import { useStackVersions } from "../hooks/useStackVersions";
-import { useStackedTiles, type StackView } from "../lib/stackTiles";
+import { placeVersions, useStackedTiles, type StackView } from "../lib/stackTiles";
 import PeekProvider from "../components/PeekProvider";
 import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
@@ -809,31 +809,43 @@ function AssetList() {
 
   // The grids show an open stack's versions as tiles after their root.
   const gridStacks = grid && stacked;
-  const openRoots = gridStacks
-    ? [...expanded].filter((id) => (listedAssets.some((a) => a.id === id && (a.stackCount ?? 0) > 0)))
-    : [];
-  const stackVersions = useStackVersions(openRoots, filterQuery);
-  const versionOf = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const [root, list] of stackVersions.versions) for (const v of list) map.set(v.id, root);
-    return map;
-  }, [stackVersions.versions]);
-  const gridStackView = useMemo<StackView | undefined>(
+  const openRoots = useMemo(
     () =>
       gridStacks
-        ? {
-            open: new Set(openRoots),
-            versionOf,
-            rootName: (id) =>
-              listedAssets.find((a) => a.id === id)?.fileName ??
-              [...sectioned.assets.values()].find((a) => a.id === id)?.fileName,
-            loading: stackVersions.loading,
-            failed: stackVersions.failed,
-            onToggle: toggleExpanded,
-          }
-        : undefined,
-    [gridStacks, openRoots, versionOf, listedAssets, sectioned.assets, stackVersions.loading, stackVersions.failed],
+        ? [...expanded].filter((id) => listedAssets.some((a) => a.id === id && (a.stackCount ?? 0) > 0))
+        : [],
+    [gridStacks, expanded, listedAssets],
   );
+  const stackVersions = useStackVersions(openRoots, filterQuery);
+  // A version two open roots both return shows once, under the first root in
+  // display order; the other root's badge reads collapsed, not expanded over
+  // nothing.
+  const stackedVersions = stackVersions.versions;
+  const sectionedStacks = !!groupBy;
+  const { versionOf, shownRoots } = useMemo(
+    () =>
+      placeVersions(
+        sectionedStacks ? [...sectioned.assets.entries()].sort((x, y) => x[0] - y[0]).map(([, a]) => a) : listedAssets,
+        stackedVersions,
+        !sectionedStacks,
+      ),
+    [stackedVersions, sectionedStacks, sectioned.assets, listedAssets],
+  );
+  const gridStackView = useMemo<StackView | undefined>(() => {
+    if (!gridStacks) return undefined;
+    const names = new Map<number, string>();
+    for (const a of sectioned.assets.values()) names.set(a.id, a.fileName);
+    for (const a of listedAssets) names.set(a.id, a.fileName);
+    return {
+      // A root whose versions all show under an earlier root is not open.
+      open: new Set(openRoots.filter((id) => shownRoots.has(id) || !(stackedVersions.get(id)?.length ?? 0))),
+      versionOf,
+      rootName: (id) => names.get(id),
+      loading: stackVersions.loading,
+      failed: stackVersions.failed,
+      onToggle: toggleExpanded,
+    };
+  }, [gridStacks, openRoots, shownRoots, versionOf, listedAssets, sectioned.assets, stackVersions.loading, stackVersions.failed, stackedVersions]);
   const { displayAssets, folded } = useStackedTiles({
     stacked: gridStacks,
     flat: !groupBy,
