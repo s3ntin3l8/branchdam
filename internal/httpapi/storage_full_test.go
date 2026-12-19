@@ -212,3 +212,48 @@ func TestTUSIngestErrorMapping_StorageFull(t *testing.T) {
 	err := srv.tusIngestError(t.Context(), syscall.ENOSPC)
 	assert.Equal(t, tusupload.ErrStorageFull, err)
 }
+
+func tusCreateRaw(t *testing.T, base string, size uint64, filename string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+tusBrowserBasePath, nil)
+	require.NoError(t, err)
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	req.Header.Set("Upload-Length", strconv.FormatUint(size, 10))
+	req.Header.Set("Upload-Metadata", tusMeta("filename", filename))
+	req.Header.Set("X-Authentik-Username", "alice")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	return resp.StatusCode, string(body)
+}
+
+func TestTUSCreate_RefusesWhenStagingVolumeIsFull(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+	const gib = uint64(1) << 30
+	stagingRoot := srv.tus.Root()
+	srv.diskUsage = func(p string) (uint64, uint64, error) {
+		if p == stagingRoot {
+			return 2 * gib, 10 * gib, nil
+		}
+		return 1000 * gib, 2000 * gib, nil
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	status, body := tusCreateRaw(t, ts.URL, 10*gib, "big.mov")
+	require.Equal(t, http.StatusInsufficientStorage, status, body)
+	assert.Contains(t, body, "STORAGE_FULL")
+}
+
+func TestTUSCreate_InputErrorsOutrankStorageFull(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+	const gib = uint64(1) << 30
+	srv.diskUsage = fakeDisk(gib/2, 10*gib, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	status, body := tusCreateRaw(t, ts.URL, 100, "Thumbs.db")
+	assert.NotEqual(t, http.StatusInsufficientStorage, status, body)
+	assert.Contains(t, body, "ERR_SKIPPED_FILE")
+}

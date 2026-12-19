@@ -3,6 +3,7 @@ package tusupload
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tus/tusd/v2/pkg/handler"
 
+	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 )
 
@@ -575,4 +578,14 @@ func TestStoreNotifyThrottled(t *testing.T) {
 		"window transition must notify once")
 	require.Never(t, func() bool { return calls.Load() > 2 }, 50*time.Millisecond, time.Millisecond,
 		"stale trailing-edge timer must not fire a duplicate notify")
+}
+
+func TestStorageFullErrorMapsWrappedENOSPC(t *testing.T) {
+	for _, errno := range []error{syscall.ENOSPC, syscall.EDQUOT} {
+		wrapped := fmt.Errorf("tusupload: write upload state: %w", &os.PathError{Op: "write", Path: "/data/x", Err: errno})
+		assert.Equal(t, ErrStorageFull, storageFullError(wrapped))
+	}
+	other := errors.New("boom")
+	assert.Equal(t, other, storageFullError(other))
+	assert.Equal(t, apierr.CodeStorageFull, "STORAGE_FULL")
 }

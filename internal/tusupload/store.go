@@ -35,6 +35,7 @@ import (
 	"github.com/tus/tusd/v2/pkg/handler"
 	"github.com/tus/tusd/v2/pkg/memorylocker"
 
+	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 )
 
@@ -555,7 +556,7 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 
 	id, dir, err := s.createDir()
 	if err != nil {
-		return nil, err
+		return nil, storageFullError(err)
 	}
 	if err := s.reserveOwnerSlot(owner, id); err != nil {
 		_ = os.RemoveAll(dir)
@@ -578,12 +579,12 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		s.releaseOwnerSlot(owner, id)
-		return nil, fmt.Errorf("tusupload: create upload data file: %w", err)
+		return nil, storageFullError(fmt.Errorf("tusupload: create upload data file: %w", err))
 	}
 	if err := f.Close(); err != nil {
 		_ = os.RemoveAll(dir)
 		s.releaseOwnerSlot(owner, id)
-		return nil, fmt.Errorf("tusupload: close upload data file: %w", err)
+		return nil, storageFullError(fmt.Errorf("tusupload: close upload data file: %w", err))
 	}
 	if err := writeState(dir, &st); err != nil {
 		_ = os.RemoveAll(dir)
@@ -943,10 +944,11 @@ func writeState(dir string, st *state) error {
 	}
 	tmp := filepath.Join(dir, stateFile+".tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("tusupload: write upload state: %w", err)
+		_ = os.Remove(tmp)
+		return storageFullError(fmt.Errorf("tusupload: write upload state: %w", err))
 	}
 	if err := os.Rename(tmp, filepath.Join(dir, stateFile)); err != nil {
-		return fmt.Errorf("tusupload: commit upload state: %w", err)
+		return storageFullError(fmt.Errorf("tusupload: commit upload state: %w", err))
 	}
 	return nil
 }
@@ -1068,7 +1070,7 @@ func (s *Store) Wait() { s.wg.Wait() }
 // ErrStorageFull is the tus error a write answers when the staging volume is
 // out of space or quota: 507 with the same stable STORAGE_FULL code the other
 // agent routes use.
-var ErrStorageFull = handler.NewError("STORAGE_FULL", "the server is out of storage space", http.StatusInsufficientStorage)
+var ErrStorageFull = handler.NewError(apierr.CodeStorageFull, "the server is out of storage space", http.StatusInsufficientStorage)
 
 // storageFullError turns ENOSPC/EDQUOT into ErrStorageFull and passes every
 // other error through, so tusd answers a full disk with 507 instead of a

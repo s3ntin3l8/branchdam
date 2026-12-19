@@ -286,12 +286,6 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 	if resErr != nil {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{}, tusTargetError(resErr)
 	}
-	// Refuse an upload that cannot fit before the client sends a byte. A
-	// deferred length is unknown here, so it is only caught by the write path.
-	if !hook.Upload.SizeIsDeferred && s.exceedsFreeSpace(hook.Upload.Size, targetLoc.RootPath) {
-		return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTUSStorageFull
-	}
-
 	cleanFilename, err := cleanUploadFilename(params.Filename)
 	if err != nil {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},
@@ -314,6 +308,17 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 	if params.ExpectedBlake3 != "" && !hashing.IsValidHex(params.ExpectedBlake3, 64) {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},
 			tusError(http.StatusBadRequest, "ERR_INVALID_METADATA", "blake3 must be a 64-character hex digest")
+	}
+
+	// Refuse an upload that cannot fit before the client sends a byte. The
+	// bytes fill the /data staging volume first and the archive after, so both
+	// must have room. A deferred length is unknown here, so it is only caught
+	// by the write path. Input errors above keep precedence over this.
+	if !hook.Upload.SizeIsDeferred {
+		if s.exceedsFreeSpace(hook.Upload.Size, targetLoc.RootPath) ||
+			(s.tus != nil && s.exceedsFreeSpace(hook.Upload.Size, s.tus.Root())) {
+			return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTUSStorageFull
+		}
 	}
 
 	encoded, err := json.Marshal(params)
