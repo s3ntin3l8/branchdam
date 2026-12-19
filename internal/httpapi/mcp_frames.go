@@ -33,6 +33,9 @@ const (
 	viewFramesSeekRetries = 3
 )
 
+// viewFramesShapeDurMs is the stand-in clip length for shape-only validation.
+const viewFramesShapeDurMs = int64(1) << 40
+
 // viewFramesSlots is the server-wide semaphore of contact sheets in flight.
 var viewFramesSlots = make(chan struct{}, viewFramesConcurrency)
 
@@ -72,7 +75,9 @@ func planFrameTimes(in mcp.ViewFramesInput, durMs int64) ([]int64, error) {
 		if from < 0 || to < 0 {
 			return nil, errors.New("fromMs and toMs must not be negative")
 		}
-		if from > to {
+		// An omitted toMs means the end of the clip, so only an explicit one
+		// can be out of order; a fromMs past the end clamps below.
+		if in.ToMs != nil && from > to {
 			return nil, errors.New("fromMs must not be greater than toMs")
 		}
 		from, to = min(from, durMs), min(to, durMs)
@@ -111,8 +116,8 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 		return mcp.FramesResult{}, fmt.Errorf("view_frames supports video assets only; asset %d is a %s", in.ID, mediatype.Kind(node.FileExt))
 	}
 	// Reject a malformed request before queueing for a slot; the range
-	// defaults depend on the duration, so validate shape with a stand-in.
-	if _, err := planFrameTimes(in, 0); err != nil {
+	// defaults depend on the duration, so validate shape with a long stand-in.
+	if _, err := planFrameTimes(in, viewFramesShapeDurMs); err != nil {
 		return mcp.FramesResult{}, err
 	}
 	if b.s.guard == nil || b.s.prober == nil || !b.s.prober.HasFFmpeg() || !b.s.prober.HasFFProbe() {

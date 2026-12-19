@@ -696,6 +696,28 @@ func TestMCPViewFrames(t *testing.T) {
 		assert.Equal(t, image.Rect(0, 0, 4*320, 2*240), decoded.Bounds())
 	})
 
+	t.Run("fromMs with toMs omitted runs to the end of the clip", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{
+			"id": video.ID, "fromMs": 1000, "count": 3,
+		})
+		sheet(t, res)
+		times := frameTimes(res)
+		require.Len(t, times, 3)
+		assert.Equal(t, int64(1000), times[0])
+		assert.InDelta(t, 3000, times[2], 200)
+	})
+
+	t.Run("fromMs past the end clamps to the end", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{"id": video.ID, "fromMs": 999999})
+		sheet(t, res)
+		require.Len(t, frameTimes(res), 1)
+	})
+
+	t.Run("fromMs greater than an explicit toMs is refused", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{"id": video.ID, "fromMs": 2000, "toMs": 1000})
+		require.True(t, res.IsError)
+	})
+
 	t.Run("bare id spreads nine frames over the clip", func(t *testing.T) {
 		res := callMCP(t, session, "view_frames", map[string]any{"id": video.ID})
 		sheet(t, res)
