@@ -1167,4 +1167,32 @@ describe("SettingsPage: list editing, saved state and links", () => {
     expect(await screen.findByText(/Started job #17/)).toBeInTheDocument();
     expect(api.runCaptureTimezoneBackfill).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps the unsaved-changes guard after editing a field and re-rendering", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(
+      [
+        { path: "/settings", element: <SettingsPage /> },
+        { path: "/other", element: <div>other page</div> },
+      ],
+      { initialEntries: ["/settings"] },
+    );
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ThemeProvider>,
+    );
+
+    const input = await screen.findByDisplayValue("http://immich:2283");
+    await user.type(input, "x");
+    await router.navigate("/other");
+    expect(await screen.findByText(/You have unsaved settings changes/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings");
+  });
 });

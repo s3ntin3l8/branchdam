@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useMemo, useState } from "react";
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
@@ -191,7 +191,13 @@ function SettingsFieldEditor({
   const { markDirty, markClean } = register(field.key);
   // An editor that unmounts (the Map settings move raw fields between the
   // inline and Advanced slots) loses its draft, so it must not stay dirty.
-  useEffect(() => markClean, [markClean]);
+  // register() returns fresh closures every render, so keep the latest in a
+  // ref and clean up on unmount only, not on every re-render.
+  const markCleanRef = useRef(markClean);
+  useEffect(() => {
+    markCleanRef.current = markClean;
+  });
+  useEffect(() => () => markCleanRef.current(), []);
   const isNamingTemplate = field.editable && field.key === "ingest.namingTemplate";
   const baseline = field.secret ? "" : field.value;
   const [prevBaseline, setPrevBaseline] = useState(baseline);
