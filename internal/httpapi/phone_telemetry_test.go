@@ -275,6 +275,18 @@ func TestStorageHealth_PhoneSafeToFreeIsServerVerified(t *testing.T) {
 	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d1", 1000, db.HashSourceServer)
 	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d2", 2000, db.HashSourceServer)
 	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d3", 4000, db.HashSourceAgent)
+	// A node whose full_hash was cleared keeps its SERVER provenance row; that
+	// row names another value than the current one, so it must stay inert.
+	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d4", 5000, db.HashSourceServer)
+	if err := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		n, err := q.GetMediaNodeByUUID(context.Background(), "018f0000-0000-7000-8000-0000000000d4")
+		if err != nil {
+			return err
+		}
+		return q.ClearMediaNodeFullHash(context.Background(), n.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// The phone claims far more is safe to free than the server verified,
 	// and more than it says is backed up.

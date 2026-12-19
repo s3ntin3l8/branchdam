@@ -154,6 +154,7 @@ SELECT
           JOIN full_hash_provenance fp ON fp.node_id = n.id
           WHERE nc.agent_id = p.agent_id
             AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+            AND fp.full_hash = n.full_hash
             AND fp.source = 'SERVER') AS INTEGER) AS verified_count,
     CAST(COALESCE((SELECT SUM(n.size_bytes)
           FROM node_creators nc
@@ -161,6 +162,7 @@ SELECT
           JOIN full_hash_provenance fp ON fp.node_id = n.id
           WHERE nc.agent_id = p.agent_id
             AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+            AND fp.full_hash = n.full_hash
             AND fp.source = 'SERVER'), 0) AS INTEGER) AS verified_bytes
 FROM device_pairings p
 WHERE p.revoked_at IS NULL

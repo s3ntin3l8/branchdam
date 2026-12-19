@@ -994,7 +994,8 @@ export interface AgentScratchHealth {
 export type PhoneNetworkType = "wifi" | "cellular" | "none";
 
 // The latest `mobile` telemetry report of a paired phone. safeToFree* is the
-// subset of backedUp* the server holds with a server-computed hash.
+// device-reported figure, capped server-side by backedUp* and by the device's
+// live nodes the server holds with a server-computed hash.
 export interface PhoneTelemetry {
   timestampUnix: number;
   reportedAtUnix: number;
