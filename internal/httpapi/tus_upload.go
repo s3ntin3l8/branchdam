@@ -315,8 +315,7 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 	// must have room. A deferred length is unknown here, so it is only caught
 	// by the write path. Input errors above keep precedence over this.
 	if !hook.Upload.SizeIsDeferred {
-		if s.exceedsFreeSpace(hook.Upload.Size, targetLoc.RootPath) ||
-			(s.tus != nil && s.exceedsFreeSpace(hook.Upload.Size, s.tus.Root())) {
+		if s.exceedsTUSFreeSpace(hook.Upload.Size, targetLoc.RootPath) {
 			return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTUSStorageFull
 		}
 	}

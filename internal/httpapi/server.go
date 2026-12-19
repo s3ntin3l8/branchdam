@@ -388,6 +388,8 @@ type Server struct {
 
 	// diskUsage overrides the statfs read behind freeSpaceCache in tests.
 	diskUsage func(path string) (free, total uint64, err error)
+	// sameVolume overrides the device comparison behind exceedsTUSFreeSpace in tests.
+	sameVolume func(a, b string) bool
 	// freeSpaceCache memoizes disk figures per location root for freeSpaceTTL.
 	freeSpaceCache freeSpaceCache
 

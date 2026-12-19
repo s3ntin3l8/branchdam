@@ -120,3 +120,31 @@ func (s *Server) exceedsFreeSpace(size int64, root string) bool {
 	}
 	return uint64(size)+tusFreeSpaceMargin > free
 }
+
+// exceedsTUSFreeSpace applies exceedsFreeSpace to the archive root and the
+// /data staging root. When both sit on one device (single-volume layouts)
+// finalisation holds the staged copy and the archive copy at once, so the
+// upload needs twice its size there. A stat failure counts as "different
+// devices" and keeps the fail-open behaviour.
+func (s *Server) exceedsTUSFreeSpace(size int64, archiveRoot string) bool {
+	if s.tus == nil {
+		return s.exceedsFreeSpace(size, archiveRoot)
+	}
+	stagingRoot := s.tus.Root()
+	same := s.sameVolume
+	if same == nil {
+		same = sameDevice
+	}
+	if same(archiveRoot, stagingRoot) {
+		return s.exceedsFreeSpace(size*2, archiveRoot)
+	}
+	return s.exceedsFreeSpace(size, archiveRoot) || s.exceedsFreeSpace(size, stagingRoot)
+}
+
+func sameDevice(a, b string) bool {
+	var sa, sb unix.Stat_t
+	if unix.Stat(a, &sa) != nil || unix.Stat(b, &sb) != nil {
+		return false
+	}
+	return sa.Dev == sb.Dev
+}

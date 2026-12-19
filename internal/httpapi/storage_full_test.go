@@ -179,6 +179,7 @@ func TestTUSCreate_RefusesWhenUploadExceedsFreeSpaceMinusMargin(t *testing.T) {
 	srv, _, _ := setupTUSUploadServer(t)
 	const gib = uint64(1) << 30
 	srv.diskUsage = fakeDisk(5*gib, 100*gib, nil)
+	srv.sameVolume = func(string, string) bool { return false }
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -207,6 +208,23 @@ func TestTUSCreate_RefusesWhenUploadExceedsFreeSpaceMinusMargin(t *testing.T) {
 	assert.Contains(t, string(body), "STORAGE_FULL")
 }
 
+func TestTUSCreate_SharedVolumeNeedsTwiceTheSize(t *testing.T) {
+	srv, _, _ := setupTUSUploadServer(t)
+	const gib = uint64(1) << 30
+	srv.diskUsage = fakeDisk(10*gib, 100*gib, nil)
+	srv.sameVolume = func(string, string) bool { return true }
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 4 GiB twice + 1 GiB margin = 9 GiB <= 10 GiB free: fits.
+	status, body := tusCreateRaw(t, ts.URL, 4*gib, "a.mov")
+	require.Equal(t, http.StatusCreated, status, body)
+	// 5 GiB alone would fit (6 <= 10) but twice does not (11 > 10).
+	status, body = tusCreateRaw(t, ts.URL, 5*gib, "b.mov")
+	require.Equal(t, http.StatusInsufficientStorage, status, body)
+	assert.Contains(t, body, "STORAGE_FULL")
+}
+
 func TestTUSIngestErrorMapping_StorageFull(t *testing.T) {
 	srv, _, _ := setupTUSUploadServer(t)
 	err := srv.tusIngestError(t.Context(), syscall.ENOSPC)
@@ -232,6 +250,7 @@ func TestTUSCreate_RefusesWhenStagingVolumeIsFull(t *testing.T) {
 	srv, _, _ := setupTUSUploadServer(t)
 	const gib = uint64(1) << 30
 	stagingRoot := srv.tus.Root()
+	srv.sameVolume = func(string, string) bool { return false }
 	srv.diskUsage = func(p string) (uint64, uint64, error) {
 		if p == stagingRoot {
 			return 2 * gib, 10 * gib, nil
