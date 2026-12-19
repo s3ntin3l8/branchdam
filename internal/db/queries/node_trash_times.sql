@@ -9,14 +9,21 @@
 -- cascades over. Passing the same trashed_at guarantees they expire in the
 -- same retention purge pass. Upsert: a node restored and trashed again restarts
 -- its retention window.
+-- A fresh trash also clears trashed_by_agent_id: only SetNodeTrashedByAgent
+-- (the agent drainer) marks a trash as device-caused.
 INSERT INTO node_trash_times (node_id, trashed_at)
 VALUES (?1, ?2)
-ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at;
+ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at, trashed_by_agent_id = NULL;
+
+-- name: SetNodeTrashedByAgent :exec
+-- The agent drainer calls this right after trashing a node for a device
+-- EVENT_NODE_DELETED, in the same transaction.
+UPDATE node_trash_times SET trashed_by_agent_id = ?2 WHERE node_id = ?1;
 
 -- name: ClearNodeTrashed :exec
 -- pipeline.restoreTrashedAssetTx calls this next to UntrashNode. The row
 -- stays (rows are never deleted); a NULL trashed_at means "not trashed".
-UPDATE node_trash_times SET trashed_at = NULL WHERE node_id = ?1;
+UPDATE node_trash_times SET trashed_at = NULL, trashed_by_agent_id = NULL WHERE node_id = ?1;
 
 -- name: GetTrashedNodeTrashTime :one
 -- Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
@@ -32,4 +39,4 @@ WHERE n.node_uuid = ?1
 
 -- name: GetNodeTrashTime :one
 -- Read-back for tests and diagnostics.
-SELECT node_id, trashed_at FROM node_trash_times WHERE node_id = ?1;
+SELECT node_id, trashed_at, trashed_by_agent_id FROM node_trash_times WHERE node_id = ?1;

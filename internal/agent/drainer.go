@@ -57,11 +57,10 @@ type Drainer struct {
 	// agent-created node sits graph_status='UNLINKED' forever. Both nil by
 	// default (existing NewDrainer call sites, mostly tests, are
 	// unaffected); set via WithNudge/WithEngine.
-	nudge                 func()
-	engine                *graph.Engine
-	immichScanner         ImmichScanner
-	trashOnDeviceDeletion func() bool
-	cameraNames           func() *cameramodel.Names
+	nudge         func()
+	engine        *graph.Engine
+	immichScanner ImmichScanner
+	cameraNames   func() *cameramodel.Names
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -102,12 +101,6 @@ func WithClock(now func() time.Time) DrainerOption {
 // WithImmichScanner sets the ImmichScanner client used to trigger library rescans on asset deletion.
 func WithImmichScanner(scanner ImmichScanner) DrainerOption {
 	return func(d *Drainer) { d.immichScanner = scanner }
-}
-
-// WithTrashOnDeviceDeletion supplies the current deletion policy. A nil
-// callback leaves device-reported deletions disabled.
-func WithTrashOnDeviceDeletion(enabled func() bool) DrainerOption {
-	return func(d *Drainer) { d.trashOnDeviceDeletion = enabled }
 }
 
 // WithCameraNames supplies the live camera name table. Without it a device's
@@ -966,6 +959,11 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 	if !ValidNodeUUID(p.NodeUUID) {
 		return fmt.Errorf("%w: missing or malformed nodeUuid in node deleted payload", ErrInvalidNodeUUID)
 	}
+	switch p.Scope {
+	case "", DeleteScopeHere, DeleteScopeEverywhere:
+	default:
+		return fmt.Errorf("%w: scope must be %q or %q", ErrMalformedPayload, DeleteScopeHere, DeleteScopeEverywhere)
+	}
 
 	node, aliased, err := LookupNodeByUUID(ctx, q, ev.AgentID, p.NodeUUID)
 	if err != nil {
@@ -974,30 +972,35 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 		}
 		return fmt.Errorf("lookup node for deletion: %w", err)
 	}
-	if aliased {
-		// Deleting the device's duplicate copy must never trash the
-		// canonical node the duplicate was aliased onto.
-		d.log.Info("agent: EVENT_NODE_DELETED for a content-deduplicated uuid, canonical node left untouched",
-			"nodeUuid", p.NodeUUID, "canonicalUuid", node.NodeUuid)
-		return nil
-	}
-	// A device may only delete nodes it created itself.
-	if err := RequireNodeOwner(ctx, q, ev.AgentID, p.NodeUUID); err != nil {
-		return err
-	}
-	if d.trashOnDeviceDeletion == nil || !d.trashOnDeviceDeletion() {
-		// Commit the audit row together with marking the event processed.
-		if err := q.InsertActorAudit(ctx, sqlcgen.InsertActorAuditParams{
-			ActorKind:    audit.ActorKindMachine,
-			ActorName:    ev.AgentID,
-			Event:        audit.EventAgentDeleteIgnored,
-			ResourceType: "asset",
-			ResourceID:   sql.NullString{String: strconv.FormatInt(node.ID, 10), Valid: true},
-			DetailsJson:  "{}",
-		}); err != nil {
-			return fmt.Errorf("audit ignored device deletion: %w", err)
+
+	switch p.Scope {
+	case DeleteScopeHere:
+		// The device removed its own copy only.
+		return d.auditDeviceDeletion(ctx, q, ev.AgentID, node.ID, audit.EventAgentDeleteIgnored)
+	case DeleteScopeEverywhere:
+		// Explicit user choice on the device: trash on the server. The
+		// device need not own the node, and an alias uuid acts on the
+		// canonical node it was deduplicated onto (LookupNodeByUUID
+		// already returned that node).
+	default:
+		// An older client that cannot say which: its pairing's default
+		// decides, with the rules that predate the scope. Only a "trash"
+		// default acts; "ignore" and "ask" keep the node, because an old
+		// client cannot be asked.
+		if aliased {
+			// Deleting the device's duplicate copy must never trash the
+			// canonical node the duplicate was aliased onto.
+			d.log.Info("agent: EVENT_NODE_DELETED for a content-deduplicated uuid, canonical node left untouched",
+				"nodeUuid", p.NodeUUID, "canonicalUuid", node.NodeUuid)
+			return nil
 		}
-		return nil
+		// A scope-less delete may only trash nodes the device created itself.
+		if err := RequireNodeOwner(ctx, q, ev.AgentID, p.NodeUUID); err != nil {
+			return err
+		}
+		if d.pairingDeleteDefault(ctx, q, ev.AgentID) != deleteDefaultTrash {
+			return d.auditDeviceDeletion(ctx, q, ev.AgentID, node.ID, audit.EventAgentDeleteIgnored)
+		}
 	}
 
 	// EVENT_NODE_DELETED is a deliberate user-initiated delete from the
@@ -1014,9 +1017,29 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 	// `node.LifecycleState != "ARCHIVED"`. No isFatal entry needed: the
 	// guard makes TrashAssetTx unreachable for the ARCHIVED case, so
 	// ErrAssetNotTrashed cannot be returned from this path.
+	newlyTrashed := false
 	if node.LifecycleState != "ARCHIVED" {
 		if _, trashErr := pipeline.TrashAssetTx(ctx, q, d.guard, d.log, node.ID, false); trashErr != nil {
 			return fmt.Errorf("trash asset (agent EVENT_NODE_DELETED): %w", trashErr)
+		}
+		// Record that a device caused this trash. A node that was already
+		// TRASHED was not trashed by this event, so it keeps whatever
+		// attribution (or none) it had.
+		if node.LifecycleState != "TRASHED" {
+			newlyTrashed = true
+			if err := q.SetNodeTrashedByAgent(ctx, sqlcgen.SetNodeTrashedByAgentParams{
+				NodeID:           node.ID,
+				TrashedByAgentID: sql.NullString{String: ev.AgentID, Valid: true},
+			}); err != nil {
+				return fmt.Errorf("record trashing device: %w", err)
+			}
+		}
+	}
+	// agent.deletion_applied means this event trashed the node; an ARCHIVED
+	// or already-TRASHED node is acknowledged without a row.
+	if newlyTrashed {
+		if err := d.auditDeviceDeletion(ctx, q, ev.AgentID, node.ID, audit.EventAgentDeleteApplied); err != nil {
+			return err
 		}
 	}
 
@@ -1031,6 +1054,36 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 		})
 	}
 
+	return nil
+}
+
+// pairingDeleteDefault returns the pairing's delete_default. A missing pairing
+// or an unfilled (NULL) row reads as "ask", which keeps the server copy.
+func (d *Drainer) pairingDeleteDefault(ctx context.Context, q *sqlcgen.Queries, agentID string) string {
+	pairing, err := q.GetDevicePairingByAgentID(ctx, agentID)
+	if err != nil || !pairing.DeleteDefault.Valid {
+		return deleteDefaultAsk
+	}
+	return pairing.DeleteDefault.String
+}
+
+// auditDeviceDeletion writes the actor_audit row for a device delete in the
+// event's transaction, so it commits together with marking the event processed.
+func (d *Drainer) auditDeviceDeletion(ctx context.Context, q *sqlcgen.Queries, agentID string, nodeID int64, event string) error {
+	details, err := json.Marshal(map[string]any{"agentId": agentID, "assetId": nodeID})
+	if err != nil {
+		return fmt.Errorf("encode %s audit details: %w", event, err)
+	}
+	if err := q.InsertActorAudit(ctx, sqlcgen.InsertActorAuditParams{
+		ActorKind:    audit.ActorKindMachine,
+		ActorName:    agentID,
+		Event:        event,
+		ResourceType: "asset",
+		ResourceID:   sql.NullString{String: strconv.FormatInt(nodeID, 10), Valid: true},
+		DetailsJson:  string(details),
+	}); err != nil {
+		return fmt.Errorf("audit %s: %w", event, err)
+	}
 	return nil
 }
 

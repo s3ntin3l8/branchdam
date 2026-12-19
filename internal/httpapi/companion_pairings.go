@@ -59,6 +59,9 @@ type pairingListItemDTO struct {
 	CreatedBy      string `json:"createdBy"`
 	RevokedAtUnix  *int64 `json:"revokedAtUnix,omitempty"`
 	ActiveKeyCount int64  `json:"activeKeyCount"`
+	// DeleteDefault is "ignore", "trash" or "ask": what a device delete
+	// without a scope does on the server (see docs/agent-api.md).
+	DeleteDefault string `json:"deleteDefault"`
 }
 
 type GetPairingInput struct {
@@ -73,6 +76,7 @@ type GetPairingOutput struct {
 		CreatedAtUnix int64                 `json:"createdAtUnix"`
 		CreatedBy     string                `json:"createdBy"`
 		RevokedAtUnix *int64                `json:"revokedAtUnix,omitempty"`
+		DeleteDefault string                `json:"deleteDefault"`
 		Keys          []pairingKeyDTO       `json:"keys"`
 		AuditTail     []pairingAuditItemDTO `json:"auditTail"`
 	}
@@ -166,6 +170,24 @@ type RenamePairingOutput struct {
 	}
 }
 
+// UpdatePairingInput is the PATCH /{id} body.
+type UpdatePairingInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		DeleteDefault string `json:"deleteDefault" enum:"ignore,trash,ask"`
+	}
+}
+
+// UpdatePairingOutput is the pairing after a PATCH.
+type UpdatePairingOutput struct {
+	Body struct {
+		ID            int64  `json:"id"`
+		AgentID       string `json:"agentId"`
+		FriendlyLabel string `json:"friendlyLabel"`
+		DeleteDefault string `json:"deleteDefault"`
+	}
+}
+
 // PairingCredentialsOutput is GET /{id}/credentials: the re-displayable
 // material for an existing pairing's current key. apiKey is parsed out
 // of the sealed pairing URL (never a separate DB column) so the full
@@ -203,6 +225,7 @@ func (s *Server) registerCompanionPairings(api huma.API) {
 	huma.Post(api, "/api/v1/companion/pairings/{id}/revoke", s.handleRevokePairing)
 	huma.Post(api, "/api/v1/companion/pairings/{id}/rename", s.handleRenamePairing)
 	huma.Get(api, "/api/v1/companion/pairings/{id}/credentials", s.handlePairingCredentials)
+	huma.Patch(api, "/api/v1/companion/pairings/{id}", s.handleUpdatePairing)
 	huma.Delete(api, "/api/v1/companion/pairings/{id}", s.handleDeletePairing)
 	huma.Get(api, "/api/v1/companion/pairings/{id}/audit", s.handlePairingAudit)
 }
@@ -286,6 +309,7 @@ func (s *Server) handleListPairings(ctx context.Context, _ *struct{}) (*ListPair
 			CreatedAtUnix:  r.CreatedAt,
 			CreatedBy:      r.CreatedBy,
 			ActiveKeyCount: r.ActiveKeyCount,
+			DeleteDefault:  deleteDefaultOrAsk(r.DeleteDefault),
 		}
 		if r.RevokedAt.Valid {
 			v := r.RevokedAt.Int64
@@ -295,6 +319,15 @@ func (s *Server) handleListPairings(ctx context.Context, _ *struct{}) (*ListPair
 	}
 	out.Body.Total = total
 	return out, nil
+}
+
+// deleteDefaultOrAsk maps a row the startup fill has not reached (empty) to
+// "ask", the value a new pairing gets.
+func deleteDefaultOrAsk(v string) string {
+	if v == "" {
+		return pairing.DeleteDefaultAsk
+	}
+	return v
 }
 
 func (s *Server) handleGetPairing(ctx context.Context, in *GetPairingInput) (*GetPairingOutput, error) {
@@ -326,6 +359,7 @@ func (s *Server) handleGetPairing(ctx context.Context, in *GetPairingInput) (*Ge
 	out.Body.FriendlyLabel = p.FriendlyLabel
 	out.Body.CreatedAtUnix = p.CreatedAt
 	out.Body.CreatedBy = p.CreatedBy
+	out.Body.DeleteDefault = deleteDefaultOrAsk(p.DeleteDefault)
 	if p.RevokedAt.Valid {
 		v := p.RevokedAt.Int64
 		out.Body.RevokedAtUnix = &v
@@ -437,6 +471,35 @@ func (s *Server) handleRenamePairing(ctx context.Context, in *RenamePairingInput
 		v := p.RevokedAt.Int64
 		out.Body.RevokedAtUnix = &v
 	}
+	return out, nil
+}
+
+// handleUpdatePairing sets a pairing's device-delete default. Admin only
+// (the global RequireAdmin gate covers PATCH; requireSettingsAdmin also
+// refuses machine principals), audited as DELETE_DEFAULT_SET on the pairing.
+func (s *Server) handleUpdatePairing(ctx context.Context, in *UpdatePairingInput) (*UpdatePairingOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	svc, err := s.pairingSvc()
+	if err != nil {
+		return nil, err
+	}
+	p, err := svc.SetDeleteDefault(ctx, in.ID, in.Body.DeleteDefault, actorFromCtx(ctx))
+	if err != nil {
+		if errors.Is(err, pairing.ErrPairingNotFound) {
+			return nil, huma.Error404NotFound("pairing not found")
+		}
+		if errors.Is(err, pairing.ErrInvalidDeleteDefault) {
+			return nil, huma.Error422UnprocessableEntity("deleteDefault must be ignore, trash or ask")
+		}
+		return nil, huma.Error500InternalServerError("update pairing", err)
+	}
+	out := &UpdatePairingOutput{}
+	out.Body.ID = p.ID
+	out.Body.AgentID = p.AgentID
+	out.Body.FriendlyLabel = p.FriendlyLabel
+	out.Body.DeleteDefault = p.DeleteDefault
 	return out, nil
 }
 

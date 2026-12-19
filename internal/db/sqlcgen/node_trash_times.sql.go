@@ -11,7 +11,7 @@ import (
 )
 
 const clearNodeTrashed = `-- name: ClearNodeTrashed :exec
-UPDATE node_trash_times SET trashed_at = NULL WHERE node_id = ?1
+UPDATE node_trash_times SET trashed_at = NULL, trashed_by_agent_id = NULL WHERE node_id = ?1
 `
 
 // pipeline.restoreTrashedAssetTx calls this next to UntrashNode. The row
@@ -22,14 +22,14 @@ func (q *Queries) ClearNodeTrashed(ctx context.Context, nodeID int64) error {
 }
 
 const getNodeTrashTime = `-- name: GetNodeTrashTime :one
-SELECT node_id, trashed_at FROM node_trash_times WHERE node_id = ?1
+SELECT node_id, trashed_at, trashed_by_agent_id FROM node_trash_times WHERE node_id = ?1
 `
 
 // Read-back for tests and diagnostics.
 func (q *Queries) GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error) {
 	row := q.db.QueryRowContext(ctx, getNodeTrashTime, nodeID)
 	var i NodeTrashTime
-	err := row.Scan(&i.NodeID, &i.TrashedAt)
+	err := row.Scan(&i.NodeID, &i.TrashedAt, &i.TrashedByAgentID)
 	return i, err
 }
 
@@ -63,7 +63,7 @@ const recordNodeTrashedAt = `-- name: RecordNodeTrashedAt :exec
 
 INSERT INTO node_trash_times (node_id, trashed_at)
 VALUES (?1, ?2)
-ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at
+ON CONFLICT (node_id) DO UPDATE SET trashed_at = excluded.trashed_at, trashed_by_agent_id = NULL
 `
 
 type RecordNodeTrashedAtParams struct {
@@ -80,7 +80,25 @@ type RecordNodeTrashedAtParams struct {
 // cascades over. Passing the same trashed_at guarantees they expire in the
 // same retention purge pass. Upsert: a node restored and trashed again restarts
 // its retention window.
+// A fresh trash also clears trashed_by_agent_id: only SetNodeTrashedByAgent
+// (the agent drainer) marks a trash as device-caused.
 func (q *Queries) RecordNodeTrashedAt(ctx context.Context, arg RecordNodeTrashedAtParams) error {
 	_, err := q.db.ExecContext(ctx, recordNodeTrashedAt, arg.NodeID, arg.TrashedAt)
+	return err
+}
+
+const setNodeTrashedByAgent = `-- name: SetNodeTrashedByAgent :exec
+UPDATE node_trash_times SET trashed_by_agent_id = ?2 WHERE node_id = ?1
+`
+
+type SetNodeTrashedByAgentParams struct {
+	NodeID           int64
+	TrashedByAgentID sql.NullString
+}
+
+// The agent drainer calls this right after trashing a node for a device
+// EVENT_NODE_DELETED, in the same transaction.
+func (q *Queries) SetNodeTrashedByAgent(ctx context.Context, arg SetNodeTrashedByAgentParams) error {
+	_, err := q.db.ExecContext(ctx, setNodeTrashedByAgent, arg.NodeID, arg.TrashedByAgentID)
 	return err
 }

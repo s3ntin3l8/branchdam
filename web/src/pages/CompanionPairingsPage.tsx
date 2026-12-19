@@ -8,12 +8,14 @@ import {
   useRenamePairing,
   useRevokePairing,
   useRotatePairing,
+  useUpdatePairing,
 } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import PairingDetailDialog from "../components/PairingDetailDialog";
 import type {
   CompanionPairingListItem,
+  DeviceDeleteDefault,
   CreateCompanionPairingResponse,
   PairingCredentialsResponse,
   RotateCompanionPairingResponse,
@@ -65,6 +67,14 @@ function pairingStatusLabel(p: CompanionPairingListItem): string {
   if (p.activeKeyCount === 0) return "No active key";
   return "Active";
 }
+
+// What a device delete without a scope does on the server (the pairing's
+// delete_default). A delete that names a scope ignores this.
+const DELETE_DEFAULT_OPTIONS: { value: DeviceDeleteDefault; label: string }[] = [
+  { value: "ignore", label: "Ignore on server" },
+  { value: "trash", label: "Move to server trash" },
+  { value: "ask", label: "Ask on the device" },
+];
 
 function pairingStatusColor(p: CompanionPairingListItem): string {
   if (p.revokedAtUnix) return "text-red-400";
@@ -249,6 +259,7 @@ export default function CompanionPairingsPage() {
   const create = useCreatePairing();
   const rotate = useRotatePairing();
   const rename = useRenamePairing();
+  const updatePairing = useUpdatePairing();
   const revoke = useRevokePairing();
   const deletePairing = useDeletePairing();
 
@@ -393,6 +404,7 @@ export default function CompanionPairingsPage() {
               <tr>
                 <th className="px-4 py-3">Agent ID</th>
                 <th className="px-4 py-3">Label</th>
+                <th className="px-4 py-3">Device deletes</th>
                 <th className="px-4 py-3">Active Keys</th>
                 <th className="px-4 py-3">Created</th>
                 <th className="px-4 py-3">Status</th>
@@ -419,6 +431,31 @@ export default function CompanionPairingsPage() {
                         ✎
                       </button>
                     </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <select
+                      aria-label={`Device deletes for ${p.friendlyLabel}`}
+                      value={p.deleteDefault}
+                      disabled={updatePairing.isPending && updatePairing.variables?.id === p.id}
+                      onChange={(e) =>
+                        updatePairing.mutate({
+                          id: p.id,
+                          input: { deleteDefault: e.target.value as DeviceDeleteDefault },
+                        })
+                      }
+                      className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-200"
+                    >
+                      {DELETE_DEFAULT_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                    {updatePairing.isError && updatePairing.variables?.id === p.id && (
+                      <p role="alert" className="mt-1 text-xs text-red-400">
+                        Failed: {updatePairing.error.message}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3">{p.activeKeyCount}</td>
                   <td className="px-4 py-3 text-xs text-neutral-400">{formatUnixTime(p.createdAtUnix)}</td>

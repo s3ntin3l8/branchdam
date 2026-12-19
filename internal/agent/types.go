@@ -172,7 +172,26 @@ type NodeMovedPayload struct {
 // NodeDeletedPayload represents the payload for EVENT_NODE_DELETED.
 type NodeDeletedPayload struct {
 	NodeUUID string `json:"nodeUuid"`
+	// Scope is DeleteScopeHere or DeleteScopeEverywhere. Absent on events
+	// from older clients: the pairing's delete_default decides then.
+	Scope string `json:"scope,omitempty"`
 }
+
+// The values of NodeDeletedPayload.Scope.
+const (
+	// DeleteScopeHere: the file was deleted on the device only; the server
+	// keeps its copy.
+	DeleteScopeHere = "here"
+	// DeleteScopeEverywhere: also trash the asset on the server.
+	DeleteScopeEverywhere = "everywhere"
+)
+
+// The values of device_pairings.delete_default (mirrors internal/pairing,
+// which this package does not import).
+const (
+	deleteDefaultTrash = "trash"
+	deleteDefaultAsk   = "ask"
+)
 
 // PathRebasedPayload represents the payload for EVENT_PATH_REBASED.
 type PathRebasedPayload struct {

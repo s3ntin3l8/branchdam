@@ -58,6 +58,26 @@ type Pairing struct {
 	// before this PR landed. Used by the agent upload path to attribute
 	// paired-device uploads back to the human who paired them.
 	UserID sql.NullInt64
+	// DeleteDefault is what a device delete without a scope does on the
+	// server: DeleteDefaultIgnore, DeleteDefaultTrash or DeleteDefaultAsk.
+	// Empty only for a row the startup fill has not reached yet.
+	DeleteDefault string
+}
+
+// The values of device_pairings.delete_default.
+const (
+	DeleteDefaultIgnore = "ignore"
+	DeleteDefaultTrash  = "trash"
+	DeleteDefaultAsk    = "ask"
+)
+
+// ErrInvalidDeleteDefault is returned by SetDeleteDefault for a value other
+// than ignore, trash or ask.
+var ErrInvalidDeleteDefault = errors.New("pairing: invalid delete default")
+
+// ValidDeleteDefault reports whether v is a delete_default value.
+func ValidDeleteDefault(v string) bool {
+	return v == DeleteDefaultIgnore || v == DeleteDefaultTrash || v == DeleteDefaultAsk
 }
 
 // Key is a device's API key, plaintext included. The plaintext shown to
@@ -116,6 +136,7 @@ type PairingRow struct {
 	CreatedAt      int64
 	CreatedBy      string
 	RevokedAt      sql.NullInt64
+	DeleteDefault  string
 	ActiveKeyCount int64
 	NextExpiryUnix any
 	LastKeyAt      any
@@ -335,6 +356,7 @@ func (s *Service) CreatePairing(ctx context.Context, friendlyLabel, actor string
 		CreatedBy:     pRow.CreatedBy,
 		RevokedAt:     pRow.RevokedAt,
 		UserID:        pRow.UserID,
+		DeleteDefault: pRow.DeleteDefault.String,
 	}
 	key := &Key{
 		ID:         keyRow.ID,
@@ -833,6 +855,8 @@ func (s *Service) GetPairing(ctx context.Context, id int64) (*Pairing, error) {
 		CreatedAt:     row.CreatedAt,
 		CreatedBy:     row.CreatedBy,
 		RevokedAt:     row.RevokedAt,
+		UserID:        row.UserID,
+		DeleteDefault: row.DeleteDefault.String,
 	}, nil
 }
 
@@ -856,6 +880,7 @@ func (s *Service) ListPairings(ctx context.Context, limit, offset int64) ([]Pair
 			CreatedAt:      r.CreatedAt,
 			CreatedBy:      r.CreatedBy,
 			RevokedAt:      r.RevokedAt,
+			DeleteDefault:  r.DeleteDefault.String,
 			ActiveKeyCount: toInt64(r.ActiveKeyCount),
 			NextExpiryUnix: r.NextExpiryUnix,
 			LastKeyAt:      r.LastKeyAt,
@@ -987,6 +1012,7 @@ func (s *Service) RenamePairing(ctx context.Context, pairingID int64, label, act
 		out = &Pairing{
 			ID:            existing.ID,
 			AgentID:       existing.AgentID,
+			DeleteDefault: existing.DeleteDefault.String,
 			FriendlyLabel: label,
 			CreatedAt:     existing.CreatedAt,
 			CreatedBy:     existing.CreatedBy,
@@ -999,6 +1025,78 @@ func (s *Service) RenamePairing(ctx context.Context, pairingID int64, label, act
 		return nil, err
 	}
 	return out, nil
+}
+
+// SetDeleteDefault changes a pairing's device-delete default and records a
+// DELETE_DEFAULT_SET audit row in the same transaction. Allowed on revoked
+// pairings too, like a rename.
+func (s *Service) SetDeleteDefault(ctx context.Context, pairingID int64, value, actor string) (*Pairing, error) {
+	if !ValidDeleteDefault(value) {
+		return nil, ErrInvalidDeleteDefault
+	}
+	now := s.nowFn()
+	var out *Pairing
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		existing, err := q.GetDevicePairingByID(ctx, pairingID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrPairingNotFound
+			}
+			return fmt.Errorf("load pairing: %w", err)
+		}
+		if err := q.SetDevicePairingDeleteDefault(ctx, sqlcgen.SetDevicePairingDeleteDefaultParams{
+			ID:            pairingID,
+			DeleteDefault: sql.NullString{String: value, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("update delete default: %w", err)
+		}
+		if err := q.InsertPairingAudit(ctx, sqlcgen.InsertPairingAuditParams{
+			PairingID: pairingID,
+			Actor:     actor,
+			Event:     audit.EventDeleteDefaultSet,
+			Details: mustJSON(map[string]any{
+				"old": existing.DeleteDefault.String,
+				"new": value,
+			}),
+			CreatedAt: now,
+		}); err != nil {
+			return fmt.Errorf("audit DELETE_DEFAULT_SET: %w", err)
+		}
+		out = &Pairing{
+			ID:            existing.ID,
+			AgentID:       existing.AgentID,
+			FriendlyLabel: existing.FriendlyLabel,
+			CreatedAt:     existing.CreatedAt,
+			CreatedBy:     existing.CreatedBy,
+			RevokedAt:     existing.RevokedAt,
+			UserID:        existing.UserID,
+			DeleteDefault: value,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// FillDeleteDefaults sets delete_default on every pairing that has none
+// yet: 'trash' when the retired global agent.trashOnDeviceDeletion switch is
+// on, 'ask' when it is off. It only ever touches NULL rows, so it is safe to
+// run on every start and never overwrites a value an admin set. Returns the
+// number of rows filled.
+func FillDeleteDefaults(ctx context.Context, database *db.DB, legacyTrash bool) (int64, error) {
+	value := DeleteDefaultAsk
+	if legacyTrash {
+		value = DeleteDefaultTrash
+	}
+	var n int64
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		n, err = q.FillNullDevicePairingDeleteDefaults(ctx, sql.NullString{String: value, Valid: true})
+		return err
+	})
+	return n, err
 }
 
 // RecordCredentialReveal writes a CREDENTIALS_REVEALED audit row for a

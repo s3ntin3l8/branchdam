@@ -152,6 +152,17 @@ func main() {
 		log.Error("load settings overrides", "err", err)
 		os.Exit(1)
 	}
+	// One-time fill of the per-device delete default from the retired global
+	// agent.trashOnDeviceDeletion switch, before the drainer starts. Only
+	// NULL rows are touched, so it is a no-op after the first run.
+	if legacyTrash, err := settingsStore.LegacyTrashOnDeviceDeletion(ctx); err != nil {
+		log.Error("read legacy agent.trashOnDeviceDeletion", "err", err)
+	} else if filled, err := pairing.FillDeleteDefaults(ctx, database, legacyTrash); err != nil {
+		log.Error("fill pairing delete defaults", "err", err)
+	} else if filled > 0 {
+		log.Info("filled pairing delete defaults from agent.trashOnDeviceDeletion", "pairings", filled, "trash", legacyTrash)
+	}
+
 	// From here on, cfg IS the resolved config: config.yaml/.env as loaded,
 	// with any app_settings override applied on top (settings.Resolve's
 	// precedence rule). Every existing cfg.X read below picks this up for
@@ -468,7 +479,6 @@ func main() {
 		agent.WithNudge(func() { hub.Broadcast() }),
 		agent.WithEngine(engine),
 		agent.WithCameraNames(cameraNames),
-		agent.WithTrashOnDeviceDeletion(func() bool { return settingsStore.Effective().Agent.TrashOnDeviceDeletion }),
 		agent.WithImmichScanner(immichSupervisor))
 	drainer.Start(ctx, 0)
 

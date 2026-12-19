@@ -185,6 +185,11 @@ func (s *Store) reload(ctx context.Context) error {
 			// not a mistake either, so skip silently rather than warn.
 			continue
 		}
+		if row.Key == LegacyTrashOnDeviceDeletionKey {
+			// No longer a registry field; only LegacyTrashOnDeviceDeletion
+			// reads it, for the one-time per-device default fill.
+			continue
+		}
 		field, ok := Lookup(row.Key)
 		if !ok {
 			s.log.Warn("settings: ignoring app_settings row for unregistered key", "key", row.Key)
@@ -447,4 +452,32 @@ func (s *Store) reloadAndNotify(ctx context.Context) error {
 		fn(effective)
 	}
 	return nil
+}
+
+// LegacyTrashOnDeviceDeletionKey is the retired app_settings key of the global
+// "trash on device deletion" switch (replaced by device_pairings.delete_default).
+const LegacyTrashOnDeviceDeletionKey = "agent.trashOnDeviceDeletion"
+
+// LegacyTrashOnDeviceDeletion returns the effective value of the retired
+// agent.trashOnDeviceDeletion switch: an app_settings override if one is
+// stored and decodes as a bool, else the config.yaml value. It exists only for
+// the one-time fill of device_pairings.delete_default at startup; nothing else
+// may read it.
+func (s *Store) LegacyTrashOnDeviceDeletion(ctx context.Context) (bool, error) {
+	rows, err := s.db.Reader.ListAppSettings(ctx)
+	if err != nil {
+		return false, fmt.Errorf("settings: list app_settings: %w", err)
+	}
+	for _, row := range rows {
+		if row.Key != LegacyTrashOnDeviceDeletionKey {
+			continue
+		}
+		var v bool
+		if err := json.Unmarshal([]byte(row.Value), &v); err != nil {
+			s.log.Warn("settings: ignoring undecodable legacy trashOnDeviceDeletion override", "err", err)
+			break
+		}
+		return v, nil
+	}
+	return s.base.Agent.TrashOnDeviceDeletion, nil
 }

@@ -22,7 +22,8 @@ import (
 func TestDrainer_NodeDeleted_TxRollbackRestoresFileAndSkipsScan(t *testing.T) {
 	env := setupTestDB(t)
 	scanner := &mockImmichScanner{}
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner))
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 	drainer.SetMaxRetries(1)
 
 	file := filepath.Join(env.staging, "ROLLBACK.JPG")
