@@ -1790,10 +1790,20 @@ export function useOcrStatus(options: { enabled?: boolean; refetchInterval?: num
   });
 }
 
-export function useThumbnailStatus(options: { refetchInterval?: number } = {}) {
+export function useThumbnailStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
   return useQuery({
     queryKey: ["thumbnail-status"],
     queryFn: () => api.getThumbnailStatus(),
+    enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval,
+  });
+}
+
+export function useProcessingHashStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+  return useQuery({
+    queryKey: ["processing-hash-status"],
+    queryFn: () => api.getProcessingHashStatus(),
+    enabled: options.enabled ?? true,
     refetchInterval: options.refetchInterval,
   });
 }

@@ -18,11 +18,13 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
 	"github.com/s3ntin3l8/branchdam/internal/quality"
+	"github.com/s3ntin3l8/branchdam/internal/rehash"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
 
@@ -548,11 +550,146 @@ func TestProcessingFailuresPagingAndFilters(t *testing.T) {
 	}
 }
 
+func TestProcessingHashStatus(t *testing.T) {
+	f := newProcFixture(t, nil)
+	get := func() (int, ProcessingHashStatusOutput) {
+		rr := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/processing/hash-status", nil))
+		var out ProcessingHashStatusOutput
+		if rr.Code == http.StatusOK {
+			if err := json.Unmarshal(rr.Body.Bytes(), &out.Body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rr.Code, out
+	}
+	if code, out := get(); code != http.StatusOK || out.Body != (ProcessingHashStatusOutput{}).Body {
+		t.Fatalf("empty library: %d %+v", code, out.Body)
+	}
+
+	hashFor := func(n int) *string { h := fmt.Sprintf("%064d", n); return &h }
+	// Rehash: one waiting, one matched, one mismatched and backing off, one
+	// read error not yet due for a retry.
+	waiting := f.node(hashFor(901))
+	matched := f.node(hashFor(902))
+	f.seed(db.WorkerRehash, "MISMATCH")
+	f.seed(db.WorkerRehash, "ERROR")
+	trashed := f.node(hashFor(905))
+	// Hash backfill: one node without a hash, one hashed by the server, and
+	// a live Tier-3 node whose hash the device asserted (never "done").
+	f.node(nil)
+	served := f.node(hashFor(903))
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		if err := db.RecordFullHashSource(ctx, q, waiting.ID, waiting.FullHash, db.HashSourceAgent); err != nil {
+			return err
+		}
+		if err := db.RecordFullHashSource(ctx, q, matched.ID, matched.FullHash, db.HashSourceAgent); err != nil {
+			return err
+		}
+		if _, err := q.MarkRehashMatched(ctx, sqlcgen.MarkRehashMatchedParams{NodeID: matched.ID, FullHash: *matched.FullHash}); err != nil {
+			return err
+		}
+		if err := db.RecordFullHashSource(ctx, q, served.ID, served.FullHash, db.HashSourceServer); err != nil {
+			return err
+		}
+		// A trashed node counts nowhere.
+		if err := db.RecordFullHashSource(ctx, q, trashed.ID, trashed.FullHash, db.HashSourceAgent); err != nil {
+			return err
+		}
+		if _, err := q.MarkRehashMatched(ctx, sqlcgen.MarkRehashMatchedParams{NodeID: trashed.ID, FullHash: *trashed.FullHash}); err != nil {
+			return err
+		}
+		return q.MarkNodeTrashed(ctx, trashed.ID)
+	})
+
+	code, out := get()
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	if out.Body.Rehash.Backlog != 1 || out.Body.Rehash.Done != 1 {
+		t.Fatalf("rehash = %+v, want backlog 1 done 1", out.Body.Rehash)
+	}
+	if out.Body.HashBackfill.Backlog != 1 || out.Body.HashBackfill.Done != 2 {
+		t.Fatalf("hashBackfill = %+v, want backlog 1 done 2", out.Body.HashBackfill)
+	}
+	// The backlog figure is what the worker's own claim query would take.
+	if !f.claimed(db.WorkerRehash, waiting.ID) || f.claimed(db.WorkerRehash, matched.ID) {
+		t.Fatal("claim query disagrees with the backlog count")
+	}
+}
+
+// TestProcessingHashStatusRehashDueAndSticky covers the two things the main
+// hash-status test cannot: a backed-off ERROR/MISMATCH row joining the backlog
+// once its retry is due, and a matched row staying "done" when a later scan
+// records the same server-computed hash again.
+func TestProcessingHashStatusRehashDueAndSticky(t *testing.T) {
+	f := newProcFixture(t, nil)
+	status := func() ProcessingHashStatusOutput {
+		rr := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/processing/hash-status", nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d", rr.Code)
+		}
+		var out ProcessingHashStatusOutput
+		if err := json.Unmarshal(rr.Body.Bytes(), &out.Body); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	f.seed(db.WorkerRehash, "ERROR")
+	f.seed(db.WorkerRehash, "MISMATCH") // backed off until procFarFuture
+	due := f.seed(db.WorkerRehash, "MISMATCH")
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		_, err := q.RecordRehashMismatch(ctx, sqlcgen.RecordRehashMismatchParams{
+			NodeID: due.ID, FullHash: *due.FullHash,
+			RehashComputed: sql.NullString{String: strings.Repeat("e", 64), Valid: true},
+			RehashRetryAt:  sql.NullInt64{Int64: 1, Valid: true},
+		})
+		return err
+	})
+	if got := status().Body.Rehash.Backlog; got != 1 {
+		t.Fatalf("backlog = %d, want 1 (only the MISMATCH whose retry has come)", got)
+	}
+	if !f.claimed(db.WorkerRehash, due.ID) {
+		t.Fatal("claim query disagrees with the backlog count")
+	}
+
+	// Past the ERROR retry window the read-error row is due again; the
+	// MISMATCH still backed off to procFarFuture stays out.
+	clock.Freeze(time.Now().Add(2 * rehash.DefaultRetryAfter))
+	t.Cleanup(clock.Unfreeze)
+	if got := status().Body.Rehash.Backlog; got != 2 {
+		t.Fatalf("backlog after the ERROR retry window = %d, want 2", got)
+	}
+
+	// A matched row stays done when a scan re-records the same hash.
+	h := fmt.Sprintf("%064d", 777)
+	matched := f.node(&h)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		if err := db.RecordFullHashSource(ctx, q, matched.ID, matched.FullHash, db.HashSourceAgent); err != nil {
+			return err
+		}
+		_, err := q.MarkRehashMatched(ctx, sqlcgen.MarkRehashMatchedParams{NodeID: matched.ID, FullHash: *matched.FullHash})
+		return err
+	})
+	if got := status().Body.Rehash.Done; got != 1 {
+		t.Fatalf("done after match = %d, want 1", got)
+	}
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		return db.RecordFullHashSource(ctx, q, matched.ID, matched.FullHash, db.HashSourceServer)
+	})
+	if got := status().Body.Rehash.Done; got != 1 {
+		t.Fatalf("done after a scan re-recorded the hash = %d, want 1", got)
+	}
+}
+
 func TestProcessingRoutesRequireAdmin(t *testing.T) {
 	f := newProcFixture(t, nil)
 	f.seed(db.WorkerOCR, "FAILED")
 	for _, route := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/processing/failures", ""},
+		{http.MethodGet, "/api/v1/processing/hash-status", ""},
 		{http.MethodPost, "/api/v1/processing/retry", `{"worker":"ocr"}`},
 	} {
 		for _, username := range []string{"", "reader"} {

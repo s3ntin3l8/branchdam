@@ -190,6 +190,9 @@ export interface Asset {
   // thumbVersion: generation version of the cached thumbnail; changes when it
   // is regenerated.
   thumbVersion?: string;
+  // thumbUpdatedAt: unix seconds of the last write to the node; moves when the
+  // thumbnail is regenerated even if the hash and thumbVersion do not.
+  thumbUpdatedAt?: number;
   // uploadedByUserID carries the resolved attribution user id from
   // media_nodes.uploaded_by_user_id (migration 00020). Optional: legacy
   // rows and background-scan writes have null. The SPA's "My uploads"
@@ -430,6 +433,18 @@ export interface PreviewStateCounts {
 export interface ThumbnailStatus {
   thumbnails: PreviewStateCounts;
   previewClips: PreviewStateCounts;
+}
+
+// HashStatusFigures are one hash worker's done and backlog counts.
+export interface HashStatusFigures {
+  done: number;
+  backlog: number;
+}
+
+// ProcessingHashStatus is GET /api/v1/processing/hash-status.
+export interface ProcessingHashStatus {
+  hashBackfill: HashStatusFigures;
+  rehash: HashStatusFigures;
 }
 
 export interface LUTEntry {
