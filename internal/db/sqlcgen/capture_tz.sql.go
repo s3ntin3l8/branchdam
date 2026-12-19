@@ -22,7 +22,7 @@ func (q *Queries) GetNodeCapturedAt(ctx context.Context, id int64) (sql.NullInt6
 }
 
 const listCaptureTZBackfillCandidates = `-- name: ListCaptureTZBackfillCandidates :many
-SELECT n.id, n.file_path, n.file_ext, n.captured_at_unix, n.camera_serial, n.camera_model,
+SELECT n.id, n.file_path, n.file_ext, n.captured_at_unix, n.uploaded_by_user_id, n.camera_serial, n.camera_model,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
@@ -49,17 +49,18 @@ type ListCaptureTZBackfillCandidatesParams struct {
 }
 
 type ListCaptureTZBackfillCandidatesRow struct {
-	ID              int64
-	FilePath        string
-	FileExt         string
-	CapturedAtUnix  sql.NullInt64
-	CameraSerial    sql.NullString
-	CameraModel     sql.NullString
-	CameraModelRaw  string
-	OwnLat          string
-	OwnLon          string
-	AppliedTz       string
-	AppliedTzSource string
+	ID               int64
+	FilePath         string
+	FileExt          string
+	CapturedAtUnix   sql.NullInt64
+	UploadedByUserID sql.NullInt64
+	CameraSerial     sql.NullString
+	CameraModel      sql.NullString
+	CameraModelRaw   string
+	OwnLat           string
+	OwnLon           string
+	AppliedTz        string
+	AppliedTzSource  string
 }
 
 // Capture-time zone backfill: live nodes whose capture time was read from a
@@ -83,6 +84,7 @@ func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListC
 			&i.FilePath,
 			&i.FileExt,
 			&i.CapturedAtUnix,
+			&i.UploadedByUserID,
 			&i.CameraSerial,
 			&i.CameraModel,
 			&i.CameraModelRaw,
@@ -90,6 +92,77 @@ func (q *Queries) ListCaptureTZBackfillCandidates(ctx context.Context, arg ListC
 			&i.OwnLon,
 			&i.AppliedTz,
 			&i.AppliedTzSource,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCaptureZoneNeighbours = `-- name: ListCaptureZoneNeighbours :many
+SELECT n.id, n.captured_at_unix, n.uploaded_by_user_id, l.lat, l.lon
+FROM media_nodes n
+JOIN node_locations l ON l.node_id = n.id
+JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
+    AND src.key = 'internal:capture_time_source'
+LEFT JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
+    AND tzs.key = 'internal:capture_tz_source'
+WHERE n.captured_at_unix >= ?1
+  AND n.captured_at_unix <= ?2
+  AND n.id <> ?3
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+  AND l.source IN ('exif', 'dji_srt', 'user')
+  AND src.value NOT IN ('client', 'filename', 'upload_time')
+  AND COALESCE(tzs.value, '') NOT IN ('default', 'neighbours')
+  AND NOT (src.value = 'exif_local' AND COALESCE(tzs.value, '') = '')
+ORDER BY n.id
+`
+
+type ListCaptureZoneNeighboursParams struct {
+	FromUnix  sql.NullInt64
+	ToUnix    sql.NullInt64
+	ExcludeID int64
+}
+
+type ListCaptureZoneNeighboursRow struct {
+	ID               int64
+	CapturedAtUnix   sql.NullInt64
+	UploadedByUserID sql.NullInt64
+	Lat              float64
+	Lon              float64
+}
+
+// Zone inference from geotagged neighbours: live nodes with a first-hand
+// point (node_locations source exif, dji_srt or user, never lineage) whose
+// capture instant is itself trustworthy, i.e. not resolved from the default
+// zone or from neighbours, not a client, filename or upload time, and not a
+// zone-less EXIF time without a recorded gps or camera zone. The instant
+// window is coarse (the caller narrows it by wall-clock time in each node's
+// own zone). exclude_id is the candidate itself (0 for none).
+// Plain comparisons, not BETWEEN (sqlc drops later BETWEEN parameters).
+func (q *Queries) ListCaptureZoneNeighbours(ctx context.Context, arg ListCaptureZoneNeighboursParams) ([]ListCaptureZoneNeighboursRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCaptureZoneNeighbours, arg.FromUnix, arg.ToUnix, arg.ExcludeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCaptureZoneNeighboursRow{}
+	for rows.Next() {
+		var i ListCaptureZoneNeighboursRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CapturedAtUnix,
+			&i.UploadedByUserID,
+			&i.Lat,
+			&i.Lon,
 		); err != nil {
 			return nil, err
 		}

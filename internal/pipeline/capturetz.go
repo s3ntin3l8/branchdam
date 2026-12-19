@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"path/filepath"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/djisrt"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -27,7 +30,14 @@ import (
 //     times and edges, so using them would be circular;
 //  2. the camera's configured zone (config cameraTimezones, keyed by serial,
 //     falling back to model);
-//  3. metadata.defaultTimezone, UTC when empty (how such times were always
+//  3. the zone of geotagged neighbours (CaptureTZNeighbours): live nodes with
+//     a first-hand point (location source exif, dji_srt or user) and a
+//     trustworthy instant, whose wall-clock time in the zone at their own
+//     point is within 6 hours of this one's. Needs at least 2 and all must
+//     share one UTC offset. Never a neighbour that was itself resolved from
+//     the default zone or from neighbours, so two offsetless files cannot
+//     confirm each other;
+//  4. metadata.defaultTimezone, UTC when empty (how such times were always
 //     read).
 //
 // The zone and which step chose it are stored as node_metadata (source
@@ -47,7 +57,32 @@ const (
 	CaptureTZGPS     = "gps"
 	CaptureTZCamera  = "camera"
 	CaptureTZDefault = "default"
+	// CaptureTZNeighbours: inferred from geotagged files shot alongside.
+	CaptureTZNeighbours = "neighbours"
 )
+
+const (
+	// NeighbourWindow is how far apart (in wall-clock time) a geotagged file
+	// and an offsetless one may be and still count as shot alongside.
+	NeighbourWindow = 6 * time.Hour
+	// NeighbourMin is how many neighbours the zone needs to agree.
+	NeighbourMin = 2
+	// NeighbourQueryMargin widens the stored-instant window the neighbour
+	// query reads: wall-clock and instant differ by at most the largest UTC
+	// offset spread (-12h..+14h), so +-24h around the wall time covers every
+	// zone.
+	NeighbourQueryMargin = 24 * time.Hour
+)
+
+// ZoneNeighbour is one geotagged file the neighbour rule may use.
+type ZoneNeighbour struct {
+	ID       int64
+	Lat, Lon float64
+	// Instant is the file's capture instant.
+	Instant time.Time
+	// Uploader is the uploading user's id, 0 when unknown.
+	Uploader int64
+}
 
 // ZoneSettings is the live configuration the zone order reads. The zero value
 // resolves every time in UTC.
@@ -69,6 +104,103 @@ type ZoneInput struct {
 	// the model the file itself reported when CameraModel is a different name
 	// (internal:camera_model_raw); a configured model matches either.
 	CameraSerial, CameraModel, CameraModelRaw string
+	// Wall is the zone-less capture time (wall-clock fields as UTC) the
+	// neighbour rule compares; zero disables the neighbour step.
+	Wall time.Time
+	// Uploader is the uploading user's id, 0 when unknown.
+	Uploader int64
+	// Neighbours are the candidates for the neighbour step
+	// (LoadZoneNeighbours); nil skips it.
+	Neighbours []ZoneNeighbour
+}
+
+// ZoneNeighbourLister is the read side LoadZoneNeighbours needs.
+type ZoneNeighbourLister interface {
+	ListCaptureZoneNeighbours(ctx context.Context, arg sqlcgen.ListCaptureZoneNeighboursParams) ([]sqlcgen.ListCaptureZoneNeighboursRow, error)
+}
+
+// LoadZoneNeighbours reads the geotagged files around a zone-less wall time.
+// excludeID is the node itself (0 for a file not yet stored). Call it with a
+// reader, outside any writer transaction.
+func LoadZoneNeighbours(ctx context.Context, q ZoneNeighbourLister, wall time.Time, excludeID int64) ([]ZoneNeighbour, error) {
+	rows, err := q.ListCaptureZoneNeighbours(ctx, sqlcgen.ListCaptureZoneNeighboursParams{
+		FromUnix:  sql.NullInt64{Int64: wall.Add(-NeighbourQueryMargin).Unix(), Valid: true},
+		ToUnix:    sql.NullInt64{Int64: wall.Add(NeighbourQueryMargin).Unix(), Valid: true},
+		ExcludeID: excludeID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ZoneNeighbour, 0, len(rows))
+	for _, r := range rows {
+		if !r.CapturedAtUnix.Valid || !geo.Valid(r.Lat, r.Lon) {
+			continue
+		}
+		out = append(out, ZoneNeighbour{ID: r.ID, Lat: r.Lat, Lon: r.Lon, Instant: time.Unix(r.CapturedAtUnix.Int64, 0).UTC(), Uploader: r.UploadedByUserID.Int64})
+	}
+	return out, nil
+}
+
+// neighbourZone applies the neighbour rule: the zone name shared by at least
+// NeighbourMin geotagged files shot within NeighbourWindow (wall-clock, each
+// rendered in the zone at its own point), all with one UTC offset at their
+// instant. When the candidate's uploader shot some of them, only those count.
+// The name is that of the neighbour closest in wall-clock time, ties to the
+// lowest id. Pure and deterministic for a fixed input.
+func neighbourZone(wall time.Time, uploader int64, ns []ZoneNeighbour) (string, bool) {
+	type match struct {
+		id       int64
+		zone     string
+		offset   int
+		delta    time.Duration
+		uploader int64
+	}
+	var ms []match
+	for _, n := range ns {
+		zone, ok := tz.Lookup(n.Lat, n.Lon)
+		if !ok || !loadable(zone) {
+			continue
+		}
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			continue
+		}
+		local := n.Instant.In(loc)
+		_, off := local.Zone()
+		nwall := InstantToWall(n.Instant, zone)
+		d := nwall.Sub(wall)
+		if d < 0 {
+			d = -d
+		}
+		if d > NeighbourWindow {
+			continue
+		}
+		ms = append(ms, match{id: n.ID, zone: zone, offset: off, delta: d, uploader: n.Uploader})
+	}
+	if uploader != 0 {
+		var same []match
+		for _, m := range ms {
+			if m.uploader == uploader {
+				same = append(same, m)
+			}
+		}
+		if len(same) > 0 {
+			ms = same
+		}
+	}
+	if len(ms) < NeighbourMin {
+		return "", false
+	}
+	best := ms[0]
+	for _, m := range ms[1:] {
+		if m.offset != ms[0].offset {
+			return "", false
+		}
+		if m.delta < best.delta || (m.delta == best.delta && m.id < best.id) {
+			best = m
+		}
+	}
+	return best.zone, true
 }
 
 // ChooseCaptureZone applies the zone order and returns the zone's IANA name
@@ -89,6 +221,11 @@ func ChooseCaptureZone(zs ZoneSettings, in ZoneInput) (name, source string) {
 			if strings.TrimSpace(c.Camera) == key && loadable(strings.TrimSpace(c.Timezone)) {
 				return strings.TrimSpace(c.Timezone), CaptureTZCamera
 			}
+		}
+	}
+	if !in.Wall.IsZero() {
+		if z, ok := neighbourZone(in.Wall, in.Uploader, in.Neighbours); ok {
+			return z, CaptureTZNeighbours
 		}
 	}
 	if d := strings.TrimSpace(zs.Default); loadable(d) {
@@ -142,6 +279,9 @@ func ResolveCaptureZone(r *Result, zs ZoneSettings, in ZoneInput) {
 	}
 	if in.CameraModelRaw == "" {
 		in.CameraModelRaw = r.CameraModelRaw
+	}
+	if in.Wall.IsZero() {
+		in.Wall = r.CapturedAt.UTC()
 	}
 	name, source := ChooseCaptureZone(zs, in)
 	fixed := WallToInstant(*r.CapturedAt, name)

@@ -243,7 +243,7 @@ that was copied into the archive the same way.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `autoInherit` | bool | `true` | Automated EXIF/XMP identity-metadata inheritance from the winning parent edge to the child on edge confirmation or auto-acceptance. **On by default, and it rewrites the child file in place** (`exiftool -overwrite_original`, allow-listed identity tags only -- the EXIF camera fields, GPS, and the resolved place names (city, region, country, ISO country code) written as IPTC/XMP location tags -- through `storage.Guard`, so never on a read-only tier). Camera companion files (DJI `.LRF` proxies, `.SRT` and `.XMP` sidecars, and `.AAC` audio) keep their lineage edge but are never written into. A field the child's file already carries is never overwritten -- the plan reads the child's file to find out, so a city an editor or the user wrote into it survives even on assets indexed before the place names were recorded. Turn it off to keep every file byte-for-byte as ingested. Live-editable via the settings API. |
-| `defaultTimezone` | string | `""` | IANA time zone (e.g. `Europe/Berlin`) a capture time with **no zone of its own** is read in when neither the asset's own GPS position nor a `cameraTimezones` entry names one. Empty means UTC, which is how such a time was always read. An unknown name is refused by the settings API and by `config.yaml` validation. See [Capture-time zones](#capture-time-zones). Live-editable via the settings API. |
+| `defaultTimezone` | string | `""` | IANA time zone (e.g. `Europe/Berlin`) a capture time with **no zone of its own** is read in when neither the asset's own GPS position, a `cameraTimezones` entry nor geotagged neighbours name one. Empty means UTC, which is how such a time was always read. An unknown name is refused by the settings API and by `config.yaml` validation. See [Capture-time zones](#capture-time-zones). Live-editable via the settings API. |
 | `autoLocation` | bool | `true` | Resolve each asset's GPS point (its own EXIF, a DJI `.srt` telemetry proxy, or its winning parent) to city, region and country, and match it against named places. Fully offline: an embedded GeoNames extract and Natural Earth country boundaries, no network calls. Manual locations are never changed. Writes only database rows, except that when `autoInherit` is on, resolving a node's location re-runs inheritance for that node so the newly resolved place reaches an inheritance child's file without waiting for another scan. Live-editable via the settings API. |
 
 ## `map`
@@ -524,11 +524,18 @@ the first zone this order yields, and `media_nodes.captured_at_unix` stores the 
    write when GPS never locked) counts as no position, in the EXIF tags and the `.srt` alike. The zone comes from an embedded,
    offline timezone-boundary dataset (`internal/tz`), including the `Etc/GMT±N` zones over open water.
 2. **`cameraTimezones`** for the camera (serial, then model).
-3. **`metadata.defaultTimezone`**, UTC when empty.
+3. **Geotagged neighbours.** Live files with a first-hand point (location source `exif`, `dji_srt` or `user`)
+   and a trustworthy capture instant (not itself resolved from `default` or `neighbours`, and not a client,
+   filename or upload time) are rendered as wall-clock time in the zone at their own point. Those within 6
+   hours of this file's wall-clock time are its neighbours. When one uploader shot both the file and some
+   neighbours, only that uploader's neighbours count. The zone applies only with at least 2 neighbours that
+   all share one UTC offset at their instant; its name is the closest neighbour's in wall-clock time.
+   Otherwise this step is skipped. Two offsetless files never confirm each other's zone.
+4. **`metadata.defaultTimezone`**, UTC when empty.
 
 The zone and the step that chose it are recorded as `node_metadata` rows (`source = internal`):
-`internal:capture_tz` (IANA name, `UTC` included) and `internal:capture_tz_source` (`gps`, `camera` or
-`default`). `capture_time_source` stays `exif_local`. A time read from an upload's file name (`capture_time_source = filename`; no offset either) is resolved through the same order and records `capture_tz` the same way, but keeps its `filename` source. Times that carry an offset, `quicktime_utc` and
+`internal:capture_tz` (IANA name, `UTC` included) and `internal:capture_tz_source` (`gps`, `camera`,
+`neighbours` or `default`). `capture_time_source` stays `exif_local`. A time read from an upload's file name (`capture_time_source = filename`; no offset either) is resolved through the GPS, camera and default steps (geotagged neighbours are not consulted) and records `capture_tz` the same way, but keeps its `filename` source. Times that carry an offset, `quicktime_utc` and
 the other sources are never touched.
 
 A scan applies the order to every file it probes. For files indexed earlier, **Settings → Capture-time

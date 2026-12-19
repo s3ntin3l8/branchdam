@@ -1013,7 +1013,7 @@ function CaptureTimezoneBackfillCard() {
       <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">Capture-time zone backfill</h3>
       <p className="mb-3 text-xs text-neutral-500">
         Re-read every capture time that carries no zone in the zone it was taken in: the asset&apos;s own GPS position
-        first, then its camera&apos;s time zone, then the default time zone. Runs in the background and is listed under
+        first, then its camera&apos;s time zone, then the zone of geotagged files shot around the same time, then the default time zone. Runs in the background and is listed under
         Ingest Jobs; running it again changes nothing that is already right.
       </p>
       <button

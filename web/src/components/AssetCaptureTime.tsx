@@ -13,6 +13,7 @@ const buttonClass = "rounded border border-neutral-700 px-2.5 py-1.5 text-sm tex
 const captureZoneLabels = new Map([
   ["gps", "from GPS"],
   ["camera", "from camera setting"],
+  ["neighbours", "from nearby geotagged files"],
   ["default", "default time zone"],
 ]);
 

@@ -168,12 +168,12 @@ func TestSidecarGPSFeedsTheZone(t *testing.T) {
 	deps := ScanDeps{Guard: guard, CaptureZones: func() ZoneSettings { return ZoneSettings{Default: "Europe/Berlin"} }}
 	r := localResult(filepath.Join(root, "DJI_0001.MP4"))
 	raw := r.CapturedAt.Unix()
-	deps.resolveCaptureZone(&r)
+	deps.resolveCaptureZone(context.Background(), &r)
 	if r.CaptureTZSource != CaptureTZGPS || r.CaptureTZ != "Asia/Makassar" || r.CapturedAt.Unix()-raw != -8*3600 {
 		t.Errorf("sidecar clip: %q/%q shift %d", r.CaptureTZ, r.CaptureTZSource, r.CapturedAt.Unix()-raw)
 	}
 	r = localResult(filepath.Join(root, "plain.MP4"))
-	deps.resolveCaptureZone(&r)
+	deps.resolveCaptureZone(context.Background(), &r)
 	if r.CaptureTZSource != CaptureTZDefault || r.CaptureTZ != "Europe/Berlin" {
 		t.Errorf("no sidecar: %q/%q", r.CaptureTZ, r.CaptureTZSource)
 	}
@@ -199,7 +199,7 @@ func TestZeroZeroPositionIsIgnored(t *testing.T) {
 	r := localResult(filepath.Join(root, "DJI_0003.MP4"))
 	r.GPSLatitude, r.GPSLongitude = f64(0), f64(0)
 	raw := r.CapturedAt.Unix()
-	deps.resolveCaptureZone(&r)
+	deps.resolveCaptureZone(context.Background(), &r)
 	if r.CaptureTZ != "Europe/Berlin" || r.CaptureTZSource != CaptureTZDefault || r.CapturedAt.Unix()-raw != -2*3600 {
 		t.Errorf("0,0: %q/%q shift %d", r.CaptureTZ, r.CaptureTZSource, r.CapturedAt.Unix()-raw)
 	}
