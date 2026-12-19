@@ -12,7 +12,26 @@ const BLANK_TILE_PNG = Buffer.from(
   "base64",
 );
 
+// The demo photo DSC01101.ARW carries a GPS altitude so asset-detail shows the altitude line. Other scenes that
+// render that asset (a full-page shot, or its metadata table) must stay identical, so they see it without one.
+const ALTITUDE_KEYS = new Set(["Composite:GPSAltitude", "DJI:RelativeAltitude", "DJI:AbsoluteAltitude"]);
+async function hideAltitude(context, { metadata = true } = {}) {
+  await context.route(/\/api\/v1\/assets\/\d+\/location$/, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const { altitudeM, relativeAltitudeM, ...rest } = await response.json();
+    await route.fulfill({ response, json: rest });
+  });
+  if (!metadata) return;
+  await context.route(/\/api\/v1\/assets\/\d+\/metadata$/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, metadata: body.metadata.filter((m) => !ALTITUDE_KEYS.has(m.key)) } });
+  });
+}
+
 export async function beforeScene({ context, page, scene }) {
+  if (scene.name === "asset-duplicate-copies") await hideAltitude(context);
   if (scene.name.startsWith("assets-grid")) {
     // The grid's day boundaries follow the browser's zone; the demo's clock (DEMO_NOW) decides the rest.
     const session = await context.newCDPSession(page);
@@ -91,6 +110,7 @@ export async function beforeScene({ context, page, scene }) {
     });
   }
   if (scene.name === "asset-metadata-conflicts") {
+    await hideAltitude(context, { metadata: false });
     const conflicts = [
       { key: "rating", embedded: "1", sidecar: "2" },
       { key: "keywords", embedded: '["dolomites"]', sidecar: '["hiking trail","mountains"]' },
@@ -108,7 +128,7 @@ export async function beforeScene({ context, page, scene }) {
     });
     await context.route(/\/api\/v1\/assets\/(\d+)\/metadata$/, async (route) => {
       const response = await route.fetch();
-      const { metadata } = await response.json();
+      const metadata = (await response.json()).metadata.filter((m) => !ALTITUDE_KEYS.has(m.key));
       const nodeId = Number(new URL(route.request().url()).pathname.split("/").at(-2));
       const conflictRows = conflicts.flatMap(({ key, embedded, sidecar }) => [
         { nodeId, source: "internal", key: `internal:conflict:${key}`, value: embedded },

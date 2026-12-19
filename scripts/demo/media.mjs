@@ -133,7 +133,7 @@ export function generateMedia(roots) {
               // Only the shoot's first frame states a height, so one asset (DSC01101.ARW,
               // the asset-detail scene) shows the altitude line and every other scene is unchanged.
               ...(i === 0 && shoot.gps.alt != null
-                ? { "EXIF:GPSAltitude": Math.abs(shoot.gps.alt), "EXIF:GPSAltitudeRef": shoot.gps.alt >= 0 ? 0 : 1 }
+                ? { "EXIF:GPSAltitude": Math.abs(shoot.gps.alt), "EXIF:GPSAltitudeRef#": shoot.gps.alt >= 0 ? 0 : 1 }
                 : {}),
             }
           : {}),

@@ -431,6 +431,7 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 
 	gpsLat := -33.915
 	gpsLong := 18.411
+	gpsAlt, relAlt, absAlt := -12.5, 85.2, 2312.0
 	result := Result{
 		Path: "/exports/shot.jpg", FileName: "shot.jpg", FileExt: "jpg",
 		Size: 100, ModTime: time.Now(), FastHash: "aaaaaaaaaaaaaaaa",
@@ -439,6 +440,7 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 		SerialNumber: "1234567",
 		GPSLatitude:  &gpsLat,
 		GPSLongitude: &gpsLong,
+		GPSAltitude:  &gpsAlt, RelativeAltitude: &relAlt, AbsoluteAltitude: &absAlt,
 		ExifRaw: map[string]string{
 			"EXIF:ISO":          "100",
 			"EXIF:JunkTag":      "must-not-persist",
@@ -465,6 +467,9 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 		"exiftool\x00EXIF:SerialNumber":      "1234567",
 		"exiftool\x00Composite:GPSLatitude":  "-33.915",
 		"exiftool\x00Composite:GPSLongitude": "18.411",
+		"exiftool\x00Composite:GPSAltitude":  "-12.5",
+		"exiftool\x00DJI:RelativeAltitude":   "85.2",
+		"exiftool\x00DJI:AbsoluteAltitude":   "2312",
 		"exiftool\x00EXIF:ISO":               "100",
 		"exiftool\x00XMP:Rating":             "5",
 	}
