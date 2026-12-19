@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { addTileLayer } from "../lib/mapTiles";
 import type { AssetTrackGeoJSON, TrackPoint } from "../api/types";
+import { useVectorChoice } from "../hooks/useMapRenderer";
+import type { VectorTrackCanvasProps } from "./VectorTrackCanvas";
 import { formatMediaTime } from "../lib/videoMetadata";
 import {
   findNearestPointByTime,
@@ -12,9 +14,24 @@ import {
   type PixelPoint,
 } from "../lib/trackPlayback";
 
+// maplibre-gl is large, so the vector canvas is a separate chunk that only the
+// vector renderer loads. A chunk that fails to load degrades to Leaflet.
+const VectorTrackCanvas = lazy<ComponentType<VectorTrackCanvasProps>>(() =>
+  import("./VectorTrackCanvas").catch(() => ({ default: VectorCanvasLoadFailed })),
+);
+
+function VectorCanvasLoadFailed({ onUnavailable }: { onUnavailable: () => void }) {
+  useEffect(() => {
+    onUnavailable();
+  }, [onUnavailable]);
+  return null;
+}
+
 interface TrackMapProps {
   tileUrl: string;
   attribution?: string;
+  /** Draws with MapLibre from this style instead of Leaflet (see useMapRenderer). `onReady` is Leaflet-only and is not called then. */
+  vectorStyleUrl?: string;
   track?: AssetTrackGeoJSON;
   label: string;
   className: string;
@@ -59,6 +76,7 @@ function makeToPixel(map: L.Map): ((lat: number, lon: number) => PixelPoint) | u
 export default function TrackMap({
   tileUrl,
   attribution,
+  vectorStyleUrl,
   track,
   label,
   className,
@@ -71,6 +89,7 @@ export default function TrackMap({
   const detailsId = useId();
   const mapRef = useRef<L.Map | null>(null);
   const [activePoint, setActivePoint] = useState<TrackPoint | null>(null);
+  const { useVector, onUnavailable } = useVectorChoice(vectorStyleUrl);
 
   const allPoints = useMemo(
     () => track?.features.flatMap((f) => f.properties.points ?? []) ?? [],
@@ -84,7 +103,7 @@ export default function TrackMap({
   }, [allPoints, onSeek]);
 
   useEffect(() => {
-    if (!tileUrl || !containerRef.current) return;
+    if (useVector || !tileUrl || !containerRef.current) return;
 
     const map = L.map(containerRef.current, {
       center: [20, 0],
@@ -139,7 +158,7 @@ export default function TrackMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [tileUrl, attribution, interactive, onReady]);
+  }, [useVector, tileUrl, attribution, interactive, onReady]);
 
   // Draw track polyline, endpoints, and zoom-aware heading arrows.
   useEffect(() => {
@@ -204,7 +223,7 @@ export default function TrackMap({
       arrowLayer.remove();
       layer.remove();
     };
-  }, [track, tileUrl, attribution, interactive, onReady]);
+  }, [track, useVector, tileUrl, attribution, interactive, onReady]);
 
   // Draw playback position marker when currentTimeMs is provided.
   useEffect(() => {
@@ -236,7 +255,18 @@ export default function TrackMap({
     return () => {
       markerLayer.remove();
     };
-  }, [allPoints, currentTimeMs, tileUrl, attribution, interactive, onReady]);
+  }, [allPoints, currentTimeMs, useVector, tileUrl, attribution, interactive, onReady]);
+
+  const vectorPointer = (
+    { lat, lon, toPixel }: { lat: number; lon: number; toPixel: (lat: number, lon: number) => PixelPoint },
+    seek: boolean,
+  ) => {
+    const pts = pointsRef.current;
+    if (pts.length === 0) return;
+    const nearest = findNearestTrackPoint(pts, lat, lon, { toPixel, maxPx: HOVER_MAX_PX });
+    if (!seek) setActivePoint(nearest);
+    else if (nearest) onSeekRef.current?.(nearest.tMs);
+  };
 
   const handleTrackFocus = () => {
     if (allPoints.length === 0) return;
@@ -270,12 +300,28 @@ export default function TrackMap({
         }
       }}
     >
-      <div
-        ref={containerRef}
-        role="region"
-        aria-label={label}
-        className={`h-full w-full ${onSeek && activePoint ? "cursor-pointer" : ""}`}
-      />
+      {useVector ? (
+        <Suspense fallback={null}>
+          <VectorTrackCanvas
+            styleUrl={vectorStyleUrl!}
+            track={track}
+            points={allPoints}
+            currentTimeMs={currentTimeMs}
+            interactive={interactive}
+            label={label}
+            onHover={(p) => vectorPointer(p, false)}
+            onClick={(p) => vectorPointer(p, true)}
+            onUnavailable={onUnavailable}
+          />
+        </Suspense>
+      ) : (
+        <div
+          ref={containerRef}
+          role="region"
+          aria-label={label}
+          className={`h-full w-full ${onSeek && activePoint ? "cursor-pointer" : ""}`}
+        />
+      )}
       {allPoints.length > 0 && (
         <div
           tabIndex={0}

@@ -1,0 +1,30 @@
+import { useCallback, useMemo, useState } from "react";
+import { useConfig } from "./queries";
+import { webglAvailable } from "../lib/webgl";
+
+/**
+ * The style URL the maps should draw with MapLibre, or undefined for Leaflet:
+ * only when `map.renderer` is `vector`, a style is configured and WebGL works.
+ * Every map component takes this as `vectorStyleUrl` and falls back to Leaflet
+ * the same way (see useVectorChoice).
+ */
+export function useMapRenderer(): { vectorStyleUrl?: string } {
+  const { data: config } = useConfig();
+  const map = config?.map;
+  const styleUrl = map?.renderer === "vector" && map.styleUrl ? map.styleUrl : undefined;
+  const ok = useMemo(() => !!styleUrl && webglAvailable(), [styleUrl]);
+  return { vectorStyleUrl: ok ? styleUrl : undefined };
+}
+
+/**
+ * Whether a map component draws with MapLibre: it got a style, WebGL works and
+ * the vector map has not failed to come up. `onUnavailable` is what the vector
+ * canvas calls when WebGL, the chunk or the style fails; the component then
+ * shows its Leaflet map.
+ */
+export function useVectorChoice(vectorStyleUrl?: string): { useVector: boolean; onUnavailable: () => void } {
+  const [failed, setFailed] = useState(false);
+  const onUnavailable = useCallback(() => setFailed(true), []);
+  const webgl = useMemo(() => !!vectorStyleUrl && webglAvailable(), [vectorStyleUrl]);
+  return { useVector: !!vectorStyleUrl && !failed && webgl, onUnavailable };
+}

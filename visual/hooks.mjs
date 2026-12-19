@@ -33,6 +33,9 @@ async function hideAltitude(context, { metadata = true } = {}) {
   });
 }
 
+// Scenes that switch map.renderer to vector, and the document path whose Content-Security-Policy gets the blob worker.
+const VECTOR_SCENE_PAGES = { "map-vector": "/map", "asset-flight-path-vector": "/assets" };
+
 export async function beforeScene({ context, page, scene }) {
   if (scene.name === "asset-duplicate-copies") await hideAltitude(context);
   if (scene.name.startsWith("assets-grid")) {
@@ -266,11 +269,12 @@ export async function beforeScene({ context, page, scene }) {
       if (!/closed|disposed/i.test(String(err?.message))) throw err;
     }
   });
-  // The vector Map page is opt-in (map.renderer), and the demo shares one config across every scene, so only this
-  // scene sees it switched on: /api/v1/config says `vector` with a style served from the demo's own origin, and the
+  // The vector maps are opt-in (map.renderer), and the demo shares one config across every scene, so only these
+  // scenes see it switched on: /api/v1/config says `vector` with a style served from the demo's own origin, and the
   // page's Content-Security-Policy gets the blob worker the server adds for the same setting. The style is a
   // background layer only, so nothing leaves the machine, as with the raster tiles below.
-  if (scene.name === "map-vector") {
+  const vectorPage = VECTOR_SCENE_PAGES[scene.name];
+  if (vectorPage) {
     const STYLE_PATH = "/__visual/map-style.json";
     await context.route(/\/api\/v1\/config$/, async (route) => {
       const response = await route.fetch();
@@ -285,7 +289,7 @@ export async function beforeScene({ context, page, scene }) {
         json: { version: 8, name: "visual-stub", sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#d6dde5" } }] },
       }),
     );
-    await context.route((url) => url.pathname === "/map", async (route) => {
+    await context.route((url) => url.pathname === vectorPage, async (route) => {
       if (route.request().resourceType() !== "document") return route.fallback();
       const response = await route.fetch();
       const headers = { ...response.headers() };
@@ -332,6 +336,11 @@ export async function settle({ page, scene }) {
   if (scene.name === "map-vector") {
     // The 3D button enables once the style has loaded; give the canvas a few frames to draw its layers.
     await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+  }
+  // settle also runs right after goto, on the asset list, before the click step: no map exists yet then.
+  if (scene.name === "asset-flight-path-vector" && (await page.locator("canvas.maplibregl-canvas").count()) > 0) {
+    // The flight path is a non-interactive preview with no 3D button: wait for its layers to draw.
     await page.waitForTimeout(1500);
   }
   if (scene.name === "asset-capture-clock") {

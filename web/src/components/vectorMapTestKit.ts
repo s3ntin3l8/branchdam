@@ -1,0 +1,79 @@
+// Shared mock of maplibre-gl for the vector TrackMap/LocationMap tests.
+import { vi } from "vitest";
+
+type Handler = (e?: unknown) => void;
+
+export function createMapLibreMock() {
+  const state = {
+    handlers: {} as Record<string, Handler>,
+    sources: {} as Record<string, { setData: ReturnType<typeof vi.fn> }>,
+    layers: [] as Array<{ id: string; type: string; source?: string }>,
+    markers: [] as Array<{
+      options: Record<string, unknown>;
+      lngLat?: [number, number];
+      handlers: Record<string, Handler>;
+      setLngLat: ReturnType<typeof vi.fn>;
+      remove: ReturnType<typeof vi.fn>;
+      dragTo: (lng: number, lat: number) => void;
+    }>,
+    constructed: [] as Array<Record<string, unknown>>,
+  };
+  const map = {
+    on: vi.fn((event: string, a: string | Handler, b?: Handler) => {
+      state.handlers[typeof a === "string" ? `${event}:${a}` : event] = (typeof a === "string" ? b : a) as Handler;
+    }),
+    remove: vi.fn(),
+    resize: vi.fn(),
+    getStyle: vi.fn(() => ({ layers: [] })),
+    addSource: vi.fn((id: string) => {
+      state.sources[id] = { setData: vi.fn() };
+    }),
+    getSource: vi.fn((id: string) => state.sources[id]),
+    addLayer: vi.fn((layer: { id: string; type: string; source?: string }) => {
+      state.layers.push(layer);
+    }),
+    fitBounds: vi.fn(),
+    easeTo: vi.fn(),
+    panTo: vi.fn(),
+    project: vi.fn(([lon, lat]: [number, number]) => ({ x: lon * 1000, y: lat * 1000 })),
+    getBounds: vi.fn(() => ({ contains: () => true })),
+    addControl: vi.fn(),
+  };
+  const module = {
+    setWorkerUrl: vi.fn(),
+    NavigationControl: vi.fn(),
+    Map: vi.fn(function (opts: Record<string, unknown>) {
+      state.constructed.push(opts);
+      return map;
+    }),
+    Marker: vi.fn(function (options: Record<string, unknown>) {
+      const marker = {
+        options,
+        lngLat: undefined as [number, number] | undefined,
+        handlers: {} as Record<string, Handler>,
+        setLngLat: vi.fn((ll: [number, number]) => {
+          marker.lngLat = ll;
+          return marker;
+        }),
+        addTo: vi.fn(() => marker),
+        on: vi.fn((event: string, cb: Handler) => {
+          marker.handlers[event] = cb;
+        }),
+        getLngLat: () => ({ lng: marker.lngLat![0], lat: marker.lngLat![1] }),
+        remove: vi.fn(),
+        dragTo: (lng: number, lat: number) => {
+          marker.lngLat = [lng, lat];
+          marker.handlers.dragend?.();
+        },
+      };
+      state.markers.push(marker);
+      return marker;
+    }),
+  };
+  return { state, map, module };
+}
+
+export function stubWebGL(available: boolean) {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() =>
+    available ? {} : null) as never);
+}

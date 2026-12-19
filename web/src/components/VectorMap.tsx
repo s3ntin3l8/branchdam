@@ -6,6 +6,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // emits.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type { AssetTrackGeoJSON, LocationPoint } from "../api/types";
+import { trackToGeoJSON } from "../lib/vectorTrack";
+import { addExtrudedBuildings } from "../lib/vectorBuildings";
+import { webglAvailable } from "../lib/webgl";
 import { formatBoundsBBox, type Viewport } from "../lib/mapViewport";
 
 export interface VectorMapProps {
@@ -29,20 +32,10 @@ const CLUSTER_LABEL_LAYER = "bdam-cluster-labels";
 const ASSET_LAYER = "bdam-assets";
 const TRACK_LAYER = "bdam-track-line";
 const TRACK_ENDS_LAYER = "bdam-track-ends";
-const BUILDINGS_LAYER = "bdam-buildings-3d";
 const TILTED_PITCH = 60;
 
 type FC = GeoJSON.FeatureCollection;
 const EMPTY: FC = { type: "FeatureCollection", features: [] };
-
-function webglAvailable(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
 
 function pointsToGeoJSON(points: LocationPoint[] | undefined, selectedAssetId: number | null): FC {
   return {
@@ -59,28 +52,6 @@ function pointsToGeoJSON(points: LocationPoint[] | undefined, selectedAssetId: n
       },
     })),
   };
-}
-
-function trackToGeoJSON(track: AssetTrackGeoJSON | undefined): { line: FC; ends: FC } {
-  const line: FC = { type: "FeatureCollection", features: [] };
-  const ends: FC = { type: "FeatureCollection", features: [] };
-  for (const { geometry } of track?.features ?? []) {
-    const end = (coordinates: number[], start: boolean): GeoJSON.Feature => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates },
-      properties: { start },
-    });
-    if (geometry.type === "LineString") {
-      line.features.push({ type: "Feature", geometry, properties: {} });
-      const first = geometry.coordinates[0];
-      const last = geometry.coordinates.at(-1);
-      if (first) ends.features.push(end(first, true));
-      if (last && last !== first) ends.features.push(end(last, false));
-    } else {
-      ends.features.push(end(geometry.coordinates, true));
-    }
-  }
-  return { line, ends };
 }
 
 export default function VectorMap({
@@ -160,32 +131,7 @@ export default function VectorMap({
 
       m.on("load", () => {
         loaded = true;
-        const style = m.getStyle();
-        const layers = style?.layers ?? [];
-
-        // Extruded buildings, unless the style already has some.
-        if (!layers.some((l) => l.type === "fill-extrusion")) {
-          const building = layers.find((l) => "source-layer" in l && l["source-layer"] === "building");
-          if (building && "source" in building && typeof building.source === "string") {
-            const firstSymbol = layers.find((l) => l.type === "symbol")?.id;
-            m.addLayer(
-              {
-                id: BUILDINGS_LAYER,
-                type: "fill-extrusion",
-                source: building.source,
-                "source-layer": "building",
-                minzoom: 14,
-                paint: {
-                  "fill-extrusion-color": "#b8b8b8",
-                  "fill-extrusion-height": ["coalesce", ["get", "render_height"], 0],
-                  "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-                  "fill-extrusion-opacity": 0.7,
-                },
-              },
-              firstSymbol,
-            );
-          }
-        }
+        addExtrudedBuildings(m);
 
         m.addSource(TRACK_SOURCE, { type: "geojson", data: EMPTY });
         m.addSource(`${TRACK_SOURCE}-ends`, { type: "geojson", data: EMPTY });
