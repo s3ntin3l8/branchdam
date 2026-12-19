@@ -1914,6 +1914,19 @@ export type SettingsFieldType =
   | "cameraTimezoneList"
   | "cameraNameList";
 
+// PUT/DELETE /api/v1/assets/{id}/capture-time: the asset's capture time after
+// the change, and whether its file moved to the folder of the new time.
+export interface CaptureTimeResult {
+  capturedAtUnix?: number;
+  captureTimeSource?: string;
+  captureUtcOffsetMin?: number;
+  moved: boolean;
+  // filePath is the file's new absolute path when moved is true.
+  filePath?: string;
+  // moveNote says why a file that should have moved stayed where it was.
+  moveNote?: string;
+}
+
 export type CaptureClockReference = {
   frameMs: number;
 } & (

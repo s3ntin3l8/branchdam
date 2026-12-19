@@ -172,6 +172,7 @@ SET captured_at_unix = ?1,
 WHERE id = ?3
   AND captured_at_unix IS ?4
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')
 `
 
 type RedateUploadedNodeParams struct {

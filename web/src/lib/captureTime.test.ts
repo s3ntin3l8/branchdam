@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captureTimeTitle, formatCaptureTime, formatUtcOffset } from "./captureTime";
+import { captureTimeTitle, formatCaptureTime, formatUtcOffset, isValidTimeZone, wallTimeInZone, wallTimeToRfc3339 } from "./captureTime";
 
 // 2026-08-07 22:22:42 UTC, which is 05:22:42 on 8 Aug at UTC+7.
 const EPOCH = Date.UTC(2026, 7, 7, 22, 22, 42) / 1000;
@@ -66,5 +66,37 @@ describe("captureTimeTitle", () => {
     expect(captureTimeTitle(420)).toMatch(/place of capture/i);
     expect(captureTimeTitle(0)).toMatch(/place of capture/i);
     expect(captureTimeTitle(undefined)).toBeUndefined();
+  });
+});
+
+describe("wall time in a zone", () => {
+  it.each([
+    ["2024-05-06T07:08:09", "Europe/Berlin", "2024-05-06T07:08:09+02:00"],
+    ["2024-01-06T07:08", "Europe/Berlin", "2024-01-06T07:08:00+01:00"],
+    ["2024-05-06T07:08:09", "UTC", "2024-05-06T07:08:09+00:00"],
+    ["2024-05-06T07:08:09", "Asia/Kolkata", "2024-05-06T07:08:09+05:30"],
+    ["2024-05-06T07:08:09", "America/St_Johns", "2024-05-06T07:08:09-02:30"],
+    // The hour 02:00-03:00 on 2024-03-31 does not exist in Berlin.
+    ["2024-03-31T02:30:00", "Europe/Berlin", "2024-03-31T02:30:00+02:00"],
+    // 02:30 happens twice on 2024-10-27 in Berlin; either is a real instant, and
+    // the later (winter) one is always the one chosen.
+    ["2024-10-27T02:30:00", "Europe/Berlin", "2024-10-27T02:30:00+01:00"],
+  ])("%s in %s is %s", (wallTime, zone, want) => {
+    expect(wallTimeToRfc3339(wallTime, zone)).toBe(want);
+  });
+
+  it("rejects what is not a date and time or a zone", () => {
+    expect(wallTimeToRfc3339("", "UTC")).toBeUndefined();
+    expect(wallTimeToRfc3339("2024-05-06", "UTC")).toBeUndefined();
+    expect(wallTimeToRfc3339("2024-05-06T07:08:09", "Mars/Olympus")).toBeUndefined();
+    expect(isValidTimeZone("Europe/Berlin")).toBe(true);
+    expect(isValidTimeZone("Mars/Olympus")).toBe(false);
+  });
+
+  it("round-trips an instant through a zone's wall clock", () => {
+    const epoch = Date.UTC(2026, 7, 7, 22, 22, 42) / 1000;
+    const wall = wallTimeInZone(epoch, "Asia/Tokyo");
+    expect(wall).toBe("2026-08-08T07:22:42");
+    expect(Date.parse(wallTimeToRfc3339(wall, "Asia/Tokyo")!) / 1000).toBe(epoch);
   });
 });

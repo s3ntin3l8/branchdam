@@ -639,6 +639,33 @@ A sidecar capture time takes precedence when it supplies an offset or the
 embedded time has no known offset. When either timestamp lacks an offset,
 the probe compares their recorded wall times to detect a conflict.
 
+### Setting a capture time by hand
+
+A person can type the capture time of one asset (scans, messenger images, a
+wrong file from a right camera): `PUT /api/v1/assets/{id}/capture-time` with
+`{"capturedAt": "<RFC 3339 with offset>"}`. It sets `captured_at_unix` and
+`capture_utc_offset_min` (from the offset in the request), sets
+`capture_clock_offset_seconds` to 0 and records source `user` ("Set by hand").
+The time and source it replaced are kept in `internal:capture_time_previous`
+and `internal:capture_time_previous_source`; a second edit keeps the first
+memory. `DELETE` on the same path restores them (the clock offset comes from
+the camera again) and removes the `user` source. Times before 1826 or more
+than a day ahead are refused with 422; devices get 403 and the change writes a
+`capture_time.set` / `capture_time.reset` audit event.
+
+A node whose source is `user` is never changed by a re-probe, a rescan, the
+capture-time zone backfill, the upload fixer or a camera clock offset: every
+writer of `captured_at_unix`, `capture_clock_offset_seconds` and
+`capture_utc_offset_min` skips it in SQL, and the probe's own source row does
+not overwrite it (`pipeline.reconcileAllMetadata`).
+
+After the change an upload the engine placed (it has the naming marker, see
+"Fix dates and folders of uploads" in `docs/operations.md`) moves to the folder
+of the new time with its companions, through the same helper
+(`uploadrefile.Runner.MoveNode`). The response carries `moved`, `filePath` and
+a `moveNote` when the move was refused or failed; a failed move leaves the new
+date saved and the file where it was.
+
 The probe records differences in rating, label, keywords, title, description,
 capture time and GPS as pairs of `node_metadata` rows with `source = 'internal'`.
 `internal:conflict:<key>` holds the embedded value and

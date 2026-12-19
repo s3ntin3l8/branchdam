@@ -26,6 +26,7 @@ func (q *Queries) AdvanceCameraClockOffset(ctx context.Context, arg AdvanceCamer
 
 const applyNodeClockOffset = `-- name: ApplyNodeClockOffset :exec
 UPDATE media_nodes SET capture_clock_offset_seconds = ?2 WHERE id = ?1
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')
 `
 
 type ApplyNodeClockOffsetParams struct {
@@ -33,6 +34,7 @@ type ApplyNodeClockOffsetParams struct {
 	CaptureClockOffsetSeconds int64
 }
 
+// A node whose capture time was set by hand keeps its offset (0).
 func (q *Queries) ApplyNodeClockOffset(ctx context.Context, arg ApplyNodeClockOffsetParams) error {
 	_, err := q.db.ExecContext(ctx, applyNodeClockOffset, arg.ID, arg.CaptureClockOffsetSeconds)
 	return err
@@ -308,6 +310,7 @@ const refreshNodeClockOffset = `-- name: RefreshNodeClockOffset :exec
 UPDATE media_nodes SET capture_clock_offset_seconds = (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
 WHERE media_nodes.id = ?1
   AND capture_clock_offset_seconds IS NOT (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')
 `
 
 // A node whose camera_model differs from the file's own (internal:camera_model_raw)

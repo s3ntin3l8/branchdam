@@ -994,6 +994,12 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 		if err != nil {
 			return err
 		}
+		// A hand-set capture time keeps its source: the probe's own source
+		// row would turn it back into a file time (the time itself is held by
+		// UpdateMediaNodePromotedColumns' guard).
+		if prior[metadataRowKey{"internal", probe.CaptureTimeSourceMetadataKey}] == probe.CaptureSourceUser {
+			delete(internal, probe.CaptureTimeSourceMetadataKey)
+		}
 
 		written, err := reconcileMetadata(ctx, q, node.ID, "exiftool", exif, metadataCap, prior, log)
 		if err != nil {
@@ -1521,6 +1527,9 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		internal := internalMetadata(r)
 		if internal == nil {
 			internal = make(map[string]string, 2)
+		}
+		if prior[metadataRowKey{"internal", probe.CaptureTimeSourceMetadataKey}] == probe.CaptureSourceUser {
+			delete(internal, probe.CaptureTimeSourceMetadataKey) // a hand-set time keeps its source
 		}
 		// This path re-reads tags only; it never resolves the capture zone,
 		// so the zone a scan or the backfill recorded must survive it. Its

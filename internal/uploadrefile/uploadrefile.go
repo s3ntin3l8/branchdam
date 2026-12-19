@@ -644,3 +644,71 @@ func (r *Runner) rename(from, to string) error {
 	}
 	return nil
 }
+
+// MoveResult is what MoveNode did for one node.
+type MoveResult struct {
+	// Moved is true when the master and its companions changed folder.
+	Moved bool
+	// FilePath is the master's absolute path after the move.
+	FilePath string
+	// Reason says why nothing moved when the node was a candidate but left
+	// alone (a busy location, a set, a shared companion). Empty when the file
+	// already sits in its folder or was never placed by the engine.
+	Reason string
+}
+
+// MoveNode moves one node and its companions to the folder the naming template
+// renders for the node's current capture time, when the upload engine placed
+// the node (it carries the naming marker) and the folder differs. A node a
+// scan indexed is never moved. A failed move leaves the files and the rows as
+// they were and returns the error.
+func (r *Runner) MoveNode(ctx context.Context, nodeID int64, template string) (MoveResult, error) {
+	rows, err := r.DB.Reader.ListUploadRefileCandidates(ctx, sqlcgen.ListUploadRefileCandidatesParams{AfterID: nodeID - 1, PageSize: 1})
+	if err != nil {
+		return MoveResult{}, fmt.Errorf("read candidate: %w", err)
+	}
+	if len(rows) == 0 || rows[0].ID != nodeID || rows[0].IsCompanion != 0 {
+		return MoveResult{}, nil
+	}
+	row := rows[0]
+	if !row.UploadCapturedAtUnix.Valid || row.UploadCapturedAtUnix.Int64 == 0 {
+		return MoveResult{}, nil // not placed by the engine
+	}
+	locs, err := r.DB.Reader.ListStorageLocations(ctx)
+	if err != nil {
+		return MoveResult{}, fmt.Errorf("list storage locations: %w", err)
+	}
+	var root string
+	for _, l := range locs {
+		if l.ID == row.StorageLocationID {
+			root = filepath.Clean(l.RootPath)
+		}
+	}
+	if root == "" {
+		return MoveResult{}, nil
+	}
+	if r.Blocked != nil {
+		if reason := r.Blocked(ctx, row.StorageLocationID); reason != "" {
+			return MoveResult{Reason: ReasonBlocked + ": " + reason}, nil
+		}
+	}
+	if template == "" {
+		template = naming.DefaultPathTemplate
+	}
+	moves, reason, err := planMove(ctx, r.DB, r.Guard, root, template, row,
+		NamingTime(row.UploadCapturedAtUnix.Int64, row.CaptureClockOffsetSeconds), map[string]bool{})
+	if err != nil {
+		return MoveResult{}, err
+	}
+	if reason != "" {
+		return MoveResult{Reason: reason}, nil
+	}
+	if len(moves) == 0 {
+		return MoveResult{}, nil
+	}
+	item := Item{NodeID: row.ID, LocationID: row.StorageLocationID, FileName: row.FileName, Move: true, Moves: moves}
+	if err := r.applyItem(ctx, root, item); err != nil {
+		return MoveResult{}, err
+	}
+	return MoveResult{Moved: true, FilePath: filepath.Join(root, filepath.FromSlash(moves[0].To))}, nil
+}

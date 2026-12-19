@@ -10,4 +10,5 @@ export const captureTimeLabels = new Map([
   ["client", "Time sent by the uploading device"],
   ["filename", "Date in the file name"],
   ["upload_time", "Upload time (no capture time found)"],
+  ["user", "Set by hand"],
 ]);

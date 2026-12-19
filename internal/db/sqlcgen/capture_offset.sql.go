@@ -237,6 +237,7 @@ func (q *Queries) QueueUnresolvedCaptureOffsets(ctx context.Context) error {
 const setNodeCaptureUTCOffset = `-- name: SetNodeCaptureUTCOffset :exec
 UPDATE media_nodes SET capture_utc_offset_min = ?1
 WHERE id = ?2 AND capture_utc_offset_min IS NOT ?1
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')
 `
 
 type SetNodeCaptureUTCOffsetParams struct {

@@ -51,6 +51,7 @@ import type {
   Config,
   CameraClockOffset,
   CaptureClockReference,
+  CaptureTimeResult,
   CreateCompanionPairingRequest,
   CreateCompanionPairingResponse,
   CreateEdgeInput,
@@ -547,6 +548,12 @@ export const api = {
     request<PurgeTrashResponse>("/api/v1/trash/purge", { method: "POST", body: JSON.stringify(body) }),
   setCaptureClockOffset: (id: number, body: CaptureClockReference) =>
     request<CameraClockOffset>(`/api/v1/assets/${id}/capture-clock-offset`, { method: "POST", body: JSON.stringify(body) }),
+  // capturedAt is RFC 3339 with an offset. The server moves an upload-engine
+  // file to the folder of the new time and says so in the result.
+  setCaptureTime: (id: number, capturedAt: string) =>
+    request<CaptureTimeResult>(`/api/v1/assets/${id}/capture-time`, { method: "PUT", body: JSON.stringify({ capturedAt }) }),
+  resetCaptureTime: (id: number) =>
+    request<CaptureTimeResult>(`/api/v1/assets/${id}/capture-time`, { method: "DELETE" }),
   getAssetMetadata: (id: number) => request<{ metadata: NodeMetadatum[] }>(`/api/v1/assets/${id}/metadata`),
   getAssetGraph: (id: number) => request<AssetGraph>(`/api/v1/assets/${id}/graph`),
   getAssetLineage: (id: number | string, depth = 2) => request<LineageResponse>(`/api/v1/assets/${id}/lineage?depth=${depth}`),
