@@ -18,3 +18,18 @@ export function pinSvg(variant: PinVariant): string {
 export function pinTitle(variant: PinVariant): string {
   return variant === "suggested" ? "Suggested location pin (drag to move)" : "Location pin (drag to move)";
 }
+
+/** A point the map shows for context (a clip a suggestion was estimated from), apart from the pin. */
+export interface ContextPoint {
+  lat: number;
+  lon: number;
+}
+
+export function contextDotSvg(): string {
+  return `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="5" fill="#10b981" stroke="#064e3b" stroke-width="2"/></svg>`;
+}
+
+/** A stable key for a list of context points, so effects do not rerun on a new array of the same points. */
+export function contextPointsKey(points?: ContextPoint[]): string {
+  return (points ?? []).map((p) => `${p.lat},${p.lon}`).join(";");
+}

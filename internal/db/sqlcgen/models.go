@@ -449,6 +449,7 @@ type NodeLocationSuggestion struct {
 	CreatedAt        int64
 	StampedAt        sql.NullInt64
 	ExpiredAt        sql.NullInt64
+	BasisAfterNodeID sql.NullInt64
 }
 
 type NodeMetadatum struct {

@@ -1,6 +1,15 @@
 import { useEffect, useRef } from "react";
 import type { Marker } from "maplibre-gl";
-import { hasPosition, normalizePick, pinSvg, pinTitle, type PinVariant } from "../lib/locationPin";
+import {
+  contextDotSvg,
+  contextPointsKey,
+  hasPosition,
+  normalizePick,
+  pinSvg,
+  pinTitle,
+  type ContextPoint,
+  type PinVariant,
+} from "../lib/locationPin";
 import { useVectorMap, type MapLibreModule } from "./useVectorMap";
 import VectorTiltButton from "./VectorTiltButton";
 
@@ -12,6 +21,7 @@ export interface VectorLocationCanvasProps {
   editable: boolean;
   onPick?: (lat: number, lon: number) => void;
   variant: PinVariant;
+  contextPoints?: ContextPoint[];
   label: string;
   onUnavailable: () => void;
 }
@@ -31,6 +41,7 @@ export default function VectorLocationCanvas({
   editable,
   onPick,
   variant,
+  contextPoints,
   label,
   onUnavailable,
 }: VectorLocationCanvasProps) {
@@ -103,6 +114,29 @@ export default function VectorLocationCanvas({
     }
     if (!m.getBounds().contains(lngLat)) m.panTo(lngLat);
   }, [ready, hasPin, lat, lon, editable, variant, mapRef]);
+
+  // The context dots, with the view fitted to them and the pin.
+  const contextKey = contextPointsKey(contextPoints);
+  useEffect(() => {
+    const m = mapRef.current;
+    const maplibre = modRef.current;
+    if (!ready || !m || !maplibre || !contextKey || !hasPin) return;
+    const points = contextKey.split(";").map((s) => {
+      const [pLat, pLon] = s.split(",").map(Number);
+      return [pLon, pLat] as [number, number];
+    });
+    const dots = points.map((p) => {
+      const element = document.createElement("div");
+      element.innerHTML = contextDotSvg();
+      return new maplibre.Marker({ element, anchor: "center" }).setLngLat(p).addTo(m);
+    });
+    const bounds = new maplibre.LngLatBounds([lon as number, lat as number], [lon as number, lat as number]);
+    points.forEach((p) => bounds.extend(p));
+    m.fitBounds(bounds, { padding: 30, maxZoom: PIN_ZOOM, duration: 0 });
+    return () => dots.forEach((d) => d.remove());
+    // The pin position is deliberately not a dependency: dragging it must not refit the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, contextKey, hasPin, mapRef]);
 
   return (
     <>

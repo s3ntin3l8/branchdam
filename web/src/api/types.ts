@@ -722,6 +722,11 @@ export interface LocationSuggestion {
   // basisNodeId/basisNode: the clip the location was taken FROM.
   basisNodeId: number;
   basisNode: LocationSuggestionNode;
+  // "nearest": the point is the basis clip's. "interpolated": the point is
+  // estimated between basisNode (shot before the asset) and basisAfterNode
+  // (shot after it).
+  mode: "nearest" | "interpolated";
+  basisAfterNode?: LocationSuggestionNode;
   // Absolute difference in capture time between the two clips, in
   // seconds. Absent when one of them has no capture time.
   captureDeltaSeconds?: number;

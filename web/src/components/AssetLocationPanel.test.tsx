@@ -19,6 +19,7 @@ vi.mock("../api/client", () => ({
     getAssetLocationSuggestion: vi.fn(),
     confirmLocationSuggestion: vi.fn(),
     rejectLocationSuggestion: vi.fn(),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
   },
 }));
 
@@ -428,6 +429,7 @@ describe("AssetLocationPanel", () => {
       basisNodeId: 3,
       basisNode: { ...node, id: 3, fileName: "phone.mov", filePath: "/a/phone.mov" },
       captureDeltaSeconds: 300,
+      mode: "nearest",
       state: "NEEDS_REVIEW",
       located: false,
       evidenceJson: "{}",
@@ -453,6 +455,22 @@ describe("AssetLocationPanel", () => {
       expect(screen.getByRole("link", { name: "phone.mov" })).toHaveAttribute("href", "/assets/3");
       expect(screen.getByText(/shot 5 min apart/)).toBeInTheDocument();
       expect(screen.queryByText("No location.")).not.toBeInTheDocument();
+    });
+
+    it("shows both clips an interpolated suggestion lies between", async () => {
+      vi.mocked(api.getAssetLocationSuggestion).mockResolvedValue({
+        ...suggestion,
+        mode: "interpolated",
+        node: { ...node, capturedAtUnix: 1000 },
+        basisNode: { ...suggestion.basisNode, capturedAtUnix: 280 },
+        basisAfterNode: { ...node, id: 4, fileName: "later.mov", filePath: "/a/later.mov", capturedAtUnix: 1480 },
+      });
+      renderPanel(7);
+      expect(await screen.findByText("Estimated between")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "phone.mov" })).toHaveAttribute("href", "/assets/3");
+      expect(screen.getByRole("link", { name: "later.mov" })).toHaveAttribute("href", "/assets/4");
+      expect(screen.getByText(/12 min before/)).toBeInTheDocument();
+      expect(screen.getByText(/8 min after/)).toBeInTheDocument();
     });
 
     it("confirms with no body", async () => {

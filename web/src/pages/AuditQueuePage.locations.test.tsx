@@ -70,6 +70,7 @@ function suggestion(overrides: Partial<LocationSuggestion> = {}): LocationSugges
       cameraModel: "iPhone",
     },
     captureDeltaSeconds: 600,
+    mode: "nearest",
     state: "NEEDS_REVIEW",
     located: false,
     evidenceJson: JSON.stringify({ windowMinutes: 30, neighbourCount: 2, spreadKm: 0.4 }),
@@ -115,6 +116,29 @@ describe("AuditQueuePage location suggestions", () => {
     expect(within(row).getByRole("link", { name: "IMG_0042.MOV" })).toHaveAttribute("href", "/assets/12");
     expect(within(row).getByText("10 min apart")).toBeInTheDocument();
     expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
+  });
+
+  it("shows an interpolated suggestion between the clips shot before and after", async () => {
+    const node = { thumbState: "READY" as const, cameraModel: "iPhone" };
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [
+        suggestion({
+          mode: "interpolated",
+          basisNodeId: 12,
+          basisNode: { ...node, id: 12, fileName: "BEFORE.MOV", filePath: "/p/BEFORE.MOV", capturedAtUnix: 1750000000 - 720 },
+          basisAfterNode: { ...node, id: 13, fileName: "AFTER.MOV", filePath: "/p/AFTER.MOV", capturedAtUnix: 1750000000 + 480 },
+        }),
+      ],
+      total: 1,
+    });
+    await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    expect(within(row).getByText("Estimated between")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "BEFORE.MOV" })).toHaveAttribute("href", "/assets/12");
+    expect(within(row).getByRole("link", { name: "AFTER.MOV" })).toHaveAttribute("href", "/assets/13");
+    expect(within(row).getByText("12 min before")).toBeInTheDocument();
+    expect(within(row).getByText("8 min after")).toBeInTheDocument();
   });
 
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {

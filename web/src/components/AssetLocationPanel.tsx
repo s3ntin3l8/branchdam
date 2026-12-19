@@ -13,6 +13,9 @@ import {
 import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
 import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { useMapRenderer } from "../hooks/useMapRenderer";
+import Thumbnail from "./Thumbnail";
+import { formatCaptureTime } from "../lib/captureTime";
+import { formatRelativeCapture, suggestionContextPoints } from "../lib/locationSuggestion";
 import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
@@ -156,19 +159,57 @@ function LocationSuggestionReview({
   const [decided, setDecided] = useState(false);
   const busy = confirm.isPending || reject.isPending || decided;
   const error = confirm.error ?? reject.error;
+  const contextPoints = suggestionContextPoints(suggestion);
   const moved = pin[0] !== suggestion.lat || pin[1] !== suggestion.lon;
   const buttonClass =
     "rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50";
 
   return (
     <div className="space-y-2">
-      <p className="text-sm text-neutral-300">
-        Suggested from{" "}
-        <Link to={`/assets/${suggestion.basisNodeId}`} className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200">
-          {suggestion.basisNode.fileName}
-        </Link>
-        {suggestion.captureDeltaSeconds != null && <>, shot {formatDelta(suggestion.captureDeltaSeconds)} apart</>}
-      </p>
+      {suggestion.mode === "interpolated" && suggestion.basisAfterNode ? (
+        <div className="space-y-1 text-sm text-neutral-300">
+          <p>Estimated between</p>
+          <ul className="space-y-0.5 text-xs">
+            {(
+              [
+                { node: suggestion.basisNode, side: "before" },
+                { node: suggestion.basisAfterNode, side: "after" },
+              ] as const
+            ).map(({ node, side }) => (
+              <li key={side} className="flex items-center gap-2">
+                <Thumbnail
+                  assetId={node.id}
+                  thumbState={node.thumbState}
+                  version={node.thumbUpdatedAt?.toString()}
+                  alt=""
+                  className="h-10 w-10 shrink-0 rounded object-cover"
+                />
+                <span>
+                  <Link
+                    to={`/assets/${node.id}`}
+                    className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200"
+                  >
+                    {node.fileName}
+                  </Link>
+                  <span className="text-neutral-500">
+                    {" "}
+                    &middot; {node.capturedAtUnix ? `${formatCaptureTime(node.capturedAtUnix)} \u00b7 ` : ""}
+                    {formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="text-sm text-neutral-300">
+          Suggested from{" "}
+          <Link to={`/assets/${suggestion.basisNodeId}`} className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200">
+            {suggestion.basisNode.fileName}
+          </Link>
+          {suggestion.captureDeltaSeconds != null && <>, shot {formatDelta(suggestion.captureDeltaSeconds)} apart</>}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
         {suggestion.city && <span>{suggestion.city}{suggestion.country && !sameName(suggestion.country, suggestion.city) ? `, ${suggestion.country}` : ""}</span>}
         <span className="font-mono text-neutral-300">
@@ -189,6 +230,7 @@ function LocationSuggestionReview({
               editable={adjusting}
               onPick={(lat, lon) => setPin([lat, lon])}
               variant="suggested"
+              contextPoints={contextPoints}
               label="Suggested location map"
               className={MAP_CLASS}
             />

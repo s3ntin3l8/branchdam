@@ -29,10 +29,21 @@ package geotag
 //  3. If N was uploaded by a person and any neighbour was uploaded by the
 //     same person, only those neighbours count: two shoots on the same
 //     afternoon by different people must not cross-match.
-//  4. All remaining neighbours must agree on a place: within 2 km of each
-//     other, pairwise. The proposed point is the closest one in time,
-//     ties going to the lowest id.
-//  5. A (node, point) a person rejected is never proposed again.
+//  4. With t N's adjusted capture time, the "before" clip is the matched
+//     neighbour with the latest adjusted capture time <= t and the "after"
+//     clip the one with the earliest >= t (ties: lowest id).
+//     a. If both exist and differ, and the speed needed to travel between
+//     them in the time between them is at most MaxInterpolationSpeedKmh,
+//     the proposal is the point interpolated linearly by time between
+//     the two. The 2 km agreement is not checked and the other
+//     neighbours are ignored.
+//     b. Otherwise (one side only, or too fast): all remaining neighbours
+//     must agree on a place, within 2 km of each other, pairwise. The
+//     proposed point is the closest one in time, ties going to the
+//     lowest id.
+//  5. A (node, point) a person rejected is never proposed again. The
+//     interpolation is deterministic, so the same inputs give the same
+//     point.
 //
 // Before scanning candidates, any pending (NEEDS_REVIEW, non-expired)
 // proposal whose node now has a node_locations row is expired
@@ -69,6 +80,15 @@ const (
 	// still agree on a place.
 	SuggestionSpreadKm = 2.0
 
+	// MaxInterpolationSpeedKmh is the fastest the clips shot before and
+	// after an asset may be apart, per hour between them, for the proposal
+	// to be interpolated between them.
+	MaxInterpolationSpeedKmh = 200.0
+
+	// Suggestion modes recorded in the evidence.
+	suggestionModeNearest      = "nearest"
+	suggestionModeInterpolated = "interpolated"
+
 	// suggestionBatch bounds the candidates one writer transaction
 	// covers, like DefaultBatchSize for the location pass.
 	suggestionBatch = 200
@@ -89,6 +109,28 @@ type suggestionEvidence struct {
 	// BasisOffsetSeconds is the clock offset (in seconds) applied to the
 	// basis neighbour's capture time, when non-zero.
 	BasisOffsetSeconds int64 `json:"basisOffsetSeconds,omitempty"`
+	// BasisAfterOffsetSeconds is the clock offset (in seconds) applied to
+	// the clip shot after, for an interpolated proposal, when non-zero.
+	BasisAfterOffsetSeconds int64 `json:"basisAfterOffsetSeconds,omitempty"`
+	// Mode is "nearest" (the point of the closest clip in time) or
+	// "interpolated" (a point between the clips shot before and after).
+	Mode string `json:"mode"`
+	// Fraction is how far from the before clip to the after clip the point
+	// lies (0..1), for an interpolated proposal.
+	Fraction float64 `json:"fraction,omitempty"`
+	// SpeedKmh is the speed implied between the two clips, for an
+	// interpolated proposal.
+	SpeedKmh float64 `json:"speedKmh,omitempty"`
+	// Before and After are the points of the two clips an interpolated
+	// proposal lies between, so the review can draw them.
+	Before *suggestionPoint `json:"before,omitempty"`
+	After  *suggestionPoint `json:"after,omitempty"`
+}
+
+// suggestionPoint is a clip's point in a suggestion's evidence.
+type suggestionPoint struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
 }
 
 // suggestionNeighbour is one matched clip.
@@ -217,6 +259,7 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 					_, err := q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
 						NodeID: p.nodeID, Lat: p.lat, Lon: p.lon,
 						BasisNodeID: p.basisNodeID, EvidenceJson: p.evidenceJSON,
+						BasisAfterNodeID: p.basisAfterNodeID,
 					})
 					if err != nil {
 						// No row comes back when the statement declines
@@ -277,10 +320,12 @@ func (w *Worker) setSuggestResumePoint(nodeID int64) {
 
 // suggestionProposal is one proposal, ready to be written.
 type suggestionProposal struct {
-	nodeID       int64
-	lat, lon     float64
-	basisNodeID  int64
-	evidenceJSON string
+	nodeID      int64
+	lat, lon    float64
+	basisNodeID int64
+	// basisAfterNodeID is set for an interpolated proposal.
+	basisAfterNodeID sql.NullInt64
+	evidenceJSON     string
 }
 
 // buildSuggestions applies the rule to one batch. It is pure: the same
@@ -325,6 +370,10 @@ func buildSuggestions(
 				matched = sameUploader
 			}
 		}
+		if p, ok := interpolateSuggestion(candidate, matched); ok {
+			proposals = append(proposals, p)
+			continue
+		}
 		// All of them must agree on a place.
 		spread, ok := agreementKm(matched)
 		if !ok {
@@ -347,6 +396,7 @@ func buildSuggestions(
 			SpreadKm:           math.Round(spread*1000) / 1000,
 			OffsetSeconds:      candidate.OffsetSeconds,
 			BasisOffsetSeconds: basis.offsetSeconds,
+			Mode:               suggestionModeNearest,
 		})
 		if err != nil {
 			continue
@@ -387,4 +437,76 @@ func deltaSeconds(a, b int64) int64 {
 		return a - b
 	}
 	return b - a
+}
+
+// interpolateSuggestion proposes a point between the clip shot before the
+// candidate and the one shot after it, by time. It reports false when
+// there is no such pair (one side only, or a single clip at exactly the
+// candidate's moment) or the clips are too far apart for the time between
+// them (above MaxInterpolationSpeedKmh), so the nearest-clip rule applies.
+func interpolateSuggestion(candidate sqlcgen.ListLocationSuggestionCandidatesRow, matched []suggestionNeighbour) (suggestionProposal, bool) {
+	t := candidate.CapturedAtCorrectedUnix.Int64
+	var before, after *suggestionNeighbour
+	for i := range matched {
+		n := &matched[i]
+		if n.capturedAt <= t && (before == nil || n.capturedAt > before.capturedAt ||
+			(n.capturedAt == before.capturedAt && n.nodeID < before.nodeID)) {
+			before = n
+		}
+		if n.capturedAt >= t && (after == nil || n.capturedAt < after.capturedAt ||
+			(n.capturedAt == after.capturedAt && n.nodeID < after.nodeID)) {
+			after = n
+		}
+	}
+	if before == nil || after == nil || before.nodeID == after.nodeID {
+		return suggestionProposal{}, false
+	}
+	gap := after.capturedAt - before.capturedAt
+	if gap <= 0 {
+		return suggestionProposal{}, false
+	}
+	dist := geo.DistanceKm(before.lat, before.lon, after.lat, after.lon)
+	speed := dist / (float64(gap) / 3600)
+	if speed > MaxInterpolationSpeedKmh {
+		return suggestionProposal{}, false
+	}
+	f := float64(t-before.capturedAt) / float64(gap)
+	// The shorter way round the antimeridian.
+	dLon := after.lon - before.lon
+	if dLon > 180 {
+		dLon -= 360
+	} else if dLon < -180 {
+		dLon += 360
+	}
+	lat := before.lat + f*(after.lat-before.lat)
+	lon := before.lon + f*dLon
+	if lon > 180 {
+		lon -= 360
+	} else if lon < -180 {
+		lon += 360
+	}
+	evidence, err := json.Marshal(suggestionEvidence{
+		WindowMinutes:           int(SuggestionWindow / time.Minute),
+		NeighbourCount:          len(matched),
+		SpreadKm:                math.Round(dist*1000) / 1000,
+		OffsetSeconds:           candidate.OffsetSeconds,
+		BasisOffsetSeconds:      before.offsetSeconds,
+		BasisAfterOffsetSeconds: after.offsetSeconds,
+		Mode:                    suggestionModeInterpolated,
+		Fraction:                math.Round(f*10000) / 10000,
+		SpeedKmh:                math.Round(speed*10) / 10,
+		Before:                  &suggestionPoint{Lat: before.lat, Lon: before.lon},
+		After:                   &suggestionPoint{Lat: after.lat, Lon: after.lon},
+	})
+	if err != nil {
+		return suggestionProposal{}, false
+	}
+	return suggestionProposal{
+		nodeID:           candidate.NodeID,
+		lat:              lat,
+		lon:              lon,
+		basisNodeID:      before.nodeID,
+		basisAfterNodeID: sql.NullInt64{Int64: after.nodeID, Valid: true},
+		evidenceJSON:     string(evidence),
+	}, true
 }
