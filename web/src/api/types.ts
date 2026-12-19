@@ -1876,7 +1876,9 @@ export interface AgentEventRequest {
     | "EVENT_EDGE_ATTACHED"
     | "EVENT_NODE_MOVED"
     | "EVENT_NODE_DELETED"
-    | "EVENT_PATH_REBASED";
+    | "EVENT_PATH_REBASED"
+    | "EVENT_VIRTUAL_NODE_CREATED"
+    | "EVENT_NODE_RESTORED";
   payload: string;
 }
 

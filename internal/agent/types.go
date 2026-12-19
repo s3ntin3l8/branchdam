@@ -16,6 +16,7 @@ const (
 	EventNodeDeleted        = "EVENT_NODE_DELETED"
 	EventPathRebased        = "EVENT_PATH_REBASED"
 	EventVirtualNodeCreated = "EVENT_VIRTUAL_NODE_CREATED"
+	EventNodeRestored       = "EVENT_NODE_RESTORED"
 )
 
 // Common errors.
@@ -175,6 +176,12 @@ type NodeDeletedPayload struct {
 	// Scope is DeleteScopeHere or DeleteScopeEverywhere. Absent on events
 	// from older clients: the pairing's delete_default decides then.
 	Scope string `json:"scope,omitempty"`
+}
+
+// NodeRestoredPayload represents the payload for EVENT_NODE_RESTORED: the
+// device restored the asset from its own recycle bin.
+type NodeRestoredPayload struct {
+	NodeUUID string `json:"nodeUuid"`
 }
 
 // The values of NodeDeletedPayload.Scope.

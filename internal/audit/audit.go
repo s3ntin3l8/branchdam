@@ -80,6 +80,8 @@ const (
 	EventAssetPurged         = "asset.purged"
 	EventAgentDeleteIgnored  = "agent.deletion_ignored"
 	EventAgentDeleteApplied  = "agent.deletion_applied"
+	EventAgentRestoreApplied = "agent.restore_applied"
+	EventAgentRestoreIgnored = "agent.restore_ignored"
 	EventUserCreated         = "user.created"
 	EventUserDisabled        = "user.disabled"
 	EventUserUpdated         = "user.updated"

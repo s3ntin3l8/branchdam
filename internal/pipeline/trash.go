@@ -75,6 +75,15 @@ var (
 	// export/companion whose location no longer resolves (matching the
 	// logical-only trash fallback), without swallowing other restore errors.
 	errRestoreUnresolvable = errors.New("unresolvable storage location")
+
+	// ErrCascadeRestoreFailed marks a failure while restoring a master's
+	// linked exports, which happens AFTER the master itself was restored in
+	// the same transaction. The error also wraps the nested cause (so the web
+	// route still maps a collision to 409), which means a caller that treats
+	// the pre-check sentinels (ErrAssetAlreadyExists, ...) as an
+	// acknowledged "ignored" outcome must test this sentinel FIRST: the
+	// restore is partially applied and the transaction must roll back.
+	ErrCascadeRestoreFailed = errors.New("pipeline: restoring linked exports failed")
 )
 
 // TrashAsset moves the master file to <root>/.trash/<rel_path>, marks the node
@@ -352,7 +361,10 @@ func restoreTrashedAssetTx(
 	}
 
 	if err := restoreLinkedExports(ctx, q, guard, log, loaded.ID, ml); err != nil {
-		return sqlcgen.MediaNode{}, fmt.Errorf("restore linked exports: %w", err)
+		// Both sentinels stay addressable: callers that map the cause
+		// (the web route's 409) and callers that must tell a late
+		// cascade failure from a pre-check one (the agent drainer).
+		return sqlcgen.MediaNode{}, fmt.Errorf("%w: %w", ErrCascadeRestoreFailed, err)
 	}
 
 	updated, err := q.GetMediaNodeByID(ctx, loaded.ID)

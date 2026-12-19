@@ -147,6 +147,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		MtimeUnix:            1760000500,
 	}
 	fx["event_node_deleted"] = agent.NodeDeletedPayload{NodeUUID: fxNodeUUID, Scope: agent.DeleteScopeEverywhere}
+	fx["event_node_restored"] = agent.NodeRestoredPayload{NodeUUID: fxNodeUUID}
 	fx["event_path_rebased"] = agent.PathRebasedPayload{
 		NodeUUID:                fxNodeUUID,
 		TargetFilePath:          "/data/archive/2025/2025-10-16/A001_C002.MOV",
@@ -723,6 +724,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		"event_edge_attached":        &agent.EdgeAttachedPayload{},
 		"event_node_moved":           &agent.NodeMovedPayload{},
 		"event_node_deleted":         &agent.NodeDeletedPayload{},
+		"event_node_restored":        &agent.NodeRestoredPayload{},
 		"event_path_rebased":         &agent.PathRebasedPayload{},
 		"event_virtual_node_created": &agent.VirtualNodeCreated{},
 	}
