@@ -17,6 +17,8 @@ vi.mock("../api/client", () => ({
     getSmartSearchStatus: vi.fn(),
     getLLMStatus: vi.fn(),
     getFaceStatus: vi.fn(),
+    getThumbnailStatus: vi.fn(),
+    getProcessingHashStatus: vi.fn(),
   },
 }));
 
@@ -55,6 +57,11 @@ const faceStatus = {
   enabled: true, configured: true, reachable: true, model: "m", modelMismatch: false,
   scans: { DONE: 51, SKIPPED: 53 }, review: 0,
 };
+const thumbnailStatus = {
+  thumbnails: { pending: 62, ready: 61, unsupported: 63, failed: 1 },
+  previewClips: { pending: 0, ready: 0, unsupported: 0, failed: 0 },
+};
+const hashStatus = { hashBackfill: { done: 71, backlog: 72 }, rehash: { done: 81, backlog: 82 } };
 const enableWorkerHint = "Turn this worker on in Settings to process failed items.";
 
 function renderPage() {
@@ -80,6 +87,8 @@ describe("ProcessingPage", () => {
     vi.mocked(api.getSmartSearchStatus).mockResolvedValue(smartSearchStatus);
     vi.mocked(api.getLLMStatus).mockResolvedValue(llmStatus);
     vi.mocked(api.getFaceStatus).mockResolvedValue(faceStatus);
+    vi.mocked(api.getThumbnailStatus).mockResolvedValue(thumbnailStatus);
+    vi.mocked(api.getProcessingHashStatus).mockResolvedValue(hashStatus);
   });
 
   it("lists failed items with their error, attempts and asset link", async () => {
@@ -105,7 +114,9 @@ describe("ProcessingPage", () => {
     await waitFor(() => expect(cells("faces")).toEqual(["51", "—", "53", "0"]));
     await waitFor(() => expect(cells("ocr")).toEqual(["21", "22", "23", "2"]));
     await waitFor(() => expect(cells("summaries")).toEqual(["41", "42", "—", "0"]));
-    expect(cells("thumbnails")).toEqual(["—", "—", "—", "1"]);
+    await waitFor(() => expect(cells("thumbnails")).toEqual(["61", "62", "63", "1"]));
+    await waitFor(() => expect(cells("hashBackfill")).toEqual(["71", "72", "—", "0"]));
+    await waitFor(() => expect(cells("rehash")).toEqual(["81", "82", "—", "0"]));
   });
 
   it.each([true, false])("explains retry availability when OCR enabled is %s", async (enabled) => {

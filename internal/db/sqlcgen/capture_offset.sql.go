@@ -94,6 +94,7 @@ FROM (SELECT CAST(?1 AS INTEGER) AS instant,
              CAST(?4 AS INTEGER) AS uploader) AS a
 CROSS JOIN media_nodes n
 JOIN v_node_first_hand_position p ON p.node_id = n.id
+  AND p.priority = (SELECT min(q.priority) FROM v_node_first_hand_position q WHERE q.node_id = n.id)
 WHERE n.id <> a.self_id
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win

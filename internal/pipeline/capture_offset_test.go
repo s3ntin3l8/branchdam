@@ -168,3 +168,44 @@ func TestCaptureOffsetOwnPositionPrefersExifOverSidecar(t *testing.T) {
 		t.Fatalf("offset = %+v; want Berlin summer time 120 (the EXIF fix), not the sidecar's 480", n.CaptureUtcOffsetMin)
 	}
 }
+
+// A neighbour holding both an EXIF and a sidecar fix is one neighbour, read at
+// its EXIF fix: it cannot satisfy MinNeighbours alone, and its two positions
+// cannot disagree with each other.
+func TestCaptureOffsetDualSourceNeighbourCountsOnce(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	base := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
+	berlinLat, berlinLon := 52.52, 13.4
+	if _, err := Commit(ctx, database, locationID, []Result{
+		offsetResult("both.jpg", base, &berlinLat, &berlinLon),
+		offsetResult("p.jpg", base.Add(5*time.Minute), nil, nil),
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+	both := mustGetLiveNode(t, database, "/exports/both.jpg")
+	if _, err := database.ExecInTx(ctx, `INSERT INTO node_locations(node_id,lat,lon,source,source_node_id,geocoder_version)
+ VALUES(?,?,?,'dji_srt',?,1)`, both.ID, 1.0, 104.0, both.ID); err != nil {
+		t.Fatal(err)
+	}
+	p := mustGetLiveNode(t, database, "/exports/p.jpg")
+	var off int
+	var ok bool
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		in, _, err := captureoffset.Load(ctx, q, p.ID, true)
+		if err != nil {
+			return err
+		}
+		if len(in.Neighbours) != 1 {
+			t.Errorf("neighbour rows = %d; want 1 for one node with two fixes", len(in.Neighbours))
+		}
+		off, ok = captureoffset.Resolve(in)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatalf("one neighbour node lent offset %d; want none", off)
+	}
+}

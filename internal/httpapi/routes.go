@@ -70,6 +70,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/restart", s.handlePostRestart)
 
 	huma.Get(api, "/api/v1/processing/failures", s.handleProcessingFailures)
+	huma.Get(api, "/api/v1/processing/hash-status", s.handleProcessingHashStatus)
 	huma.Post(api, "/api/v1/processing/retry", s.handleProcessingRetry)
 
 	huma.Get(api, "/api/v1/storage-locations", s.handleListStorageLocations)
@@ -544,6 +545,14 @@ type assetDTO struct {
 	// ThumbVersion is the generation version of the cached thumbnail, empty
 	// until there is one. It changes when the thumbnail is regenerated.
 	ThumbVersion string `json:"thumbVersion,omitempty"`
+	// ThumbUpdatedAt is the node's updated_at in unix seconds. Every thumbnail
+	// write (SetThumbState, StampReadyThumbVersion) bumps it, so it moves when
+	// the cached JPEG is rewritten even if thumbVersion and the hash do not
+	// (LUT upload/removal requeue, InvalidateThumbnail, a GenerationVersion
+	// stale sweep, a manual retry). It is the shared updated_at, so unrelated
+	// node writes move it too; that only costs a revalidation. The SPA folds it
+	// into the thumbnail URL's cache-buster. Omitted until there is a thumbnail.
+	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
 	// PreviewClip is true when GET /api/v1/assets/{id}/preview-clip has a
 	// clip to serve (never for an ARCHIVED asset).
 	PreviewClip bool `json:"previewClip,omitempty"`
@@ -736,6 +745,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		IndexedAtUnix:     n.CreatedAt,
 		ThumbState:        n.ThumbState,
 		ThumbVersion:      n.ThumbVersion,
+		ThumbUpdatedAt:    thumbUpdatedAt(n),
 		PreviewClip:       hasServablePreviewClip(n),
 	}
 	if n.SupersededBy.Valid {
@@ -4544,6 +4554,14 @@ type AgentNodeStatusEntry struct {
 	// itself instead of trusting Verified alone. Omitted when the node is
 	// not found or has no full hash.
 	FullHash string `json:"fullHash,omitempty"`
+	// IngestFullHash is the BLAKE3-256 of the bytes as the node was ingested,
+	// kept once the server rewrote the file in place (which clears FullHash
+	// and later replaces it with the hash of the rewritten bytes). A client
+	// whose local copy was hashed at ingest compares against this when it is
+	// present. It describes bytes no longer on disk: it never feeds Verified
+	// and the server never authorises a prune with it. Omitted when the node
+	// is not found or was never rewritten.
+	IngestFullHash string `json:"ingestFullHash,omitempty"`
 }
 
 type AgentNodeStatusOutput struct {
@@ -4593,6 +4611,7 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 		tier           string
 		verified       bool
 		fullHash       string
+		ingestFullHash string
 	}
 	byUUID := make(map[string]nodeInfo, len(rows))
 	addRows := func(rows []sqlcgen.ListMediaNodeStatusesByUUIDsRow) {
@@ -4605,6 +4624,10 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 			if row.FullHash != nil {
 				fullHash = *row.FullHash
 			}
+			var ingestFullHash string
+			if row.IngestFullHash != nil {
+				ingestFullHash = *row.IngestFullHash
+			}
 			byUUID[row.NodeUuid] = nodeInfo{
 				lifecycleState: row.LifecycleState,
 				tier:           tier,
@@ -4613,8 +4636,9 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 				// that full_hash_provenance vouches for as server-computed. This
 				// endpoint's contract is to answer identically to that predicate, not
 				// a stricter one, so a caller can't observe a divergence between the two.
-				verified: row.FullHash != nil && len(*row.FullHash) == 64 && row.HashServerVerified != 0,
-				fullHash: fullHash,
+				verified:       row.FullHash != nil && len(*row.FullHash) == 64 && row.HashServerVerified != 0,
+				fullHash:       fullHash,
+				ingestFullHash: ingestFullHash,
 			}
 		}
 	}
@@ -4662,6 +4686,7 @@ func (s *Server) handleAgentNodeStatus(ctx context.Context, in *AgentNodeStatusI
 			entry.Tier = info.tier
 			entry.Verified = info.verified
 			entry.FullHash = info.fullHash
+			entry.IngestFullHash = info.ingestFullHash
 		}
 		out.Body.Statuses = append(out.Body.Statuses, entry)
 	}
@@ -6423,4 +6448,13 @@ func (s *Server) captureZones() pipeline.ZoneSettings {
 		return pipeline.ZoneSettingsFromConfig(*cfg)
 	}
 	return pipeline.ZoneSettings{}
+}
+
+// thumbUpdatedAt is the regeneration stamp for the asset DTO: the node's
+// updated_at once a thumbnail exists, else 0 (omitted).
+func thumbUpdatedAt(n sqlcgen.MediaNode) int64 {
+	if n.ThumbVersion == "" {
+		return 0
+	}
+	return n.UpdatedAt
 }

@@ -283,6 +283,14 @@ type Querier interface {
 	// Used by tests to assert mfa_recovery_codes rows are gone after
 	// password reset (Issue 10). Returns 0 when the user has no rows.
 	CountRecoveryCodesForUser(ctx context.Context, userID int64) (int64, error)
+	// Processing page's Rehash backlog: every node ListRehashCandidates would
+	// claim now, counted without the cursor and the batch limit. Keep the WHERE
+	// clause in step with that query.
+	CountRehashBacklog(ctx context.Context, arg CountRehashBacklogParams) (int64, error)
+	// Live nodes whose asserted full_hash the rehash worker re-read and found
+	// matching: MarkRehashMatched flips the row to SERVER and bumps
+	// rehash_attempts, which a scan or backfill never does.
+	CountRehashDone(ctx context.Context) (int64, error)
 	// Observability for #182's automatic-retry bound: how many PUSH_FAILED rows
 	// for this remote have a retry_count at or past the bound, so
 	// ResetRemoteSyncStateFailed will never re-claim them again on its own.
@@ -316,6 +324,8 @@ type Querier interface {
 	// long-lived by design, so they must not block (or be blocked by) either.
 	CountRunningScansForLocationByKind(ctx context.Context, arg CountRunningScansForLocationByKindParams) (int64, error)
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
+	// Live nodes whose current full_hash the server computed itself.
+	CountServerHashed(ctx context.Context) (int64, error)
 	// How many nodes ListSummaryCandidates would still return (status).
 	CountSummaryBacklog(ctx context.Context, arg CountSummaryBacklogParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
@@ -1633,7 +1643,9 @@ type Querier interface {
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
 	// whether full_hash is server-computed (full_hash_provenance vouches for the
 	// current value with source = 'SERVER') -- the same predicate
-	// ListPrunableNodes applies to a Tier-3 ancestor (#505).
+	// ListPrunableNodes applies to a Tier-3 ancestor (#505). ingest_full_hash is
+	// reported as-is for a client to compare its own copy against; it is never
+	// part of the verified predicate.
 	ListMediaNodeStatusesByUUIDs(ctx context.Context, nodeUuids string) ([]ListMediaNodeStatusesByUUIDsRow, error)
 	// Backs GET /api/v1/assets. Excludes archived rows by default -- an
 	// archived node is reachable via its successor's superseded history, not
@@ -2381,7 +2393,9 @@ type Querier interface {
 	// hash itself. A new hash value replaces the row outright and resets the
 	// re-hash bookkeeping, which only ever described the old value. Recording
 	// 'SERVER' also clears it: the server has just computed this value from the
-	// bytes, which supersedes an earlier re-hash outcome.
+	// bytes, which supersedes an earlier re-hash outcome -- except rehash_attempts
+	// when the row is already SERVER for the same value, which stays as the
+	// record that the re-hash worker matched it.
 	RecordFullHashProvenance(ctx context.Context, arg RecordFullHashProvenanceParams) error
 	// Records a backfill read that stored no hash (CHANGED, ERROR or
 	// DUPLICATE) for node ?1 at size ?3 / mtime ?4, not to be read again

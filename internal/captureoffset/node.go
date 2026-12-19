@@ -64,6 +64,7 @@ func Load(ctx context.Context, q *sqlcgen.Queries, id int64, withNeighbours bool
 		// One row past the bound says the read was cut short.
 		if len(rows) > MaxNeighbours {
 			in.Truncated = true
+			in.TruncatedSame = rows[MaxNeighbours].SameUploader == 1
 			rows = rows[:MaxNeighbours]
 		}
 		for _, n := range rows {

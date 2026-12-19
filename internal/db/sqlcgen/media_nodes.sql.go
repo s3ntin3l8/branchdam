@@ -3378,7 +3378,7 @@ func (q *Queries) ListLiveNodesByFilenameStem(ctx context.Context, arg ListLiveN
 }
 
 const listMediaNodeStatusesByUUIDs = `-- name: ListMediaNodeStatusesByUUIDs :many
-SELECT n.node_uuid, n.lifecycle_state, n.full_hash, s.tier,
+SELECT n.node_uuid, n.lifecycle_state, n.full_hash, n.ingest_full_hash, s.tier,
        CAST(EXISTS (
            SELECT 1 FROM full_hash_provenance p
            WHERE p.node_id = n.id AND p.source = 'SERVER' AND p.full_hash = n.full_hash
@@ -3392,6 +3392,7 @@ type ListMediaNodeStatusesByUUIDsRow struct {
 	NodeUuid           string
 	LifecycleState     string
 	FullHash           *string
+	IngestFullHash     *string
 	Tier               sql.NullString
 	HashServerVerified int64
 }
@@ -3400,7 +3401,9 @@ type ListMediaNodeStatusesByUUIDsRow struct {
 // Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
 // whether full_hash is server-computed (full_hash_provenance vouches for the
 // current value with source = 'SERVER') -- the same predicate
-// ListPrunableNodes applies to a Tier-3 ancestor (#505).
+// ListPrunableNodes applies to a Tier-3 ancestor (#505). ingest_full_hash is
+// reported as-is for a client to compare its own copy against; it is never
+// part of the verified predicate.
 func (q *Queries) ListMediaNodeStatusesByUUIDs(ctx context.Context, nodeUuids string) ([]ListMediaNodeStatusesByUUIDsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMediaNodeStatusesByUUIDs, nodeUuids)
 	if err != nil {
@@ -3414,6 +3417,7 @@ func (q *Queries) ListMediaNodeStatusesByUUIDs(ctx context.Context, nodeUuids st
 			&i.NodeUuid,
 			&i.LifecycleState,
 			&i.FullHash,
+			&i.IngestFullHash,
 			&i.Tier,
 			&i.HashServerVerified,
 		); err != nil {
@@ -3659,7 +3663,7 @@ ORDER BY
   -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
   -- day, so the instant order alone is not contiguous per day. The same
   -- expression buckets CountAssetGroups. See the v_node_*_groups views
-  -- (migrations 00087, 00097).
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
@@ -4134,7 +4138,7 @@ ORDER BY
   -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
   -- day, so the instant order alone is not contiguous per day. The same
   -- expression buckets CountAssetGroups. See the v_node_*_groups views
-  -- (migrations 00087, 00097).
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
@@ -4614,7 +4618,7 @@ ORDER BY
   -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
   -- day, so the instant order alone is not contiguous per day. The same
   -- expression buckets CountAssetGroups. See the v_node_*_groups views
-  -- (migrations 00087, 00097).
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
@@ -5538,7 +5542,7 @@ ORDER BY
   -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
   -- day, so the instant order alone is not contiguous per day. The same
   -- expression buckets CountAssetGroups. See the v_node_*_groups views
-  -- (migrations 00087, 00097).
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (

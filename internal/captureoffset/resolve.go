@@ -61,6 +61,10 @@ type Input struct {
 	Neighbours []Neighbour
 	// Truncated is true when more neighbours existed than were read.
 	Truncated bool
+	// TruncatedSame is true when the first row left out was the same
+	// uploader's, so the read was cut inside that uploader's set. A cut among
+	// other uploaders' rows leaves a complete same-uploader set.
+	TruncatedSame bool
 }
 
 // Resolve applies the order and reports the offset in minutes, false when
@@ -116,8 +120,7 @@ func fromNeighbours(in Input) (int, bool) {
 	// everyone's pool always, the uploader's when the cut fell inside it (the
 	// rows are ordered same-uploader first).
 	if in.Truncated {
-		n := len(in.Neighbours)
-		if !useSame || (n > 0 && in.Neighbours[n-1].SameUploader) {
+		if !useSame || in.TruncatedSame {
 			return 0, false
 		}
 	}

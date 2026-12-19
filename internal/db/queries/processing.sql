@@ -639,3 +639,40 @@ FROM face_scan_state WHERE node_id = ?1;
 -- name: GetClipScanState :one
 SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
 FROM clip_scan_state WHERE node_id = ?1;
+
+-- name: CountRehashBacklog :one
+-- Processing page's Rehash backlog: every node ListRehashCandidates would
+-- claim now, counted without the cursor and the batch limit. Keep the WHERE
+-- clause in step with that query.
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE p.source = 'AGENT'
+  AND p.full_hash = n.full_hash
+  AND (p.rehash_state IS NULL
+       OR (p.rehash_state = 'ERROR' AND p.rehash_checked_at < sqlc.arg(retry_before))
+       OR (p.rehash_state = 'MISMATCH' AND p.rehash_retry_at <= sqlc.arg(now_unix)))
+  AND s.tier = 'TIER3_MASTER_ARCHIVE'
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN');
+
+-- name: CountRehashDone :one
+-- Live nodes whose asserted full_hash the rehash worker re-read and found
+-- matching: MarkRehashMatched flips the row to SERVER and bumps
+-- rehash_attempts, which a scan or backfill never does.
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+WHERE p.source = 'SERVER'
+  AND p.rehash_attempts > 0
+  AND p.full_hash = n.full_hash
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN');
+
+-- name: CountServerHashed :one
+-- Live nodes whose current full_hash the server computed itself.
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+WHERE p.source = 'SERVER'
+  AND p.full_hash = n.full_hash
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN');

@@ -31,6 +31,7 @@ import type {
   LLMModelsResult,
   OcrStatus,
   ThumbnailStatus,
+  ProcessingHashStatus,
   PersonCount,
   AssetSyncStatus,
   AssetTag,
@@ -415,6 +416,7 @@ export const api = {
   getAssetOcr: (id: number) => request<AssetOcr>(`/api/v1/assets/${id}/ocr`),
   getAssetEnrichment: (id: number) => request<AssetEnrichment>(`/api/v1/assets/${id}/enrichment`),
   getOcrStatus: () => request<OcrStatus>("/api/v1/ocr/status"),
+  getProcessingHashStatus: () => request<ProcessingHashStatus>("/api/v1/processing/hash-status"),
   getThumbnailStatus: () => request<ThumbnailStatus>("/api/v1/thumbnails/status"),
   listSettingsLUTs: () => request<ListLUTsResponse>("/api/v1/settings/luts"),
   // camera empty or omitted: the profile's default LUT.

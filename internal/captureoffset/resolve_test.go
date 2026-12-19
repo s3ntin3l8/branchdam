@@ -184,7 +184,24 @@ func TestResolveTruncatedReadIsNotAllAgree(t *testing.T) {
 	}
 	// The cut fell inside the uploader's own set.
 	in.Neighbours = mine
+	in.TruncatedSame = true
 	if got, ok := Resolve(in); ok {
 		t.Errorf("truncated inside the uploader's set = %d; want none", got)
+	}
+}
+
+// Exactly MaxNeighbours agreeing same-uploader rows plus one other uploader's
+// row: the read is cut, but the omitted row is not the uploader's, so the
+// complete same-uploader set decides.
+func TestResolveTruncatedAtTheUploaderBoundary(t *testing.T) {
+	base := at("2026-08-07T22:22:00Z")
+	mine := neighbours(baliLat, baliLon, base-600, MaxNeighbours, true)
+	in := Input{Unix: base, HasUploader: true, Neighbours: mine, Truncated: true}
+	if got, ok := Resolve(in); !ok || got != 480 {
+		t.Errorf("full same-uploader set, other row omitted = %d, %v; want 480", got, ok)
+	}
+	in.TruncatedSame = true
+	if got, ok := Resolve(in); ok {
+		t.Errorf("cut inside the uploader's set = %d; want none", got)
 	}
 }

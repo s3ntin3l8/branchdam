@@ -1,18 +1,18 @@
 package db
 
 import (
+	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 )
 
-// Migration 00097 adds the nullable capture_utc_offset_min column, queues every
-// dated node for the offset pass, exposes the node's own position through
-// v_node_first_hand_position and the offset through v_node_date_groups. Down
-// removes all of it again.
-func TestMigration00097CaptureUTCOffset(t *testing.T) {
-	database := openRawWriter(t, filepath.Join(t.TempDir(), "capture-offset.db"))
+// Migration 00097 recovers the ingest hash of nodes the server rewrote before
+// 00083 existed, from the collision-renamed copy the re-offer produced.
+func TestMigration00097BackfillsIngestHashFromCollisionCopies(t *testing.T) {
+	database := openRawWriter(t, filepath.Join(t.TempDir(), "backfill-ingest.db"))
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
 	if err := goose.SetDialect("sqlite3"); err != nil {
@@ -27,47 +27,75 @@ func TestMigration00097CaptureUTCOffset(t *testing.T) {
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
+	h := func(c string) string { return strings.Repeat(c, 64) }
 	exec(`INSERT INTO storage_locations(id,name,root_path,tier) VALUES(1,'a','/a','TIER3_MASTER_ARCHIVE')`)
-	for i := 1; i <= 4; i++ {
-		var captured any
-		if i != 4 {
-			captured = 1_700_000_000 + i
+
+	// node inserts a live node; rewritten nodes have mtime_unix after created_at.
+	node := func(id int, dir, name, hash, agent string, created, mtime int64, state string) {
+		t.Helper()
+		var full any
+		if hash != "" {
+			full = hash
 		}
-		exec(`INSERT INTO media_nodes(id,node_uuid,storage_location_id,file_path,file_name,file_ext,lifecycle_state,captured_at_unix)
- VALUES(?,?,1,?,?,'jpg','ACTIVE',?)`, i, "uuid-"+string(rune('0'+i)), "/a/f"+string(rune('0'+i))+".jpg", "f"+string(rune('0'+i))+".jpg", captured)
+		exec(`INSERT INTO media_nodes(id,node_uuid,storage_location_id,file_path,file_name,file_ext,full_hash,lifecycle_state,created_at,mtime_unix)
+		      VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			id, "uuid-"+name+"-"+dir, 1, "/a/"+dir+"/"+name, name, strings.ToLower(filepath.Ext(name)[1:]), full, state, created, mtime)
+		exec(`INSERT INTO node_creators(node_uuid,agent_id) VALUES(?,?)`, "uuid-"+name+"-"+dir, agent)
 	}
-	// Node 1 has an EXIF fix, node 2 a (0, 0) "no fix".
-	exec(`INSERT INTO node_metadata(node_id,source,key,value) VALUES
- (1,'exiftool','Composite:GPSLatitude','-7.9'),(1,'exiftool','Composite:GPSLongitude','112.9'),
- (2,'exiftool','Composite:GPSLatitude','0'),(2,'exiftool','Composite:GPSLongitude','0')`)
+	// Rewritten LRF with its collision copy: the pair the issue describes.
+	node(1, "d", "DJI_0620_D.LRF", "", "pc", 100, 200, "ACTIVE")
+	node(2, "d", "DJI_0620_D_1.LRF", h("a"), "pc", 300, 300, "ACTIVE")
+	// Two-digit suffix, and an unrewritten sibling (mtime == created_at).
+	node(3, "d", "DJI_0072_D.LRF", h("b"), "pc", 100, 200, "ACTIVE")
+	node(4, "d", "DJI_0072_D_12.LRF", h("c"), "pc", 300, 300, "ACTIVE")
+	node(5, "d", "keep.jpg", "", "pc", 100, 100, "ACTIVE")
+	node(6, "d", "keep_1.jpg", h("d"), "pc", 300, 300, "ACTIVE")
+	// No sibling at all.
+	node(7, "d", "DSC_1.JPG", h("e"), "pc", 300, 300, "ACTIVE")
+	// Another device, another directory, a trashed copy and a 3-digit suffix.
+	node(8, "d", "other.jpg", "", "pc", 100, 200, "ACTIVE")
+	node(9, "d", "other_1.jpg", h("f"), "phone", 300, 300, "ACTIVE")
+	node(10, "e", "dir.jpg", "", "pc", 100, 200, "ACTIVE")
+	node(11, "d", "dir_1.jpg", h("1"), "pc", 300, 300, "ACTIVE")
+	node(12, "d", "gone.jpg", "", "pc", 100, 200, "ACTIVE")
+	node(13, "d", "gone_1.jpg", h("2"), "pc", 300, 300, "TRASHED")
+	node(14, "d", "big.jpg", "", "pc", 100, 200, "ACTIVE")
+	node(15, "d", "big_123.jpg", h("3"), "pc", 300, 300, "ACTIVE")
+	// A copy whose hash the rehash worker disproved is not recovered.
+	node(16, "d", "bad.jpg", "", "pc", 100, 200, "ACTIVE")
+	node(17, "d", "bad_1.jpg", h("4"), "pc", 300, 300, "ACTIVE")
+	exec(`INSERT INTO full_hash_provenance(node_id,full_hash,source,rehash_state) VALUES(17,?,'AGENT','MISMATCH')`, h("4"))
 
 	if err := goose.UpTo(database, migrationsDir, 97); err != nil {
 		t.Fatal(err)
 	}
-	var queued int
-	if err := database.QueryRow(`SELECT count(*) FROM pending_capture_offset`).Scan(&queued); err != nil || queued != 3 {
-		t.Errorf("queued = %d (%v), want the 3 dated nodes", queued, err)
+
+	ingest := func(id int) string {
+		t.Helper()
+		var got sql.NullString
+		if err := database.QueryRow(`SELECT ingest_full_hash FROM media_nodes WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got.String
 	}
-	var withOffset int
-	if err := database.QueryRow(`SELECT count(*) FROM media_nodes WHERE capture_utc_offset_min IS NOT NULL`).Scan(&withOffset); err != nil || withOffset != 0 {
-		t.Errorf("offsets = %d (%v), want every node NULL", withOffset, err)
+	if got := ingest(1); got != h("a") {
+		t.Errorf("rewritten DJI_0620_D.LRF ingest hash = %q, want its _1 copy's hash", got)
 	}
-	var pos int
-	if err := database.QueryRow(`SELECT count(*) FROM v_node_first_hand_position`).Scan(&pos); err != nil || pos != 1 {
-		t.Errorf("first-hand positions = %d (%v), want only node 1", pos, err)
+	if got := ingest(3); got != h("c") {
+		t.Errorf("two-digit suffix: ingest hash = %q, want the _12 copy's hash", got)
 	}
-	exec(`UPDATE media_nodes SET capture_utc_offset_min = 420 WHERE id = 1`)
-	var off any
-	if err := database.QueryRow(`SELECT offset_seconds FROM v_node_date_groups WHERE node_id = 1`).Scan(&off); err != nil || off != int64(25200) {
-		t.Errorf("group offset_seconds = %v (%v), want 25200", off, err)
+	for _, id := range []int{2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17} {
+		if got := ingest(id); got != "" {
+			t.Errorf("node %d got ingest hash %q, want none", id, got)
+		}
 	}
-	if err := database.QueryRow(`SELECT offset_seconds FROM v_node_date_groups WHERE node_id = 2`).Scan(&off); err != nil || off != nil {
-		t.Errorf("group offset_seconds of an unresolved node = %v (%v), want NULL", off, err)
+	// Nothing is trashed or re-hashed.
+	var live int
+	if err := database.QueryRow(`SELECT count(*) FROM media_nodes WHERE lifecycle_state = 'ACTIVE'`).Scan(&live); err != nil || live != 16 {
+		t.Errorf("active nodes = %d (%v), want 16", live, err)
 	}
-	if err := goose.DownTo(database, migrationsDir, 96); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.Exec(`SELECT capture_utc_offset_min FROM media_nodes`); err == nil {
-		t.Error("capture_utc_offset_min still exists after Down")
+	var fh sql.NullString
+	if err := database.QueryRow(`SELECT full_hash FROM media_nodes WHERE id = 1`).Scan(&fh); err != nil || fh.Valid {
+		t.Errorf("rewritten node full_hash = %v (%v), want it left NULL", fh, err)
 	}
 }
