@@ -23,3 +23,12 @@ SET captured_at_unix = sqlc.narg(captured_at_unix),
     updated_at = unixepoch()
 WHERE id = sqlc.arg(id)
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN');
+
+-- name: StampNodeUploadMarker :execrows
+-- Records the capture time the upload engine rendered a legacy upload's folder
+-- from (an upload from before the naming marker existed), so a later move
+-- still recognises the file as engine-placed once its capture time changes.
+UPDATE media_nodes
+SET upload_captured_at_unix = sqlc.arg(marker_unix)
+WHERE id = sqlc.arg(id)
+  AND (upload_captured_at_unix IS NULL OR upload_captured_at_unix = 0);

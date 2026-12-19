@@ -64,3 +64,26 @@ func (q *Queries) SetNodeUserCaptureTime(ctx context.Context, arg SetNodeUserCap
 	}
 	return result.RowsAffected()
 }
+
+const stampNodeUploadMarker = `-- name: StampNodeUploadMarker :execrows
+UPDATE media_nodes
+SET upload_captured_at_unix = ?1
+WHERE id = ?2
+  AND (upload_captured_at_unix IS NULL OR upload_captured_at_unix = 0)
+`
+
+type StampNodeUploadMarkerParams struct {
+	MarkerUnix sql.NullInt64
+	ID         int64
+}
+
+// Records the capture time the upload engine rendered a legacy upload's folder
+// from (an upload from before the naming marker existed), so a later move
+// still recognises the file as engine-placed once its capture time changes.
+func (q *Queries) StampNodeUploadMarker(ctx context.Context, arg StampNodeUploadMarkerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, stampNodeUploadMarker, arg.MarkerUnix, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

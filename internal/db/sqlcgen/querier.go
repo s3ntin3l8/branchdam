@@ -2803,6 +2803,10 @@ type Querier interface {
 	// for the target generation version; see DelayReadyThumbRegeneration.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
+	// Records the capture time the upload engine rendered a legacy upload's folder
+	// from (an upload from before the naming marker existed), so a later move
+	// still recognises the file as engine-placed once its capture time changes.
+	StampNodeUploadMarker(ctx context.Context, arg StampNodeUploadMarkerParams) (int64, error)
 	// Stamp thumb_version on a READY node after background regeneration
 	// succeeded or used up its attempts, clearing the retry state so a later
 	// version starts fresh, and bumping updated_at so handleThumbnail's ETag

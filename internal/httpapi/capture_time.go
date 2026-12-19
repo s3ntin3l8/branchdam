@@ -85,6 +85,14 @@ func (s *Server) handlePutCaptureTime(ctx context.Context, in *PutCaptureTimeInp
 	_, offsetSec := t.Zone()
 	offsetMin := int64(offsetSec / 60)
 
+	if s.guard != nil {
+		// A legacy upload has no naming marker; give it one from its old time
+		// before that changes, or the move below (and the maintenance action
+		// later) could no longer tell the engine placed it.
+		if err := uploadrefile.StampLegacyMarker(ctx, s.db, in.ID, s.repathNamingTemplate()); err != nil {
+			s.log.Warn("capture time: stamping the upload marker failed", "node", in.ID, "err", err)
+		}
+	}
 	var prevUnix sql.NullInt64
 	var prevSource string
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -242,9 +250,11 @@ func (s *Server) captureTimeResult(ctx context.Context, id int64) *CaptureTimeOu
 	case !s.uploadRefileMu.TryLock():
 		out.Body.MoveNote = "The file was not moved: an upload folder fix is running."
 	default:
-		runner := &uploadrefile.Runner{DB: s.db, Guard: s.guard, Fault: s.uploadRefileFault, Blocked: s.uploadRefileBlocked}
-		res, err := runner.MoveNode(ctx, id, s.repathNamingTemplate())
-		s.uploadRefileMu.Unlock()
+		res, err := func() (uploadrefile.MoveResult, error) {
+			defer s.uploadRefileMu.Unlock()
+			runner := &uploadrefile.Runner{DB: s.db, Guard: s.guard, Fault: s.uploadRefileFault, Blocked: s.uploadRefileBlocked}
+			return runner.MoveNode(ctx, id, s.repathNamingTemplate())
+		}()
 		switch {
 		case err != nil:
 			s.log.Warn("capture time: moving the file failed", "node", id, "err", err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -266,4 +267,62 @@ func TestCaptureTime_UploadFixerLeavesAHandSetTimeAlone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2021, 6, 5, 20, 15, 0, 0, time.UTC).Unix(), got.CapturedAtUnix.Int64)
 	assert.Equal(t, probe.CaptureSourceUser, nodeMetaValue(t, srv, node.ID, probe.CaptureTimeSourceMetadataKey))
+}
+
+func TestCaptureTime_MovesALegacyUploadWithoutANamingMarker(t *testing.T) {
+	srv, loc, dir := setupCaptureTime(t)
+	ctx := context.Background()
+	name := "VID-0002.mp4"
+	uploaded := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	master := seedUploaded(t, srv, loc.ID, dir, name, uploaded, uploaded.Unix(), probe.CaptureSourceUploadTime)
+	sys, err := users.NewService(srv.db).EnsureSystemUser(ctx)
+	require.NoError(t, err)
+	// A pre-marker upload: same folder, no naming marker.
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.RedateUploadedNode(ctx, sqlcgen.RedateUploadedNodeParams{
+			ID: master.ID, OldCapturedAtUnix: master.CapturedAtUnix, NewCapturedAtUnix: master.CapturedAtUnix,
+		})
+		require.EqualValues(t, 1, n)
+		if err != nil {
+			return err
+		}
+		// A legacy upload is still attributed to its uploader, which is what
+		// makes it a candidate without the marker.
+		return q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: master.ID, UploadedByUserID: sql.NullInt64{Int64: sys.ID, Valid: true}})
+	}))
+
+	resp, code := putCaptureTime(t, srv, master.ID, "2021-06-05T20:15:00Z")
+	require.Equal(t, http.StatusOK, code)
+	assert.True(t, resp.Moved, "note: %s", resp.MoveNote)
+	wantDir := filepath.Dir(filepath.Join(dir, uploadPath(time.Date(2021, 6, 5, 20, 15, 0, 0, time.UTC), name)))
+	assert.FileExists(t, filepath.Join(wantDir, name))
+	assert.NoFileExists(t, master.FilePath)
+}
+
+func TestCaptureTime_NonAdminPersonMayEdit(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	bobCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+	var nodeID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "n", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198abab-0000-7000-8000-000000000002", StorageLocationID: loc.ID,
+			FilePath: "/archive/b.jpg", FileName: "b.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		nodeID = node.ID
+		return err
+	}))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/capture-time", nodeID), bobCookie,
+		[]byte(`{"capturedAt":"2020-01-01T10:00:00Z"}`)))
+	require.Equal(t, http.StatusOK, rr.Code, "non-admin put: %s", rr.Body.String())
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodDelete, fmt.Sprintf("/api/v1/assets/%d/capture-time", nodeID), bobCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, "non-admin delete: %s", rr.Body.String())
 }

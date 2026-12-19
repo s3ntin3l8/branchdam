@@ -712,3 +712,47 @@ func (r *Runner) MoveNode(ctx context.Context, nodeID int64, template string) (M
 	}
 	return MoveResult{Moved: true, FilePath: filepath.Join(root, filepath.FromSlash(moves[0].To))}, nil
 }
+
+// StampLegacyMarker gives a legacy engine-placed upload (no naming marker, its
+// folder still what the template renders for its stored capture time) the
+// marker it lacks, so a capture-time change that follows can still find and
+// move it. Call it before the capture time changes. Nodes that already carry a
+// marker, are not candidates, or sit in a custom folder are left alone.
+func StampLegacyMarker(ctx context.Context, database *db.DB, nodeID int64, template string) error {
+	rows, err := database.Reader.ListUploadRefileCandidates(ctx, sqlcgen.ListUploadRefileCandidatesParams{AfterID: nodeID - 1, PageSize: 1})
+	if err != nil {
+		return fmt.Errorf("read candidate: %w", err)
+	}
+	if len(rows) == 0 || rows[0].ID != nodeID || rows[0].IsCompanion != 0 {
+		return nil
+	}
+	row := rows[0]
+	if (row.UploadCapturedAtUnix.Valid && row.UploadCapturedAtUnix.Int64 != 0) || !row.CapturedAtUnix.Valid {
+		return nil
+	}
+	locs, err := database.Reader.ListStorageLocations(ctx)
+	if err != nil {
+		return fmt.Errorf("list storage locations: %w", err)
+	}
+	var root string
+	for _, l := range locs {
+		if l.ID == row.StorageLocationID {
+			root = filepath.Clean(l.RootPath)
+		}
+	}
+	if root == "" {
+		return nil
+	}
+	if template == "" {
+		template = naming.DefaultPathTemplate
+	}
+	if !legacyPlaced(root, template, row, NamingTime(row.CapturedAtUnix.Int64, 0)) {
+		return nil
+	}
+	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.StampNodeUploadMarker(ctx, sqlcgen.StampNodeUploadMarkerParams{
+			ID: nodeID, MarkerUnix: sql.NullInt64{Int64: row.CapturedAtUnix.Int64, Valid: true},
+		})
+		return err
+	})
+}
