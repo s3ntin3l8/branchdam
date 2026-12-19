@@ -22,6 +22,24 @@ type ActorAudit struct {
 	PatID        sql.NullInt64
 }
 
+type AgentMobileTelemetry struct {
+	AgentID           string
+	TimestampUnix     int64
+	TotalBytes        int64
+	FreeBytes         int64
+	UsedBytes         int64
+	PendingQueueCount int64
+	FailedQueueCount  int64
+	BackedUpBytes     int64
+	BackedUpCount     int64
+	SafeToFreeBytes   int64
+	SafeToFreeCount   int64
+	BatteryLevel      int64
+	IsCharging        int64
+	NetworkType       string
+	ReportedAt        int64
+}
+
 type AgentScratchTelemetry struct {
 	AgentID                string
 	ClientVersion          string
@@ -152,6 +170,16 @@ type DevicePairingKey struct {
 	RotationSealedKey sql.NullString
 	AwaitingAdoption  int64
 	AdoptedAt         sql.NullInt64
+}
+
+type DevicePairingKind struct {
+	AgentID string
+	Kind    string
+}
+
+type DevicePairingSeen struct {
+	AgentID    string
+	LastSeenAt int64
 }
 
 type DuplicateCopy struct {

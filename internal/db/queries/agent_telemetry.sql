@@ -54,3 +54,104 @@ RETURNING *;
 -- name: DeleteAgentScratchTelemetry :exec
 DELETE FROM agent_scratch_telemetry
 WHERE agent_id = ?1;
+
+-- name: UpsertAgentMobileTelemetry :exec
+INSERT INTO agent_mobile_telemetry (
+    agent_id, timestamp_unix,
+    total_bytes, free_bytes, used_bytes,
+    pending_queue_count, failed_queue_count,
+    backed_up_bytes, backed_up_count,
+    safe_to_free_bytes, safe_to_free_count,
+    battery_level, is_charging, network_type,
+    reported_at
+) VALUES (
+    ?1, ?2,
+    ?3, ?4, ?5,
+    ?6, ?7,
+    ?8, ?9,
+    ?10, ?11,
+    ?12, ?13, ?14,
+    unixepoch()
+)
+ON CONFLICT (agent_id) DO UPDATE SET
+    timestamp_unix = excluded.timestamp_unix,
+    total_bytes = excluded.total_bytes,
+    free_bytes = excluded.free_bytes,
+    used_bytes = excluded.used_bytes,
+    pending_queue_count = excluded.pending_queue_count,
+    failed_queue_count = excluded.failed_queue_count,
+    backed_up_bytes = excluded.backed_up_bytes,
+    backed_up_count = excluded.backed_up_count,
+    safe_to_free_bytes = excluded.safe_to_free_bytes,
+    safe_to_free_count = excluded.safe_to_free_count,
+    battery_level = excluded.battery_level,
+    is_charging = excluded.is_charging,
+    network_type = excluded.network_type,
+    reported_at = unixepoch();
+
+-- name: ListAgentMobileTelemetry :many
+SELECT *
+FROM agent_mobile_telemetry
+ORDER BY agent_id ASC;
+
+-- name: TouchDevicePairingSeen :exec
+-- Records that the pairing's device just reached the server (handshake or
+-- telemetry). A revoked or unknown pairing records nothing.
+INSERT INTO device_pairing_seen (agent_id, last_seen_at)
+SELECT p.agent_id, unixepoch()
+FROM device_pairings p
+WHERE p.agent_id = ?1
+  AND p.revoked_at IS NULL
+ON CONFLICT (agent_id) DO UPDATE SET last_seen_at = excluded.last_seen_at;
+
+-- name: SetDevicePairingKind :exec
+-- Records what kind of device a pairing is, from its latest telemetry: PHONE
+-- when the post carried a `mobile` block, WORKSTATION otherwise. Unlike the
+-- scratch row this survives a dismiss, so a dismissed workstation never
+-- turns into a phone card.
+INSERT INTO device_pairing_kind (agent_id, kind)
+VALUES (?1, ?2)
+ON CONFLICT (agent_id) DO UPDATE SET kind = excluded.kind;
+
+-- name: ListPhonePairings :many
+-- The pairings the Phones card shows: active ones whose telemetry marked
+-- them a PHONE, plus active ones of unknown kind that never sent workstation
+-- scratch telemetry (a phone that has paired but not reported yet). A
+-- WORKSTATION marker excludes a pairing even after its scratch row was
+-- dismissed. Upload figures come from node_creators (indexed by agent_id);
+-- verified_* is what the server itself holds from this device: live nodes
+-- the device created whose full_hash is server-computed.
+SELECT
+    p.agent_id,
+    p.friendly_label,
+    p.created_at AS paired_at,
+    CAST(COALESCE((SELECT sn.last_seen_at FROM device_pairing_seen sn WHERE sn.agent_id = p.agent_id), 0) AS INTEGER) AS last_seen_at,
+    CAST((SELECT COUNT(*) FROM node_creators nc WHERE nc.agent_id = p.agent_id) AS INTEGER) AS upload_count,
+    CAST(COALESCE((SELECT MAX(nc.created_at) FROM node_creators nc WHERE nc.agent_id = p.agent_id), 0) AS INTEGER) AS last_upload_at,
+    CAST((SELECT COUNT(*)
+          FROM node_creators nc
+          JOIN media_nodes n ON n.node_uuid = nc.node_uuid
+          JOIN full_hash_provenance fp ON fp.node_id = n.id
+          WHERE nc.agent_id = p.agent_id
+            AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+            AND fp.full_hash = n.full_hash
+            AND fp.source = 'SERVER') AS INTEGER) AS verified_count,
+    CAST(COALESCE((SELECT SUM(n.size_bytes)
+          FROM node_creators nc
+          JOIN media_nodes n ON n.node_uuid = nc.node_uuid
+          JOIN full_hash_provenance fp ON fp.node_id = n.id
+          WHERE nc.agent_id = p.agent_id
+            AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+            AND fp.full_hash = n.full_hash
+            AND fp.source = 'SERVER'), 0) AS INTEGER) AS verified_bytes
+FROM device_pairings p
+WHERE p.revoked_at IS NULL
+  AND (
+    p.agent_id IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'PHONE')
+    OR p.agent_id IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
+    OR (
+      p.agent_id NOT IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'WORKSTATION')
+      AND p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
+    )
+  )
+ORDER BY p.friendly_label ASC, p.id ASC;

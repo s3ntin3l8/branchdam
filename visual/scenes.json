@@ -701,6 +701,14 @@
       ]
     },
     {
+      "name": "storage-health-phones",
+      "path": "/storage-health",
+      "tags": ["check"],
+      "settle": "section[aria-labelledby=\"phones-heading\"] [data-testid=\"phone-card\"]",
+      "target": "section[aria-labelledby=\"phones-heading\"]",
+      "padding": 8
+    },
+    {
       "name": "storage-health-edit",
       "path": "/storage-health",
       "tags": ["check"],

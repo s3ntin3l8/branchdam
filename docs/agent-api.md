@@ -914,6 +914,36 @@ a server-computed current `fullHash`.
 request (`403 agent id mismatch` otherwise), as on `/handshake` and `/events`: telemetry is stored
 per `agentId`, so one device can't overwrite another device's row.
 
+**Phones: the optional `mobile` block.** A paired phone adds a `mobile` object next to
+`scratchStorage` (older payloads without it are unchanged). `scratchStorage` stays required, so a
+phone fills `totalBytes`/`freeBytes`/`usedBytes` with its own storage and sends `0`/`""` for the
+workstation-only fields.
+```json
+"mobile": {
+  "pendingQueueCount": 12,
+  "failedQueueCount": 2,
+  "backedUpBytes": 8000000000,
+  "backedUpCount": 640,
+  "safeToFreeBytes": 6000000000,
+  "safeToFreeCount": 500,
+  "batteryLevel": 35,
+  "isCharging": true,
+  "networkType": "wifi"
+}
+```
+- `pendingQueueCount`, `failedQueueCount`: upload queue entries waiting and failed.
+- `backedUpBytes`/`backedUpCount`: local items the server holds.
+- `safeToFreeBytes`/`safeToFreeCount`: what the device believes can go from its local storage. The
+  server does not take this as is: Storage health shows the smaller of this figure, the backed-up
+  figure and what the server itself holds from the device with a server-computed hash (live nodes
+  the device created whose `full_hash_provenance` source is `SERVER`).
+- `batteryLevel` is `0`-`100`; `networkType` is `wifi`, `cellular` or `none`. Counts and bytes are
+  `>= 0`. A value out of range is a `422` validation error.
+
+A request with `mobile` is stored in `agent_mobile_telemetry` (one row per `agentId`) and does not
+create a workstation scratch row. Both a handshake and a telemetry post record the pairing's
+last-seen time. `GET /api/v1/storage-health` returns the phones in a `phones` array (see below).
+
 **Response (`AgentTelemetryOutput` - Status 200 OK):**
 ```json
 {
@@ -929,6 +959,14 @@ an SSE nudge to connected web dashboard clients. Telemetry is queried via
 surfaced on the Storage Health dashboard with real-time capacity gauges, render cache/mirror
 breakdown, prune run metrics, and low space / critical space / stale status alerts, and can be
 dismissed via `DELETE /api/v1/storage-health/agents/{agentId}`.
+
+*Phones:* `GET /api/v1/storage-health` also returns `phones`, one entry per active pairing that
+sent a `mobile` block, or of unknown kind that has not sent workstation scratch telemetry (a
+telemetry post without `mobile` marks the pairing a workstation for good, even after its scratch
+card is dismissed): `agentId`, `label` (the
+pairing's friendly label), `pairedAtUnix`, `lastSeenUnix`, `lastUploadUnix` and `uploadCount`
+(from the nodes the device created; `0` means never), `isStale` (no report for 24 h) and, once it
+has reported, `telemetry` with the latest figures.
 
 ---
 

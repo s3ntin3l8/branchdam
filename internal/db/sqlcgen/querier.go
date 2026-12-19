@@ -1046,6 +1046,7 @@ type Querier interface {
 	// (empty matches all; lower() folds ASCII only). verified is the same
 	// predicate ListMediaNodeStatusesByUUIDs reports.
 	ListAgentAssets(ctx context.Context, arg ListAgentAssetsParams) ([]ListAgentAssetsRow, error)
+	ListAgentMobileTelemetry(ctx context.Context) ([]AgentMobileTelemetry, error)
 	ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratchTelemetry, error)
 	// Global pending list -- used by the admin-UI pending-resets panel
 	// (PR #408). The query is intentionally cheap: the
@@ -1906,6 +1907,14 @@ type Querier interface {
 	// server-readable.
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
+	// The pairings the Phones card shows: active ones whose telemetry marked
+	// them a PHONE, plus active ones of unknown kind that never sent workstation
+	// scratch telemetry (a phone that has paired but not reported yet). A
+	// WORKSTATION marker excludes a pairing even after its scratch row was
+	// dismissed. Upload figures come from node_creators (indexed by agent_id);
+	// verified_* is what the server itself holds from this device: live nodes
+	// the device created whose full_hash is server-computed.
+	ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	// Upload naming: paths of live frames under a timelapse or panorama set folder
 	// in one location, lowest frame name first. The stem range selects one kind of
@@ -2670,6 +2679,11 @@ type Querier interface {
 	// hash or saw new bytes, the node was trashed), and the newer state
 	// stands. The caller records SERVER provenance in the same transaction.
 	SetBackfilledFullHash(ctx context.Context, arg SetBackfilledFullHashParams) (int64, error)
+	// Records what kind of device a pairing is, from its latest telemetry: PHONE
+	// when the post carried a `mobile` block, WORKSTATION otherwise. Unlike the
+	// scratch row this survives a dismiss, so a dismissed workstation never
+	// turns into a phone card.
+	SetDevicePairingKind(ctx context.Context, arg SetDevicePairingKindParams) error
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
@@ -2707,6 +2721,9 @@ type Querier interface {
 	// node back to PENDING for a real file change) wins and is not
 	// overwritten by an in-flight stale-READY regeneration.
 	StampReadyThumbVersion(ctx context.Context, arg StampReadyThumbVersionParams) (int64, error)
+	// Records that the pairing's device just reached the server (handshake or
+	// telemetry). A revoked or unknown pairing records nothing.
+	TouchDevicePairingSeen(ctx context.Context, agentID string) error
 	// Check the holder and any node at the copy path on the writer. A shallow
 	// node may reuse the copy check but still needs to reconcile metadata. A
 	// node with its own hash or a MISSING node needs the normal hash policy.
@@ -2831,6 +2848,7 @@ type Querier interface {
 	// Rotates the password hash. Used by /api/v1/password-reset/confirm
 	// (self-service) and /api/v1/admin/users/{id}/reset-password (admin).
 	UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPasswordHashParams) (UpdateUserPasswordHashRow, error)
+	UpsertAgentMobileTelemetry(ctx context.Context, arg UpsertAgentMobileTelemetryParams) error
 	UpsertAgentScratchTelemetry(ctx context.Context, arg UpsertAgentScratchTelemetryParams) (AgentScratchTelemetry, error)
 	// The row's mere existence is the override -- callers pass "" for value
 	// exactly when the operator wants "explicitly empty", never as a signal to

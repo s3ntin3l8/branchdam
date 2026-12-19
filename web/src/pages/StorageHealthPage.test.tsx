@@ -41,6 +41,36 @@ function baseAgent(overrides: Partial<import("../api/types").AgentScratchHealth>
   };
 }
 
+function basePhone(overrides: Partial<import("../api/types").PhoneHealth> = {}): import("../api/types").PhoneHealth {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    agentId: "pixel-9-anna",
+    label: "Anna's Pixel",
+    pairedAtUnix: now - 86400 * 30,
+    lastSeenUnix: now - 120,
+    lastUploadUnix: now - 3600,
+    uploadCount: 42,
+    isStale: false,
+    telemetry: {
+      timestampUnix: now - 120,
+      reportedAtUnix: now - 120,
+      totalBytes: 128 * 1024 ** 3,
+      freeBytes: 20 * 1024 ** 3,
+      usedBytes: 108 * 1024 ** 3,
+      pendingQueueCount: 12,
+      failedQueueCount: 2,
+      backedUpBytes: 8 * 1024 ** 3,
+      backedUpCount: 640,
+      safeToFreeBytes: 6 * 1024 ** 3,
+      safeToFreeCount: 500,
+      batteryLevel: 80,
+      isCharging: false,
+      networkType: "wifi",
+    },
+    ...overrides,
+  };
+}
+
 function baseLocation(overrides: Partial<import("../api/types").StorageLocationHealth> = {}) {
   return {
     id: 1,
@@ -802,6 +832,113 @@ describe("StorageHealthPage", () => {
     expect(screen.getByText("LOW SPACE")).toBeInTheDocument();
     expect(screen.getByText("CRITICAL SPACE")).toBeInTheDocument();
     expect(screen.getByText(/Critical low scratch storage space/)).toBeInTheDocument();
+  });
+
+  it("renders every field of a reporting phone, keyed by its pairing label", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [basePhone()],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    const card = await screen.findByTestId("phone-card");
+    expect(screen.getByRole("heading", { name: "Phones" })).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Anna's Pixel" })).toBeInTheDocument();
+    expect(within(card).getByText("pixel-9-anna")).toBeInTheDocument();
+    expect(within(card).getByText("2m ago")).toBeInTheDocument(); // last seen
+    expect(within(card).getByText("1h ago")).toBeInTheDocument(); // last upload
+    expect(within(card).getByText(/42 uploads/)).toBeInTheDocument();
+    expect(within(card).getByText(/12 pending/)).toBeInTheDocument();
+    expect(within(card).getByText(/2 failed/)).toBeInTheDocument();
+    expect(within(card).getByText(/20 GB free/)).toBeInTheDocument();
+    expect(within(card).getByText(/of 128 GB/)).toBeInTheDocument();
+    expect(card).toHaveTextContent("8 GB in 640 items backed up, 6 GB in 500 items safe to free");
+    expect(card).toHaveTextContent("Battery 80% · Wi-Fi");
+    expect(within(card).queryByTestId("phone-waiting")).not.toBeInTheDocument();
+    expect(within(card).queryByText("STALE")).not.toBeInTheDocument();
+    expect(within(card).queryByText("NOT REPORTED")).not.toBeInTheDocument();
+  });
+
+  it("shows only last seen and last upload for a phone that never reported", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [basePhone({ telemetry: undefined, lastSeenUnix: 0, lastUploadUnix: 0, uploadCount: 0 })],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    const card = await screen.findByTestId("phone-card");
+    expect(within(card).getByText("NOT REPORTED")).toBeInTheDocument();
+    expect(within(card).getByText("Last seen")).toBeInTheDocument();
+    expect(within(card).getByText("Last upload")).toBeInTheDocument();
+    expect(within(card).getAllByText("never")).toHaveLength(2);
+    expect(within(card).queryByText("Queue")).not.toBeInTheDocument();
+    expect(within(card).queryByText("Space")).not.toBeInTheDocument();
+    expect(card).not.toHaveTextContent("backed up");
+  });
+
+  it("flags a phone with no report for 24 hours as stale", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [basePhone({ isStale: true })],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    const card = await screen.findByTestId("phone-card");
+    expect(within(card).getByText("STALE")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["cellular, battery fine", { networkType: "cellular" as const }, "Waiting for Wi-Fi"],
+    ["offline, battery fine", { networkType: "none" as const }, "Waiting for Wi-Fi"],
+    ["Wi-Fi, low battery, unplugged", { batteryLevel: 10 }, "Waiting for charger"],
+    ["cellular and low battery", { networkType: "cellular" as const, batteryLevel: 10 }, "Waiting for Wi-Fi / charger"],
+  ])("derives the waiting line from battery and network: %s", async (_name, patch, expected) => {
+    const base = basePhone();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [basePhone({ telemetry: { ...base.telemetry!, ...patch } })],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    expect(await screen.findByTestId("phone-waiting")).toHaveTextContent(expected);
+  });
+
+  it("does not claim the phone is waiting when it is charging or its queue is empty", async () => {
+    const base = basePhone();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [
+        basePhone({ agentId: "a", telemetry: { ...base.telemetry!, batteryLevel: 5, isCharging: true } }),
+        basePhone({ agentId: "b", telemetry: { ...base.telemetry!, networkType: "none", pendingQueueCount: 0 } }),
+      ],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getAllByTestId("phone-card")).toHaveLength(2));
+    expect(screen.queryByTestId("phone-waiting")).not.toBeInTheDocument();
+  });
+
+  it("omits the Phones section when no phone is paired", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    await waitFor(() => expect(screen.getByText("No workstation agents reporting scratch telemetry yet.")).toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: "Phones" })).not.toBeInTheDocument();
   });
 
   it("renders stale badge on offline workstation agents", async () => {
