@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,6 +26,51 @@ type mcpBackend struct {
 	s *Server
 }
 
+// listFilters maps the filters shared by search_assets and group_assets onto
+// a ListAssetsInput and validates them.
+func listFilters(f mcp.AssetFilterInput) (*ListAssetsInput, error) {
+	l := &ListAssetsInput{
+		CameraMake:           f.CameraMake,
+		CameraModel:          f.CameraModel,
+		MediaType:            f.MediaType,
+		MinDuration:          durationFromPointer(f.MinDuration),
+		MaxDuration:          durationFromPointer(f.MaxDuration),
+		GraphStatus:          f.GraphStatus,
+		StorageLocationID:    f.StorageLocationID,
+		LifecycleState:       f.LifecycleState,
+		UnlinkedOnly:         f.UnlinkedOnly,
+		IncludeCompanions:    f.IncludeCompanions,
+		UploadedByUserID:     f.UploadedByUserID,
+		Q:                    f.Q,
+		Tag:                  f.Tag,
+		Location:             f.Location,
+		Person:               f.Person,
+		CapturedFrom:         f.CapturedFrom,
+		CapturedTo:           f.CapturedTo,
+		AddedFrom:            f.AddedFrom,
+		AddedTo:              f.AddedTo,
+		MinRating:            f.MinRating,
+		Label:                f.Label,
+		Undescribed:          f.Undescribed,
+		HasMetadataConflicts: f.HasMetadataConflicts,
+		MinQuality:           f.MinQuality,
+		HDR:                  f.HDR,
+		ColorProfile:         f.ColorProfile,
+		FPS:                  f.FPS,
+		Smart:                f.Smart,
+	}
+	if f.MinAltitude != nil {
+		l.MinAltitude = strconv.FormatFloat(*f.MinAltitude, 'f', -1, 64)
+	}
+	if f.MaxAltitude != nil {
+		l.MaxAltitude = strconv.FormatFloat(*f.MaxAltitude, 'f', -1, 64)
+	}
+	if err := checkListFilters(l); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
 func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) (any, error) {
 	limit, err := pageLimit(in.Limit, 50, 500)
 	if err != nil {
@@ -36,53 +82,59 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 	if !knownAssetSort(in.Sort) {
 		return nil, fmt.Errorf("unknown sort %q", in.Sort)
 	}
-	listIn := &ListAssetsInput{
-		Limit:                limit,
-		Offset:               in.Offset,
-		CameraMake:           in.CameraMake,
-		CameraModel:          in.CameraModel,
-		MediaType:            in.MediaType,
-		MinDuration:          durationFromPointer(in.MinDuration),
-		MaxDuration:          durationFromPointer(in.MaxDuration),
-		GraphStatus:          in.GraphStatus,
-		StorageLocationID:    in.StorageLocationID,
-		LifecycleState:       in.LifecycleState,
-		UnlinkedOnly:         in.UnlinkedOnly,
-		IncludeCompanions:    in.IncludeCompanions,
-		UploadedByUserID:     in.UploadedByUserID,
-		Q:                    in.Q,
-		Tag:                  in.Tag,
-		Location:             in.Location,
-		Person:               in.Person,
-		CapturedFrom:         in.CapturedFrom,
-		CapturedTo:           in.CapturedTo,
-		AddedFrom:            in.AddedFrom,
-		AddedTo:              in.AddedTo,
-		MinRating:            in.MinRating,
-		Label:                in.Label,
-		Undescribed:          in.Undescribed,
-		HasMetadataConflicts: in.HasMetadataConflicts,
-		MinQuality:           in.MinQuality,
-		HDR:                  in.HDR,
-		ColorProfile:         in.ColorProfile,
-		FPS:                  in.FPS,
-		Smart:                in.Smart,
-		Sort:                 in.Sort,
-	}
-	if in.MinAltitude != nil {
-		listIn.MinAltitude = strconv.FormatFloat(*in.MinAltitude, 'f', -1, 64)
-	}
-	if in.MaxAltitude != nil {
-		listIn.MaxAltitude = strconv.FormatFloat(*in.MaxAltitude, 'f', -1, 64)
-	}
-	if err := checkListFilters(listIn); err != nil {
+	listIn, err := listFilters(in.AssetFilterInput)
+	if err != nil {
 		return nil, err
 	}
+	listIn.Limit, listIn.Offset, listIn.Sort = limit, in.Offset, in.Sort
 	out, err := b.s.handleListAssets(ctx, listIn)
 	if err != nil {
 		return nil, err
 	}
 	return out.Body, nil
+}
+
+// GroupAssets is handleListAssetGroups without the list offsets, which
+// describe the grid's paging and mean nothing to an agent.
+func (b mcpBackend) GroupAssets(ctx context.Context, in mcp.GroupAssetsInput) (any, error) {
+	if in.GroupBy == "" || !slices.Contains(append([]string{"person"}, assetGroupBys...), in.GroupBy) {
+		return nil, fmt.Errorf("groupBy must be one of person, %s", strings.Join(assetGroupBys, ", "))
+	}
+	listIn, err := listFilters(in.AssetFilterInput)
+	if err != nil {
+		return nil, err
+	}
+	listIn.GroupBy, listIn.TzOffsetMin = in.GroupBy, in.TzOffsetMin
+	out, err := b.s.handleListAssetGroups(ctx, listIn)
+	if err != nil {
+		return nil, err
+	}
+	type group struct {
+		Key   string `json:"key"`
+		Label string `json:"label"`
+		Count int64  `json:"count"`
+		Place string `json:"place,omitempty"`
+	}
+	groups := make([]group, 0, len(out.Body.Groups))
+	var total int64
+	for _, g := range out.Body.Groups {
+		groups = append(groups, group{Key: g.Key, Label: g.Label, Count: g.Count, Place: g.Place})
+		total += g.Count
+	}
+	if out.Body.Total != nil {
+		total = *out.Body.Total
+	}
+	// A truncated list sums only the groups returned, so no total is
+	// reported unless the route supplied the true asset count.
+	var totalOut *int64
+	if out.Body.Total != nil || !out.Body.Truncated {
+		totalOut = &total
+	}
+	return struct {
+		Groups    []group `json:"groups"`
+		Truncated bool    `json:"truncated,omitempty"`
+		Total     *int64  `json:"total,omitempty"`
+	}{groups, out.Body.Truncated, totalOut}, nil
 }
 
 func (b mcpBackend) ListFacets(ctx context.Context) (any, error) {

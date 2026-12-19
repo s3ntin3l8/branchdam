@@ -121,7 +121,7 @@ func TestAddedFilterAndBulk(t *testing.T) {
 	assert.ElementsMatch(t, []string{"first.jpg", "last.jpg"}, names(tagged))
 
 	// MCP search_assets passes addedFrom / addedTo through.
-	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AddedFrom: from, AddedTo: to})
+	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{AddedFrom: from, AddedTo: to}})
 	require.NoError(t, err)
 	got := body.(struct {
 		Assets []assetDTO `json:"assets"`

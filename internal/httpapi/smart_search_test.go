@@ -234,7 +234,7 @@ func TestListAssetsSmart(t *testing.T) {
 	cfg.Model = model
 
 	// MCP passthrough.
-	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{Smart: "beach", Person: "Anna"})
+	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{Smart: "beach", Person: "Anna"}})
 	require.NoError(t, err)
 	res := body.(struct {
 		Assets []assetDTO `json:"assets"`
@@ -242,7 +242,7 @@ func TestListAssetsSmart(t *testing.T) {
 	})
 	require.Len(t, res.Assets, 1)
 	require.Equal(t, "anna.mp4", res.Assets[0].FileName)
-	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{Smart: "beach", Sort: "relevance"})
+	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{Smart: "beach"}, Sort: "relevance"})
 	require.NoError(t, err)
 
 	// Status.

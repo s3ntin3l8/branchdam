@@ -89,7 +89,7 @@ func TestListAssetsUndescribed(t *testing.T) {
 	assert.Len(t, got, 4)
 	assert.Equal(t, int64(4), total)
 
-	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{Undescribed: true})
+	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{Undescribed: true}})
 	require.NoError(t, err)
 	mcpOut := body.(struct {
 		Assets []assetDTO `json:"assets"`

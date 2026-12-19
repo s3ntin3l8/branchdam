@@ -45,10 +45,11 @@ const (
 	TagPairLimit  = 1000
 )
 
-// SearchAssetsInput mirrors ListAssetsInput. Zero Limit and Offset
-// mean the HTTP defaults (50 and 0). Zero UploadedByUserID and
-// StorageLocationID mean "no filter".
-type SearchAssetsInput struct {
+// AssetFilterInput is the asset-list filter set shared by search_assets and
+// group_assets, mapped onto ListAssetsInput in one place so a filter added
+// here reaches both tools. Zero UploadedByUserID and StorageLocationID mean
+// "no filter".
+type AssetFilterInput struct {
 	MediaType            string   `json:"mediaType,omitempty" jsonschema:"media type: photo, video, audio, timelapse or panorama"`
 	MinDuration          *int64   `json:"minDuration,omitempty" jsonschema:"inclusive minimum duration in whole seconds (0 or greater)"`
 	MaxDuration          *int64   `json:"maxDuration,omitempty" jsonschema:"inclusive maximum duration in whole seconds (0 or greater); must exceed minDuration when both are supplied"`
@@ -62,7 +63,6 @@ type SearchAssetsInput struct {
 	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
 	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) folded under a live parent"`
 	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
-	Sort                 string   `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc, size_asc, size_desc, camera_asc, camera_desc or quality (best quality score first, for culling; unscored assets last)"`
 	Tag                  string   `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
 	Person               string   `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`
 	Location             string   `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the asset was shot, case-insensitive; see list_locations"`
@@ -80,8 +80,25 @@ type SearchAssetsInput struct {
 	HDR                  string   `json:"hdr,omitempty" jsonschema:"video dynamic range: pq, hlg or none (SDR)"`
 	ColorProfile         string   `json:"colorProfile,omitempty" jsonschema:"camera colour profile: log, hlg or normal"`
 	FPS                  string   `json:"fps,omitempty" jsonschema:"video frame rate as a decimal, e.g. 29.97 or 23.976; matched at 2 decimals"`
-	Limit                int64    `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
-	Offset               int64    `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
+}
+
+// SearchAssetsInput mirrors ListAssetsInput. Zero Limit and Offset mean the
+// HTTP defaults (50 and 0).
+type SearchAssetsInput struct {
+	AssetFilterInput
+	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc, size_asc, size_desc, camera_asc, camera_desc or quality (best quality score first, for culling; unscored assets last)"`
+	Limit  int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
+	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
+}
+
+// GroupAssetsInput is group_assets: the search filters plus the grouping.
+// GroupBy is validated by the backend; TzOffsetMin is the UTC offset
+// (minutes) of the day, month or year bucket of an asset with no recorded
+// local capture offset (an asset with one is bucketed by it).
+type GroupAssetsInput struct {
+	AssetFilterInput
+	GroupBy     string `json:"groupBy" jsonschema:"day, month, year, place, camera or person"`
+	TzOffsetMin int64  `json:"tzOffsetMin,omitempty" jsonschema:"UTC offset in minutes from -840 to 840 for the day, month and year buckets of assets with no recorded local capture offset (an asset with one is bucketed by its own offset); omitted means 0 (UTC)"`
 }
 
 // FindSimilarInput is the find_similar tool. A nil MaxDistance means
@@ -158,6 +175,7 @@ type CollectionAssetsInput struct {
 // that is not an error.
 type Backend interface {
 	SearchAssets(ctx context.Context, in SearchAssetsInput) (any, error)
+	GroupAssets(ctx context.Context, in GroupAssetsInput) (any, error)
 	ListFacets(ctx context.Context) (any, error)
 	GetAsset(ctx context.Context, id int64) (any, error)
 	GetTranscript(ctx context.Context, id int64) (any, error)
@@ -322,4 +340,26 @@ func counted(n int, singular, plural string) string {
 		return "1 " + singular
 	}
 	return fmt.Sprintf("%d %s", n, plural)
+}
+
+// groupSummary is "N groups, M assets" for a group_assets body.
+func groupSummary(body any) string {
+	n, ok := sliceLen(body, "groups")
+	if !ok {
+		return "group_assets"
+	}
+	var total struct {
+		Total *int64 `json:"total"`
+	}
+	raw, err := json.Marshal(body)
+	if err == nil {
+		err = json.Unmarshal(raw, &total)
+	}
+	if err != nil {
+		return counted(n, "group", "groups")
+	}
+	if total.Total == nil {
+		return counted(n, "group", "groups") + " (truncated)"
+	}
+	return counted(n, "group", "groups") + ", " + counted(int(*total.Total), "asset", "assets")
 }

@@ -132,7 +132,7 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 	}
 
 	// MCP search_assets passes the filters through and validates them too.
-	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{CapturedFrom: from, CapturedTo: to, MinRating: 5, Label: "red"})
+	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{CapturedFrom: from, CapturedTo: to, MinRating: 5, Label: "red"}})
 	require.NoError(t, err)
 	got := body.(struct {
 		Assets []assetDTO `json:"assets"`
@@ -140,7 +140,7 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 	})
 	require.Len(t, got.Assets, 1)
 	assert.Equal(t, ids["morning.jpg"], got.Assets[0].ID)
-	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{CapturedFrom: "yesterday"})
+	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{CapturedFrom: "yesterday"}})
 	assert.Error(t, err)
 
 	t.Run("saved collection", func(t *testing.T) {
