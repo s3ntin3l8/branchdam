@@ -297,7 +297,7 @@ func (w *Worker) plan(ctx context.Context, zs pipeline.ZoneSettings, row sqlcgen
 	if in.Lat == nil {
 		ns, err := pipeline.LoadZoneNeighbours(ctx, w.db.Reader, wall, row.ID)
 		if err != nil {
-			w.log.Debug("tzbackfill: neighbours", "node", row.ID, "err", err)
+			w.log.Warn("tzbackfill: neighbours", "node", row.ID, "err", err)
 			return change{row: row, keep: true}
 		}
 		in.Neighbours = ns

@@ -1602,7 +1602,13 @@ func (d ScanDeps) resolveCaptureZone(ctx context.Context, result *Result) {
 	if d.DB != nil && in.Lat == nil && !(result.GPSLatitude != nil && result.GPSLongitude != nil && geo.Valid(*result.GPSLatitude, *result.GPSLongitude)) && result.CapturedAt != nil && !result.CapturedAt.IsZero() {
 		in.Wall = result.CapturedAt.UTC()
 		in.Uploader = d.StartedByUserID
-		if ns, err := LoadZoneNeighbours(ctx, d.DB.Reader, in.Wall, 0); err == nil {
+		// A re-probe of an already indexed file must not count that file's own
+		// row as one of its neighbours.
+		var selfID int64
+		if n, err := d.DB.Reader.GetLiveNodeByPath(ctx, result.Path); err == nil {
+			selfID = n.ID
+		}
+		if ns, err := LoadZoneNeighbours(ctx, d.DB.Reader, in.Wall, selfID); err == nil {
 			in.Neighbours = ns
 		}
 	}

@@ -797,7 +797,7 @@ var metadataFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Metadata.DefaultTimezone = v.(string); return nil },
 		Validate: validTimezoneOrEmpty,
 		Editable: true,
-		Doc:      "IANA time zone (e.g. Europe/Berlin) a capture time with no zone of its own is read in, when neither the asset's own GPS position nor a per-camera time zone names one. Empty means UTC. Applies to files indexed from now on; use the capture-time backfill to fix existing ones.",
+		Doc:      "IANA time zone (e.g. Europe/Berlin) a capture time with no zone of its own is read in, when neither the asset's own GPS position, a per-camera time zone nor geotagged files shot around the same wall-clock time (at least 2, one UTC offset) name one. Empty means UTC. Applies to files indexed from now on; use the capture-time backfill to fix existing ones.",
 	},
 	{
 		Key:   cameraNamesKey,
