@@ -38,6 +38,10 @@ type AgentUploadResponse struct {
 	BytesWritten int64  `json:"bytesWritten"`
 	Blake3Hash   string `json:"blake3Hash"`
 	RelativePath string `json:"relativePath,omitempty"`
+	// LifecycleState is the matched node's state on a DEDUPLICATED answer
+	// (ACTIVE, HIDDEN, or TRASHED when only a trashed, unpurged node holds
+	// the content). Omitted on UPLOADED.
+	LifecycleState string `json:"lifecycleState,omitempty"`
 }
 
 func (s *Server) writeJSONError(w http.ResponseWriter, statusCode int, message string) {
@@ -134,17 +138,18 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := s.processUploadedStream(r.Context(), UploadParams{
-		CreatorAgentID:      creatorAgentID,
-		Filename:            filename,
-		Body:                r.Body,
-		ApplyNamingTemplate: true,
-		CameraModel:         cameraModel,
-		CapturedAtUnix:      capturedAtUnix,
-		SourceFolder:        r.Header.Get(agentUploadHeaders.SourceFolder),
-		ExpectedBlake3:      expectedBlake3,
-		SourcePathHash:      sourcePathHash,
-		StorageLocationID:   storageLocationID,
-		UserID:              agentUserID,
+		CreatorAgentID:       creatorAgentID,
+		Filename:             filename,
+		Body:                 r.Body,
+		ApplyNamingTemplate:  true,
+		CameraModel:          cameraModel,
+		CapturedAtUnix:       capturedAtUnix,
+		SourceFolder:         r.Header.Get(agentUploadHeaders.SourceFolder),
+		ExpectedBlake3:       expectedBlake3,
+		SourcePathHash:       sourcePathHash,
+		StorageLocationID:    storageLocationID,
+		UserID:               agentUserID,
+		AnswerTrashedAsDedup: p.Kind == auth.KindMachine,
 	})
 	if err != nil {
 		s.writeUploadError(r.Context(), w, err)
@@ -156,11 +161,12 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Dedup", "true")
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(AgentUploadResponse{
-			NodeUUID:     result.NodeUUID,
-			Status:       "DEDUPLICATED",
-			BytesWritten: result.SizeBytes,
-			Blake3Hash:   result.Blake3Hash,
-			RelativePath: result.RelativePath,
+			NodeUUID:       result.NodeUUID,
+			Status:         "DEDUPLICATED",
+			BytesWritten:   result.SizeBytes,
+			Blake3Hash:     result.Blake3Hash,
+			RelativePath:   result.RelativePath,
+			LifecycleState: result.LifecycleState,
 		})
 		return
 	}

@@ -230,6 +230,11 @@ func contractFixtures(t *testing.T) map[string]any {
 		IndexingStatus: "INDEXED_FULL",
 	}
 
+	fx["check_content_response_trashed"] = AgentCheckContentResult{
+		Trashed:  true,
+		NodeUUID: fxNodeUUID,
+	}
+
 	fx["assets_query"] = queryFixture(t, AgentListAssetsInput{
 		Limit:  100,
 		Cursor: encodeAgentAssetsCursor(1760000000, 4242),
@@ -421,6 +426,14 @@ func contractFixtures(t *testing.T) map[string]any {
 			OriginalName: uploadExamples["Filename"],
 		}),
 	}
+	fx["upload_response_deduplicated"] = AgentUploadResponse{
+		NodeUUID:       fxNodeUUID,
+		Status:         "DEDUPLICATED",
+		BytesWritten:   1048576,
+		Blake3Hash:     fxFullHash,
+		RelativePath:   "2025/2025-10-16/A001_C002.MOV",
+		LifecycleState: "TRASHED",
+	}
 	fx["frame_set_paths"] = frameSetPathCases
 	return fx
 }
@@ -533,7 +546,15 @@ var contractZeroOK = map[string]string{
 	"event_edge_attached.TargetNodeID": "must be absent: a non-zero id fails the event",
 	// Deprecated and ignored by the drainer (it refuses only CONFIRMED and
 	// REJECTED); agents leave it out.
-	"event_edge_attached.ReviewState": "deprecated: agents leave it out",
+	"event_edge_attached.ReviewState":               "deprecated: agents leave it out",
+	"check_content_response.Trashed":                "set (with found: false) only when no live node but a trashed, unpurged one holds the content; see check_content_response_trashed",
+	"check_content_response_trashed.Found":          "false: found means a live node",
+	"check_content_response_trashed.PossibleMatch":  "false: possibleMatch mirrors found on a full-hash request",
+	"check_content_response_trashed.FilePath":       "a trashed node's path is not disclosed",
+	"check_content_response_trashed.RelativePath":   "a trashed node's path is not disclosed",
+	"check_content_response_trashed.LifecycleState": "not reported for a trashed node; trashed: true says it",
+	"check_content_response_trashed.IndexingStatus": "not reported for a trashed node",
+	"upload_response.LifecycleState":                "set only on a DEDUPLICATED answer (ACTIVE, HIDDEN or TRASHED); omitted on UPLOADED",
 }
 
 // contractZeroOKUsed records which contractZeroOK keys requireAllFieldsSet

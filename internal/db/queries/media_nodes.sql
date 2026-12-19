@@ -3429,6 +3429,25 @@ WHERE (media_nodes.full_hash = ?1 OR media_nodes.ingest_full_hash = ?1)
 ORDER BY media_nodes.full_hash IS ?1 DESC, media_nodes.id
 LIMIT 1;
 
+-- name: GetTrashedNodeByContentHash :one
+-- Offer dedup for a device upload: "do we hold these bytes only as a trashed
+-- node?" Same columns, match and ordering as GetMediaNodeByContentHash, but
+-- over TRASHED nodes that have not been purged (no node_purges row). A purged
+-- node stays TRASHED, and its content counts as new again, so it never
+-- matches. Only consulted after the live lookup missed, so a live holder
+-- always wins. Never use this to verify a file or to authorise a prune.
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.file_path, media_nodes.lifecycle_state,
+       media_nodes.indexing_status, media_nodes.size_bytes, media_nodes.storage_location_id,
+       media_nodes.full_hash,
+       storage_locations.root_path AS location_root_path
+FROM media_nodes
+LEFT JOIN storage_locations ON storage_locations.id = media_nodes.storage_location_id
+WHERE (media_nodes.full_hash = ?1 OR media_nodes.ingest_full_hash = ?1)
+  AND media_nodes.lifecycle_state = 'TRASHED'
+  AND NOT EXISTS (SELECT 1 FROM node_purges p WHERE p.node_id = media_nodes.id)
+ORDER BY media_nodes.full_hash IS ?1 DESC, media_nodes.id
+LIMIT 1;
+
 -- name: BackfillMediaNodeUploader :exec
 -- Sets uploaded_by_user_id on a node that dedup returned unchanged, so a
 -- dedup'd upload from an authenticated/paired identity still gets
@@ -3474,6 +3493,35 @@ SELECT CAST((
         FROM media_nodes m2
         WHERE m2.ingest_fast_hash = CAST(sqlc.arg(fast_hash) AS TEXT)
           AND m2.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+          AND (CAST(sqlc.arg(size_bytes) AS INTEGER) = 0
+               OR m2.ingest_size_bytes IS NULL
+               OR m2.ingest_size_bytes = 0
+               OR m2.ingest_size_bytes = CAST(sqlc.arg(size_bytes) AS INTEGER))
+    )
+) AS BOOLEAN) AS possible_match;
+
+-- name: HasTrashedNodeByFastHash :one
+-- Trashed sibling of HasLiveNodeByFastHash for the check-content fast-hash
+-- pre-screen: does a TRASHED node that has not been purged carry this
+-- fast_hash (or ingest_fast_hash), with the same size rules? Boolean only,
+-- never the node's identity: the client confirms with the full hash.
+SELECT CAST((
+    EXISTS(
+        SELECT 1
+        FROM media_nodes m1
+        WHERE m1.fast_hash = CAST(sqlc.arg(fast_hash) AS TEXT)
+          AND m1.lifecycle_state = 'TRASHED'
+          AND NOT EXISTS (SELECT 1 FROM node_purges p1 WHERE p1.node_id = m1.id)
+          AND (CAST(sqlc.arg(size_bytes) AS INTEGER) = 0
+               OR m1.size_bytes = 0
+               OR m1.size_bytes = CAST(sqlc.arg(size_bytes) AS INTEGER))
+    )
+    OR EXISTS(
+        SELECT 1
+        FROM media_nodes m2
+        WHERE m2.ingest_fast_hash = CAST(sqlc.arg(fast_hash) AS TEXT)
+          AND m2.lifecycle_state = 'TRASHED'
+          AND NOT EXISTS (SELECT 1 FROM node_purges p2 WHERE p2.node_id = m2.id)
           AND (CAST(sqlc.arg(size_bytes) AS INTEGER) = 0
                OR m2.ingest_size_bytes IS NULL
                OR m2.ingest_size_bytes = 0

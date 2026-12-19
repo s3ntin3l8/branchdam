@@ -625,6 +625,33 @@ only. The old hash never makes a node `verified`; `node-status` `verified` and `
 describe the node's current bytes. Before deleting a local copy, compare the local hash with
 `ingestFullHash` when `node-status` returns one (§6), otherwise with `fullHash`.
 
+**Content the server has trashed.** When no live node holds the bytes but a *trashed* node does
+(`lifecycleState: TRASHED`, not yet purged), the upload creates nothing and answers exactly like a
+live dedup: `200 OK`, `status: "DEDUPLICATED"`, `X-Dedup: true`, the trashed node's `nodeUuid` and
+`relativePath`, and nothing is left in storage. The trashed node is not restored, not claimed and
+not given an uploader: restoring stays an explicit action in the web UI. Phones and workstation
+agents are treated alike, over the single-request and the resumable route. A client that predates
+this reads `DEDUPLICATED` as "already on the server" and stops offering the file, which is the
+wanted outcome; a newer client reads `lifecycleState` to mark it "trashed on server". A live match
+always wins over a trashed one with the same content. Once the node is purged (its bytes removed
+for good), the same content is new again and uploads normally (`UPLOADED`). Browser uploads
+(`POST /api/v1/upload`) are unchanged: a deliberate human upload of trashed content still creates a
+new live node.
+
+Every `DEDUPLICATED` answer carries `lifecycleState`: `ACTIVE` or `HIDDEN` for a live match,
+`TRASHED` for the case above. It is omitted on `UPLOADED`.
+
+```json
+{
+  "nodeUuid": "018f2345-6789-7abc-def0-123456789abc",
+  "status": "DEDUPLICATED",
+  "bytesWritten": 0,
+  "blake3Hash": "b3f1c4d9e2a7568013c9a4d2e8f7b1063c5a9d7e2f4b8016938ac1d4e7f2b09a",
+  "relativePath": "2026/2026-08-29_Pixel-9-Pro/PXL_20260829_120000.jpg",
+  "lifecycleState": "TRASHED"
+}
+```
+
 `relativePath` is always relative to the node's storage location root, slash-separated -- on a
 `DEDUPLICATED` answer it is the existing node's path within its location, not the name the
 duplicate was sent under, and never an absolute path. When the existing node's path cannot be
@@ -691,6 +718,7 @@ is committed. Its response carries the result in headers, which saves a follow-u
 |---|---|
 | `X-Node-Uuid` | the ingested (or deduplicated) media node |
 | `X-Upload-Status` | `UPLOADED` or `DEDUPLICATED` |
+| `X-Lifecycle-State` | on `DEDUPLICATED` only: the matched node's state, `ACTIVE`, `HIDDEN` or `TRASHED` (same as `lifecycleState` of the single-request upload, §4) |
 | `X-Blake3-Hash` | the server-computed BLAKE3 of the bytes it stored |
 | `X-Relative-Path` | the node's path relative to its storage location root (the `relativePath` of `POST /api/v1/agent/upload`; on `DEDUPLICATED`, the existing node's). Each `/`-separated segment is percent-encoded with Go's `url.PathEscape` and the segments are joined by `/`, so a space or non-ASCII filename survives as a header; decode by splitting on `/` and path-unescaping each segment (`url.PathUnescape` or equivalent -- not a form decoder, which would turn a literal `+` into a space). Omitted when the path cannot be stated relative to the location root. |
 
@@ -713,7 +741,7 @@ upload the client keeps retrying does not expire. Treat the `400`/`403` codes as
 A `400` or `403` at completion is terminal for that upload: every retry runs the same failing ingest,
 and `HEAD` answers with the error instead of an offset, so there is nothing to resume from. `DELETE`
 it and create a new one. A recovered upload -- a `HEAD` or `PATCH` that ingests after a failed final
-`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Blake3-Hash`/`X-Relative-Path` headers,
+`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Lifecycle-State`/`X-Blake3-Hash`/`X-Relative-Path` headers,
 because tusd emits them only from the request that actually finishes the upload; a client that lost
 the original `204` should query the node instead (`GET /api/v1/agent/check-content?fullHash=`, whose
 `relativePath` is the same value).
@@ -992,7 +1020,8 @@ A lightweight connectivity and version check endpoint for agent clients. Does no
 
 Lets companion apps and workstation agents ask, before copying or uploading a file, whether its
 content is already in the library as a live node (`ACTIVE` or `HIDDEN`; `ARCHIVED`, `MISSING` and
-`TRASHED` nodes don't count). It has two modes, chosen by which hash is sent.
+`TRASHED` nodes don't count as `found`). Content held only by a *trashed* node that is not yet
+purged is reported separately (`trashed`, below). It has two modes, chosen by which hash is sent.
 
 **Authentication:** Requires an Agent Machine Principal.
 
@@ -1010,7 +1039,7 @@ accepted in either case.
 
 ### Fast pre-screen (`fastHash` without `fullHash`)
 
-Answers whether a live node *may* have the same content -- a fast-hash hit, and a size hit when
+Answers whether a live node, or a trashed node that is not yet purged, *may* have the same content -- a fast-hash hit, and a size hit when
 both sides know the size -- using the partial indexes `ix_media_nodes_fast_hash` and
 `ix_media_nodes_ingest_fast_hash`. It never says which node
 matched: no `nodeUuid`, `filePath`, `lifecycleState` or `indexingStatus`, because a 64-bit fast
@@ -1029,9 +1058,13 @@ rewrote its file in place (§4), so the untouched original still answers `possib
 proceeds to `fullHash` confirmation (nodes rewritten before migration `00084` have NULL ingest
 columns and match only their current hash and size).
 
+A trashed, unpurged node counts here too (by `fast_hash`/size, or `ingest_fast_hash`/size), so
+the client confirms with `fullHash` before it sends the bytes; the answer does not say whether the
+match is live or trashed. A purged node never matches.
+
 On `possibleMatch: true` the client computes the full hash (ideally while it streams the file,
 so the source is read only once) and confirms with a `fullHash` request. On
-`possibleMatch: false` there is no live node currently holding that content and the client can
+`possibleMatch: false` there is no live or trashed node currently holding that content and the client can
 proceed.
 
 ### Full-hash lookup (`fullHash` present)
@@ -1043,6 +1076,24 @@ rename (an `ingest_full_hash` hit on a node whose current `full_hash` differs is
 true`; a current-hash match wins when both exist). So `found: true` does not mean the file on the
 server has these exact bytes. Before deleting a local copy, require `node-status` `verified`
 **and** a `fullHash` equal to the local hash (or, when present, `ingestFullHash`).
+
+**Trashed content.** When no live node matches but a trashed node that is not yet purged does
+(by `full_hash` or the hash it had before a rewrite), the answer is:
+
+```json
+{
+  "found": false,
+  "possibleMatch": false,
+  "nodeUuid": "018f2345-6789-7abc-def0-123456789abc",
+  "trashed": true
+}
+```
+
+`found` keeps meaning "a live node": callers that resolve edge ends with it must not link to a
+trashed node, so it stays `false` and no path, `lifecycleState` or `indexingStatus` is reported.
+`trashed` is omitted otherwise. A client should not upload these bytes: the upload would be
+answered `DEDUPLICATED` with `lifecycleState: "TRASHED"` (§4). Once the node is purged the content
+is new again (`found: false`, no `trashed`). A live match always wins over a trashed one.
 
 Nodes rewritten before the server kept the ingest hash have none. Migration `00097` recovers it
 where a collision-renamed copy proves it: a live `<stem>_<N><ext>` (`N` of one or two digits) next

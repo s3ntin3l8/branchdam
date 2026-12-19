@@ -349,6 +349,9 @@ func (s *Server) tusPreFinish(hook handler.HookEvent) (handler.HTTPResponse, err
 	if rel := escapeRelativePathHeader(result.RelativePath); rel != "" {
 		header["X-Relative-Path"] = rel
 	}
+	if result.LifecycleState != "" {
+		header["X-Lifecycle-State"] = result.LifecycleState
+	}
 	return handler.HTTPResponse{Header: header}, nil
 }
 
@@ -395,6 +398,8 @@ func (s *Server) completeTUSUpload(ctx context.Context, params tusupload.Params,
 		SourcePathHash:      params.SourcePathHash,
 		UserID:              params.UserID,
 		CreatorAgentID:      params.CreatorAgentID,
+		// CreatorAgentID is set only for a machine principal (tusCreate).
+		AnswerTrashedAsDedup: params.CreatorAgentID != "",
 	})
 	if err != nil {
 		return nil, s.tusIngestError(ctx, err)
@@ -404,11 +409,12 @@ func (s *Server) completeTUSUpload(ctx context.Context, params tusupload.Params,
 		status = "DEDUPLICATED"
 	}
 	return &tusupload.Result{
-		NodeUUID:     res.NodeUUID,
-		Status:       status,
-		Blake3Hash:   res.Blake3Hash,
-		BytesWritten: res.SizeBytes,
-		RelativePath: res.RelativePath,
+		NodeUUID:       res.NodeUUID,
+		Status:         status,
+		Blake3Hash:     res.Blake3Hash,
+		BytesWritten:   res.SizeBytes,
+		RelativePath:   res.RelativePath,
+		LifecycleState: res.LifecycleState,
 	}, nil
 }
 

@@ -846,6 +846,13 @@ type Querier interface {
 	// landed during the LLM call is not overwritten with a stale summary.
 	GetTranscriptStamp(ctx context.Context, nodeID int64) (GetTranscriptStampRow, error)
 	GetTranscriptSummary(ctx context.Context, nodeID int64) (TranscriptSummary, error)
+	// Offer dedup for a device upload: "do we hold these bytes only as a trashed
+	// node?" Same columns, match and ordering as GetMediaNodeByContentHash, but
+	// over TRASHED nodes that have not been purged (no node_purges row). A purged
+	// node stays TRASHED, and its content counts as new again, so it never
+	// matches. Only consulted after the live lookup missed, so a live holder
+	// always wins. Never use this to verify a file or to authorise a prune.
+	GetTrashedNodeByContentHash(ctx context.Context, fullHash *string) (GetTrashedNodeByContentHashRow, error)
 	// Purge-time lookup for one .trash/ copy, keyed on the node_uuid embedded
 	// in its file name. Only a node that is TRASHED right now and has a
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
@@ -909,6 +916,11 @@ type Querier interface {
 	// Reports whether companion_id has at least one live (ACTIVE/HIDDEN) parent
 	// other than exclude_parent_id (view companion_nodes).
 	HasOtherLiveCompanionParent(ctx context.Context, arg HasOtherLiveCompanionParentParams) (bool, error)
+	// Trashed sibling of HasLiveNodeByFastHash for the check-content fast-hash
+	// pre-screen: does a TRASHED node that has not been purged carry this
+	// fast_hash (or ingest_fast_hash), with the same size rules? Boolean only,
+	// never the node's identity: the client confirms with the full hash.
+	HasTrashedNodeByFastHash(ctx context.Context, arg HasTrashedNodeByFastHashParams) (bool, error)
 	// Preview clips (internal/thumbs.ClipWorker, migration 00090). None of these
 	// touch updated_at: nothing about the asset itself changes, and updated_at
 	// is the thumbnail's cache key.

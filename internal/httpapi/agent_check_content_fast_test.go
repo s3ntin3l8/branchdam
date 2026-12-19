@@ -127,7 +127,7 @@ func TestAgentCheckContent_FastHashPreScreen(t *testing.T) {
 		{"fast+size match", fast(activeFast, 4096), true},
 		{"fast+size mismatch", fast(activeFast, 4097), false},
 		{"HIDDEN counts as live", fast(hiddenFast, 4096), true},
-		{"TRASHED is not live", fast(trashedFast, 4096), false},
+		{"TRASHED unpurged counts, so the client confirms with fullHash", fast(trashedFast, 4096), true},
 		{"ARCHIVED is not live", fast(archFast, 4096), false},
 		{"MISSING is not live", fast(missingFast, 4096), false},
 		{"stored size 0 is unknown and does not hide a candidate", fast(zeroFast, 12345), true},

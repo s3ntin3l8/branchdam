@@ -119,6 +119,9 @@ type Result struct {
 	// RelativePath is the node's path relative to its storage location root,
 	// slash-separated; empty when it cannot be stated relative to the root.
 	RelativePath string `json:"relativePath,omitempty"`
+	// LifecycleState is the matched node's state on a DEDUPLICATED result
+	// (ACTIVE, HIDDEN or TRASHED); empty on UPLOADED.
+	LifecycleState string `json:"lifecycleState,omitempty"`
 }
 
 // CompleteFunc ingests a finished upload from its staging path and returns the
