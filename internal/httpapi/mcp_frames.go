@@ -140,7 +140,13 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 		}
 		return mcp.FramesResult{}, errors.New("the clip's duration could not be read")
 	}
-	durMs := int64(*info.DurationSeconds * 1000)
+	// The picture's own length bounds the seeks: a longer audio track or edit
+	// list makes the container duration run past the last video frame.
+	durSec := *info.DurationSeconds
+	if info.VideoDurationSeconds != nil && *info.VideoDurationSeconds < durSec {
+		durSec = *info.VideoDurationSeconds
+	}
+	durMs := int64(durSec * 1000)
 	times, err := planFrameTimes(in, durMs)
 	if err != nil {
 		return mcp.FramesResult{}, err
@@ -161,6 +167,7 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 	lastSeekMs := max(0, durMs-intervalMs)
 
 	var frames []thumbs.SheetFrame
+	var missed []int64
 	for _, ms := range times {
 		seekMs := min(ms, lastSeekMs)
 		var img image.Image
@@ -182,12 +189,14 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 			seekMs = max(0, seekMs-intervalMs)
 		}
 		if img == nil {
+			missed = append(missed, ms)
 			continue
 		}
 		frames = append(frames, thumbs.SheetFrame{Image: img, Ms: ms})
 	}
-	if len(frames) == 0 {
-		return mcp.FramesResult{}, errors.New("no frame could be decoded at the requested times")
+	if len(missed) > 0 {
+		// Never shrink the sheet silently: the caller asked for these times.
+		return mcp.FramesResult{}, fmt.Errorf("no frame could be decoded at %v ms; request times inside the clip's picture", missed)
 	}
 	jpegData, err := thumbs.ComposeSheet(frames)
 	if err != nil {

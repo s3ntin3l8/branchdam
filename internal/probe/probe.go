@@ -1328,11 +1328,15 @@ func ParseKeywords(value string) []string {
 type FFProbeResult struct {
 	FormatName      string
 	DurationSeconds *float64
-	SizeBytes       *int64
-	VideoCodec      string
-	Width, Height   int
-	AudioCodec      string
-	RawJSON         string
+	// VideoDurationSeconds is the first video stream's own duration, nil when
+	// ffprobe reports none ("N/A"). It can be shorter than DurationSeconds
+	// when the audio or an edit list runs past the picture.
+	VideoDurationSeconds *float64
+	SizeBytes            *int64
+	VideoCodec           string
+	Width, Height        int
+	AudioCodec           string
+	RawJSON              string
 
 	// Video production fields (#741), all from the first video stream unless
 	// noted. Empty / nil / zero means ffprobe did not report the field.
@@ -1437,6 +1441,7 @@ type ffprobeStream struct {
 	ColorTransfer    string      `json:"color_transfer"`
 	ColorPrimaries   string      `json:"color_primaries"`
 	ColorSpace       string      `json:"color_space"`
+	Duration         string      `json:"duration"`
 	Channels         int         `json:"channels"`
 	SampleRate       string      `json:"sample_rate"`
 	Tags             ffprobeTags `json:"tags"`
@@ -1585,6 +1590,9 @@ func applyVideoStream(result *FFProbeResult, s ffprobeStream) {
 	result.VideoCodec = s.CodecName
 	result.Width = s.Width
 	result.Height = s.Height
+	if d, err := strconv.ParseFloat(s.Duration, 64); err == nil && d > 0 {
+		result.VideoDurationSeconds = &d
+	}
 
 	if validRational(s.RFrameRate) {
 		result.FrameRate = s.RFrameRate
