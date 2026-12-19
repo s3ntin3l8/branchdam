@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import type { Asset, AssetSort } from "../api/types";
 import { LabelCell, RatingCell, TagsCell } from "../components/AssetRowEditors";
+import { captureTimeTitle, formatCaptureTime } from "./captureTime";
 import { captureTimeLabels } from "./captureTimeLabels";
 import { formatBytes } from "./formatBytes";
 import { formatMediaTime } from "./videoMetadata";
@@ -58,13 +59,14 @@ function editorProps(a: Asset, ctx: AssetCellContext) {
   return { asset: a, canEdit: ctx.canEdit && a.lifecycleState !== "ARCHIVED", onError: ctx.onEditError };
 }
 
-function timestampCell(epoch: number | undefined, title?: string): ReactNode {
+function timestampCell(epoch: number | undefined, title?: string, offsetMin?: number): ReactNode {
   if (epoch === undefined) return "—";
   const date = new Date(epoch * 1000);
   if (!Number.isFinite(date.getTime())) return "—";
+  const localTitle = captureTimeTitle(offsetMin);
   return (
-    <time dateTime={date.toISOString()} title={title}>
-      {date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+    <time dateTime={date.toISOString()} title={[title, localTitle].filter(Boolean).join(" · ") || undefined}>
+      {formatCaptureTime(epoch, offsetMin, { dateStyle: "medium", timeStyle: "short" })}
     </time>
   );
 }
@@ -117,6 +119,7 @@ export const ASSET_COLUMNS: AssetColumn[] = [
       timestampCell(
         a.capturedAtUnix,
         a.captureTimeSource && (captureTimeLabels.get(a.captureTimeSource) ?? a.captureTimeSource),
+        a.captureUtcOffsetMin,
       ),
   },
   {

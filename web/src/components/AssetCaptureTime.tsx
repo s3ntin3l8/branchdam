@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { Asset, AssetDetail } from "../api/types";
 import { useMe, useSetCaptureClockOffset } from "../hooks/queries";
+import { captureTimeTitle, formatCaptureTime, hasCaptureOffset } from "../lib/captureTime";
 import { captureTimeLabels } from "../lib/captureTimeLabels";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { isPreviewableVideo } from "../lib/videoMetadata";
@@ -17,12 +18,21 @@ const captureZoneLabels = new Map([
   ["default", "default time zone"],
 ]);
 
-function CaptureTime({ epoch }: { epoch: number }) {
+const captureTimeFormat: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "medium" };
+
+function CaptureTime({ epoch, offsetMin }: { epoch: number; offsetMin?: number }) {
   const date = new Date(epoch * 1000);
   return (
-    <time dateTime={date.toISOString()}>
-      {date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}
-    </time>
+    <>
+      <time dateTime={date.toISOString()} title={captureTimeTitle(offsetMin)}>
+        {formatCaptureTime(epoch, offsetMin, captureTimeFormat)}
+      </time>
+      {hasCaptureOffset(offsetMin) && -date.getTimezoneOffset() !== offsetMin && (
+        <span className="mt-1 block text-neutral-400">
+          Your time: <time dateTime={date.toISOString()}>{formatCaptureTime(epoch, undefined, captureTimeFormat)}</time>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -40,7 +50,7 @@ export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
           <div>
             <dt className="text-neutral-400">{rawTime === undefined ? "Recorded" : "Corrected"}</dt>
             <dd className="text-neutral-100">
-              <CaptureTime epoch={asset.capturedAtUnix} />
+              <CaptureTime epoch={asset.capturedAtUnix} offsetMin={asset.captureUtcOffsetMin} />
               {captureTimeSource && (
                 <span className="mt-1 block text-neutral-400">
                   {captureTimeLabels.get(captureTimeSource) ?? captureTimeSource}
@@ -54,7 +64,7 @@ export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
           {rawTime !== undefined && Number.isFinite(new Date(rawTime * 1000).getTime()) && (
             <div>
               <dt className="text-neutral-400">Camera recorded</dt>
-              <dd className="text-neutral-100"><CaptureTime epoch={rawTime} /></dd>
+              <dd className="text-neutral-100"><CaptureTime epoch={rawTime} offsetMin={asset.captureUtcOffsetMin} /></dd>
             </div>
           )}
         </dl>

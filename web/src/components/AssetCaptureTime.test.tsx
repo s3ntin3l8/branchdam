@@ -72,3 +72,31 @@ describe("AssetCaptureTime", () => {
     expect(screen.getByRole("definition").textContent).toBe(screen.getByRole("time").textContent);
   });
 });
+
+describe("AssetCaptureTime at the place of capture", () => {
+  const viewerOffset = -new Date(asset.capturedAtUnix! * 1000).getTimezoneOffset();
+
+  it("shows local time with the offset and the viewer's time on a second line", () => {
+    const offset = viewerOffset + 120;
+    render(<AssetCaptureTime asset={{ ...asset, captureUtcOffsetMin: offset }} />);
+
+    const local = screen.getAllByText(/\(UTC/)[0];
+    expect(local).toHaveAttribute("title", expect.stringMatching(/place of capture/i));
+    expect(screen.getByText(/Your time:/)).toBeVisible();
+  });
+
+  it("leaves out the viewer's time when it matches the local one", () => {
+    render(<AssetCaptureTime asset={{ ...asset, captureUtcOffsetMin: viewerOffset }} />);
+
+    expect(screen.getAllByText(/\(UTC/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Your time:/)).toBeNull();
+  });
+
+  it("renders the browser-zone time without an offset", () => {
+    const { container } = render(<AssetCaptureTime asset={asset} />);
+
+    expect(screen.queryByText(/Your time:/)).toBeNull();
+    expect(container.querySelector("time")).not.toHaveAttribute("title");
+    expect(container.textContent).not.toMatch(/\(UTC/);
+  });
+});
