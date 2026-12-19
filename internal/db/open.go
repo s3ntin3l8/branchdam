@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -163,10 +164,14 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		return nil, fmt.Errorf("ping writer pool: %w", err)
 	}
 
-	if err := migrate(writer); err != nil {
+	recovered, err := migrate(writer)
+	if err != nil {
 		_ = writer.Close()
 		_ = reader.Close()
 		return nil, fmt.Errorf("run migrations: %w", err)
+	}
+	if recovered >= 0 {
+		slog.Info("ingest hash backfill (migration 00097) finished", "nodes_recovered", recovered)
 	}
 
 	return &DB{
@@ -280,19 +285,64 @@ func (d *DB) ExecInTx(ctx context.Context, query string, args ...any) (sql.Resul
 	return res, nil
 }
 
+// ingestHashBackfillVersion is the migration that recovers ingest hashes from
+// collision-renamed copies in plain SQL, which cannot log (#1269).
+const ingestHashBackfillVersion = 97
+
 // migrate applies pending goose migrations against db (the writer pool).
 // goose's package-level API carries global dialect/baseFS state, which is
 // fine here -- this process opens exactly one database.
-func migrate(writerDB *sql.DB) error {
+//
+// When the ingest hash backfill (00097) is among the pending migrations it
+// returns how many nodes that migration gave an ingest hash, counted as the
+// change in nodes carrying one around that single step (the migration only
+// fills NULL ingest hashes, and nothing else runs concurrently on a database
+// being opened). It returns -1 when 00097 was not applied by this call or the
+// database is brand new (goose version 0: nothing to recover, so a fresh
+// install stays quiet), so the count is reported once, on the startup that
+// ran it on an existing database, with no done-flag. A database already at
+// 00097 or later has no recoverable "before" and reports nothing.
+func migrate(writerDB *sql.DB) (recovered int64, err error) {
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
 
 	if err := goose.SetDialect("sqlite3"); err != nil {
-		return fmt.Errorf("set goose dialect: %w", err)
+		return -1, fmt.Errorf("set goose dialect: %w", err)
+	}
+
+	current, err := goose.GetDBVersion(writerDB)
+	if err != nil {
+		return -1, fmt.Errorf("read goose version: %w", err)
+	}
+	recovered = -1
+	if current > 0 && current < ingestHashBackfillVersion {
+		if err := goose.UpTo(writerDB, migrationsDir, ingestHashBackfillVersion-1); err != nil {
+			return -1, fmt.Errorf("goose up: %w", err)
+		}
+		before, err := countIngestHashes(writerDB)
+		if err != nil {
+			return -1, err
+		}
+		if err := goose.UpTo(writerDB, migrationsDir, ingestHashBackfillVersion); err != nil {
+			return -1, fmt.Errorf("goose up: %w", err)
+		}
+		after, err := countIngestHashes(writerDB)
+		if err != nil {
+			return -1, err
+		}
+		recovered = after - before
 	}
 
 	if err := goose.Up(writerDB, migrationsDir); err != nil {
-		return fmt.Errorf("goose up: %w", err)
+		return -1, fmt.Errorf("goose up: %w", err)
 	}
-	return nil
+	return recovered, nil
+}
+
+func countIngestHashes(writerDB *sql.DB) (int64, error) {
+	var n int64
+	if err := writerDB.QueryRow(`SELECT count(*) FROM media_nodes WHERE ingest_full_hash IS NOT NULL`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count ingest hashes: %w", err)
+	}
+	return n, nil
 }
