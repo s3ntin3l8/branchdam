@@ -1,0 +1,653 @@
+{
+  "total": 22,
+  "changed": 8,
+  "new": 0,
+  "removed": 0,
+  "same": 14,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 84607,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          1480
+        ],
+        "head": [
+          1016,
+          1497
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 1016,
+        "height": 1497,
+        "share": 100
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 0,
+        "width": 968,
+        "height": 795
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.light.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 65565,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          1480
+        ],
+        "head": [
+          1016,
+          1497
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 1016,
+        "height": 1497,
+        "share": 100
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 0,
+        "width": 968,
+        "height": 795
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 32881,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          1796
+        ],
+        "head": [
+          390,
+          1814
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 1761,
+        "share": 97.1
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "main (main.min-w-0)",
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 791
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.light.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 28303,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          1796
+        ],
+        "head": [
+          390,
+          1814
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 1761,
+        "share": 97.1
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "main (main.min-w-0)",
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 791
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.desktop.dark.png",
+      "scene": "settings-naming-template",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 39831,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          723
+        ],
+        "head": [
+          982,
+          758
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 618,
+        "width": 982,
+        "height": 140,
+        "share": 18.5
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div[data-testid=field-row-ingest.hashBackfill…]",
+        "x": 24,
+        "y": 734,
+        "width": 934,
+        "height": 24
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.desktop.light.png",
+      "scene": "settings-naming-template",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 39562,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          723
+        ],
+        "head": [
+          982,
+          758
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 627,
+        "width": 982,
+        "height": 131,
+        "share": 17.3
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div[data-testid=field-row-ingest.hashBackfill…]",
+        "x": 24,
+        "y": 734,
+        "width": 934,
+        "height": 24
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.phone.dark.png",
+      "scene": "settings-naming-template",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 33056,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          974
+        ],
+        "head": [
+          356,
+          992
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 356,
+        "height": 939,
+        "share": 94.7
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 6,
+        "width": 308,
+        "height": 911
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.phone.light.png",
+      "scene": "settings-naming-template",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 29888,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          974
+        ],
+        "head": [
+          356,
+          992
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 356,
+        "height": 939,
+        "share": 94.7
+      },
+      "text": {
+        "lines": [
+          "- listitem: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
+          "+ paragraph: Example timelapse frame",
+          "+ paragraph: 2025/2025-06-15_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 6,
+        "width": 308,
+        "height": 911
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}
