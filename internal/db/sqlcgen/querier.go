@@ -1907,6 +1907,10 @@ type Querier interface {
 	// server-readable.
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
+	// The visible (named, not hidden, assigned) appearances of one person on the
+	// given nodes; node_ids is a JSON array. Backs the personMatch field of the
+	// asset list. Best-scoring appearance first within a node.
+	ListPersonAppearancesForNodes(ctx context.Context, arg ListPersonAppearancesForNodesParams) ([]ListPersonAppearancesForNodesRow, error)
 	// The pairings the Phones card shows: active ones whose telemetry marked
 	// them a PHONE, plus active ones of unknown kind that never sent workstation
 	// scratch telemetry (a phone that has paired but not reported yet). A

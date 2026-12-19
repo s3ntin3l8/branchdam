@@ -517,3 +517,15 @@ SELECT CAST(EXISTS (
     WHERE f.relationship_type = 'FRAME_OF'
       AND (f.source_node_id = sqlc.arg('node_id') OR f.target_node_id = sqlc.arg('node_id'))
 ) AS INTEGER) AS has_history;
+
+-- name: ListPersonAppearancesForNodes :many
+-- The visible (named, not hidden, assigned) appearances of one person on the
+-- given nodes; node_ids is a JSON array. Backs the personMatch field of the
+-- asset list. Best-scoring appearance first within a node.
+SELECT a.node_id, a.best_frame_ms, a.first_ms, a.last_ms, a.frames
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE c.person_name = sqlc.arg('person_name') AND c.hidden = 0
+  AND a.state = 'ASSIGNED'
+  AND a.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
+ORDER BY a.node_id, a.best_score DESC, a.id;
