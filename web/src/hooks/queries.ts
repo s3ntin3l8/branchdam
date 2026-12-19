@@ -1613,7 +1613,7 @@ export function useDeletePlace() {
 // would-match count (its saved preview). Both are refreshed by a rule write
 // and by the SSE nudge (a sweep or another session's edit). The editor's
 // live preview of unsaved values is "tag-rule-preview".
-export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count", "tag-rule-suggestions"] as const;
+export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count", "tag-rule-suggestions", "tag-rule-preview"] as const;
 
 export function useTagRules() {
   return useQuery({ queryKey: ["tag-rules"], queryFn: api.listTagRules });
