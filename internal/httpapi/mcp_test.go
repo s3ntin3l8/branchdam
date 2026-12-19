@@ -124,7 +124,7 @@ func TestMCPReadTools(t *testing.T) {
 		session := dialMCP(t, handler, reviewToken)
 		listed, err := session.ListTools(context.Background(), nil)
 		require.NoError(t, err)
-		assert.Len(t, listed.Tools, 29)
+		assert.Len(t, listed.Tools, 30)
 		res := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "mcp:read")
