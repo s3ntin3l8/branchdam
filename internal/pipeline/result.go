@@ -135,6 +135,7 @@ var exifRawAllowlist = map[string]bool{
 	"EXIF:ColorSpace":              true,
 	"EXIF:Orientation":             true,
 	"EXIF:Software":                true,
+	"XMP:CreatorTool":              true, // the editor-export resolver (internal/graph) reads it
 	"EXIF:Artist":                  true,
 	"EXIF:Copyright":               true,
 	"EXIF:ImageDescription":        true,

@@ -753,6 +753,22 @@ is `<= 10`, but a distance `> 10` does not hard-drop the candidate — because a
 frame 10% into a clip normally differs from a paired still RAW, the candidate
 is kept in `NEEDS_REVIEW` (capped at `0.79`).
 
+The same resolver also links an edited still export to a phone original that is
+not RAW and usually has no serial (`match: "editor_export_still"`). All of these
+must hold: the child is a still (JPEG, TIFF, PNG, HEIC/HEIF) whose
+`EXIF:Software` or `XMP:CreatorTool` contains a known photo editor name
+(Luminar, Lightroom, Photoshop, Capture One, Affinity Photo, Pixelmator,
+darktable, RawTherapee, DxO, ON1, Snapseed, VSCO; case-insensitive substring);
+the parent is a still image whose own Software/CreatorTool names none (so an
+export is never a parent); the camera model is the same and non-empty; the
+corrected capture times are within 1 second; both pHashes exist with Hamming
+distance `<= 12`; and any serials present on both sides agree. Confidence is
+`0.75`, `+0.05` at Hamming `<= 6`, `+0.04` for the same lens model, capped at
+`0.84`, so the edge always lands in the audit queue unless a filename-stem or
+document-id match corroborates it. Only the single best parent is returned
+(confidence, Hamming distance, time delta, lowest id). `XMP:CreatorTool` is
+persisted into `node_metadata` for this (probe version 10 re-reads existing files).
+
 ### Video production fields
 
 Standalone audio (`mediatype.IsAudio`) is probed with ffprobe too and stores

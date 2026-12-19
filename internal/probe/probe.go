@@ -69,12 +69,12 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 9 re-reads files so the GPS altitude (GPSAltitude, and the DJI relative and
+// 10 re-reads files so XMP:CreatorTool reaches existing nodes. 9 re-reads files so the GPS altitude (GPSAltitude, and the DJI relative and
 // absolute altitudes) reaches existing nodes. 8 re-reads files so the offset a capture time states (CapturedAtOffsetMin,
 // internal:capture_file_offset_min) reaches existing nodes. 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
 // exiftool's width and height. 6 is the DJI exposure bump and does not.
-const Version = "9"
+const Version = "10"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.

@@ -32,6 +32,10 @@ type Node struct {
 	PHashSource        string // internal:phash_source from node_metadata (e.g. "video_frame@1000")
 	CameraSerial       string
 	LensModel          string
+	// Software and CreatorTool are EXIF:Software and XMP:CreatorTool from
+	// node_metadata, loaded for still images only (the editor-export path).
+	Software    string
+	CreatorTool string
 }
 
 // Candidate is one resolver's proposed edge between two nodes, not yet

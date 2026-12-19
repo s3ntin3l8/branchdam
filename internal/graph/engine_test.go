@@ -110,6 +110,7 @@ type nodeFixture struct {
 	CameraSerial       string
 	LensModel          string
 	PHash              *int64
+	Software           string // EXIF:Software node_metadata row
 }
 
 func seedNode(t *testing.T, database *db.DB, locationID int64, f nodeFixture) sqlcgen.MediaNode {
@@ -149,8 +150,16 @@ func seedNode(t *testing.T, database *db.DB, locationID int64, f nodeFixture) sq
 	}
 
 	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		_, err := q.InsertMediaNode(ctx, params)
-		return err
+		row, err := q.InsertMediaNode(ctx, params)
+		if err != nil {
+			return err
+		}
+		if f.Software != "" {
+			return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: row.ID, Source: "exiftool", Key: "EXIF:Software", Value: f.Software,
+			})
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatalf("seed node %s: %v", f.Path, err)
