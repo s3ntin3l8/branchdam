@@ -14,7 +14,7 @@ import (
 func TestListReprobeCandidates(t *testing.T) {
 	database := openTestDB(t)
 	ctx := context.Background()
-	const current = "7;exiftool=true;ffprobe=true"
+	const current = "8;exiftool=true;ffprobe=true"
 	const stale = "4;exiftool=true;ffprobe=true"
 
 	ids := map[string]int64{}

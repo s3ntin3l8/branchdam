@@ -41,6 +41,10 @@ type Result struct {
 	DerivedFromID      string
 	CapturedAt         *time.Time
 	CapturedAtSource   string
+	// CaptureFileOffsetMin is the UTC offset in minutes the file itself states
+	// for its capture time (probe.ExifResult.CapturedAtOffsetMin), stored as
+	// internal:capture_file_offset_min.
+	CaptureFileOffsetMin *int
 	// CaptureTZ and CaptureTZSource record the zone a zone-less capture time
 	// was read in and the step that chose it (CaptureTZ* constants); empty
 	// unless CapturedAtSource is exif_local. See ResolveCaptureZone.

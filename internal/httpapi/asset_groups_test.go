@@ -29,6 +29,8 @@ type groupAsset struct {
 	make, model   string
 	cc, ctry, cty string
 	located       bool
+	// offsetMin is the node's capture_utc_offset_min; nil leaves it NULL.
+	offsetMin *int64
 }
 
 type groupsFixture struct {
@@ -68,6 +70,13 @@ func newGroupsFixture(t *testing.T, assets []groupAsset) groupsFixture {
 				return err
 			}
 			f.ids[a.name] = node.ID
+			if a.offsetMin != nil {
+				if err := q.SetNodeCaptureUTCOffset(ctx, sqlcgen.SetNodeCaptureUTCOffsetParams{
+					ID: node.ID, CaptureUtcOffsetMin: sql.NullInt64{Int64: *a.offsetMin, Valid: true},
+				}); err != nil {
+					return err
+				}
+			}
 			if a.located || a.cc != "" || a.cty != "" {
 				if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
 					NodeID: node.ID, Lat: 1, Lon: 1, Source: "exif",
@@ -481,4 +490,62 @@ func TestAssetGroupsByPersonNoPeople(t *testing.T) {
 	groups := f.groups(url.Values{"groupBy": {"person"}})
 	require.Len(t, groups, 1)
 	assert.Equal(t, "none", groups[0].Key)
+}
+
+func off(v int64) *int64 { return &v }
+
+// A node's own capture offset decides its day; a node without one falls back
+// to the caller's tzOffsetMin. The list behind a group agrees with the group's
+// count even where the offsets make the days interleave in capture order
+// (h, the 02:00 Aug 10 shot at +10:00, is older than c, the 23:30 Aug 9 one).
+func TestAssetGroupsByDateUseTheNodesOwnOffset(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{
+		{name: "a.jpg", captured: "2026-08-07T22:00:00Z", offsetMin: off(420)}, // 05:00 Aug 8 in UTC+7
+		{name: "b.jpg", captured: "2026-08-08T21:00:00Z", offsetMin: off(480)}, // 05:00 Aug 9 in UTC+8
+		{name: "n.jpg", captured: "2026-08-08T23:30:00Z"},                      // no offset: tzOffsetMin=60 -> 00:30 Aug 9
+		{name: "h.jpg", captured: "2026-08-09T16:00:00Z", offsetMin: off(600)}, // 02:00 Aug 10 in UTC+10
+		{name: "c.jpg", captured: "2026-08-09T16:30:00Z", offsetMin: off(420)}, // 23:30 Aug 9 in UTC+7
+		{name: "d.jpg", captured: "2026-08-09T17:15:00Z", offsetMin: off(-300)},
+		{name: "e.jpg", captured: "2026-08-09T17:30:00Z", offsetMin: off(480)}, // 01:30 Aug 10 in UTC+8
+	})
+	q := url.Values{"groupBy": {"day"}, "tzOffsetMin": {"60"}}
+	assert.Equal(t, []string{
+		"2026-08-10: [e.jpg h.jpg]",
+		"2026-08-09: [d.jpg c.jpg n.jpg b.jpg]",
+		"2026-08-08: [a.jpg]",
+	}, f.sections(q))
+	q.Set("sort", "captured_asc")
+	assert.Equal(t, []string{
+		"2026-08-08: [a.jpg]",
+		"2026-08-09: [b.jpg n.jpg c.jpg d.jpg]",
+		"2026-08-10: [h.jpg e.jpg]",
+	}, f.sections(q))
+
+	// A filtered list pages by the same buckets the groups were counted in.
+	q = url.Values{"groupBy": {"day"}, "tzOffsetMin": {"60"}, "lifecycleState": {"ACTIVE"}}
+	assert.Equal(t, []string{
+		"2026-08-10: [e.jpg h.jpg]",
+		"2026-08-09: [d.jpg c.jpg n.jpg b.jpg]",
+		"2026-08-08: [a.jpg]",
+	}, f.sections(q))
+
+	// The viewer's offset only moves the node without its own.
+	q = url.Values{"groupBy": {"day"}, "tzOffsetMin": {"-600"}}
+	assert.Equal(t, []string{
+		"2026-08-10: [e.jpg h.jpg]",
+		"2026-08-09: [d.jpg c.jpg b.jpg]",
+		"2026-08-08: [n.jpg a.jpg]",
+	}, f.sections(q))
+
+	// The offset reaches the asset DTO; a node without one omits it.
+	out := getJSON[struct {
+		Assets []assetDTO `json:"assets"`
+	}](t, f.handler, withSessionCookie(http.MethodGet, "/api/v1/assets?sort=captured_asc", f.alice, nil))
+	got := map[string]*int64{}
+	for _, a := range out.Assets {
+		got[a.FileName] = a.CaptureUtcOffsetMin
+	}
+	require.NotNil(t, got["a.jpg"])
+	assert.Equal(t, int64(420), *got["a.jpg"])
+	assert.Nil(t, got["n.jpg"])
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/cameranames"
 	"github.com/s3ntin3l8/branchdam/internal/captureclock"
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
@@ -552,12 +553,16 @@ func main() {
 	}
 	geotagKicks, geotagUnsubscribe := hub.Subscribe()
 	defer geotagUnsubscribe()
+	// Resolves each asset's local capture offset (media_nodes.capture_utc_offset_min).
+	// The geotagger, the clock projection and the zone backfill queue nodes for it
+	// and kick it; it also ticks once a minute.
+	captureOffsetWorker := captureoffset.Start(ctx, database, log, hub.Broadcast)
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
 		geotag.WithCameraNames(cameraNames),
 		geotag.WithTelemetryReader(prober),
-		geotag.WithNotify(hub.Broadcast),
+		geotag.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),
 		geotag.WithKicks(geotagKicks))
 	settingsStore.Subscribe(func(_ *config.Config) {
 		geotagWorker.Kick()
@@ -566,6 +571,7 @@ func main() {
 	captureClockWorker := captureclock.Start(ctx, database, engine, log, func() {
 		geotagWorker.RewindSuggestions()
 		hub.Broadcast()
+		captureOffsetWorker.Kick()
 	})
 	settingsStore.Subscribe(func(_ *config.Config) {
 		captureClockWorker.Kick()
@@ -659,7 +665,7 @@ func main() {
 		CameraNames:   cameraNames,
 	}
 	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
-		tzbackfill.WithNotify(hub.Broadcast),
+		tzbackfill.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),
 		tzbackfill.WithReresolve(func(ctx context.Context, path string) int {
 			return pipeline.ResolveNodeEdges(ctx, tzBackfillDeps, path, nil)
 		}))
@@ -899,7 +905,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, cameraNamesWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, captureOffsetWorker, cameraNamesWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -948,7 +954,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, clipWorker *thumbs.ClipWorker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
 	reprobeWorker *reprobe.Worker,
-	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, cameraNamesWorker *cameranames.Worker, tusStore *tusupload.Store,
+	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, captureOffsetWorker *captureoffset.Worker, cameraNamesWorker *cameranames.Worker, tusStore *tusupload.Store,
 	waitSidecars func(),
 	hashPool, probePool *workers.Pool[string], prober *probe.Prober, dbUnsafeToClose *bool,
 ) error {
@@ -1131,6 +1137,11 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	}
 	if captureClockWorker != nil {
 		if !waitBounded(joinCtx, log, "captureClockWorker.Wait()", captureClockWorker.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	if captureOffsetWorker != nil {
+		if !waitBounded(joinCtx, log, "captureOffsetWorker.Wait()", captureOffsetWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

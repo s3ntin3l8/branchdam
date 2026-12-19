@@ -16,6 +16,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -666,6 +667,11 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 		}); err != nil {
 			return 0, fmt.Errorf("insert node_metadata %s: %w", cameramodel.RawKey, err)
 		}
+	}
+	// The position and capture time just written are what the local capture
+	// offset reads; a node still without one is queued for the background pass.
+	if _, _, err := captureoffset.ApplyOwn(ctx, q, inserted.ID); err != nil {
+		return 0, fmt.Errorf("resolve capture offset: %w", err)
 	}
 
 	return inserted.ID, nil

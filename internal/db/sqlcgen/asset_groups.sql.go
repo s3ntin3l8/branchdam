@@ -12,9 +12,9 @@ import (
 const countAssetGroups = `-- name: CountAssetGroups :many
 SELECT CAST(coalesce(
            CASE p.group_by
-               WHEN 'day' THEN date(gd.group_unix + p.tz_seconds, 'unixepoch')
-               WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + p.tz_seconds, 'unixepoch')
-               WHEN 'year' THEN strftime('%Y', gd.group_unix + p.tz_seconds, 'unixepoch')
+               WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+               WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+               WHEN 'year' THEN strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
                WHEN 'place' THEN gp.place_order
                WHEN 'camera' THEN gc.camera_order
            END, '') AS TEXT) AS group_order,
@@ -61,8 +61,9 @@ type CountAssetGroupsRow struct {
 // clauses are not repeated here. One row per group, except that a day is
 // split by place so the caller can pick its most common one. Rows come in
 // the list's order: group_order as the list sorts it, no value last.
-// day, month and year bucket on the groupable capture time shifted by
-// tz_seconds.
+// day, month and year bucket on the groupable capture time shifted by the
+// node's own capture offset (capture_utc_offset_min) when it has one, else by
+// tz_seconds. The list orders by the same key (media_nodes.sql).
 func (q *Queries) CountAssetGroups(ctx context.Context, arg CountAssetGroupsParams) ([]CountAssetGroupsRow, error) {
 	rows, err := q.db.QueryContext(ctx, countAssetGroups,
 		arg.Ids,

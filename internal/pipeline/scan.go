@@ -1442,6 +1442,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.DerivedFromID = exif.DerivedFromID
 			result.CapturedAt = exif.CapturedAt
 			result.CapturedAtSource = exif.CapturedAtSource
+			result.CaptureFileOffsetMin = exif.CapturedAtOffsetMin
 			result.Make = exif.Make
 			result.SetCameraModel(deps.cameraNames(), exif.Model)
 			result.LensModel = exif.LensModel

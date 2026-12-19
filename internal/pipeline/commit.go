@@ -14,6 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
@@ -838,6 +839,11 @@ func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID 
 	if err := q.RefreshNodeClockOffset(ctx, nodeID); err != nil {
 		return fmt.Errorf("refresh clock offset for raw camera model: %w", err)
 	}
+	// The clock offset and the metadata this node was just written with are
+	// what the local capture offset reads, so resolve it from them here.
+	if _, _, err := captureoffset.ApplyOwn(ctx, q, nodeID); err != nil {
+		return fmt.Errorf("resolve capture offset: %w", err)
+	}
 	return nil
 }
 
@@ -1154,7 +1160,8 @@ func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID 
 	}
 	for row := range prior {
 		if row.source != "internal" || (!strings.HasPrefix(row.key, probe.ConflictMetadataPrefix) && !strings.HasPrefix(row.key, probe.ConflictSidecarPrefix) &&
-			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey && row.key != cameramodel.RawKey) {
+			row.key != CaptureTZMetadataKey && row.key != CaptureTZSourceMetadataKey && row.key != cameramodel.RawKey &&
+			row.key != probe.CaptureFileOffsetMetadataKey) {
 			continue
 		}
 		if _, ok := internal[row.key]; !ok {
@@ -1400,6 +1407,9 @@ func internalMetadata(r Result) map[string]string {
 	if r.CapturedAtSource != "" {
 		kv[probe.CaptureTimeSourceMetadataKey] = r.CapturedAtSource
 	}
+	if r.CaptureFileOffsetMin != nil {
+		kv[probe.CaptureFileOffsetMetadataKey] = strconv.Itoa(*r.CaptureFileOffsetMin)
+	}
 	if r.CaptureTZ != "" {
 		kv[CaptureTZMetadataKey] = r.CaptureTZ
 		kv[CaptureTZSourceMetadataKey] = r.CaptureTZSource
@@ -1474,17 +1484,18 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		return nil
 	}
 	r := Result{
-		Make:              exif.Make,
-		LensModel:         exif.LensModel,
-		SerialNumber:      exif.SerialNumber,
-		GPSLatitude:       exif.GPSLatitude,
-		GPSLongitude:      exif.GPSLongitude,
-		ImageWidth:        exif.Width,
-		ImageHeight:       exif.Height,
-		CapturedAtSource:  exif.CapturedAtSource,
-		ExifRaw:           selectExifRaw(exif.Raw),
-		MetadataConflicts: exif.MetadataConflicts,
-		ExifProbed:        true,
+		Make:                 exif.Make,
+		LensModel:            exif.LensModel,
+		SerialNumber:         exif.SerialNumber,
+		GPSLatitude:          exif.GPSLatitude,
+		GPSLongitude:         exif.GPSLongitude,
+		ImageWidth:           exif.Width,
+		ImageHeight:          exif.Height,
+		CapturedAtSource:     exif.CapturedAtSource,
+		CaptureFileOffsetMin: exif.CapturedAtOffsetMin,
+		ExifRaw:              selectExifRaw(exif.Raw),
+		MetadataConflicts:    exif.MetadataConflicts,
+		ExifProbed:           true,
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		prior, err := metadataByKey(ctx, q, nodeID)
@@ -1518,7 +1529,13 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, prior, true); err != nil {
 			return err
 		}
-		return refreshEmbeddedTags(ctx, q, nodeID, kv, prior, true)
+		if err := refreshEmbeddedTags(ctx, q, nodeID, kv, prior, true); err != nil {
+			return err
+		}
+		if _, _, err := captureoffset.ApplyOwn(ctx, q, nodeID); err != nil {
+			return fmt.Errorf("resolve capture offset: %w", err)
+		}
+		return nil
 	})
 }
 

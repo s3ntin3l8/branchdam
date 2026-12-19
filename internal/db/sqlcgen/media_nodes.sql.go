@@ -1365,7 +1365,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes n
 WHERE n.node_uuid = ?1
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
@@ -1430,6 +1430,7 @@ func (q *Queries) GetAgentServableNodeByUUID(ctx context.Context, nodeUuid strin
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -1485,7 +1486,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE file_path = ?1
 ORDER BY id DESC
@@ -1544,6 +1545,7 @@ func (q *Queries) GetLatestNodeByPath(ctx context.Context, filePath string) (Med
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -1556,7 +1558,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -1615,6 +1617,7 @@ func (q *Queries) GetLiveNodeByPath(ctx context.Context, filePath string) (Media
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -1690,7 +1693,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -1746,6 +1749,7 @@ func (q *Queries) GetMediaNodeByFilePath(ctx context.Context, filePath string) (
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -1804,7 +1808,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE id = ?1
 `
@@ -1862,6 +1866,7 @@ func (q *Queries) GetMediaNodeByID(ctx context.Context, id int64) (MediaNode, er
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -1906,7 +1911,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE node_uuid = ?1
 `
@@ -1962,6 +1967,7 @@ func (q *Queries) GetMediaNodeByUUID(ctx context.Context, nodeUuid string) (Medi
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -2066,7 +2072,7 @@ RETURNING id, node_uuid, storage_location_id, file_path, file_name, file_ext,
           first_seen_at, last_seen_at, created_at, updated_at,
           camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
           uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make,
-          upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+          upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 `
 
 type InsertMediaNodeParams struct {
@@ -2178,6 +2184,7 @@ func (q *Queries) InsertMediaNode(ctx context.Context, arg InsertMediaNodeParams
 		&i.PreviewClipVersion,
 		&i.PreviewClipAttempts,
 		&i.PreviewClipNextAttemptUnix,
+		&i.CaptureUtcOffsetMin,
 	)
 	return i, err
 }
@@ -2541,7 +2548,7 @@ SELECT DISTINCT n.id, n.node_uuid, n.storage_location_id, n.file_path, n.file_na
        n.captured_at_unix, n.camera_model, n.filename_stem,
        n.first_seen_at, n.last_seen_at, n.created_at, n.updated_at,
        n.camera_serial, n.lens_model, n.thumb_state, n.thumb_attempts, n.source_path_hash,
-       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix, n.probe_fingerprint, n.thumb_version, n.ingest_full_hash, n.ingest_fast_hash, n.ingest_size_bytes, n.preview_clip_state, n.preview_clip_version, n.preview_clip_attempts, n.preview_clip_next_attempt_unix
+       n.uploaded_by_user_id, n.thumb_next_attempt_unix, n.thumb_capability, n.capture_clock_offset_seconds, n.captured_at_corrected_unix, n.camera_make, n.upload_camera_model, n.upload_captured_at_unix, n.probe_fingerprint, n.thumb_version, n.ingest_full_hash, n.ingest_fast_hash, n.ingest_size_bytes, n.preview_clip_state, n.preview_clip_version, n.preview_clip_attempts, n.preview_clip_next_attempt_unix, n.capture_utc_offset_min
 FROM media_nodes n
 JOIN companion_nodes AS comp ON comp.node_id = n.id
 WHERE comp.parent_id = ?1
@@ -2614,6 +2621,7 @@ func (q *Queries) ListCompanionsOfNode(ctx context.Context, parentID int64) ([]M
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -2636,7 +2644,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE storage_location_id = ?1
   AND file_name >= ?2
@@ -2712,6 +2720,7 @@ func (q *Queries) ListDJIResultCandidatesByName(ctx context.Context, arg ListDJI
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -2769,7 +2778,7 @@ func (q *Queries) ListFilenameStemsForBackfill(ctx context.Context, arg ListFile
 
 const listFrameSetMembers = `-- name: ListFrameSetMembers :many
 SELECT comp.parent_id AS first_id,
-       t.id, t.node_uuid, t.storage_location_id, t.file_path, t.file_name, t.file_ext, t.size_bytes, t.mtime_unix, t.fast_hash, t.full_hash, t.phash, t.indexing_status, t.graph_status, t.lifecycle_state, t.superseded_by, t.original_document_id, t.document_id, t.derived_from_id, t.captured_at_unix, t.camera_model, t.filename_stem, t.first_seen_at, t.last_seen_at, t.created_at, t.updated_at, t.camera_serial, t.lens_model, t.thumb_state, t.thumb_attempts, t.source_path_hash, t.uploaded_by_user_id, t.thumb_next_attempt_unix, t.thumb_capability, t.capture_clock_offset_seconds, t.captured_at_corrected_unix, t.camera_make, t.upload_camera_model, t.upload_captured_at_unix, t.probe_fingerprint, t.thumb_version, t.ingest_full_hash, t.ingest_fast_hash, t.ingest_size_bytes, t.preview_clip_state, t.preview_clip_version, t.preview_clip_attempts, t.preview_clip_next_attempt_unix,
+       t.id, t.node_uuid, t.storage_location_id, t.file_path, t.file_name, t.file_ext, t.size_bytes, t.mtime_unix, t.fast_hash, t.full_hash, t.phash, t.indexing_status, t.graph_status, t.lifecycle_state, t.superseded_by, t.original_document_id, t.document_id, t.derived_from_id, t.captured_at_unix, t.camera_model, t.filename_stem, t.first_seen_at, t.last_seen_at, t.created_at, t.updated_at, t.camera_serial, t.lens_model, t.thumb_state, t.thumb_attempts, t.source_path_hash, t.uploaded_by_user_id, t.thumb_next_attempt_unix, t.thumb_capability, t.capture_clock_offset_seconds, t.captured_at_corrected_unix, t.camera_make, t.upload_camera_model, t.upload_captured_at_unix, t.probe_fingerprint, t.thumb_version, t.ingest_full_hash, t.ingest_fast_hash, t.ingest_size_bytes, t.preview_clip_state, t.preview_clip_version, t.preview_clip_attempts, t.preview_clip_next_attempt_unix, t.capture_utc_offset_min,
        CAST(f.lifecycle_state = 'TRASHED' AS INTEGER) AS first_trashed,
        CAST(EXISTS (SELECT 1 FROM media_edges e
                WHERE e.source_node_id = f.id AND e.target_node_id = t.id
@@ -2881,6 +2890,7 @@ func (q *Queries) ListFrameSetMembers(ctx context.Context, nodeIds interface{}) 
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.FirstTrashed,
 			&i.IsFrame,
 			&i.Cascaded,
@@ -2990,7 +3000,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE document_id = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -3066,6 +3076,7 @@ func (q *Queries) ListLiveNodesByDocumentID(ctx context.Context, arg ListLiveNod
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -3088,7 +3099,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
@@ -3153,6 +3164,7 @@ func (q *Queries) ListLiveNodesByFastHash(ctx context.Context, fastHash *string)
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -3175,7 +3187,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE file_name = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -3251,6 +3263,7 @@ func (q *Queries) ListLiveNodesByFileName(ctx context.Context, arg ListLiveNodes
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -3273,7 +3286,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE filename_stem = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 LIMIT ?2
@@ -3349,6 +3362,7 @@ func (q *Queries) ListLiveNodesByFilenameStem(ctx context.Context, arg ListLiveN
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -3425,50 +3439,50 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?8, '[]')) AS j
+    FROM json_each(coalesce(?9, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?9, '[]')) AS j
+    FROM json_each(coalesce(?10, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 filtered AS (
 SELECT media_nodes.id AS fid, h.score AS hscore, th.tscore AS tscore, sm.sscore AS sscore
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?10 AS TEXT) AS name_query,
-                   CAST(?6 AS TEXT) AS fts_query,
-                   CAST(?11 AS TEXT) AS tag_query,
-                   CAST(?12 AS TEXT) AS person_query,
-                   CAST(?13 AS TEXT) AS location_query,
-                   CAST(?14 AS INTEGER) AS captured_from,
-                   CAST(?15 AS INTEGER) AS captured_to,
-                   CAST(?16 AS INTEGER) AS added_from,
-                   CAST(?17 AS INTEGER) AS added_to,
-                   CAST(?18 AS INTEGER) AS min_rating,
-                   CAST(?19 AS REAL) AS min_quality,
-                   CAST(?20 AS REAL) AS min_altitude,
-                   CAST(?21 AS REAL) AS max_altitude,
-                   CAST(?22 AS TEXT) AS label_query,
-                   CAST(?23 AS TEXT) AS hdr_query,
-                   CAST(?24 AS TEXT) AS color_profiles,
-                   CAST(?25 AS REAL) AS fps_query,
-                   CAST(?26 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?27 AS INTEGER) AS undescribed,
-                   CAST(?8 AS TEXT) AS smart_query,
-                   CAST(?9 AS TEXT) AS transcript_matches,
-                   CAST(?28 AS INTEGER) AS collection_id,
-                   CAST(?29 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?30 AS TEXT) AS media_extensions,
-                   CAST(?31 AS TEXT) AS frame_kind,
-                   CAST(?32 AS INTEGER) AS min_duration,
-                   CAST(?33 AS INTEGER) AS max_duration,
-                   CAST(?34 AS BOOLEAN) AS include_companions) AS p
+CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
+                   CAST(?7 AS TEXT) AS fts_query,
+                   CAST(?12 AS TEXT) AS tag_query,
+                   CAST(?13 AS TEXT) AS person_query,
+                   CAST(?14 AS TEXT) AS location_query,
+                   CAST(?15 AS INTEGER) AS captured_from,
+                   CAST(?16 AS INTEGER) AS captured_to,
+                   CAST(?17 AS INTEGER) AS added_from,
+                   CAST(?18 AS INTEGER) AS added_to,
+                   CAST(?19 AS INTEGER) AS min_rating,
+                   CAST(?20 AS REAL) AS min_quality,
+                   CAST(?21 AS REAL) AS min_altitude,
+                   CAST(?22 AS REAL) AS max_altitude,
+                   CAST(?23 AS TEXT) AS label_query,
+                   CAST(?24 AS TEXT) AS hdr_query,
+                   CAST(?25 AS TEXT) AS color_profiles,
+                   CAST(?26 AS REAL) AS fps_query,
+                   CAST(?27 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?28 AS INTEGER) AS undescribed,
+                   CAST(?9 AS TEXT) AS smart_query,
+                   CAST(?10 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS media_extensions,
+                   CAST(?32 AS TEXT) AS frame_kind,
+                   CAST(?33 AS INTEGER) AS min_duration,
+                   CAST(?34 AS INTEGER) AS max_duration,
+                   CAST(?35 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?6, '""')
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?7, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
 ) AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -3605,7 +3619,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
 LIMIT -1
 )
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
        -- The stored size, orientation and duration behind displayWidth,
        -- displayHeight and durationSec, as one JSON object keyed
        -- "source/key": one primary-key lookup per node, no second query.
@@ -3635,19 +3649,37 @@ FROM filtered AS f
 CROSS JOIN media_nodes ON media_nodes.id = f.fid
 CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
                    CAST(?5 AS TEXT) AS group_by,
-                   CAST(?6 AS TEXT) AS fts_query) AS p
-WHERE NOT CAST(?7 AS BOOLEAN)
+                   CAST(?6 AS INTEGER) AS tz_seconds,
+                   CAST(?7 AS TEXT) AS fts_query) AS p
+WHERE NOT CAST(?8 AS BOOLEAN)
    OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
                   WHERE ve.node_id = f.fid
                     AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -3692,6 +3724,7 @@ type ListMediaNodesParams struct {
 	PreviewExtensions    interface{}
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 	FtsQuery             sql.NullString
 	Stack                bool
 	Smart                interface{}
@@ -3762,6 +3795,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.PreviewExtensions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 		arg.FtsQuery,
 		arg.Stack,
 		arg.Smart,
@@ -3847,6 +3881,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.DisplayMetadata,
 			&i.PreviewNodeID,
 		); err != nil {
@@ -3868,50 +3903,568 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?8, '[]')) AS j
+    FROM json_each(coalesce(?9, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?9, '[]')) AS j
+    FROM json_each(coalesce(?10, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 filtered AS (
 SELECT media_nodes.id AS fid, h.score AS hscore, th.tscore AS tscore, sm.sscore AS sscore
 FROM media_nodes
-CROSS JOIN (SELECT CAST(?10 AS TEXT) AS name_query,
-                   CAST(?6 AS TEXT) AS fts_query,
-                   CAST(?11 AS TEXT) AS tag_query,
-                   CAST(?12 AS TEXT) AS person_query,
-                   CAST(?13 AS TEXT) AS location_query,
-                   CAST(?14 AS INTEGER) AS captured_from,
-                   CAST(?15 AS INTEGER) AS captured_to,
-                   CAST(?16 AS INTEGER) AS added_from,
-                   CAST(?17 AS INTEGER) AS added_to,
-                   CAST(?18 AS INTEGER) AS min_rating,
-                   CAST(?19 AS REAL) AS min_quality,
-                   CAST(?20 AS REAL) AS min_altitude,
-                   CAST(?21 AS REAL) AS max_altitude,
-                   CAST(?22 AS TEXT) AS label_query,
-                   CAST(?23 AS TEXT) AS hdr_query,
-                   CAST(?24 AS TEXT) AS color_profiles,
-                   CAST(?25 AS REAL) AS fps_query,
-                   CAST(?26 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?27 AS INTEGER) AS undescribed,
-                   CAST(?8 AS TEXT) AS smart_query,
-                   CAST(?9 AS TEXT) AS transcript_matches,
-                   CAST(?28 AS INTEGER) AS collection_id,
-                   CAST(?29 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?30 AS TEXT) AS media_extensions,
-                   CAST(?31 AS TEXT) AS frame_kind,
-                   CAST(?32 AS INTEGER) AS min_duration,
-                   CAST(?33 AS INTEGER) AS max_duration,
-                   CAST(?34 AS BOOLEAN) AS include_companions) AS p
+CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
+                   CAST(?7 AS TEXT) AS fts_query,
+                   CAST(?12 AS TEXT) AS tag_query,
+                   CAST(?13 AS TEXT) AS person_query,
+                   CAST(?14 AS TEXT) AS location_query,
+                   CAST(?15 AS INTEGER) AS captured_from,
+                   CAST(?16 AS INTEGER) AS captured_to,
+                   CAST(?17 AS INTEGER) AS added_from,
+                   CAST(?18 AS INTEGER) AS added_to,
+                   CAST(?19 AS INTEGER) AS min_rating,
+                   CAST(?20 AS REAL) AS min_quality,
+                   CAST(?21 AS REAL) AS min_altitude,
+                   CAST(?22 AS REAL) AS max_altitude,
+                   CAST(?23 AS TEXT) AS label_query,
+                   CAST(?24 AS TEXT) AS hdr_query,
+                   CAST(?25 AS TEXT) AS color_profiles,
+                   CAST(?26 AS REAL) AS fps_query,
+                   CAST(?27 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?28 AS INTEGER) AS undescribed,
+                   CAST(?9 AS TEXT) AS smart_query,
+                   CAST(?10 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS media_extensions,
+                   CAST(?32 AS TEXT) AS frame_kind,
+                   CAST(?33 AS INTEGER) AS min_duration,
+                   CAST(?34 AS INTEGER) AS max_duration,
+                   CAST(?35 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?6, '""')
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?7, '""')
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+) AS h ON h.rid = media_nodes.id
+LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
+LEFT JOIN transcript AS th ON th.tid = media_nodes.id
+WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
+  AND media_nodes.superseded_by IS NULL
+  -- Collection membership (00085): (filter AND NOT excluded) OR included.
+  -- With no collection param both item lookups match nothing. A collection
+  -- with an empty stored query is hand-picked only: the filter part is off.
+  -- An included node bypasses the filters, but not the lifecycle rule:
+  -- ARCHIVED and TRASHED are listed only when lifecycle_state names them.
+  AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
+                 WHERE inc.saved_search_id = p.collection_id
+                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
+        AND (media_nodes.lifecycle_state = ?36
+             OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+       OR (NOT p.hand_picked_only
+  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
+                 WHERE exc.saved_search_id = p.collection_id
+                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
+  AND (media_nodes.lifecycle_state = ?36
+       OR (?36 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
+  AND (media_nodes.camera_make = ?37 OR ?37 IS NULL)
+  AND (media_nodes.camera_model = ?38 OR ?38 IS NULL)
+  AND (media_nodes.graph_status = ?39 OR ?39 IS NULL)
+  AND (media_nodes.storage_location_id = ?40 OR ?40 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?41 OR ?41 IS NULL)
+  AND (p.media_extensions IS NULL
+       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
+  -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
+  -- matches the set representative, plus its frames when requested.
+  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
+       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
+  AND (p.frame_kind IS NULL
+       OR EXISTS (
+           SELECT 1 FROM media_edges e
+           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
+             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
+             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+             AND (e.source_node_id = media_nodes.id
+                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
+       ) = (p.frame_kind <> 'photo'))
+  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
+       OR EXISTS (
+           SELECT 1 FROM node_metadata d
+           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
+             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
+             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
+  -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
+  -- least one live parent; orphaned companions list normally.
+  AND (p.include_companions
+       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND EXISTS (SELECT 1 FROM companion_nodes AS comp
+                           JOIN media_nodes pn ON pn.id = comp.parent_id
+                           WHERE comp.node_id = media_nodes.id
+                             AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))
+  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
+  AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
+       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
+  AND (p.tag_query IS NULL OR EXISTS (
+       SELECT 1 FROM asset_tags
+       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
+  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
+  -- nodes without a named, visible person, the "none" section of
+  -- groupBy=person.
+  AND (p.person_query IS NULL
+       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
+           SELECT 1 FROM node_people np JOIN face_clusters fc
+             ON fc.person_name = np.person_name AND fc.hidden = 0
+           WHERE np.node_id = media_nodes.id))
+       OR (p.person_query <> char(0) || 'none' AND EXISTS (
+           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
+           AND node_people.person_name = p.person_query)))
+  -- location matches a city, region, country (name or code) or named
+  -- place, case-insensitively (ASCII NOCASE).
+  AND (p.location_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_locations nl
+       WHERE nl.node_id = media_nodes.id
+         AND (nl.city = p.location_query COLLATE NOCASE
+              OR nl.admin1 = p.location_query COLLATE NOCASE
+              OR nl.country = p.location_query COLLATE NOCASE
+              OR nl.country_code = p.location_query COLLATE NOCASE))
+       OR EXISTS (
+       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
+       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
+  -- captured range is half-open [from, to) in unix seconds; a node
+  -- without a capture time never matches a range.
+  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
+  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
+  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
+  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
+  -- rating and label are the effective values (asset_fields: a user
+  -- value outranks the file's own XMP:Rating / XMP:Label).
+  AND (p.min_rating IS NULL OR EXISTS (
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
+         AND CAST(ef.value AS INTEGER) >= p.min_rating))
+  AND (p.label_query IS NULL OR EXISTS (
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
+         AND ef.value = p.label_query COLLATE NOCASE))
+  AND (NOT p.has_metadata_conflicts OR EXISTS (
+       SELECT 1 FROM node_metadata nm
+       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
+         AND nm.key GLOB 'internal:conflict:*'))
+  -- hdr and fps match the video production fields ffprobe records
+  -- (docs/schema.md "Video production fields"). fps compares at 2
+  -- decimals, so 23.976 and 23.98 are the same rate.
+  AND (p.hdr_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nh
+       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
+         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
+  AND (p.color_profiles IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata ncp
+       WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
+         AND ncp.key = 'internal:color_profile'
+         AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
+  AND (p.fps_query IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nf
+       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
+         AND nf.key = 'ffprobe:fps'
+         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
+  -- undescribed keeps assets with no description from any source.
+  AND (p.undescribed IS NULL OR NOT EXISTS (
+       SELECT 1 FROM asset_annotations aa
+       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
+  -- min_quality keeps nodes whose quality:score (0-100, written by the
+  -- smart-search worker, internal/quality) is at least this; unscored
+  -- nodes never match.
+  AND (p.min_quality IS NULL OR EXISTS (
+       SELECT 1 FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
+  -- min_altitude / max_altitude filter by the node's DJI track max altitude
+  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
+  AND (p.min_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
+  AND (p.max_altitude IS NULL OR COALESCE(
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
+       (SELECT CAST(na.value AS REAL) FROM node_metadata na
+        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
+LIMIT -1
+)
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
+       -- The stored size, orientation and duration behind displayWidth,
+       -- displayHeight and durationSec, as one JSON object keyed
+       -- "source/key": one primary-key lookup per node, no second query.
+       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
+             FROM node_metadata AS dm
+             WHERE dm.node_id = media_nodes.id
+               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
+                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
+            AS TEXT) AS display_metadata,
+       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
+       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
+       -- child's extension must be a video one.
+       CAST(coalesce((SELECT pc.id
+             FROM media_edges AS pe
+             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
+             WHERE pe.source_node_id = media_nodes.id
+               AND pe.relationship_type = 'PROXY_OF'
+               AND pe.is_active = 1
+               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
+               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(?3, '[]')))
+             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
+
+FROM (
+SELECT media_nodes.id AS page_id
+FROM filtered AS f
+CROSS JOIN media_nodes ON media_nodes.id = f.fid
+CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
+                   CAST(?5 AS TEXT) AS group_by,
+                   CAST(?6 AS INTEGER) AS tz_seconds,
+                   CAST(?7 AS TEXT) AS fts_query) AS p
+WHERE NOT CAST(?8 AS BOOLEAN)
+   OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
+                  WHERE ve.node_id = f.fid
+                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
+ORDER BY
+  -- groupBy orders by group first, the node without a value last; the sort
+  -- keys below then order within a group (the handler sets sort to
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00098).
+  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
+       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'place' THEN (
+       SELECT gp.place_order FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN NOT EXISTS (
+       SELECT 1 FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by = 'camera' THEN (
+       SELECT gc.camera_order FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.sort_key = 'relevance' THEN f.sscore END DESC,
+  CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
+    coalesce(f.hscore, f.tscore, 0.0) END ASC,
+  -- Each CASE yields NULL for every other sort, so only one key is live.
+  -- Capture time NULLs sort last in both directions.
+  CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
+  CASE WHEN p.sort_key = 'name_asc' THEN file_name COLLATE NOCASE END ASC,
+  CASE WHEN p.sort_key = 'name_desc' THEN file_name COLLATE NOCASE END DESC,
+  CASE WHEN p.sort_key = 'created_asc' THEN created_at END ASC,
+  CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
+  CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_corrected_unix END ASC,
+  CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_corrected_unix END DESC,
+  CASE WHEN p.sort_key = 'size_asc' THEN size_bytes END ASC,
+  CASE WHEN p.sort_key = 'size_desc' THEN size_bytes END DESC,
+  -- Treat NULL and empty camera models alike, after all named models.
+  CASE WHEN p.sort_key IN ('camera_asc', 'camera_desc') THEN NULLIF(camera_model, '') IS NULL END ASC,
+  CASE WHEN p.sort_key = 'camera_asc' THEN NULLIF(camera_model, '') COLLATE NOCASE END ASC,
+  CASE WHEN p.sort_key = 'camera_desc' THEN NULLIF(camera_model, '') COLLATE NOCASE END DESC,
+  -- quality: best quality:score first; unscored nodes (NULL) sort last.
+  CASE WHEN p.sort_key = 'quality' THEN (
+       SELECT CAST(nq.value AS REAL) FROM node_metadata nq
+       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
+         AND nq.key = 'quality:score') END DESC,
+  CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
+  id DESC
+LIMIT ?1 OFFSET ?2
+) AS page
+CROSS JOIN media_nodes ON media_nodes.id = page.page_id
+`
+
+type ListMediaNodesFilteredParams struct {
+	Limit                int64
+	Offset               int64
+	PreviewExtensions    interface{}
+	Sort                 string
+	GroupBy              string
+	TzSeconds            int64
+	FtsQuery             sql.NullString
+	Stack                bool
+	Smart                interface{}
+	Transcript           interface{}
+	NameQuery            sql.NullString
+	Tag                  sql.NullString
+	Person               sql.NullString
+	Location             sql.NullString
+	CapturedFrom         sql.NullInt64
+	CapturedTo           sql.NullInt64
+	AddedFrom            sql.NullInt64
+	AddedTo              sql.NullInt64
+	MinRating            sql.NullInt64
+	MinQuality           sql.NullFloat64
+	MinAltitude          sql.NullFloat64
+	MaxAltitude          sql.NullFloat64
+	Label                sql.NullString
+	Hdr                  sql.NullString
+	ColorProfiles        sql.NullString
+	Fps                  sql.NullFloat64
+	HasMetadataConflicts bool
+	Undescribed          sql.NullInt64
+	Collection           sql.NullInt64
+	HandPickedOnly       bool
+	MediaExtensions      sql.NullString
+	FrameKind            sql.NullString
+	MinDuration          sql.NullInt64
+	MaxDuration          sql.NullInt64
+	IncludeCompanions    bool
+	LifecycleState       sql.NullString
+	CameraMake           sql.NullString
+	CameraModel          sql.NullString
+	GraphStatus          sql.NullString
+	StorageLocationID    sql.NullInt64
+	UploadedByUserID     sql.NullInt64
+}
+
+type ListMediaNodesFilteredRow struct {
+	MediaNode       MediaNode
+	DisplayMetadata string
+	PreviewNodeID   int64
+}
+
+// Materialize once: flattening this join makes MATCH/rank quadratic.
+// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
+// smart is the smart (CLIP) search result, a JSON array of [id, score]
+// pairs scored in Go (internal/smartsearch); NULL when smart is off.
+// transcript is the spoken-word FTS hits of the same q= (a JSON array of
+// [id, score] pairs from the transcript index, with a proxy already
+// resolved to its master's hit); NULL when q is blank.
+// filtered is every node the list's filters let through, computed once.
+// p carries the search/sort params as a one-row derived table: sqlc's
+// SQLite engine neither rewrites a param inside ORDER BY nor survives a
+// LIKE ... ESCAPE clause, so both go through p's columns instead.
+// fts_query is escaped prefix syntax; name_query retains exact UUID lookup.
+// sort is whitelisted by the handler;
+// an unknown value falls through every CASE to the id DESC tiebreak.
+// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
+// CTE reads. LIMIT -1 keeps it from being flattened.
+// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
+// sqlc's SQLite type inference only picks up the column's own (nullable)
+// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
+// makes it fall back to interface{} for every param.
+// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
+// unfiltered path; those two are listed only when asked for by name.
+// Purged trash (migration 00068) is gone for good and never listed.
+// The inner query picks and orders the page, so the metadata subquery
+// runs only for returned rows, not for every row the sort sees. CROSS
+// JOIN keeps page as the outer loop, which keeps its order.
+// Version stacks (docs/schema.md): with stack on, only the roots of the
+// filtered set are rows. A node with a version parent in that set is folded.
+// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
+// second time, while EXISTS indexes the one materialized copy.
+func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
+		arg.Limit,
+		arg.Offset,
+		arg.PreviewExtensions,
+		arg.Sort,
+		arg.GroupBy,
+		arg.TzSeconds,
+		arg.FtsQuery,
+		arg.Stack,
+		arg.Smart,
+		arg.Transcript,
+		arg.NameQuery,
+		arg.Tag,
+		arg.Person,
+		arg.Location,
+		arg.CapturedFrom,
+		arg.CapturedTo,
+		arg.AddedFrom,
+		arg.AddedTo,
+		arg.MinRating,
+		arg.MinQuality,
+		arg.MinAltitude,
+		arg.MaxAltitude,
+		arg.Label,
+		arg.Hdr,
+		arg.ColorProfiles,
+		arg.Fps,
+		arg.HasMetadataConflicts,
+		arg.Undescribed,
+		arg.Collection,
+		arg.HandPickedOnly,
+		arg.MediaExtensions,
+		arg.FrameKind,
+		arg.MinDuration,
+		arg.MaxDuration,
+		arg.IncludeCompanions,
+		arg.LifecycleState,
+		arg.CameraMake,
+		arg.CameraModel,
+		arg.GraphStatus,
+		arg.StorageLocationID,
+		arg.UploadedByUserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMediaNodesFilteredRow{}
+	for rows.Next() {
+		var i ListMediaNodesFilteredRow
+		if err := rows.Scan(
+			&i.MediaNode.ID,
+			&i.MediaNode.NodeUuid,
+			&i.MediaNode.StorageLocationID,
+			&i.MediaNode.FilePath,
+			&i.MediaNode.FileName,
+			&i.MediaNode.FileExt,
+			&i.MediaNode.SizeBytes,
+			&i.MediaNode.MtimeUnix,
+			&i.MediaNode.FastHash,
+			&i.MediaNode.FullHash,
+			&i.MediaNode.Phash,
+			&i.MediaNode.IndexingStatus,
+			&i.MediaNode.GraphStatus,
+			&i.MediaNode.LifecycleState,
+			&i.MediaNode.SupersededBy,
+			&i.MediaNode.OriginalDocumentID,
+			&i.MediaNode.DocumentID,
+			&i.MediaNode.DerivedFromID,
+			&i.MediaNode.CapturedAtUnix,
+			&i.MediaNode.CameraModel,
+			&i.MediaNode.FilenameStem,
+			&i.MediaNode.FirstSeenAt,
+			&i.MediaNode.LastSeenAt,
+			&i.MediaNode.CreatedAt,
+			&i.MediaNode.UpdatedAt,
+			&i.MediaNode.CameraSerial,
+			&i.MediaNode.LensModel,
+			&i.MediaNode.ThumbState,
+			&i.MediaNode.ThumbAttempts,
+			&i.MediaNode.SourcePathHash,
+			&i.MediaNode.UploadedByUserID,
+			&i.MediaNode.ThumbNextAttemptUnix,
+			&i.MediaNode.ThumbCapability,
+			&i.MediaNode.CaptureClockOffsetSeconds,
+			&i.MediaNode.CapturedAtCorrectedUnix,
+			&i.MediaNode.CameraMake,
+			&i.MediaNode.UploadCameraModel,
+			&i.MediaNode.UploadCapturedAtUnix,
+			&i.MediaNode.ProbeFingerprint,
+			&i.MediaNode.ThumbVersion,
+			&i.MediaNode.IngestFullHash,
+			&i.MediaNode.IngestFastHash,
+			&i.MediaNode.IngestSizeBytes,
+			&i.MediaNode.PreviewClipState,
+			&i.MediaNode.PreviewClipVersion,
+			&i.MediaNode.PreviewClipAttempts,
+			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
+			&i.DisplayMetadata,
+			&i.PreviewNodeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMediaNodesFilteredUnstacked = `-- name: ListMediaNodesFilteredUnstacked :many
+WITH
+smart AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
+    FROM json_each(coalesce(?23, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
+),
+transcript AS (
+    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
+           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
+    FROM json_each(coalesce(?24, '[]')) AS j
+    LIMIT -1 -- Materialize once, like hits.
+)
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
+       -- The stored size, orientation and duration behind displayWidth,
+       -- displayHeight and durationSec, as one JSON object keyed
+       -- "source/key": one primary-key lookup per node, no second query.
+       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
+             FROM node_metadata AS dm
+             WHERE dm.node_id = media_nodes.id
+               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
+                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
+            AS TEXT) AS display_metadata,
+       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
+       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
+       -- child's extension must be a video one.
+       CAST(coalesce((SELECT pc.id
+             FROM media_edges AS pe
+             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
+             WHERE pe.source_node_id = media_nodes.id
+               AND pe.relationship_type = 'PROXY_OF'
+               AND pe.is_active = 1
+               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
+               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(?3, '[]')))
+             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
+
+FROM (
+SELECT media_nodes.id AS page_id
+FROM media_nodes
+CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
+                   CAST(?5 AS TEXT) AS fts_query,
+                   CAST(?6 AS TEXT) AS tag_query,
+                   CAST(?7 AS TEXT) AS person_query,
+                   CAST(?8 AS TEXT) AS location_query,
+                   CAST(?9 AS INTEGER) AS captured_from,
+                   CAST(?10 AS INTEGER) AS captured_to,
+                   CAST(?11 AS INTEGER) AS added_from,
+                   CAST(?12 AS INTEGER) AS added_to,
+                   CAST(?13 AS INTEGER) AS min_rating,
+                   CAST(?14 AS REAL) AS min_quality,
+                   CAST(?15 AS REAL) AS min_altitude,
+                   CAST(?16 AS REAL) AS max_altitude,
+                   CAST(?17 AS TEXT) AS label_query,
+                   CAST(?18 AS TEXT) AS hdr_query,
+                   CAST(?19 AS TEXT) AS color_profiles,
+                   CAST(?20 AS REAL) AS fps_query,
+                   CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?22 AS INTEGER) AS undescribed,
+                   CAST(?23 AS TEXT) AS smart_query,
+                   CAST(?24 AS TEXT) AS transcript_matches,
+                   CAST(?25 AS INTEGER) AS collection_id,
+                   CAST(?26 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?27 AS TEXT) AS media_extensions,
+                   CAST(?28 AS TEXT) AS frame_kind,
+                   CAST(?29 AS INTEGER) AS min_duration,
+                   CAST(?30 AS INTEGER) AS max_duration,
+                   CAST(?31 AS BOOLEAN) AS include_companions,
+                   CAST(?32 AS TEXT) AS sort_key,
+                   CAST(?33 AS TEXT) AS group_by,
+                   CAST(?34 AS INTEGER) AS tz_seconds) AS p
+LEFT JOIN (
+    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
+    CAST(media_nodes_fts.rank AS REAL) AS score
+    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?5, '""')
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
 ) AS h ON h.rid = media_nodes.id
 LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
@@ -4057,510 +4610,31 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
        (SELECT CAST(na.value AS REAL) FROM node_metadata na
         WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
-LIMIT -1
-)
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
-       -- The stored size, orientation and duration behind displayWidth,
-       -- displayHeight and durationSec, as one JSON object keyed
-       -- "source/key": one primary-key lookup per node, no second query.
-       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
-             FROM node_metadata AS dm
-             WHERE dm.node_id = media_nodes.id
-               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
-                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
-            AS TEXT) AS display_metadata,
-       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
-       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
-       -- child's extension must be a video one.
-       CAST(coalesce((SELECT pc.id
-             FROM media_edges AS pe
-             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
-             WHERE pe.source_node_id = media_nodes.id
-               AND pe.relationship_type = 'PROXY_OF'
-               AND pe.is_active = 1
-               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
-               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(?3, '[]')))
-             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
-
-FROM (
-SELECT media_nodes.id AS page_id
-FROM filtered AS f
-CROSS JOIN media_nodes ON media_nodes.id = f.fid
-CROSS JOIN (SELECT CAST(?4 AS TEXT) AS sort_key,
-                   CAST(?5 AS TEXT) AS group_by,
-                   CAST(?6 AS TEXT) AS fts_query) AS p
-WHERE NOT CAST(?7 AS BOOLEAN)
-   OR NOT EXISTS (SELECT 1 FROM version_edges AS ve
-                  WHERE ve.node_id = f.fid
-                    AND EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.parent_id))
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
-  CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
-       SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
-  CASE WHEN p.group_by = 'place' THEN (
-       SELECT gp.place_order FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
-  CASE WHEN p.group_by = 'camera' THEN NOT EXISTS (
-       SELECT 1 FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
-  CASE WHEN p.group_by = 'camera' THEN (
-       SELECT gc.camera_order FROM v_node_camera_groups gc WHERE gc.node_id = media_nodes.id) END ASC,
-  CASE WHEN p.sort_key = 'relevance' THEN f.sscore END DESC,
-  CASE WHEN p.sort_key = '' AND p.fts_query IS NOT NULL THEN
-    coalesce(f.hscore, f.tscore, 0.0) END ASC,
-  -- Each CASE yields NULL for every other sort, so only one key is live.
-  -- Capture time NULLs sort last in both directions.
-  CASE WHEN p.sort_key IN ('captured_asc', 'captured_desc') THEN captured_at_corrected_unix IS NULL END ASC,
-  CASE WHEN p.sort_key = 'name_asc' THEN file_name COLLATE NOCASE END ASC,
-  CASE WHEN p.sort_key = 'name_desc' THEN file_name COLLATE NOCASE END DESC,
-  CASE WHEN p.sort_key = 'created_asc' THEN created_at END ASC,
-  CASE WHEN p.sort_key = 'created_desc' THEN created_at END DESC,
-  CASE WHEN p.sort_key = 'captured_asc' THEN captured_at_corrected_unix END ASC,
-  CASE WHEN p.sort_key = 'captured_desc' THEN captured_at_corrected_unix END DESC,
-  CASE WHEN p.sort_key = 'size_asc' THEN size_bytes END ASC,
-  CASE WHEN p.sort_key = 'size_desc' THEN size_bytes END DESC,
-  -- Treat NULL and empty camera models alike, after all named models.
-  CASE WHEN p.sort_key IN ('camera_asc', 'camera_desc') THEN NULLIF(camera_model, '') IS NULL END ASC,
-  CASE WHEN p.sort_key = 'camera_asc' THEN NULLIF(camera_model, '') COLLATE NOCASE END ASC,
-  CASE WHEN p.sort_key = 'camera_desc' THEN NULLIF(camera_model, '') COLLATE NOCASE END DESC,
-  -- quality: best quality:score first; unscored nodes (NULL) sort last.
-  CASE WHEN p.sort_key = 'quality' THEN (
-       SELECT CAST(nq.value AS REAL) FROM node_metadata nq
-       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
-         AND nq.key = 'quality:score') END DESC,
-  CASE WHEN p.sort_key IN ('name_asc', 'created_asc', 'captured_asc') THEN id END ASC,
-  id DESC
-LIMIT ?1 OFFSET ?2
-) AS page
-CROSS JOIN media_nodes ON media_nodes.id = page.page_id
-`
-
-type ListMediaNodesFilteredParams struct {
-	Limit                int64
-	Offset               int64
-	PreviewExtensions    interface{}
-	Sort                 string
-	GroupBy              string
-	FtsQuery             sql.NullString
-	Stack                bool
-	Smart                interface{}
-	Transcript           interface{}
-	NameQuery            sql.NullString
-	Tag                  sql.NullString
-	Person               sql.NullString
-	Location             sql.NullString
-	CapturedFrom         sql.NullInt64
-	CapturedTo           sql.NullInt64
-	AddedFrom            sql.NullInt64
-	AddedTo              sql.NullInt64
-	MinRating            sql.NullInt64
-	MinQuality           sql.NullFloat64
-	MinAltitude          sql.NullFloat64
-	MaxAltitude          sql.NullFloat64
-	Label                sql.NullString
-	Hdr                  sql.NullString
-	ColorProfiles        sql.NullString
-	Fps                  sql.NullFloat64
-	HasMetadataConflicts bool
-	Undescribed          sql.NullInt64
-	Collection           sql.NullInt64
-	HandPickedOnly       bool
-	MediaExtensions      sql.NullString
-	FrameKind            sql.NullString
-	MinDuration          sql.NullInt64
-	MaxDuration          sql.NullInt64
-	IncludeCompanions    bool
-	LifecycleState       sql.NullString
-	CameraMake           sql.NullString
-	CameraModel          sql.NullString
-	GraphStatus          sql.NullString
-	StorageLocationID    sql.NullInt64
-	UploadedByUserID     sql.NullInt64
-}
-
-type ListMediaNodesFilteredRow struct {
-	MediaNode       MediaNode
-	DisplayMetadata string
-	PreviewNodeID   int64
-}
-
-// Materialize once: flattening this join makes MATCH/rank quadratic.
-// Casts expose FTS5 hidden columns to sqlc; NULL uses a valid empty phrase.
-// smart is the smart (CLIP) search result, a JSON array of [id, score]
-// pairs scored in Go (internal/smartsearch); NULL when smart is off.
-// transcript is the spoken-word FTS hits of the same q= (a JSON array of
-// [id, score] pairs from the transcript index, with a proxy already
-// resolved to its master's hit); NULL when q is blank.
-// filtered is every node the list's filters let through, computed once.
-// p carries the search/sort params as a one-row derived table: sqlc's
-// SQLite engine neither rewrites a param inside ORDER BY nor survives a
-// LIKE ... ESCAPE clause, so both go through p's columns instead.
-// fts_query is escaped prefix syntax; name_query retains exact UUID lookup.
-// sort is whitelisted by the handler;
-// an unknown value falls through every CASE to the id DESC tiebreak.
-// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
-// CTE reads. LIMIT -1 keeps it from being flattened.
-// Comparison before IS NULL in each clause (not the reverse) is load-bearing:
-// sqlc's SQLite type inference only picks up the column's own (nullable)
-// type off the `col = sqlc.narg(...)` comparison; leading with `IS NULL`
-// makes it fall back to interface{} for every param.
-// No lifecycle_state means every state but ARCHIVED and TRASHED, like the
-// unfiltered path; those two are listed only when asked for by name.
-// Purged trash (migration 00068) is gone for good and never listed.
-// The inner query picks and orders the page, so the metadata subquery
-// runs only for returned rows, not for every row the sort sees. CROSS
-// JOIN keeps page as the outer loop, which keeps its order.
-// Version stacks (docs/schema.md): with stack on, only the roots of the
-// filtered set are rows. A node with a version parent in that set is folded.
-// EXISTS, not IN: SQLite answers an IN over the CTE by running the filters a
-// second time, while EXISTS indexes the one materialized copy.
-func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodesFilteredParams) ([]ListMediaNodesFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listMediaNodesFiltered,
-		arg.Limit,
-		arg.Offset,
-		arg.PreviewExtensions,
-		arg.Sort,
-		arg.GroupBy,
-		arg.FtsQuery,
-		arg.Stack,
-		arg.Smart,
-		arg.Transcript,
-		arg.NameQuery,
-		arg.Tag,
-		arg.Person,
-		arg.Location,
-		arg.CapturedFrom,
-		arg.CapturedTo,
-		arg.AddedFrom,
-		arg.AddedTo,
-		arg.MinRating,
-		arg.MinQuality,
-		arg.MinAltitude,
-		arg.MaxAltitude,
-		arg.Label,
-		arg.Hdr,
-		arg.ColorProfiles,
-		arg.Fps,
-		arg.HasMetadataConflicts,
-		arg.Undescribed,
-		arg.Collection,
-		arg.HandPickedOnly,
-		arg.MediaExtensions,
-		arg.FrameKind,
-		arg.MinDuration,
-		arg.MaxDuration,
-		arg.IncludeCompanions,
-		arg.LifecycleState,
-		arg.CameraMake,
-		arg.CameraModel,
-		arg.GraphStatus,
-		arg.StorageLocationID,
-		arg.UploadedByUserID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListMediaNodesFilteredRow{}
-	for rows.Next() {
-		var i ListMediaNodesFilteredRow
-		if err := rows.Scan(
-			&i.MediaNode.ID,
-			&i.MediaNode.NodeUuid,
-			&i.MediaNode.StorageLocationID,
-			&i.MediaNode.FilePath,
-			&i.MediaNode.FileName,
-			&i.MediaNode.FileExt,
-			&i.MediaNode.SizeBytes,
-			&i.MediaNode.MtimeUnix,
-			&i.MediaNode.FastHash,
-			&i.MediaNode.FullHash,
-			&i.MediaNode.Phash,
-			&i.MediaNode.IndexingStatus,
-			&i.MediaNode.GraphStatus,
-			&i.MediaNode.LifecycleState,
-			&i.MediaNode.SupersededBy,
-			&i.MediaNode.OriginalDocumentID,
-			&i.MediaNode.DocumentID,
-			&i.MediaNode.DerivedFromID,
-			&i.MediaNode.CapturedAtUnix,
-			&i.MediaNode.CameraModel,
-			&i.MediaNode.FilenameStem,
-			&i.MediaNode.FirstSeenAt,
-			&i.MediaNode.LastSeenAt,
-			&i.MediaNode.CreatedAt,
-			&i.MediaNode.UpdatedAt,
-			&i.MediaNode.CameraSerial,
-			&i.MediaNode.LensModel,
-			&i.MediaNode.ThumbState,
-			&i.MediaNode.ThumbAttempts,
-			&i.MediaNode.SourcePathHash,
-			&i.MediaNode.UploadedByUserID,
-			&i.MediaNode.ThumbNextAttemptUnix,
-			&i.MediaNode.ThumbCapability,
-			&i.MediaNode.CaptureClockOffsetSeconds,
-			&i.MediaNode.CapturedAtCorrectedUnix,
-			&i.MediaNode.CameraMake,
-			&i.MediaNode.UploadCameraModel,
-			&i.MediaNode.UploadCapturedAtUnix,
-			&i.MediaNode.ProbeFingerprint,
-			&i.MediaNode.ThumbVersion,
-			&i.MediaNode.IngestFullHash,
-			&i.MediaNode.IngestFastHash,
-			&i.MediaNode.IngestSizeBytes,
-			&i.MediaNode.PreviewClipState,
-			&i.MediaNode.PreviewClipVersion,
-			&i.MediaNode.PreviewClipAttempts,
-			&i.MediaNode.PreviewClipNextAttemptUnix,
-			&i.DisplayMetadata,
-			&i.PreviewNodeID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMediaNodesFilteredUnstacked = `-- name: ListMediaNodesFilteredUnstacked :many
-WITH
-smart AS (
-    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
-           CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?23, '[]')) AS j
-    LIMIT -1 -- Materialize once, like hits.
-),
-transcript AS (
-    SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
-           CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?24, '[]')) AS j
-    LIMIT -1 -- Materialize once, like hits.
-)
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
-       -- The stored size, orientation and duration behind displayWidth,
-       -- displayHeight and durationSec, as one JSON object keyed
-       -- "source/key": one primary-key lookup per node, no second query.
-       CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
-             FROM node_metadata AS dm
-             WHERE dm.node_id = media_nodes.id
-               AND ((dm.source = 'exiftool' AND dm.key IN ('width', 'height', 'EXIF:Orientation'))
-                 OR (dm.source = 'ffprobe' AND dm.key IN ('width', 'height', 'ffprobe:rotation', 'duration_seconds'))))
-            AS TEXT) AS display_metadata,
-       -- previewNodeId: the live video proxy of an accepted PROXY_OF edge
-       -- (0 for none). A .srt flight log is a PROXY_OF child too, so the
-       -- child's extension must be a video one.
-       CAST(coalesce((SELECT pc.id
-             FROM media_edges AS pe
-             JOIN media_nodes AS pc ON pc.id = pe.target_node_id
-             WHERE pe.source_node_id = media_nodes.id
-               AND pe.relationship_type = 'PROXY_OF'
-               AND pe.is_active = 1
-               AND pe.review_state IN ('CONFIRMED', 'AUTO_ACCEPTED')
-               AND pc.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-               AND lower(ltrim(pc.file_ext, '.')) IN (SELECT value FROM json_each(coalesce(?3, '[]')))
-             ORDER BY pc.id LIMIT 1), 0) AS INTEGER) AS preview_node_id
-
-FROM (
-SELECT media_nodes.id AS page_id
-FROM media_nodes
-CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
-                   CAST(?5 AS TEXT) AS fts_query,
-                   CAST(?6 AS TEXT) AS tag_query,
-                   CAST(?7 AS TEXT) AS person_query,
-                   CAST(?8 AS TEXT) AS location_query,
-                   CAST(?9 AS INTEGER) AS captured_from,
-                   CAST(?10 AS INTEGER) AS captured_to,
-                   CAST(?11 AS INTEGER) AS added_from,
-                   CAST(?12 AS INTEGER) AS added_to,
-                   CAST(?13 AS INTEGER) AS min_rating,
-                   CAST(?14 AS REAL) AS min_quality,
-                   CAST(?15 AS REAL) AS min_altitude,
-                   CAST(?16 AS REAL) AS max_altitude,
-                   CAST(?17 AS TEXT) AS label_query,
-                   CAST(?18 AS TEXT) AS hdr_query,
-                   CAST(?19 AS TEXT) AS color_profiles,
-                   CAST(?20 AS REAL) AS fps_query,
-                   CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?22 AS INTEGER) AS undescribed,
-                   CAST(?23 AS TEXT) AS smart_query,
-                   CAST(?24 AS TEXT) AS transcript_matches,
-                   CAST(?25 AS INTEGER) AS collection_id,
-                   CAST(?26 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?27 AS TEXT) AS media_extensions,
-                   CAST(?28 AS TEXT) AS frame_kind,
-                   CAST(?29 AS INTEGER) AS min_duration,
-                   CAST(?30 AS INTEGER) AS max_duration,
-                   CAST(?31 AS BOOLEAN) AS include_companions,
-                   CAST(?32 AS TEXT) AS sort_key,
-                   CAST(?33 AS TEXT) AS group_by) AS p
-LEFT JOIN (
-    SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
-    CAST(media_nodes_fts.rank AS REAL) AS score
-    FROM media_nodes_fts WHERE media_nodes_fts MATCH coalesce(?5, '""')
-    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
-) AS h ON h.rid = media_nodes.id
-LEFT JOIN smart AS sm ON sm.sid = media_nodes.id
-LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
-  AND media_nodes.superseded_by IS NULL
-  -- Collection membership (00085): (filter AND NOT excluded) OR included.
-  -- With no collection param both item lookups match nothing. A collection
-  -- with an empty stored query is hand-picked only: the filter part is off.
-  -- An included node bypasses the filters, but not the lifecycle rule:
-  -- ARCHIVED and TRASHED are listed only when lifecycle_state names them.
-  AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
-                 WHERE inc.saved_search_id = p.collection_id
-                   AND inc.node_id = media_nodes.id AND inc.mode = 'INCLUDE')
-        AND (media_nodes.lifecycle_state = ?34
-             OR media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-       OR (NOT p.hand_picked_only
-  AND NOT EXISTS (SELECT 1 FROM saved_search_items AS exc
-                 WHERE exc.saved_search_id = p.collection_id
-                   AND exc.node_id = media_nodes.id AND exc.mode = 'EXCLUDE')
-  AND (media_nodes.lifecycle_state = ?34
-       OR (?34 IS NULL AND media_nodes.lifecycle_state NOT IN ('ARCHIVED','TRASHED')))
-  AND (media_nodes.camera_make = ?35 OR ?35 IS NULL)
-  AND (media_nodes.camera_model = ?36 OR ?36 IS NULL)
-  AND (media_nodes.graph_status = ?37 OR ?37 IS NULL)
-  AND (media_nodes.storage_location_id = ?38 OR ?38 IS NULL)
-  AND (media_nodes.uploaded_by_user_id = ?39 OR ?39 IS NULL)
-  AND (p.media_extensions IS NULL
-       OR lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.media_extensions)))
-  -- A photo cannot be either end of a live FRAME_OF edge. A frame kind
-  -- matches the set representative, plus its frames when requested.
-  AND (p.frame_kind IS NULL OR p.frame_kind = 'photo'
-       OR frame_file_kind(media_nodes.file_name) = p.frame_kind)
-  AND (p.frame_kind IS NULL
-       OR EXISTS (
-           SELECT 1 FROM media_edges e
-           WHERE e.relationship_type = 'FRAME_OF' AND e.is_active = 1
-             -- Follow companion_edges and companion_nodes (00089): proposals do not fold frames.
-             AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-             AND (e.source_node_id = media_nodes.id
-                  OR (e.target_node_id = media_nodes.id AND (p.include_companions OR p.frame_kind = 'photo')))
-       ) = (p.frame_kind <> 'photo'))
-  AND ((p.min_duration IS NULL AND p.max_duration IS NULL)
-       OR EXISTS (
-           SELECT 1 FROM node_metadata d
-           WHERE d.node_id = media_nodes.id AND d.source = 'ffprobe' AND d.key = 'duration_seconds'
-             AND (p.min_duration IS NULL OR CAST(d.value AS REAL) >= p.min_duration)
-             AND (p.max_duration IS NULL OR CAST(d.value AS REAL) <= p.max_duration)))
-  -- Folds a live (ACTIVE/HIDDEN) companion (view companion_nodes) with at
-  -- least one live parent; orphaned companions list normally.
-  AND (p.include_companions
-       OR NOT (media_nodes.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-               AND EXISTS (SELECT 1 FROM companion_nodes AS comp
-                           JOIN media_nodes pn ON pn.id = comp.parent_id
-                           WHERE comp.node_id = media_nodes.id
-                             AND pn.lifecycle_state IN ('ACTIVE', 'HIDDEN'))))
-  AND (p.smart_query IS NULL OR sm.sid IS NOT NULL)
-  AND (p.name_query IS NULL OR node_uuid = p.name_query OR node_uuid = lower(p.name_query)
-       OR h.rid IS NOT NULL OR th.tid IS NOT NULL)
-  AND (p.tag_query IS NULL OR EXISTS (
-       SELECT 1 FROM asset_tags
-       WHERE asset_tags.node_id = media_nodes.id AND asset_tags.tag = p.tag_query))
-  -- person is a name; the sentinel char(0)||'none' (personId=none) selects
-  -- nodes without a named, visible person, the "none" section of
-  -- groupBy=person.
-  AND (p.person_query IS NULL
-       OR (p.person_query = char(0) || 'none' AND NOT EXISTS (
-           SELECT 1 FROM node_people np JOIN face_clusters fc
-             ON fc.person_name = np.person_name AND fc.hidden = 0
-           WHERE np.node_id = media_nodes.id))
-       OR (p.person_query <> char(0) || 'none' AND EXISTS (
-           SELECT 1 FROM node_people WHERE node_people.node_id = media_nodes.id
-           AND node_people.person_name = p.person_query)))
-  -- location matches a city, region, country (name or code) or named
-  -- place, case-insensitively (ASCII NOCASE).
-  AND (p.location_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_locations nl
-       WHERE nl.node_id = media_nodes.id
-         AND (nl.city = p.location_query COLLATE NOCASE
-              OR nl.admin1 = p.location_query COLLATE NOCASE
-              OR nl.country = p.location_query COLLATE NOCASE
-              OR nl.country_code = p.location_query COLLATE NOCASE))
-       OR EXISTS (
-       SELECT 1 FROM node_places np JOIN places pl ON pl.id = np.place_id
-       WHERE np.node_id = media_nodes.id AND pl.name = p.location_query))
-  -- captured range is half-open [from, to) in unix seconds; a node
-  -- without a capture time never matches a range.
-  AND (p.captured_from IS NULL OR media_nodes.captured_at_corrected_unix >= p.captured_from)
-  AND (p.captured_to IS NULL OR media_nodes.captured_at_corrected_unix < p.captured_to)
-  AND (p.added_from IS NULL OR media_nodes.created_at >= p.added_from)
-  AND (p.added_to IS NULL OR media_nodes.created_at < p.added_to)
-  -- rating and label are the effective values (asset_fields: a user
-  -- value outranks the file's own XMP:Rating / XMP:Label).
-  AND (p.min_rating IS NULL OR EXISTS (
-       SELECT 1 FROM v_asset_fields_effective ef
-       WHERE ef.node_id = media_nodes.id AND ef.field = 'rating'
-         AND CAST(ef.value AS INTEGER) >= p.min_rating))
-  AND (p.label_query IS NULL OR EXISTS (
-       SELECT 1 FROM v_asset_fields_effective ef
-       WHERE ef.node_id = media_nodes.id AND ef.field = 'label'
-         AND ef.value = p.label_query COLLATE NOCASE))
-  AND (NOT p.has_metadata_conflicts OR EXISTS (
-       SELECT 1 FROM node_metadata nm
-       WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
-         AND nm.key GLOB 'internal:conflict:*'))
-  -- hdr and fps match the video production fields ffprobe records
-  -- (docs/schema.md "Video production fields"). fps compares at 2
-  -- decimals, so 23.976 and 23.98 are the same rate.
-  AND (p.hdr_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nh
-       WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
-         AND nh.key = 'ffprobe:hdr' AND nh.value = p.hdr_query))
-  AND (p.color_profiles IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata ncp
-       WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
-         AND ncp.key = 'internal:color_profile'
-         AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
-  AND (p.fps_query IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nf
-       WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
-         AND nf.key = 'ffprobe:fps'
-         AND round(CAST(nf.value AS REAL), 2) = round(p.fps_query, 2)))
-  -- undescribed keeps assets with no description from any source.
-  AND (p.undescribed IS NULL OR NOT EXISTS (
-       SELECT 1 FROM asset_annotations aa
-       WHERE aa.node_id = media_nodes.id AND aa.kind = 'description'))
-  -- min_quality keeps nodes whose quality:score (0-100, written by the
-  -- smart-search worker, internal/quality) is at least this; unscored
-  -- nodes never match.
-  AND (p.min_quality IS NULL OR EXISTS (
-       SELECT 1 FROM node_metadata nq
-       WHERE nq.node_id = media_nodes.id AND nq.source = 'internal'
-         AND nq.key = 'quality:score' AND CAST(nq.value AS REAL) >= p.min_quality))
-  -- min_altitude / max_altitude filter by the node's DJI track max altitude
-  -- (DJISRT:MaxAltRel, falling back to DJISRT:MaxAltAbs).
-  AND (p.min_altitude IS NULL OR COALESCE(
-       (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
-       (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) >= p.min_altitude)
-  AND (p.max_altitude IS NULL OR COALESCE(
-       (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltRel'),
-       (SELECT CAST(na.value AS REAL) FROM node_metadata na
-        WHERE na.node_id = media_nodes.id AND na.source = 'internal' AND na.key = 'DJISRT:MaxAltAbs')) <= p.max_altitude)))
-ORDER BY
-  -- groupBy orders by group first, the node without a value last; the sort
-  -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
-  CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
-       SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -4633,6 +4707,7 @@ type ListMediaNodesFilteredUnstackedParams struct {
 	IncludeCompanions    bool
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 	LifecycleState       sql.NullString
 	CameraMake           sql.NullString
 	CameraModel          sql.NullString
@@ -4703,6 +4778,7 @@ func (q *Queries) ListMediaNodesFilteredUnstacked(ctx context.Context, arg ListM
 		arg.IncludeCompanions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 		arg.LifecycleState,
 		arg.CameraMake,
 		arg.CameraModel,
@@ -4765,6 +4841,7 @@ func (q *Queries) ListMediaNodesFilteredUnstacked(ctx context.Context, arg ListM
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.DisplayMetadata,
 			&i.PreviewNodeID,
 		); err != nil {
@@ -4795,7 +4872,7 @@ transcript AS (
     FROM json_each(coalesce(?24, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
        -- The stored size, orientation and duration behind displayWidth,
        -- displayHeight and durationSec, as one JSON object keyed
        -- "source/key": one primary-key lookup per node, no second query.
@@ -5167,6 +5244,7 @@ func (q *Queries) ListMediaNodesFilteredUnstackedDefault(ctx context.Context, ar
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.DisplayMetadata,
 			&i.PreviewNodeID,
 		); err != nil {
@@ -5260,7 +5338,7 @@ transcript AS (
     FROM json_each(coalesce(?24, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
        -- The stored size, orientation and duration behind displayWidth,
        -- displayHeight and durationSec, as one JSON object keyed
        -- "source/key": one primary-key lookup per node, no second query.
@@ -5316,7 +5394,8 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?30 AS INTEGER) AS max_duration,
                    CAST(?31 AS BOOLEAN) AS include_companions,
                    CAST(?32 AS TEXT) AS sort_key,
-                   CAST(?33 AS TEXT) AS group_by) AS p
+                   CAST(?33 AS TEXT) AS group_by,
+                   CAST(?34 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -5458,11 +5537,28 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 ORDER BY
   -- groupBy orders by group first, the node without a value last; the sort
   -- keys below then order within a group (the handler sets sort to
-  -- captured_desc or captured_asc). The date groups only need the nodes
-  -- without a groupable date moved last: a fixed time zone offset keeps
-  -- capture order. See the v_node_*_groups views (migration 00087).
+  -- captured_desc or captured_asc). The date groups move the nodes without a
+  -- groupable date last, then order by the bucket key: a node's own capture
+  -- offset (capture_utc_offset_min) or else the caller's tz_seconds decides its
+  -- day, so the instant order alone is not contiguous per day. The same
+  -- expression buckets CountAssetGroups. See the v_node_*_groups views
+  -- (migrations 00087, 00098).
   CASE WHEN p.group_by IN ('day', 'month', 'year') THEN NOT EXISTS (
        SELECT 1 FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_desc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END DESC,
+  CASE WHEN p.group_by IN ('day', 'month', 'year') AND p.sort_key = 'captured_asc' THEN (
+       SELECT CASE p.group_by
+                  WHEN 'day' THEN date(gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  WHEN 'month' THEN strftime('%Y-%m', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+                  ELSE strftime('%Y', gd.group_unix + coalesce(gd.offset_seconds, p.tz_seconds), 'unixepoch')
+              END
+       FROM v_node_date_groups gd WHERE gd.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN NOT EXISTS (
        SELECT 1 FROM v_node_place_groups gp WHERE gp.node_id = media_nodes.id) END ASC,
   CASE WHEN p.group_by = 'place' THEN (
@@ -5535,6 +5631,7 @@ type ListMediaNodesUnstackedParams struct {
 	IncludeCompanions    bool
 	Sort                 string
 	GroupBy              string
+	TzSeconds            int64
 }
 
 type ListMediaNodesUnstackedRow struct {
@@ -5595,6 +5692,7 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 		arg.IncludeCompanions,
 		arg.Sort,
 		arg.GroupBy,
+		arg.TzSeconds,
 	)
 	if err != nil {
 		return nil, err
@@ -5651,6 +5749,7 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.DisplayMetadata,
 			&i.PreviewNodeID,
 		); err != nil {
@@ -5681,7 +5780,7 @@ transcript AS (
     FROM json_each(coalesce(?24, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
        -- The stored size, orientation and duration behind displayWidth,
        -- displayHeight and durationSec, as one JSON object keyed
        -- "source/key": one primary-key lookup per node, no second query.
@@ -6026,6 +6125,7 @@ func (q *Queries) ListMediaNodesUnstackedDefault(ctx context.Context, arg ListMe
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.DisplayMetadata,
 			&i.PreviewNodeID,
 		); err != nil {
@@ -6083,7 +6183,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE fast_hash = ?1 AND lifecycle_state = 'MISSING'
 ORDER BY id
@@ -6152,6 +6252,7 @@ func (q *Queries) ListMissingNodesByFastHash(ctx context.Context, fastHash *stri
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -6470,7 +6571,7 @@ func (q *Queries) ListPrunableNodes(ctx context.Context, arg ListPrunableNodesPa
 }
 
 const listStackNodes = `-- name: ListStackNodes :many
-SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix,
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
        CAST((SELECT json_group_object(dm.source || '/' || dm.key, dm.value)
              FROM node_metadata AS dm
              WHERE dm.node_id = media_nodes.id
@@ -6563,6 +6664,7 @@ func (q *Queries) ListStackNodes(ctx context.Context, arg ListStackNodesParams) 
 			&i.MediaNode.PreviewClipVersion,
 			&i.MediaNode.PreviewClipAttempts,
 			&i.MediaNode.PreviewClipNextAttemptUnix,
+			&i.MediaNode.CaptureUtcOffsetMin,
 			&i.DisplayMetadata,
 			&i.PreviewNodeID,
 		); err != nil {
@@ -7303,7 +7405,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE (camera_serial = ?1
        OR (camera_model = ?2
@@ -7388,6 +7490,7 @@ func (q *Queries) ListTier3Candidates(ctx context.Context, arg ListTier3Candidat
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}
@@ -7410,7 +7513,7 @@ SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        captured_at_unix, camera_model, filename_stem,
        first_seen_at, last_seen_at, created_at, updated_at,
        camera_serial, lens_model, thumb_state, thumb_attempts, source_path_hash,
-       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix
+       uploaded_by_user_id, thumb_next_attempt_unix, thumb_capability, capture_clock_offset_seconds, captured_at_corrected_unix, camera_make, upload_camera_model, upload_captured_at_unix, probe_fingerprint, thumb_version, ingest_full_hash, ingest_fast_hash, ingest_size_bytes, preview_clip_state, preview_clip_version, preview_clip_attempts, preview_clip_next_attempt_unix, capture_utc_offset_min
 FROM media_nodes
 WHERE original_document_id = ?1
   AND lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -7489,6 +7592,7 @@ func (q *Queries) ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg
 			&i.PreviewClipVersion,
 			&i.PreviewClipAttempts,
 			&i.PreviewClipNextAttemptUnix,
+			&i.CaptureUtcOffsetMin,
 		); err != nil {
 			return nil, err
 		}

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -129,6 +130,11 @@ func applyBatch(ctx context.Context, q *sqlcgen.Queries, camera string) error {
 		}
 		if !row.CapturedAtUnix.Valid {
 			continue
+		}
+		// The corrected instant moved, and a file-stated offset is skipped when
+		// a clock offset applies: the local capture offset follows.
+		if err := captureoffset.Enqueue(ctx, q, row.ID); err != nil {
+			return err
 		}
 		// Ingestion may have projected the offset ahead of this batch.
 		// Revisit dated rows so a changed master can still find its peers.
