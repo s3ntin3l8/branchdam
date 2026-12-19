@@ -4,6 +4,7 @@ import type { AssetTrackGeoJSON, TrackPoint } from "../api/types";
 import { interpolateTrackPoint, type PixelPoint } from "../lib/trackPlayback";
 import { trackToGeoJSON } from "../lib/vectorTrack";
 import { useVectorMap } from "./useVectorMap";
+import { useTerrainTrack } from "./useTerrainTrack";
 import VectorTiltButton from "./VectorTiltButton";
 
 export interface VectorTrackPointer {
@@ -14,6 +15,7 @@ export interface VectorTrackPointer {
 
 export interface VectorTrackCanvasProps {
   styleUrl: string;
+  terrainUrl?: string;
   track?: AssetTrackGeoJSON;
   points: TrackPoint[];
   currentTimeMs?: number;
@@ -50,6 +52,7 @@ function playbackData(points: TrackPoint[], currentTimeMs?: number): GeoJSON.Fea
 // playback position and a fit to the track's bounds.
 export default function VectorTrackCanvas({
   styleUrl,
+  terrainUrl,
   track,
   points,
   currentTimeMs,
@@ -64,8 +67,9 @@ export default function VectorTrackCanvas({
   useEffect(() => {
     latestHandlers.current = { onHover, onClick };
   });
-  const { containerRef, mapRef, ready, tilted, toggleTilt } = useVectorMap({
+  const { containerRef, mapRef, ready, tilted, terrainOn, toggleTilt } = useVectorMap({
     styleUrl,
+    terrainUrl,
     interactive,
     onUnavailable,
     onLoad: (m) => {
@@ -131,10 +135,12 @@ export default function VectorTrackCanvas({
     (m.getSource(PLAYBACK_SOURCE) as GeoJSONSource | undefined)?.setData(playbackData(points, currentTimeMs));
   }, [ready, points, currentTimeMs, mapRef]);
 
+  useTerrainTrack(mapRef, ready, terrainOn, points, currentTimeMs);
+
   return (
     <>
       <div ref={containerRef} role="region" aria-label={label} className="h-full w-full" />
-      {interactive && <VectorTiltButton tilted={tilted} disabled={!ready} onToggle={toggleTilt} />}
+      {(interactive || !!terrainUrl) && <VectorTiltButton tilted={tilted} disabled={!ready} onToggle={toggleTilt} />}
     </>
   );
 }

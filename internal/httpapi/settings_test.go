@@ -957,3 +957,63 @@ func TestMapVectorRendererConfigAndCSP(t *testing.T) {
 		t.Errorf("PUT http map.styleUrl status = %d, want 422", code)
 	}
 }
+
+func TestMapTerrainCSP(t *testing.T) {
+	const terrain = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+	put := func(set map[string]any) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{"set": set})))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("PUT %v status = %d: %s", set, rr.Code, rr.Body.String())
+		}
+	}
+	csp := func() string {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		return rr.Header().Get("Content-Security-Policy")
+	}
+	const origin = "https://s3.amazonaws.com"
+
+	// Raster renderer: a terrain URL changes nothing.
+	put(map[string]any{"map.enabled": true, "map.tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "map.terrainUrl": terrain})
+	rasterCSP := csp()
+	if strings.Contains(rasterCSP, origin) {
+		t.Errorf("raster CSP = %q names the terrain origin", rasterCSP)
+	}
+
+	// Vector renderer without a terrain URL: only the style origin is added.
+	put(map[string]any{"map.renderer": "vector", "map.styleUrl": "https://tiles.openfreemap.org/styles/liberty", "map.terrainUrl": ""})
+	noTerrain := csp()
+	if strings.Contains(noTerrain, origin) {
+		t.Errorf("vector CSP without terrain = %q names the terrain origin", noTerrain)
+	}
+
+	// Vector renderer with a terrain URL: the origin joins connect-src and img-src.
+	put(map[string]any{"map.terrainUrl": terrain})
+	withTerrain := csp()
+	for _, want := range []string{
+		"img-src 'self' data: blob: https://tile.openstreetmap.org https://tiles.openfreemap.org " + origin + ";",
+		"connect-src 'self' https://tiles.openfreemap.org " + origin + ";",
+	} {
+		if !strings.Contains(withTerrain, want) {
+			t.Errorf("terrain CSP = %q, missing %q", withTerrain, want)
+		}
+	}
+	if strings.Contains(withTerrain, "*") {
+		t.Errorf("terrain CSP = %q contains a wildcard", withTerrain)
+	}
+
+	// Switching back to raster restores the terrain-free policy.
+	put(map[string]any{"map.renderer": "raster"})
+	if got := csp(); got != rasterCSP {
+		t.Errorf("raster CSP after vector = %q, want %q", got, rasterCSP)
+	}
+	// A map that is off drops the terrain origin too.
+	put(map[string]any{"map.renderer": "vector", "map.enabled": false})
+	if got := csp(); strings.Contains(got, origin) {
+		t.Errorf("disabled-map CSP = %q names the terrain origin", got)
+	}
+}

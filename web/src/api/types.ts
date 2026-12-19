@@ -123,6 +123,8 @@ export interface MapConfig {
   // MapLibre GL from styleUrl; "raster" (or absent) is Leaflet with tileUrl.
   renderer?: "raster" | "vector";
   styleUrl?: string;
+  // Raster-DEM (Terrarium) tile template for 3D terrain on the vector maps; empty or absent: no terrain.
+  terrainUrl?: string;
   attribution: string;
 }
 

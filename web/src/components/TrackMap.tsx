@@ -32,6 +32,8 @@ interface TrackMapProps {
   attribution?: string;
   /** Draws with MapLibre from this style instead of Leaflet (see useMapRenderer). `onReady` is Leaflet-only and is not called then. */
   vectorStyleUrl?: string;
+  /** Raster-DEM template: with the vector map, its "3D" toggle draws terrain and the path at its height. */
+  vectorTerrainUrl?: string;
   track?: AssetTrackGeoJSON;
   label: string;
   className: string;
@@ -77,6 +79,7 @@ export default function TrackMap({
   tileUrl,
   attribution,
   vectorStyleUrl,
+  vectorTerrainUrl,
   track,
   label,
   className,
@@ -304,6 +307,7 @@ export default function TrackMap({
         <Suspense fallback={null}>
           <VectorTrackCanvas
             styleUrl={vectorStyleUrl!}
+            terrainUrl={vectorTerrainUrl}
             track={track}
             points={allPoints}
             currentTimeMs={currentTimeMs}

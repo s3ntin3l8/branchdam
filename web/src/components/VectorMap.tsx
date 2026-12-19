@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // Vite bundles the worker (with the shared code it imports) into the build
@@ -8,11 +8,15 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type { AssetTrackGeoJSON, LocationPoint } from "../api/types";
 import { trackToGeoJSON } from "../lib/vectorTrack";
 import { addExtrudedBuildings } from "../lib/vectorBuildings";
+import { setTerrainEnabled } from "../lib/vectorTerrain";
 import { webglAvailable } from "../lib/webgl";
+import { useTerrainTrack } from "./useTerrainTrack";
 import { formatBoundsBBox, type Viewport } from "../lib/mapViewport";
 
 export interface VectorMapProps {
   styleUrl: string;
+  /** Raster-DEM (Terrarium) template: the "3D" toggle then also draws terrain and the track at its height. */
+  terrainUrl?: string;
   points?: LocationPoint[];
   selectedAssetId: number | null;
   track?: AssetTrackGeoJSON;
@@ -56,6 +60,7 @@ function pointsToGeoJSON(points: LocationPoint[] | undefined, selectedAssetId: n
 
 export default function VectorMap({
   styleUrl,
+  terrainUrl,
   points,
   selectedAssetId,
   track,
@@ -233,6 +238,16 @@ export default function VectorMap({
       callbacks.current.onViewportChange(null);
     };
   }, [styleUrl]);
+
+  // Terrain follows the "3D" toggle: no DEM tile is requested while it is off.
+  const terrainOn = ready && tilted && !!terrainUrl;
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!ready || !m) return;
+    setTerrainEnabled(m, terrainUrl, terrainOn);
+  }, [ready, terrainOn, terrainUrl]);
+  const trackPoints = useMemo(() => track?.features.flatMap((f) => f.properties.points ?? []) ?? [], [track]);
+  useTerrainTrack(mapRef, ready, terrainOn, trackPoints);
 
   useEffect(() => {
     const m = mapRef.current;
