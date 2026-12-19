@@ -299,6 +299,42 @@ func TestCaptureTime_MovesALegacyUploadWithoutANamingMarker(t *testing.T) {
 	assert.NoFileExists(t, master.FilePath)
 }
 
+func TestCaptureTime_NeverMovesALegacyUploadInACustomFolder(t *testing.T) {
+	srv, loc, dir := setupCaptureTime(t)
+	ctx := context.Background()
+	uploaded := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	node := seedUploadedAt(t, srv, loc.ID, dir, "Custom/Place/VID-0003.mp4", uploaded, uploaded.Unix(), probe.CaptureSourceUploadTime)
+	sys, err := users.NewService(srv.db).EnsureSystemUser(ctx)
+	require.NoError(t, err)
+	// Pre-marker upload in a folder the template would not produce.
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.RedateUploadedNode(ctx, sqlcgen.RedateUploadedNodeParams{
+			ID: node.ID, OldCapturedAtUnix: node.CapturedAtUnix, NewCapturedAtUnix: node.CapturedAtUnix,
+		}); err != nil {
+			return err
+		}
+		return q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: node.ID, UploadedByUserID: sql.NullInt64{Int64: sys.ID, Valid: true}})
+	}))
+	before, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	require.False(t, before.UploadCapturedAtUnix.Valid, "precondition: no naming marker")
+
+	resp, code := putCaptureTime(t, srv, node.ID, "2021-06-05T20:15:00Z")
+	require.Equal(t, http.StatusOK, code)
+	assert.False(t, resp.Moved)
+	got, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.False(t, got.UploadCapturedAtUnix.Valid, "a custom folder is never stamped")
+	assert.Equal(t, node.FilePath, got.FilePath)
+	assert.FileExists(t, node.FilePath)
+
+	runRefile(t, srv, true)
+	got, err = srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, node.FilePath, got.FilePath, "the maintenance run leaves it alone too")
+	assert.FileExists(t, node.FilePath)
+}
+
 func TestCaptureTime_NonAdminPersonMayEdit(t *testing.T) {
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
