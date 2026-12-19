@@ -441,6 +441,12 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			evidence["audio_companion"] = true
 		} else {
 			rel = inferRelationship(childNode.FileName, childNode.FileExt, parentNode.FileExt)
+			// A Pixel's RAW+JPEG pair is DERIVED_FROM (DNG -> JPEG), the type
+			// the phone sends, so the two sources never add a second edge.
+			if rel == "FINAL_EXPORT" && naming.IsPixelRawBurst(childNode.FileName) && naming.IsPixelRawBurst(parentNode.FileName) {
+				rel = "DERIVED_FROM"
+				evidence["pixel_raw_pair"] = true
+			}
 		}
 		if indexGated {
 			evidence["index_suffix_gated"] = true
