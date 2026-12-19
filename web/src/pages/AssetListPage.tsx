@@ -44,6 +44,8 @@ import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import AssetGrid from "../components/AssetGrid";
 import { revealFrom } from "../hooks/useReveal";
 import VersionRows from "../components/VersionRows";
+import { useStackVersions } from "../hooks/useStackVersions";
+import { foldVersionsIntoSections, spliceVersions, type StackView } from "../lib/stackTiles";
 import PeekProvider from "../components/PeekProvider";
 import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
@@ -451,9 +453,9 @@ function AssetList() {
     // Edit mode previews the unsaved filters as the collection's query.
     collectionPreview: editing || undefined,
   };
-  // Version stacks (?stack=false turns them off). Only the table folds: the
-  // grid has no way to show a stack yet, and the trash is managed per file.
-  const stackable = !grid && lifecycleState !== "TRASHED";
+  // Version stacks (?stack=false turns them off). The trash is managed per
+  // file, so it never folds.
+  const stackable = lifecycleState !== "TRASHED";
   const stackOn = searchParams.get("stack") !== "false";
   const stacked = stackable && stackOn;
   const filterQuery: AssetQueryParams = {
@@ -805,6 +807,34 @@ function AssetList() {
     if (unknown.length > 0) setVersionUploaderIds((prev) => Array.from(new Set([...prev, ...unknown])));
   };
 
+  // The grids show an open stack's versions as tiles after their root.
+  const gridStacks = grid && stacked;
+  const openRoots = gridStacks
+    ? [...expanded].filter((id) => (listedAssets.some((a) => a.id === id && (a.stackCount ?? 0) > 0)))
+    : [];
+  const stackVersions = useStackVersions(openRoots, filterQuery);
+  const versionOf = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const [root, list] of stackVersions.versions) for (const v of list) map.set(v.id, root);
+    return map;
+  }, [stackVersions.versions]);
+  const gridStackView: StackView | undefined = gridStacks
+    ? {
+        open: new Set(openRoots),
+        versionOf,
+        loading: stackVersions.loading,
+        failed: stackVersions.failed,
+        onToggle: toggleExpanded,
+      }
+    : undefined;
+  // Memoized by the compiler: both are a pass-through while nothing is open.
+  const displayAssets =
+    invalidDuration ? [] : gridStacks && !groupBy ? spliceVersions(listedAssets, stackVersions.versions) : listedAssets;
+  const folded =
+    gridStacks && groupBy && stackVersions.versions.size > 0
+      ? foldVersionsIntoSections(groupList ?? [], sectioned.assets, stackVersions.versions)
+      : undefined;
+
   const toggleRow = (id: number) => {
     if (selectAllMatching) {
       return;
@@ -884,7 +914,23 @@ function AssetList() {
   useEffect(() => {
     selectionScopeRef.current = selectionScope;
   }, [selectionScope]);
-  const sectionIds = sectionSelection.key === selectionScope ? sectionSelection.ids : new Map<string, number[]>();
+  const readSectionIds = useCallback(
+    () => (sectionSelection.key === selectionScope ? sectionSelection.ids : new Map<string, number[]>()),
+    [sectionSelection, selectionScope],
+  );
+  // The ids read for a section are kept under the count the server sent; an
+  // open stack changes the count the grid sees.
+  const foldedSectionIds = useMemo(() => {
+    const sectionIds = readSectionIds();
+    if (!folded) return sectionIds;
+    const keyed = new Map(sectionIds);
+    folded.groups.forEach((g) => {
+      const original = folded.original(g.key);
+      const ids = original && sectionIds.get(sectionIdsKey(original));
+      if (ids) keyed.set(sectionIdsKey(g), ids);
+    });
+    return keyed;
+  }, [folded, readSectionIds]);
 
   // Selects or deselects every asset of one section, loaded or not.
   const [latestIngestPending, setLatestIngestPending] = useState(false);
@@ -2486,10 +2532,21 @@ function AssetList() {
           // A different list starts over: its layout has nothing to keep.
           key={listKey}
           groupBy={groupBy}
-          groups={groupList ?? []}
+          groups={folded ? folded.groups : (groupList ?? [])}
           truncated={groups.data?.truncated === true}
-          assets={sectioned.assets}
-          onWant={sectioned.want}
+          assets={folded ? folded.assets : sectioned.assets}
+          onWant={(ranges) =>
+            sectioned.want(
+              folded
+                ? ranges.map((r) => ({
+                    start: folded.serverPosition(r.start),
+                    end: folded.serverPosition(r.end - 1) + 1,
+                    first: folded.serverPosition(r.first),
+                    last: folded.serverPosition(r.last),
+                  }))
+                : ranges,
+            )
+          }
           loadFailed={sectioned.failed}
           onRetry={sectioned.retry}
           rowHeight={rowHeight}
@@ -2503,15 +2560,17 @@ function AssetList() {
           onSelectRange={selectRange}
           onClearSelection={clearSelection}
           onSelectAllMatching={trashView ? undefined : selectAllMatchingAssets}
-          sectionIds={sectionIds}
+          sectionIds={foldedSectionIds}
           busySection={busySection}
-          onSelectSection={(group, select) => void selectSection(group, select)}
+          onSelectSection={(group, select) => void selectSection(folded?.original(group.key) ?? group, select)}
+          stacks={gridStackView}
         />
       ) : grid ? (
         <AssetGrid
           // As below. It also restores this entry's position on mounting.
           key={listKey}
-          assets={assets}
+          assets={displayAssets}
+          stacks={gridStackView}
           rowHeight={rowHeight}
           restoreKey={historyKey}
           reveal={reveal}

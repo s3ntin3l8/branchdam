@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import type { Asset, AssetGroup } from "../api/types";
+import { foldVersionsIntoSections, spliceVersions } from "./stackTiles";
+
+const a = (id: number) => ({ id, fileName: `f${id}` }) as Asset;
+const group = (key: string, offset: number, count: number) => ({ key, label: key, offset, count }) as AssetGroup;
+
+describe("spliceVersions", () => {
+  it("puts the versions after their root and skips ones the list holds", () => {
+    const out = spliceVersions([a(1), a(2), a(3)], new Map([[1, [a(10), a(3)]]]));
+    expect(out.map((x) => x.id)).toEqual([1, 10, 2, 3]);
+  });
+  it("returns the list itself when nothing is open", () => {
+    const list = [a(1)];
+    expect(spliceVersions(list, new Map())).toBe(list);
+  });
+});
+
+describe("foldVersionsIntoSections", () => {
+  const groups = [group("d1", 0, 2), group("d2", 2, 2)];
+  const assets = new Map([[0, a(1)], [1, a(2)], [2, a(3)], [3, a(4)]]);
+  const folded = foldVersionsIntoSections(groups, assets, new Map([[1, [a(10), a(11)]], [4, [a(12)]]]));
+
+  it("grows the group and moves the ones after it", () => {
+    expect(folded.groups.map((g) => [g.key, g.offset, g.count])).toEqual([["d1", 0, 4], ["d2", 4, 3]]);
+    expect([...folded.assets].map(([at, x]) => [at, x.id])).toEqual([[0, 1], [1, 10], [2, 11], [3, 2], [4, 3], [5, 4], [6, 12]]);
+  });
+  it("maps a folded position back to the server's", () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map(folded.serverPosition)).toEqual([0, 0, 0, 1, 2, 3, 3]);
+    expect(folded.original("d2")).toBe(groups[1]);
+  });
+});

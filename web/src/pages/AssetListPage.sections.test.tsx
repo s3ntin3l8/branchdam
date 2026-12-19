@@ -161,7 +161,7 @@ describe("AssetListPage grid sections", () => {
     expect(within(secondDay).getByRole("link", { name: "photo3.jpg" })).toBeInTheDocument();
     expect(screen.getByRole("grid", { name: "Assets" })).toHaveAttribute("aria-rowcount", "2");
     expect(within(secondDay).getByRole("row")).toHaveAttribute("aria-rowindex", "2");
-    expect(screen.getByText("3 total assets indexed")).toBeInTheDocument();
+    expect(screen.getByText("3 rows, versions stacked")).toBeInTheDocument();
     const sort = screen.getByRole("combobox", { name: "Sort" });
     expect(within(sort).getAllByRole("option").map((o) => o.textContent)).toEqual(["Captured (newest)", "Captured (oldest)"]);
   });
@@ -398,7 +398,8 @@ describe("AssetListPage grid sections", () => {
     vi.mocked(api.listAssets).mockClear();
     await user.click(screen.getByRole("button", { name: `Select ${day("2026-08-16")}` }));
     expect(within(await screen.findByLabelText("Bulk selection actions")).getByText(/1 selected/i)).toBeInTheDocument();
-    expect(offsets()).toEqual([0, 1]);
+    // The selection also counts the unstacked matches (limit 1, no offset).
+    expect(offsets()).toEqual([0, 1, undefined]);
   });
 
   it("jumps to a section from the timeline, requesting its offset", async () => {
@@ -583,7 +584,7 @@ describe("AssetListPage person sections", () => {
     );
     expect(within(section("Anna")).getByRole("link", { name: "photo1.jpg" })).toBeInTheDocument();
     expect(within(section("Ben")).getByRole("link", { name: "photo1.jpg" })).toBeInTheDocument();
-    expect(screen.getByText("3 total assets indexed")).toBeInTheDocument();
+    expect(screen.getByText("3 rows, versions stacked")).toBeInTheDocument();
     expect(screen.queryByRole("slider", { name: /timeline/i })).not.toBeInTheDocument();
 
     // Selecting one copy selects both: the selection is by id.

@@ -40,6 +40,7 @@ import {
   useViewRange,
 } from "../hooks/useGridWindow";
 import { Tile } from "./AssetGrid";
+import type { StackView } from "../lib/stackTiles";
 import TimelineScrubber from "./TimelineScrubber";
 
 // Where each history entry's grid was, so browser back from an asset returns
@@ -73,6 +74,8 @@ interface AssetSectionGridProps {
   // The asset "Back to list" came from: its chunk is loaded and it is scrolled into view once.
   reveal?: Reveal;
   onRevealed?: () => void;
+  // Version stacks; absent where the list doesn't fold.
+  stacks?: StackView;
 }
 
 // AssetSectionGrid is the grid split into sections, each justified on its own
@@ -100,6 +103,7 @@ export default function AssetSectionGrid({
   onSelectSection,
   reveal,
   onRevealed,
+  stacks,
 }: AssetSectionGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const size = useGridSize(gridRef);
@@ -744,6 +748,7 @@ export default function AssetSectionGrid({
                                 tile.index === openIndex
                               }
                               onExpandToggle={expansion.toggle}
+                              stacks={stacks}
                             />
                           );
                         })}

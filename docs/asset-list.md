@@ -232,10 +232,12 @@ single-asset edit.
 
 ### Version stacks
 
-The table shows one row per original: its versions are folded into it
-([schema.md](schema.md) "Version stacks"). A "+N versions" badge expands them as
-indented rows below. The "Stack versions" checkbox turns this off and writes
-`stack=false` to the URL. The grid and the trash view always list every asset.
+The table and the grid show one row or tile per original: its versions are
+folded into it ([schema.md](schema.md) "Version stacks"). A "+N versions" badge
+expands them as indented rows below, or as tinted tiles right after the
+original in the grid (the **V** key does the same on the focused tile). The
+"Stack versions" checkbox turns this off and writes `stack=false` to the URL.
+The trash view always lists every asset.
 "Select all on this page" covers the rows, not the versions under them, while
 "Select all N matching" covers every matching asset, folded or not.
 
