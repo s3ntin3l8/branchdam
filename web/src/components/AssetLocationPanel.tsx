@@ -118,7 +118,10 @@ function LocationSuggestionReview({
   const reject = useRejectLocationSuggestion();
   const [adjusting, setAdjusting] = useState(false);
   const [pin, setPin] = useState<[number, number]>([suggestion.lat, suggestion.lon]);
-  const busy = confirm.isPending || reject.isPending;
+  // Set once a decision succeeded: the buttons stay off while the invalidated
+  // queries refetch, so a second click cannot send a conflicting decision.
+  const [decided, setDecided] = useState(false);
+  const busy = confirm.isPending || reject.isPending || decided;
   const error = confirm.error ?? reject.error;
   const moved = pin[0] !== suggestion.lat || pin[1] !== suggestion.lon;
   const buttonClass =
@@ -166,7 +169,7 @@ function LocationSuggestionReview({
             <button
               type="button"
               disabled={busy}
-              onClick={() => confirm.mutate({ id: suggestion.id, moved: { lat: pin[0], lon: pin[1] } })}
+              onClick={() => confirm.mutate({ id: suggestion.id, moved: { lat: pin[0], lon: pin[1] } }, { onSuccess: () => setDecided(true) })}
               className={buttonClass}
             >
               {confirm.isPending ? "Saving…" : "Confirm here"}
@@ -186,7 +189,7 @@ function LocationSuggestionReview({
           </>
         ) : (
           <>
-            <button type="button" disabled={busy} onClick={() => confirm.mutate({ id: suggestion.id })} className={buttonClass}>
+            <button type="button" disabled={busy} onClick={() => confirm.mutate({ id: suggestion.id }, { onSuccess: () => setDecided(true) })} className={buttonClass}>
               {confirm.isPending ? "Saving…" : "Confirm"}
             </button>
             {mapOn && (
@@ -194,7 +197,7 @@ function LocationSuggestionReview({
                 Adjust
               </button>
             )}
-            <button type="button" disabled={busy} onClick={() => reject.mutate(suggestion.id)} className={buttonClass}>
+            <button type="button" disabled={busy} onClick={() => reject.mutate(suggestion.id, { onSuccess: () => setDecided(true) })} className={buttonClass}>
               {reject.isPending ? "Rejecting…" : "Reject"}
             </button>
           </>

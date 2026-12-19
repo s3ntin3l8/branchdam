@@ -285,8 +285,8 @@ WHERE s.node_id = ?1
 
 -- name: MarkLocationSuggestionAdjusted :exec
 -- Records in the evidence that a person confirmed the proposal at a moved
--- point. lat and lon keep the proposed point: a rejected or confirmed row's
--- point is what the worker remembers.
+-- point. lat and lon keep the proposed point, so the row records the proposal
+-- as made.
 UPDATE node_location_suggestions
 SET evidence_json = json_set(
     CASE WHEN json_valid(evidence_json) THEN evidence_json ELSE '{}' END,

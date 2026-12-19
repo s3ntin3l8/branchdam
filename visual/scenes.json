@@ -279,7 +279,7 @@
       "name": "asset-location-suggestion",
       "path": "/assets?q=DSC01203.jpg",
       "tags": ["check", "audit"],
-      "steps": [{ "click": "table >> text=DSC01203.jpg" }],
+      "steps": [{ "click": "table >> text=/DSC01203\\.jpg/" }],
       "settle": "[aria-label=\"Suggested location map\"]",
       "target": "section:has(> div > h2:text-is(\"Location\"))",
       "padding": 16

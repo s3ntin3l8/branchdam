@@ -651,8 +651,8 @@ type MarkLocationSuggestionAdjustedParams struct {
 }
 
 // Records in the evidence that a person confirmed the proposal at a moved
-// point. lat and lon keep the proposed point: a rejected or confirmed row's
-// point is what the worker remembers.
+// point. lat and lon keep the proposed point, so the row records the proposal
+// as made.
 func (q *Queries) MarkLocationSuggestionAdjusted(ctx context.Context, arg MarkLocationSuggestionAdjustedParams) error {
 	_, err := q.db.ExecContext(ctx, markLocationSuggestionAdjusted, arg.AdjustedLat, arg.AdjustedLon, arg.ID)
 	return err
