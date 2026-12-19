@@ -196,6 +196,7 @@ function NodePanel({
           <Thumbnail
             assetId={nodeId}
             thumbState={node?.thumbState ?? "PENDING"}
+            version={node?.thumbUpdatedAt?.toString()}
             alt={name}
             className="h-20 w-20 shrink-0 rounded object-cover"
           />
@@ -401,6 +402,7 @@ function SuggestionNodePanel({
           <Thumbnail
             assetId={nodeId}
             thumbState={node.thumbState}
+            version={node.thumbUpdatedAt?.toString()}
             alt={name}
             className="h-20 w-20 shrink-0 rounded object-cover"
           />

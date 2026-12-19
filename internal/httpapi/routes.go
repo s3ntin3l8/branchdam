@@ -3124,6 +3124,9 @@ type auditNodeDTO struct {
 	CameraModel    *string `json:"cameraModel,omitempty"`
 	Phash          *int64  `json:"phash,omitempty"`
 	ThumbState     string  `json:"thumbState"`
+	// ThumbUpdatedAt moves when the thumbnail is regenerated; the client
+	// folds it into the thumbnail URL as a cache-buster.
+	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
 }
 
 type auditEntryDTO struct {
@@ -3225,11 +3228,12 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 			out.Body.Total = r.Total
 		}
 		sn := auditNodeDTO{
-			ID:         r.SourceNodeID,
-			NodeUUID:   r.SourceNodeUuid,
-			FileName:   r.SourceFileName,
-			FilePath:   r.SourceFilePath,
-			ThumbState: r.SourceThumbState,
+			ID:             r.SourceNodeID,
+			NodeUUID:       r.SourceNodeUuid,
+			FileName:       r.SourceFileName,
+			FilePath:       r.SourceFilePath,
+			ThumbState:     r.SourceThumbState,
+			ThumbUpdatedAt: thumbStamp(r.SourceThumbVersion, r.SourceUpdatedAt),
 		}
 		if r.SourceCapturedAtUnix.Valid {
 			sn.CapturedAtUnix = &r.SourceCapturedAtUnix.Int64
@@ -3242,11 +3246,12 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 		}
 
 		tn := auditNodeDTO{
-			ID:         r.TargetNodeID,
-			NodeUUID:   r.TargetNodeUuid,
-			FileName:   r.TargetFileName,
-			FilePath:   r.TargetFilePath,
-			ThumbState: r.TargetThumbState,
+			ID:             r.TargetNodeID,
+			NodeUUID:       r.TargetNodeUuid,
+			FileName:       r.TargetFileName,
+			FilePath:       r.TargetFilePath,
+			ThumbState:     r.TargetThumbState,
+			ThumbUpdatedAt: thumbStamp(r.TargetThumbVersion, r.TargetUpdatedAt),
 		}
 		if r.TargetCapturedAtUnix.Valid {
 			tn.CapturedAtUnix = &r.TargetCapturedAtUnix.Int64
@@ -6829,8 +6834,13 @@ func (s *Server) captureZones() pipeline.ZoneSettings {
 // thumbUpdatedAt is the regeneration stamp for the asset DTO: the node's
 // updated_at once a thumbnail exists, else 0 (omitted).
 func thumbUpdatedAt(n sqlcgen.MediaNode) int64 {
-	if n.ThumbVersion == "" {
+	return thumbStamp(n.ThumbVersion, n.UpdatedAt)
+}
+
+// thumbStamp is thumbUpdatedAt for rows that carry only the two columns.
+func thumbStamp(thumbVersion string, updatedAt int64) int64 {
+	if thumbVersion == "" {
 		return 0
 	}
-	return n.UpdatedAt
+	return updatedAt
 }

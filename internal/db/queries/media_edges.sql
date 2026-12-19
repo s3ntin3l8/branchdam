@@ -156,9 +156,11 @@ SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type, e.confiden
        sn.node_uuid AS source_node_uuid, sn.file_name AS source_file_name, sn.file_path AS source_file_path,
        sn.captured_at_corrected_unix AS source_captured_at_unix, sn.camera_model AS source_camera_model,
        sn.phash AS source_phash, sn.thumb_state AS source_thumb_state,
+       sn.thumb_version AS source_thumb_version, sn.updated_at AS source_updated_at,
        tn.node_uuid AS target_node_uuid, tn.file_name AS target_file_name, tn.file_path AS target_file_path,
        tn.captured_at_corrected_unix AS target_captured_at_unix, tn.camera_model AS target_camera_model,
        tn.phash AS target_phash, tn.thumb_state AS target_thumb_state,
+       tn.thumb_version AS target_thumb_version, tn.updated_at AS target_updated_at,
        (SELECT n FROM total_rows) AS total
 FROM v_media_edges_resolved e
 JOIN media_nodes sn ON e.source_node_id = sn.id

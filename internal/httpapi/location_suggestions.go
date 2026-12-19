@@ -27,6 +27,7 @@ type locationSuggestionNodeDTO struct {
 	FileName       string  `json:"fileName"`
 	FilePath       string  `json:"filePath"`
 	ThumbState     string  `json:"thumbState"`
+	ThumbUpdatedAt int64   `json:"thumbUpdatedAt,omitempty"`
 	CapturedAtUnix *int64  `json:"capturedAtUnix,omitempty"`
 	CameraModel    *string `json:"cameraModel,omitempty"`
 }
@@ -97,11 +98,11 @@ func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSug
 		CreatedAt: row.CreatedAt,
 		Node: locationSuggestionNodeDTO{
 			ID: row.NodeID, FileName: row.FileName, FilePath: row.FilePath,
-			ThumbState: row.ThumbState,
+			ThumbState: row.ThumbState, ThumbUpdatedAt: thumbStamp(row.ThumbVersion, row.NodeUpdatedAt),
 		},
 		BasisNode: locationSuggestionNodeDTO{
 			ID: row.BasisNodeID, FileName: row.BasisFileName, FilePath: row.BasisFilePath,
-			ThumbState: row.BasisThumbState,
+			ThumbState: row.BasisThumbState, ThumbUpdatedAt: thumbStamp(row.BasisThumbVersion, row.BasisUpdatedAt),
 		},
 	}
 	if row.CapturedAtUnix.Valid {

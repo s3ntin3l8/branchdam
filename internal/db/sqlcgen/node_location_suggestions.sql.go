@@ -116,9 +116,9 @@ func (q *Queries) GetLocationSuggestion(ctx context.Context, id int64) (NodeLoca
 const getPendingLocationSuggestionForNode = `-- name: GetPendingLocationSuggestionForNode :one
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
@@ -142,11 +142,15 @@ type GetPendingLocationSuggestionForNodeRow struct {
 	FileName            string
 	FilePath            string
 	ThumbState          string
+	ThumbVersion        string
+	NodeUpdatedAt       int64
 	CapturedAtUnix      sql.NullInt64
 	CameraModel         sql.NullString
 	BasisFileName       string
 	BasisFilePath       string
 	BasisThumbState     string
+	BasisThumbVersion   string
+	BasisUpdatedAt      int64
 	BasisCapturedAtUnix sql.NullInt64
 	NodeLocated         bool
 }
@@ -171,11 +175,15 @@ func (q *Queries) GetPendingLocationSuggestionForNode(ctx context.Context, nodeI
 		&i.FileName,
 		&i.FilePath,
 		&i.ThumbState,
+		&i.ThumbVersion,
+		&i.NodeUpdatedAt,
 		&i.CapturedAtUnix,
 		&i.CameraModel,
 		&i.BasisFileName,
 		&i.BasisFilePath,
 		&i.BasisThumbState,
+		&i.BasisThumbVersion,
+		&i.BasisUpdatedAt,
 		&i.BasisCapturedAtUnix,
 		&i.NodeLocated,
 	)
@@ -515,9 +523,9 @@ const listLocationSuggestions = `-- name: ListLocationSuggestions :many
 WITH f(sort) AS (SELECT CAST(?3 AS TEXT) AS sort)
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
@@ -556,11 +564,15 @@ type ListLocationSuggestionsRow struct {
 	FileName            string
 	FilePath            string
 	ThumbState          string
+	ThumbVersion        string
+	NodeUpdatedAt       int64
 	CapturedAtUnix      sql.NullInt64
 	CameraModel         sql.NullString
 	BasisFileName       string
 	BasisFilePath       string
 	BasisThumbState     string
+	BasisThumbVersion   string
+	BasisUpdatedAt      int64
 	BasisCapturedAtUnix sql.NullInt64
 	NodeLocated         bool
 }
@@ -595,11 +607,15 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 			&i.FileName,
 			&i.FilePath,
 			&i.ThumbState,
+			&i.ThumbVersion,
+			&i.NodeUpdatedAt,
 			&i.CapturedAtUnix,
 			&i.CameraModel,
 			&i.BasisFileName,
 			&i.BasisFilePath,
 			&i.BasisThumbState,
+			&i.BasisThumbVersion,
+			&i.BasisUpdatedAt,
 			&i.BasisCapturedAtUnix,
 			&i.NodeLocated,
 		); err != nil {
