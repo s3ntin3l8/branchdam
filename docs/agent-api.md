@@ -94,6 +94,7 @@ The constants live in `internal/apierr`.
 | `SNAPSHOT_CONFLICT` | 409 | A Resolve snapshot conflicts with existing graph state; nothing changed. | No (fix the snapshot) |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, or an upload over 50 GB. | No |
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
+| `STORAGE_FULL` | 507 | The server is out of disk space or quota: a write of `POST /api/v1/agent/upload`, a tus `PATCH`, the final ingest or staging hit `ENOSPC`/`EDQUOT`, or a tus create declared an `Upload-Length` that does not fit, with a 1 GiB margin, in both the ingest target and the `/data` staging volume. Nothing half-written stays live. On tus routes the plain-text body is `STORAGE_FULL: ...`. | No, until space is freed (check the handshake's `ingestTarget`) |
 | `STORAGE_NOT_CONFIGURED` | 409, 500, 503 | The server lacks storage configuration the request needs (no storage guard, no virtual location, no writable location). | Yes, later (server-side fix) |
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure (database, key lookup, a failed stat of a rebase target, ...). | Yes |
 | `ERR_SKIPPED_FILE` | 422 | An upload was rejected because the filename is a camera housekeeping/index file (`.THM`, `.SCR`, camera `.db`, `Thumbs.db`, `desktop.ini`). | No |
@@ -139,7 +140,9 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "storageLocations": [
     {"id": 1, "name": "Staging", "tier": "TIER0_LOCAL_STAGING", "rootPath": "/data/staging", "readOnly": false},
     {"id": 3, "name": "Master Archive", "tier": "TIER3_MASTER_ARCHIVE", "rootPath": "/data/archive", "readOnly": false}
-  ]
+  ],
+  "ingestTarget": {"storageLocationId": 3, "freeBytes": 412316860416, "totalBytes": 1000204886016, "lowSpace": false},
+  "trashOnDeviceDeletion": false
 }
 ```
 
@@ -160,6 +163,15 @@ tier and every other tier are left out. Only `TIER3_MASTER_ARCHIVE` entries are 
 targets; `TIER0_LOCAL_STAGING` entries are listed for path mapping. A device uses a Tier-3 entry's `id` as the upload target
 (`X-Storage-Location-Id` on the single-request upload, `storageLocationId` in tus
 `Upload-Metadata`) and its `rootPath` to map a local folder onto the server's path.
+
+`ingestTarget` reports the disk an upload that names no target lands in (the first writable
+Tier-3 location): `storageLocationId`, `freeBytes` (available to the server process),
+`totalBytes` and `lowSpace` (true under 10% or 20 GiB free, the threshold storage health uses).
+The figures come from a statfs the server caches for about 30 seconds, so they can lag a big
+upload. The field is omitted when there is no such location or its disk cannot be read; a device
+treats that as "unknown", not "full". `trashOnDeviceDeletion` is the effective
+`agent.trashOnDeviceDeletion` (default `false`): when `true`, a `EVENT_NODE_DELETED` event trashes the
+node on the server, so a device can say what binning a file locally does.
 
 ### Key rotation delivery
 

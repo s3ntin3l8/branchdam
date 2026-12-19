@@ -381,7 +381,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	}
 
 	hasher := blake3.New()
-	multiWriter := io.MultiWriter(outFile, hasher)
+	var partWriter io.Writer = outFile
+	if s.wrapUploadWriter != nil {
+		partWriter = s.wrapUploadWriter(partWriter)
+	}
+	multiWriter := io.MultiWriter(partWriter, hasher)
 
 	maxAllowed := params.MaxBytes
 	if maxAllowed <= 0 {

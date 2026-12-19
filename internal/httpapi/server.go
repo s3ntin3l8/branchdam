@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"html"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -380,6 +381,17 @@ type Server struct {
 
 	// renameNoReplace overrides Guard.RenameNoReplace during staged upload placement in tests.
 	renameNoReplace func(src, dst string) error
+
+	// wrapUploadWriter wraps the staged .part file's writer in tests, to
+	// fake a write failure such as ENOSPC. Nil in production.
+	wrapUploadWriter func(io.Writer) io.Writer
+
+	// diskUsage overrides the statfs read behind freeSpaceCache in tests.
+	diskUsage func(path string) (free, total uint64, err error)
+	// sameVolume overrides the device comparison behind exceedsTUSFreeSpace in tests.
+	sameVolume func(a, b string) bool
+	// freeSpaceCache memoizes disk figures per location root for freeSpaceTTL.
+	freeSpaceCache freeSpaceCache
 
 	// thumbSizeCache memoizes the thumbnails.cacheDir walk for 10 minutes.
 	thumbSizeCache thumbSizeCache

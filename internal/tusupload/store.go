@@ -29,11 +29,13 @@ import (
 	"regexp"
 	"sort"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/tus/tusd/v2/pkg/handler"
 	"github.com/tus/tusd/v2/pkg/memorylocker"
 
+	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 )
 
@@ -177,6 +179,10 @@ type Store struct {
 	completeMu sync.Mutex
 	complete   CompleteFunc
 
+	// wrapChunkWriter wraps the staging file's writer in WriteChunk; tests
+	// use it to fake a write failure such as ENOSPC. Nil in production.
+	wrapChunkWriter func(io.Writer) io.Writer
+
 	notifyMu       sync.Mutex
 	notify         func()
 	notifyInterval time.Duration
@@ -250,6 +256,10 @@ func NewStore(cfg Config) (*Store, error) {
 	s.seedOwnerSlots()
 	return s, nil
 }
+
+// SetChunkWriterWrapper makes WriteChunk write through wrap. Test-only seam
+// for faking disk errors; it must be set before the first upload.
+func (s *Store) SetChunkWriterWrapper(wrap func(io.Writer) io.Writer) { s.wrapChunkWriter = wrap }
 
 // Root is the staging directory, for the HTTP layer's "not inside a storage
 // location" check.
@@ -546,7 +556,7 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 
 	id, dir, err := s.createDir()
 	if err != nil {
-		return nil, err
+		return nil, storageFullError(err)
 	}
 	if err := s.reserveOwnerSlot(owner, id); err != nil {
 		_ = os.RemoveAll(dir)
@@ -569,12 +579,12 @@ func (s *Store) NewUpload(ctx context.Context, info handler.FileInfo) (handler.U
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		s.releaseOwnerSlot(owner, id)
-		return nil, fmt.Errorf("tusupload: create upload data file: %w", err)
+		return nil, storageFullError(fmt.Errorf("tusupload: create upload data file: %w", err))
 	}
 	if err := f.Close(); err != nil {
 		_ = os.RemoveAll(dir)
 		s.releaseOwnerSlot(owner, id)
-		return nil, fmt.Errorf("tusupload: close upload data file: %w", err)
+		return nil, storageFullError(fmt.Errorf("tusupload: close upload data file: %w", err))
 	}
 	if err := writeState(dir, &st); err != nil {
 		_ = os.RemoveAll(dir)
@@ -714,24 +724,28 @@ func (u *upload) WriteChunk(_ context.Context, offset int64, src io.Reader) (int
 
 	f, err := os.OpenFile(u.dataPath(), os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
-		return 0, err
+		return 0, storageFullError(err)
 	}
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		_ = f.Close()
 		return 0, err
 	}
-	n, copyErr := io.Copy(f, &notifyReader{r: src, nudge: u.store.nudge})
+	var dst io.Writer = f
+	if u.store.wrapChunkWriter != nil {
+		dst = u.store.wrapChunkWriter(dst)
+	}
+	n, copyErr := io.Copy(dst, &notifyReader{r: src, nudge: u.store.nudge})
 	closeErr := f.Close()
 	if copyErr != nil {
-		return n, copyErr
+		return n, storageFullError(copyErr)
 	}
 	if closeErr != nil {
-		return n, closeErr
+		return n, storageFullError(closeErr)
 	}
 
 	u.state.UpdatedUnix = clock.Now().Unix()
 	if err := writeState(u.dir, &u.state); err != nil {
-		return n, err
+		return n, storageFullError(err)
 	}
 	u.store.nudge()
 	return n, nil
@@ -930,10 +944,11 @@ func writeState(dir string, st *state) error {
 	}
 	tmp := filepath.Join(dir, stateFile+".tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("tusupload: write upload state: %w", err)
+		_ = os.Remove(tmp)
+		return storageFullError(fmt.Errorf("tusupload: write upload state: %w", err))
 	}
 	if err := os.Rename(tmp, filepath.Join(dir, stateFile)); err != nil {
-		return fmt.Errorf("tusupload: commit upload state: %w", err)
+		return storageFullError(fmt.Errorf("tusupload: commit upload state: %w", err))
 	}
 	return nil
 }
@@ -1051,3 +1066,18 @@ func (s *Store) Start(ctx context.Context, interval time.Duration) {
 
 // Wait blocks until the loop started by Start has returned.
 func (s *Store) Wait() { s.wg.Wait() }
+
+// ErrStorageFull is the tus error a write answers when the staging volume is
+// out of space or quota: 507 with the same stable STORAGE_FULL code the other
+// agent routes use.
+var ErrStorageFull = handler.NewError(apierr.CodeStorageFull, "the server is out of storage space", http.StatusInsufficientStorage)
+
+// storageFullError turns ENOSPC/EDQUOT into ErrStorageFull and passes every
+// other error through, so tusd answers a full disk with 507 instead of a
+// retryable 500 that carries the path.
+func storageFullError(err error) error {
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return ErrStorageFull
+	}
+	return err
+}
