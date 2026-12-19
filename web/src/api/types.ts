@@ -255,6 +255,9 @@ export interface Asset {
   // ocrMatch: set on a list result the on-screen-text search found: the
   // earliest matching line (docs/ocr.md).
   ocrMatch?: OcrMatch;
+  // personMatch: set on a list result filtered by person: when that person
+  // appears in the clip. Not shown in the UI.
+  personMatch?: PersonMatch;
   // orphanedCompanion: true when a companion has no live (ACTIVE/HIDDEN)
   // parent. Companion edges are active and non-rejected: PROXY_OF for
   // .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
@@ -403,6 +406,15 @@ export interface OcrLine {
 export interface OcrMatch {
   frameMs: number;
   text: string;
+}
+
+// A list result filtered by person: the span and best frame, in
+// milliseconds, of that person's visible appearance.
+export interface PersonMatch {
+  firstMs: number;
+  lastMs: number;
+  bestFrameMs: number;
+  frames: number;
 }
 
 // GET /api/v1/assets/{id}/ocr. A proxy returns its master's lines and

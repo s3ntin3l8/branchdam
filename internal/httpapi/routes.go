@@ -599,6 +599,11 @@ type assetDTO struct {
 	// earliest matching line's frame offset in milliseconds and its text
 	// (docs/ocr.md).
 	OcrMatch *ocrMatchDTO `json:"ocrMatch,omitempty"`
+	// PersonMatch is set on a list result filtered by person: when that
+	// person appears in the clip, from their visible face appearance
+	// (docs/people.md). Omitted without the filter or without a visible
+	// appearance.
+	PersonMatch *personMatchDTO `json:"personMatch,omitempty"`
 	// OrphanedCompanion is true when a companion has no live (ACTIVE/HIDDEN)
 	// parent. Companion edges are active and non-rejected: PROXY_OF for
 	// .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
@@ -725,6 +730,46 @@ func internalMetadataByKey(ctx context.Context, q *sqlcgen.Queries, ids []int64,
 	out := make(map[int64]string, len(rows))
 	for _, r := range rows {
 		out[r.NodeID] = r.Value
+	}
+	return out, nil
+}
+
+// personMatchDTO is when the filtered person appears in a list result.
+type personMatchDTO struct {
+	FirstMs     int64 `json:"firstMs"`
+	LastMs      int64 `json:"lastMs"`
+	BestFrameMs int64 `json:"bestFrameMs"`
+	Frames      int64 `json:"frames"`
+}
+
+// personMatches reads, in one query for the page, the visible appearances of
+// the filtered person. Several appearances of one person in a clip merge into
+// one span; the best frame is the best-scoring appearance's.
+func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids []int64) (map[int64]personMatchDTO, error) {
+	if !person.Valid || strings.HasPrefix(person.String, "\x00") || len(ids) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list person appearances", err)
+	}
+	rows, err := s.db.Reader.ListPersonAppearancesForNodes(ctx, sqlcgen.ListPersonAppearancesForNodesParams{
+		PersonName: person, NodeIds: string(raw),
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list person appearances", err)
+	}
+	out := make(map[int64]personMatchDTO, len(rows))
+	for _, r := range rows {
+		m, ok := out[r.NodeID]
+		if !ok {
+			out[r.NodeID] = personMatchDTO{FirstMs: r.FirstMs, LastMs: r.LastMs, BestFrameMs: r.BestFrameMs, Frames: r.Frames}
+			continue
+		}
+		m.FirstMs = min(m.FirstMs, r.FirstMs)
+		m.LastMs = max(m.LastMs, r.LastMs)
+		m.Frames += r.Frames
+		out[r.NodeID] = m
 	}
 	return out, nil
 }
@@ -1180,6 +1225,11 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		return nil, err
 	}
 
+	personMatches, err := s.personMatches(ctx, f.person, ids)
+	if err != nil {
+		return nil, err
+	}
+
 	assets := make([]assetDTO, len(rows))
 	// One LUT resolution (file stats) per distinct profile and camera.
 	lutHints := map[[2]string]*displayLutDTO{}
@@ -1211,6 +1261,9 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		}
 		if m, ok := ocrMatches[r.ID]; ok {
 			assets[i].OcrMatch = &m
+		}
+		if m, ok := personMatches[r.ID]; ok {
+			assets[i].PersonMatch = &m
 		}
 		if v, ok := scores[r.ID]; ok {
 			assets[i].QualityScore = &v

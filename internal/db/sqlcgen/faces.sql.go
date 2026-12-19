@@ -1663,6 +1663,61 @@ func (q *Queries) ListPendingFaceNameSuggestions(ctx context.Context, arg ListPe
 	return items, nil
 }
 
+const listPersonAppearancesForNodes = `-- name: ListPersonAppearancesForNodes :many
+SELECT a.node_id, a.best_frame_ms, a.first_ms, a.last_ms, a.frames
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE c.person_name = ?1 AND c.hidden = 0
+  AND a.state = 'ASSIGNED'
+  AND a.node_id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
+ORDER BY a.node_id, a.best_score DESC, a.id
+`
+
+type ListPersonAppearancesForNodesParams struct {
+	PersonName sql.NullString
+	NodeIds    string
+}
+
+type ListPersonAppearancesForNodesRow struct {
+	NodeID      int64
+	BestFrameMs int64
+	FirstMs     int64
+	LastMs      int64
+	Frames      int64
+}
+
+// The visible (named, not hidden, assigned) appearances of one person on the
+// given nodes; node_ids is a JSON array. Backs the personMatch field of the
+// asset list. Best-scoring appearance first within a node.
+func (q *Queries) ListPersonAppearancesForNodes(ctx context.Context, arg ListPersonAppearancesForNodesParams) ([]ListPersonAppearancesForNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPersonAppearancesForNodes, arg.PersonName, arg.NodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonAppearancesForNodesRow{}
+	for rows.Next() {
+		var i ListPersonAppearancesForNodesRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.BestFrameMs,
+			&i.FirstMs,
+			&i.LastMs,
+			&i.Frames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnnamedUnhiddenFaceAppearances = `-- name: ListUnnamedUnhiddenFaceAppearances :many
 SELECT a.id, a.cluster_id, a.embedding
 FROM face_appearances a
