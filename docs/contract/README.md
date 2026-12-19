@@ -9,7 +9,7 @@ parameters) of every `/api/v1/agent/*` route, generated from the server's own DT
 | `hello_response` | `POST /api/v1/agent/hello` response body |
 | `handshake_request` / `handshake_response` | `POST /api/v1/agent/handshake` (incl. `pendingRotation`) |
 | `events_request` / `events_response` | `POST /api/v1/agent/events` envelope; `payload` is the double-encoded JSON string of an `event_*` fixture |
-| `event_node_created`, `event_edge_attached`, `event_node_moved`, `event_node_deleted`, `event_path_rebased`, `event_virtual_node_created` | The inner payload of each `eventType` |
+| `event_node_created`, `event_edge_attached`, `event_node_moved`, `event_node_deleted`, `event_node_restored`, `event_path_rebased`, `event_virtual_node_created` | The inner payload of each `eventType` |
 | `rebase_request` / `rebase_response` | `POST /api/v1/agent/rebase` |
 | `node_status_request` / `node_status_response` | `POST /api/v1/agent/node-status` |
 | `check_content_query` / `check_content_response` | `GET /api/v1/agent/check-content` query parameters and response |

@@ -574,6 +574,42 @@ Creates a virtual media node representing an integration project timeline (Resol
 - `ErrCrossAgentCollision`: `filePath` already exists for a different agent
 - `ErrMalformedPayload`: missing `nodeUuid` or `filePath`
 
+### 3.7. `EVENT_NODE_RESTORED`
+
+The device restored an asset from its own recycle bin. The payload has the same shape as
+`EVENT_NODE_DELETED` without a scope:
+
+```json
+{
+  "nodeUuid": "018f..."
+}
+```
+
+The server restores the asset only when **this device caused the trash**: the node is `TRASHED` and
+`node_trash_times.trashed_by_agent_id` equals the event's agent ID (set by an `EVENT_NODE_DELETED` with
+scope `everywhere`, see §3.4). The restore is the one the web route runs: the file moves back from
+`.trash/` to its path, the node is `ACTIVE` again and the linked exports that trash cascaded to are
+restored. The server records an `agent.restore_applied` activity audit entry (`details`: `agentId`,
+`assetId`).
+
+Every other case is acknowledged (the event is `PROCESSED`, nothing changes) and recorded as an
+`agent.restore_ignored` entry whose `details` also carry a `reason`:
+
+| `reason` | Case |
+|---|---|
+| `trashed_by_other` | The node is trashed, but by the web UI, MCP, the API, a scan or another device. |
+| `not_trashed` | The node is not trashed (already restored, or never trashed). |
+| `archived` | The node is `ARCHIVED` (a superseded version); a device never restores one. |
+| `purged` | The trash copy was permanently deleted by retention. |
+| `trash_file_missing` | The file is gone from `.trash/`. |
+| `superseded` | A newer version replaced the node. |
+| `path_occupied` | Another live asset now occupies the node's path. |
+
+An alias uuid (the device's upload was content-deduplicated onto an existing node, see §3) resolves
+to the canonical node, which is restored when this device caused its trash. An unknown uuid fails
+with node-not-found, as for `EVENT_NODE_DELETED`. A malformed payload fails permanently. No new
+error code is added.
+
 ---
 
 ## 4. Direct Streaming Upload (`POST /api/v1/agent/upload`)

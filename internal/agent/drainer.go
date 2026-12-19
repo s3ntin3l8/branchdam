@@ -427,6 +427,8 @@ func (d *Drainer) applyEvent(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen
 		return 0, d.applyNodeMoved(ctx, q, ev)
 	case EventNodeDeleted:
 		return 0, d.applyNodeDeleted(ctx, q, ev)
+	case EventNodeRestored:
+		return 0, d.applyNodeRestored(ctx, q, ev)
 	case EventPathRebased:
 		return d.applyPathRebased(ctx, q, ev)
 	case EventVirtualNodeCreated:
@@ -1054,6 +1056,91 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 		})
 	}
 
+	return nil
+}
+
+// applyNodeRestored handles EVENT_NODE_RESTORED: the device restored an asset
+// from its own recycle bin. The server restores it only when this very device
+// caused the trash (node_trash_times.trashed_by_agent_id); every other case is
+// acknowledged and audited as agent.restore_ignored with the reason.
+func (d *Drainer) applyNodeRestored(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) error {
+	var p NodeRestoredPayload
+	if err := json.Unmarshal([]byte(ev.PayloadJson), &p); err != nil {
+		return fmt.Errorf("%w: unmarshal node restored: %v", ErrMalformedPayload, err)
+	}
+	if !ValidNodeUUID(p.NodeUUID) {
+		return fmt.Errorf("%w: missing or malformed nodeUuid in node restored payload", ErrInvalidNodeUUID)
+	}
+	// An alias uuid resolves to the canonical node it was deduplicated onto.
+	node, _, err := LookupNodeByUUID(ctx, q, ev.AgentID, p.NodeUUID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: node uuid %s", ErrNodeNotFound, p.NodeUUID)
+		}
+		return fmt.Errorf("lookup node for restore: %w", err)
+	}
+
+	switch node.LifecycleState {
+	case "TRASHED":
+	case "ARCHIVED":
+		// A superseded version is never brought back by a device.
+		return d.auditDeviceRestore(ctx, q, ev.AgentID, node.ID, audit.EventAgentRestoreIgnored, "archived")
+	default:
+		return d.auditDeviceRestore(ctx, q, ev.AgentID, node.ID, audit.EventAgentRestoreIgnored, "not_trashed")
+	}
+
+	trash, err := q.GetNodeTrashTime(ctx, node.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("read trash attribution: %w", err)
+	}
+	if err != nil || !trash.TrashedByAgentID.Valid || trash.TrashedByAgentID.String != ev.AgentID {
+		return d.auditDeviceRestore(ctx, q, ev.AgentID, node.ID, audit.EventAgentRestoreIgnored, "trashed_by_other")
+	}
+
+	// Same transaction-scoped restore as the web route (see applyNodeDeleted
+	// for why the *Tx variant).
+	if _, err := pipeline.RestoreTrashedAssetTx(ctx, q, d.guard, d.log, node.ID); err != nil {
+		var reason string
+		switch {
+		case errors.Is(err, pipeline.ErrAssetPurged):
+			reason = "purged"
+		case errors.Is(err, pipeline.ErrAssetTrashFileMissing):
+			reason = "trash_file_missing"
+		case errors.Is(err, pipeline.ErrAssetHasSuperseded):
+			reason = "superseded"
+		case errors.Is(err, pipeline.ErrAssetPathCollision), errors.Is(err, pipeline.ErrAssetAlreadyExists):
+			reason = "path_occupied"
+		default:
+			return fmt.Errorf("restore asset (agent EVENT_NODE_RESTORED): %w", err)
+		}
+		// These checks all run before the restore changes anything, so the
+		// event's transaction can still commit the audit row.
+		return d.auditDeviceRestore(ctx, q, ev.AgentID, node.ID, audit.EventAgentRestoreIgnored, reason)
+	}
+	return d.auditDeviceRestore(ctx, q, ev.AgentID, node.ID, audit.EventAgentRestoreApplied, "")
+}
+
+// auditDeviceRestore writes the actor_audit row for a device restore in the
+// event's transaction. reason is recorded only when non-empty.
+func (d *Drainer) auditDeviceRestore(ctx context.Context, q *sqlcgen.Queries, agentID string, nodeID int64, event, reason string) error {
+	m := map[string]any{"agentId": agentID, "assetId": nodeID}
+	if reason != "" {
+		m["reason"] = reason
+	}
+	details, err := json.Marshal(m)
+	if err != nil {
+		return fmt.Errorf("encode %s audit details: %w", event, err)
+	}
+	if err := q.InsertActorAudit(ctx, sqlcgen.InsertActorAuditParams{
+		ActorKind:    audit.ActorKindMachine,
+		ActorName:    agentID,
+		Event:        event,
+		ResourceType: "asset",
+		ResourceID:   sql.NullString{String: strconv.FormatInt(nodeID, 10), Valid: true},
+		DetailsJson:  string(details),
+	}); err != nil {
+		return fmt.Errorf("audit %s: %w", event, err)
+	}
 	return nil
 }
 

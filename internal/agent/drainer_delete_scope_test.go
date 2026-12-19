@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 )
 
 // createDeviceNode has agentID create a node through the real drainer and
@@ -217,4 +218,144 @@ func TestDrainer_NodeDeletedAlreadyTrashedKeepsAttribution(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, stats.Processed)
 	require.False(t, trashedBy(t, env.db, node.ID).Valid)
+}
+
+func deviceDelete(t *testing.T, env *testEnv, drainer *agent.Drainer, agentID, nodeUUID string) {
+	t.Helper()
+	enqueueEventAs(t, env.db, agentID, agent.EventNodeDeleted, agent.NodeDeletedPayload{NodeUUID: nodeUUID, Scope: agent.DeleteScopeEverywhere})
+	stats, err := drainer.DrainAll(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.Processed)
+}
+
+func deviceRestore(t *testing.T, env *testEnv, drainer *agent.Drainer, agentID, nodeUUID string) {
+	t.Helper()
+	enqueueEventAs(t, env.db, agentID, agent.EventNodeRestored, agent.NodeRestoredPayload{NodeUUID: nodeUUID})
+	stats, err := drainer.DrainAll(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, stats.Processed)
+	require.Equal(t, 0, stats.Failed)
+}
+
+// requireRestoreAudit expects exactly one entry of event for nodeID by agentID
+// and returns its reason ("" when absent).
+func requireRestoreAudit(t *testing.T, database *db.DB, event, agentID string, nodeID int64) string {
+	t.Helper()
+	var reasons []string
+	for _, e := range auditEvents(t, database, event) {
+		if e.ResourceID.String != strconv.FormatInt(nodeID, 10) {
+			continue
+		}
+		require.Equal(t, agentID, e.ActorName)
+		var details map[string]any
+		require.NoError(t, json.Unmarshal([]byte(e.DetailsJSON), &details))
+		require.Equal(t, agentID, details["agentId"])
+		require.EqualValues(t, nodeID, details["assetId"])
+		reason, _ := details["reason"].(string)
+		reasons = append(reasons, reason)
+	}
+	require.Len(t, reasons, 1, "%s for node %d", event, nodeID)
+	return reasons[0]
+}
+
+func TestDrainer_NodeRestoredByTrashingDevice(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+
+	nodeUUID := createDeviceNode(t, env, drainer, "phone-1", "back.jpg")
+	node := nodeState(t, env.db, nodeUUID)
+	deviceDelete(t, env, drainer, "phone-1", nodeUUID)
+	require.Equal(t, "TRASHED", nodeState(t, env.db, nodeUUID).LifecycleState)
+
+	deviceRestore(t, env, drainer, "phone-1", nodeUUID)
+
+	restored := nodeState(t, env.db, nodeUUID)
+	require.Equal(t, "ACTIVE", restored.LifecycleState)
+	require.FileExists(t, restored.FilePath)
+	require.False(t, trashedBy(t, env.db, node.ID).Valid)
+	require.Empty(t, requireRestoreAudit(t, env.db, audit.EventAgentRestoreApplied, "phone-1", node.ID))
+	require.Empty(t, auditEvents(t, env.db, audit.EventAgentRestoreIgnored))
+}
+
+func TestDrainer_NodeRestoredByOtherDeviceIgnored(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+
+	nodeUUID := createDeviceNode(t, env, drainer, "phone-1", "mine.jpg")
+	node := nodeState(t, env.db, nodeUUID)
+	deviceDelete(t, env, drainer, "phone-1", nodeUUID)
+
+	deviceRestore(t, env, drainer, "phone-2", nodeUUID)
+
+	require.Equal(t, "TRASHED", nodeState(t, env.db, nodeUUID).LifecycleState)
+	require.Equal(t, sql.NullString{String: "phone-1", Valid: true}, trashedBy(t, env.db, node.ID))
+	require.Equal(t, "trashed_by_other", requireRestoreAudit(t, env.db, audit.EventAgentRestoreIgnored, "phone-2", node.ID))
+	require.Empty(t, auditEvents(t, env.db, audit.EventAgentRestoreApplied))
+}
+
+func TestDrainer_NodeRestoredAfterWebTrashIgnored(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	ctx := context.Background()
+
+	nodeUUID := createDeviceNode(t, env, drainer, "phone-1", "web.jpg")
+	node := nodeState(t, env.db, nodeUUID)
+	_, err := pipeline.TrashAsset(ctx, env.db, env.guard, nil, node.ID, false)
+	require.NoError(t, err)
+
+	deviceRestore(t, env, drainer, "phone-1", nodeUUID)
+
+	require.Equal(t, "TRASHED", nodeState(t, env.db, nodeUUID).LifecycleState)
+	require.Equal(t, "trashed_by_other", requireRestoreAudit(t, env.db, audit.EventAgentRestoreIgnored, "phone-1", node.ID))
+}
+
+func TestDrainer_NodeRestoredNotTrashedAndArchivedIgnored(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	ctx := context.Background()
+
+	activeUUID := createDeviceNode(t, env, drainer, "phone-1", "active.jpg")
+	active := nodeState(t, env.db, activeUUID)
+	deviceRestore(t, env, drainer, "phone-1", activeUUID)
+	require.Equal(t, "ACTIVE", nodeState(t, env.db, activeUUID).LifecycleState)
+	require.Equal(t, "not_trashed", requireRestoreAudit(t, env.db, audit.EventAgentRestoreIgnored, "phone-1", active.ID))
+
+	archivedUUID := createDeviceNode(t, env, drainer, "phone-1", "archived.jpg")
+	archived := nodeState(t, env.db, archivedUUID)
+	require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error { return q.ArchiveMediaNode(ctx, archived.ID) }))
+	deviceRestore(t, env, drainer, "phone-1", archivedUUID)
+	require.Equal(t, "ARCHIVED", nodeState(t, env.db, archivedUUID).LifecycleState)
+	require.Equal(t, "archived", requireRestoreAudit(t, env.db, audit.EventAgentRestoreIgnored, "phone-1", archived.ID))
+}
+
+func TestDrainer_NodeRestoredViaAliasRestoresCanonical(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	ctx := context.Background()
+
+	hash := "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	canonical := uuid.New().String()
+	canonPath := filepath.Join(env.staging, "canon2.dng")
+	require.NoError(t, os.WriteFile(canonPath, []byte("canon2"), 0o644))
+	enqueueEventAs(t, env.db, "phone-1", agent.EventNodeCreated, agent.NodeCreatedPayload{
+		NodeUUID: canonical, FilePath: canonPath, FullHash: &hash,
+	})
+	aliasUUID := uuid.New().String()
+	enqueueEventAs(t, env.db, "phone-2", agent.EventNodeCreated, agent.NodeCreatedPayload{
+		NodeUUID: aliasUUID, FilePath: filepath.Join(env.staging, "dup2.dng"), FullHash: &hash,
+	})
+	stats, err := drainer.DrainAll(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, stats.Processed)
+
+	// phone-2 trashes through its alias, then restores through it.
+	deviceDelete(t, env, drainer, "phone-2", aliasUUID)
+	node := nodeState(t, env.db, canonical)
+	require.Equal(t, "TRASHED", node.LifecycleState)
+
+	deviceRestore(t, env, drainer, "phone-2", aliasUUID)
+
+	require.Equal(t, "ACTIVE", nodeState(t, env.db, canonical).LifecycleState)
+	require.FileExists(t, canonPath)
+	require.Empty(t, requireRestoreAudit(t, env.db, audit.EventAgentRestoreApplied, "phone-2", node.ID))
 }
