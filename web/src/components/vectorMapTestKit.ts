@@ -37,9 +37,11 @@ export function createMapLibreMock() {
     panTo: vi.fn(),
     project: vi.fn(([lon, lat]: [number, number]) => ({ x: lon * 1000, y: lat * 1000 })),
     getBounds: vi.fn(() => ({ contains: () => true })),
+    addControl: vi.fn(),
   };
   const module = {
     setWorkerUrl: vi.fn(),
+    NavigationControl: vi.fn(),
     Map: vi.fn(function (opts: Record<string, unknown>) {
       state.constructed.push(opts);
       return map;

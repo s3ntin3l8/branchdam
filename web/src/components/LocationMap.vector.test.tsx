@@ -14,6 +14,9 @@ vi.mock("maplibre-gl", () => ({
   Map: function (opts: Record<string, unknown>) {
     return (k().module.Map as (o: unknown) => unknown)(opts);
   },
+  NavigationControl: function (opts: Record<string, unknown>) {
+    return (k().module.NavigationControl as (o: unknown) => unknown)(opts);
+  },
   Marker: function (opts: Record<string, unknown>) {
     return (k().module.Marker as (o: unknown) => unknown)(opts);
   },
@@ -60,7 +63,7 @@ describe("LocationMap with the vector renderer", () => {
     renderMap({ lat: 46.5, lon: 12.1 });
     await loaded();
     expect(leaflet.map).not.toHaveBeenCalled();
-    expect(k().module.Map).toHaveBeenCalledWith(expect.objectContaining({ center: [12.1, 46.5], interactive: false }));
+    expect(k().module.Map).toHaveBeenCalledWith(expect.objectContaining({ center: [12.1, 46.5], interactive: false, scrollZoom: false }));
     await waitFor(() => expect(k().state.markers).toHaveLength(1));
     expect(k().state.markers[0]!.lngLat).toEqual([12.1, 46.5]);
     expect(k().state.markers[0]!.options.draggable).toBe(false);

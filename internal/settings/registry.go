@@ -1477,7 +1477,7 @@ var mapFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Map.Renderer = v.(string); return nil },
 		Validate: oneOf("raster", "vector"),
 		Editable: true,
-		Doc:      "`vector` draws the Map page with MapLibre GL (tilted 3D buildings) from the style below; browsers without WebGL fall back to raster.",
+		Doc:      "`vector` draws the Map page, the flight path and the location maps with MapLibre GL (tilted 3D buildings) from the style below; browsers without WebGL fall back to raster.",
 	},
 	{
 		Key:      "map.styleUrl",

@@ -338,9 +338,9 @@ export async function settle({ page, scene }) {
     await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(1500);
   }
-  if (scene.name === "asset-flight-path-vector") {
-    // The flight path is a non-interactive preview with no 3D button: wait for the canvas, then for its layers to draw.
-    await page.locator("canvas.maplibregl-canvas").waitFor({ timeout: 10000 }).catch(() => {});
+  // settle also runs right after goto, on the asset list, before the click step: no map exists yet then.
+  if (scene.name === "asset-flight-path-vector" && (await page.locator("canvas.maplibregl-canvas").count()) > 0) {
+    // The flight path is a non-interactive preview with no 3D button: wait for its layers to draw.
     await page.waitForTimeout(1500);
   }
   if (scene.name === "asset-capture-clock") {

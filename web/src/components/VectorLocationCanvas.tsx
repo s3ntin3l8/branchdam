@@ -43,6 +43,8 @@ export default function VectorLocationCanvas({
   const { containerRef, mapRef, ready, tilted, toggleTilt } = useVectorMap({
     styleUrl,
     interactive: editable,
+    // Like the Leaflet map, it sits in a scrolling page: the wheel scrolls the page and the zoom control zooms.
+    scrollZoom: false,
     initialView: {
       center: hasPin ? [lon as number, lat as number] : WORLD_CENTER,
       zoom: hasPin ? PIN_ZOOM : WORLD_ZOOM,
@@ -51,6 +53,7 @@ export default function VectorLocationCanvas({
     onLoad: (m, maplibre) => {
       modRef.current = maplibre;
       if (editable) {
+        m.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
         m.on("click", (e) => {
           const [pickLat, pickLon] = normalizePick(e.lngLat.lat, e.lngLat.lng);
           onPickRef.current?.(pickLat, pickLon);

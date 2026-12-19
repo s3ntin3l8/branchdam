@@ -16,6 +16,8 @@ interface Options {
   styleUrl: string;
   /** False draws a fixed preview: no pan, zoom, rotate or keyboard handling. */
   interactive: boolean;
+  /** False keeps the scroll wheel for the page (a map inside a scrolling page). Default true. */
+  scrollZoom?: boolean;
   /** Read once, when the map is created. */
   initialView?: Pick<MapOptions, "center" | "zoom">;
   /** Runs once the style has loaded; add sources, layers and event handlers here. */
@@ -29,7 +31,7 @@ interface Options {
  * maplibre-gl is imported here, so a component that uses this hook only ever
  * loads in the lazy chunk.
  */
-export function useVectorMap({ styleUrl, interactive, initialView, onLoad, onUnavailable }: Options) {
+export function useVectorMap({ styleUrl, interactive, scrollZoom = true, initialView, onLoad, onUnavailable }: Options) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -70,6 +72,7 @@ export function useVectorMap({ styleUrl, interactive, initialView, onLoad, onUna
           center: latest.current.initialView?.center ?? [0, 20],
           zoom: latest.current.initialView?.zoom ?? 1,
           interactive,
+          scrollZoom,
         });
       } catch {
         latest.current.onUnavailable();
@@ -104,7 +107,7 @@ export function useVectorMap({ styleUrl, interactive, initialView, onLoad, onUna
       setReady(false);
       setTilted(false);
     };
-  }, [styleUrl, interactive]);
+  }, [styleUrl, interactive, scrollZoom]);
 
   const toggleTilt = useCallback(() => {
     const next = !tilted;

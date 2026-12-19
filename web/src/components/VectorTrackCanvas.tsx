@@ -120,7 +120,7 @@ export default function VectorTrackCanvas({
           [minLon, minLat],
           [maxLon, maxLat],
         ],
-        { padding: 32, maxZoom: 17, animate: false },
+        { padding: 32, maxZoom: 16, animate: false },
       );
     }
   }, [ready, track, mapRef]);

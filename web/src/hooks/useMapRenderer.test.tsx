@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useMapRenderer } from "./useMapRenderer";
@@ -29,12 +29,20 @@ describe("useMapRenderer", () => {
   it("returns nothing for the raster renderer", async () => {
     const { result } = setup({ enabled: true, renderer: "raster", styleUrl: "https://s/style.json" }, true);
     await waitFor(() => expect(api.config).toHaveBeenCalled());
+    // Let the mocked config resolve and render before asserting the absence.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
     expect(result.current.vectorStyleUrl).toBeUndefined();
   });
 
   it("returns nothing without WebGL", async () => {
     const { result } = setup({ enabled: true, renderer: "vector", styleUrl: "https://s/style.json" }, false);
     await waitFor(() => expect(api.config).toHaveBeenCalled());
+    // Let the mocked config resolve and render before asserting the absence.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
     expect(result.current.vectorStyleUrl).toBeUndefined();
   });
 });
