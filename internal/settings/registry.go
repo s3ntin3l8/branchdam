@@ -1503,6 +1503,18 @@ var mapFields = []Field{
 		Doc:      "HTTPS URL of a MapLibre style JSON used by the vector renderer, e.g. https://tiles.openfreemap.org/styles/liberty (no token needed). Its origin is allowed in Content-Security-Policy connect-src and img-src.",
 	},
 	{
+		Key:      "map.terrainUrl",
+		Type:     KindString,
+		Label:    "Terrain tile URL",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.TerrainURL },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.TerrainURL = v.(string); return nil },
+		Validate: validateMapTerrainURL,
+		Editable: true,
+		Doc:      "HTTPS raster-DEM tile URL template in Terrarium encoding, with {z}, {x} and {y} placeholders, e.g. https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png (free, no key). With the vector renderer, the 3D toggle draws hills and mountains as relief and a drone flight path at its real height. Leave empty to turn terrain off. Its origin is allowed in Content-Security-Policy connect-src and img-src.",
+	},
+	{
 		Key:      "map.attribution",
 		Type:     KindString,
 		Label:    "Attribution",
@@ -1519,6 +1531,23 @@ func validateMapTileURL(v any) error { return validateTileTemplate(v, false) }
 
 // validateMapTileURLDark is validateMapTileURL that also accepts "" (unset).
 func validateMapTileURLDark(v any) error { return validateTileTemplate(v, true) }
+
+// validateMapTerrainURL accepts "" (terrain off) or an https:// tile template
+// with {z}, {x} and {y} and no other placeholder (not even a host {s}: the
+// CSP names one origin).
+func validateMapTerrainURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if s == "" {
+		return nil
+	}
+	if strings.Contains(s, "{s}") {
+		return fmt.Errorf("unsupported placeholder {s} (only {z}, {x} and {y} are allowed)")
+	}
+	return validateTileTemplate(s, false)
+}
 
 // validateMapStyleURL accepts an https:// URL with a host and no whitespace
 // or semicolons (the origin goes into the Content-Security-Policy).

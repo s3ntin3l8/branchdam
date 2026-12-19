@@ -32,6 +32,20 @@ export function createMapLibreMock() {
     addLayer: vi.fn((layer: { id: string; type: string; source?: string }) => {
       state.layers.push(layer);
     }),
+    getLayer: vi.fn((id: string) => state.layers.find((l) => l.id === id)),
+    removeLayer: vi.fn((id: string) => {
+      state.layers = state.layers.filter((l) => l.id !== id);
+    }),
+    removeSource: vi.fn((id: string) => {
+      delete state.sources[id];
+    }),
+    setLayoutProperty: vi.fn(),
+    setTerrain: vi.fn(),
+    // The ground elevation under a position (m); null while the DEM has not loaded.
+    queryTerrainElevation: vi.fn((): number | null => 1000),
+    loaded: vi.fn(() => true),
+    off: vi.fn(),
+    triggerRepaint: vi.fn(),
     fitBounds: vi.fn(),
     easeTo: vi.fn(),
     panTo: vi.fn(),

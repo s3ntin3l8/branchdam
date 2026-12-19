@@ -24,6 +24,7 @@ interface LocationMapProps {
   attribution?: string;
   /** Draws with MapLibre from this style instead of Leaflet (see useMapRenderer). */
   vectorStyleUrl?: string;
+  vectorTerrainUrl?: string;
   lat?: number | null;
   lon?: number | null;
   editable?: boolean;
@@ -47,6 +48,7 @@ export default function LocationMap({
   tileUrl,
   attribution,
   vectorStyleUrl,
+  vectorTerrainUrl,
   lat,
   lon,
   editable = false,
@@ -152,6 +154,7 @@ export default function LocationMap({
         <Suspense fallback={null}>
           <VectorLocationCanvas
             styleUrl={vectorStyleUrl!}
+            terrainUrl={vectorTerrainUrl}
             lat={lat}
             lon={lon}
             editable={editable}

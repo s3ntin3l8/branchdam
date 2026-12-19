@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // emits.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { addExtrudedBuildings } from "../lib/vectorBuildings";
+import { setTerrainEnabled } from "../lib/vectorTerrain";
 import { webglAvailable } from "../lib/webgl";
 
 const TILTED_PITCH = 60;
@@ -14,6 +15,8 @@ export type MapLibreModule = typeof import("maplibre-gl");
 
 interface Options {
   styleUrl: string;
+  /** Raster-DEM (Terrarium) tile template; with it, the "3D" toggle also draws terrain. */
+  terrainUrl?: string;
   /** False draws a fixed preview: no pan, zoom, rotate or keyboard handling. */
   interactive: boolean;
   /** False keeps the scroll wheel for the page (a map inside a scrolling page). Default true. */
@@ -31,7 +34,7 @@ interface Options {
  * maplibre-gl is imported here, so a component that uses this hook only ever
  * loads in the lazy chunk.
  */
-export function useVectorMap({ styleUrl, interactive, scrollZoom = true, initialView, onLoad, onUnavailable }: Options) {
+export function useVectorMap({ styleUrl, terrainUrl, interactive, scrollZoom = true, initialView, onLoad, onUnavailable }: Options) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -109,11 +112,19 @@ export function useVectorMap({ styleUrl, interactive, scrollZoom = true, initial
     };
   }, [styleUrl, interactive, scrollZoom]);
 
+  // Terrain follows the "3D" toggle: no DEM tile is requested while it is off.
+  const terrainOn = ready && tilted && !!terrainUrl;
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!ready || !m) return;
+    setTerrainEnabled(m, terrainUrl, terrainOn);
+  }, [ready, terrainOn, terrainUrl]);
+
   const toggleTilt = useCallback(() => {
     const next = !tilted;
     setTilted(next);
     mapRef.current?.easeTo({ pitch: next ? TILTED_PITCH : 0 });
   }, [tilted]);
 
-  return { containerRef, mapRef, ready, tilted, toggleTilt };
+  return { containerRef, mapRef, ready, tilted, terrainOn, toggleTilt };
 }

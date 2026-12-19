@@ -5,15 +5,19 @@ import { webglAvailable } from "../lib/webgl";
 /**
  * The style URL the maps should draw with MapLibre, or undefined for Leaflet:
  * only when `map.renderer` is `vector`, a style is configured and WebGL works.
+ * `vectorTerrainUrl` is the raster-DEM template for the "3D" toggle (empty: no terrain).
  * Every map component takes this as `vectorStyleUrl` and falls back to Leaflet
  * the same way (see useVectorChoice).
  */
-export function useMapRenderer(): { vectorStyleUrl?: string } {
+export function useMapRenderer(): { vectorStyleUrl?: string; vectorTerrainUrl?: string } {
   const { data: config } = useConfig();
   const map = config?.map;
   const styleUrl = map?.renderer === "vector" && map.styleUrl ? map.styleUrl : undefined;
   const ok = useMemo(() => !!styleUrl && webglAvailable(), [styleUrl]);
-  return { vectorStyleUrl: ok ? styleUrl : undefined };
+  return {
+    vectorStyleUrl: ok ? styleUrl : undefined,
+    vectorTerrainUrl: ok && map?.terrainUrl ? map.terrainUrl : undefined,
+  };
 }
 
 /**

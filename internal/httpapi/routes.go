@@ -428,6 +428,7 @@ type MapConfigDTO struct {
 	TileURLDark string `json:"tileUrlDark"`
 	Renderer    string `json:"renderer"`
 	StyleURL    string `json:"styleUrl"`
+	TerrainURL  string `json:"terrainUrl"`
 	Attribution string `json:"attribution"`
 }
 
@@ -483,6 +484,7 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 			TileURLDark: cfg.Map.TileURLDark,
 			Renderer:    renderer,
 			StyleURL:    cfg.Map.StyleURL,
+			TerrainURL:  cfg.Map.TerrainURL,
 			Attribution: cfg.Map.Attribution,
 		}
 		out.Body.AssetList = AssetListConfigDTO{
