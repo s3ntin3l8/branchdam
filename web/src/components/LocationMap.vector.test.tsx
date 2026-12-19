@@ -103,6 +103,18 @@ describe("LocationMap with the vector renderer", () => {
     expect(k().map.easeTo).toHaveBeenCalledWith({ pitch: 60 });
   });
 
+  it("shows the 3D button on a read-only map with showTilt, unless threeD is off", async () => {
+    const { unmount } = renderMap({ lat: 46.5, lon: 12.1, showTilt: true });
+    await loaded();
+    await waitFor(() => expect(screen.getByRole("button", { name: "3D" })).toBeTruthy());
+    unmount();
+    kit.current = createMapLibreMock();
+    renderMap({ lat: 46.5, lon: 12.1, showTilt: true, vectorThreeD: false });
+    await loaded();
+    await waitFor(() => expect(k().state.markers).toHaveLength(1));
+    expect(screen.queryByRole("button", { name: "3D" })).toBeNull();
+  });
+
   it("falls back to Leaflet when WebGL is unsupported", async () => {
     stubWebGL(false);
     renderMap({ lat: 46.5, lon: 12.1 });
