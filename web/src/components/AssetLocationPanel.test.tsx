@@ -29,9 +29,10 @@ vi.mock("./LocationMap", () => ({
     editable?: boolean;
     label: string;
     tileUrl?: string;
+    className?: string;
     onPick?: (lat: number, lon: number) => void;
   }) => (
-    <div role="region" aria-label={props.label} data-lat={props.lat ?? ""} data-lon={props.lon ?? ""} data-tile-url={props.tileUrl ?? ""}>
+    <div role="region" aria-label={props.label} data-lat={props.lat ?? ""} data-lon={props.lon ?? ""} data-tile-url={props.tileUrl ?? ""} data-class={props.className ?? ""}>
       {props.editable && (
         <button type="button" onClick={() => props.onPick?.(48.8566, 2.3522)}>
           pick
@@ -183,6 +184,21 @@ describe("AssetLocationPanel", () => {
     const map = await screen.findByRole("region", { name: "Location map" });
     expect(map).toHaveAttribute("data-lat", "46.54051");
     expect(map).toHaveAttribute("data-lon", "12.13572");
+    expect(map.getAttribute("data-class")).toContain("h-48");
+  });
+
+  it("gives the location form's map the taller pick size", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.config).mockResolvedValue(mapConfig);
+    renderPanel(7);
+    await screen.findByRole("region", { name: "Location map" });
+    await userEvent.click(screen.getByRole("button", { name: "Set location" }));
+    const pickMap = await screen.findByRole("region", { name: "Pick location map" });
+    const cls = pickMap.getAttribute("data-class") ?? "";
+    expect(cls).toContain("h-72");
+    expect(cls).toContain("sm:h-96");
+    expect(cls).toContain("max-h-[60vh]");
+    expect(cls).not.toContain("h-48");
   });
 
   it("shows only the flight map when there is a track", async () => {
@@ -232,6 +248,10 @@ describe("AssetLocationPanel", () => {
     expect(screen.queryByRole("region", { name: "Location map" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Show map" }));
     expect(screen.getByText("Click the map to set a location")).toBeInTheDocument();
+    const previewCls = screen.getByRole("region", { name: "Location map" }).getAttribute("data-class") ?? "";
+    expect(previewCls).toContain("h-56");
+    expect(previewCls).toContain("sm:h-72");
+    expect(previewCls).not.toContain("h-32");
     await userEvent.click(screen.getByRole("button", { name: "pick" }));
     expect(screen.getByLabelText("Latitude")).toHaveValue(48.8566);
   });

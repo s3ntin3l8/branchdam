@@ -19,7 +19,9 @@ const TrackMap = lazy(() => import("./TrackMap"));
 const LocationMap = lazy(() => import("./LocationMap"));
 
 const MAP_CLASS = "isolate h-48 rounded-lg border border-neutral-800";
-const COMPACT_MAP_CLASS = "isolate h-32 rounded-lg border border-neutral-800";
+const COMPACT_MAP_CLASS = "isolate h-56 sm:h-72 rounded-lg border border-neutral-800";
+// Pickers get more room: the point is found by panning and zooming, so a thin strip is tedious.
+const PICK_MAP_CLASS = "isolate h-72 sm:h-96 max-h-[60vh] rounded-lg border border-neutral-800";
 
 function parseCoord(input: string, min: number, max: number): number | null {
   if (input.trim() === "") return null;
@@ -493,7 +495,7 @@ export default function AssetLocationPanel({
                   editable
                   onPick={pick}
                   label="Pick location map"
-                  className={MAP_CLASS}
+                  className={PICK_MAP_CLASS}
                 />
               </Suspense>
               <p className="text-xs text-neutral-400">
