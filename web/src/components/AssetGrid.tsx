@@ -29,6 +29,7 @@ import { navigateGrid } from "../lib/gridNavigation";
 import { lastAtOrBefore } from "../lib/assetSections";
 import { scrollParentOf } from "../lib/scrollParent";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
+import type { StackView } from "../lib/stackTiles";
 import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
 import PeekButton from "./PeekButton";
@@ -75,6 +76,8 @@ interface AssetGridProps {
   // The asset "Back to list" came from: loaded and scrolled into view once.
   reveal?: Reveal;
   onRevealed?: () => void;
+  // Version stacks; absent where the list doesn't fold.
+  stacks?: StackView;
 }
 
 // AssetGrid shows the asset list as justified rows. Only the rows near the
@@ -99,6 +102,7 @@ export default function AssetGrid({
   onScroll: onScrolled,
   reveal,
   onRevealed,
+  stacks,
 }: AssetGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -421,6 +425,7 @@ export default function AssetGrid({
                     beforeNavigate={savePosition}
                     expanded={asset.id === expandedId}
                     onExpandToggle={expansion.toggle}
+                    stacks={stacks}
                   />
                 );
               })}
@@ -472,6 +477,7 @@ interface TileProps {
   // Set where the tile is a grid cell with a roving tab stop; its link and
   // checkbox then leave the tab order.
   cell?: { column: number; tabStop: boolean; position: number };
+  stacks?: StackView;
 }
 
 export function Tile({
@@ -489,6 +495,7 @@ export function Tile({
   onExpandToggle,
   onShiftClick,
   cell,
+  stacks,
 }: TileProps) {
   // One asset can show at several positions; ids stay unique.
   const infoId = cell
@@ -509,7 +516,13 @@ export function Tile({
       ? undefined
       : new Date(a.capturedAtUnix * 1000).toLocaleString();
   const logLabel = logColorProfileLabel(a.colorProfile);
-
+  // A version under an open root, or the root itself with its versions shown.
+  const isVersion = stacks?.versionOf.has(a.id) ?? false;
+  const versionCount = isVersion ? 0 : (a.stackCount ?? 0);
+  const stackOpen = versionCount > 0 && (stacks?.open.has(a.id) ?? false);
+  const grouped = isVersion || stackOpen;
+  const rootName = isVersion ? stacks?.rootName?.(stacks.versionOf.get(a.id) ?? -1) : undefined;
+  const versionLabel = rootName ? `version of ${rootName}` : "version";
   // Once something is selected, a plain click toggles the tile, and a
   // shift-click selects a range. When nothing is selected, a plain click
   // expands the tile, while double-click and modified clicks open the asset
@@ -553,6 +566,17 @@ export function Tile({
     if (isPeekKey(e)) {
       e.preventDefault();
       onExpandToggle(a.id);
+    } else if (
+      (e.key === "v" || e.key === "V") &&
+      !e.shiftKey &&
+      !e.repeat &&
+      versionCount > 0 &&
+      stacks &&
+      e.target === e.currentTarget.querySelector("[data-asset-id]")
+    ) {
+      // The badge is out of the tab order, so the cell has a key for it.
+      e.preventDefault();
+      stacks.onToggle(a.id);
     } else if (expanded && e.key === "Escape") {
       // The tile closes first; the selection waits for a second Escape.
       e.preventDefault();
@@ -635,9 +659,10 @@ export function Tile({
       data-tile={a.id}
       data-tile-key={cell ? cell.position : a.id}
       data-expanded={expanded || undefined}
-      className={`group absolute overflow-hidden rounded bg-neutral-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-400 ${
-        selected ? "outline-2 outline-indigo-500" : ""
-      }`}
+      data-stack-member={grouped ? (isVersion ? "version" : "root") : undefined}
+      className={`group absolute overflow-hidden rounded has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-400 ${
+        grouped ? "bg-sky-950 ring-1 ring-sky-500/60" : "bg-neutral-900"
+      } ${selected ? "outline-2 outline-indigo-500" : ""}`}
       style={{ left, top, width: tile.width, height: tile.height }}
       onKeyDown={onKeyDown}
       onKeyUp={onControlKey}
@@ -660,6 +685,7 @@ export function Tile({
             ...(expanded
               ? [stripDetails(a).join(" · "), "Open details"]
               : [capturedAt]),
+            isVersion ? versionLabel : undefined,
             selected ? "selected" : "not selected",
           ]
             .filter(Boolean)
@@ -671,6 +697,34 @@ export function Tile({
         </div>
       ) : (
         content
+      )}
+      {/* A cell of its own: a button may not sit directly in a grid row, and
+          beside the thumbnail's glyph the tile cell's name would have to
+          repeat the badge's text. Its tab stop is the cell's V key. */}
+      {!expanded && versionCount > 0 && stacks && (
+        <div
+          role={cell && "gridcell"}
+          className={`absolute left-1 z-10 ${a.frameSet ? "bottom-7" : "bottom-1"}`}
+        >
+          <button
+            type="button"
+            tabIndex={cell && -1}
+            aria-expanded={stackOpen}
+            aria-busy={stackOpen && stacks.loading.has(a.id) ? true : undefined}
+            aria-label={`+${versionCount} version${versionCount === 1 ? "" : "s"} of ${a.fileName}${
+              stackOpen && stacks.failed.has(a.id) ? ", failed to load" : ""
+            }`}
+            onClick={(e) => {
+              e.stopPropagation();
+              stacks.onToggle(a.id);
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className={`${badge} border border-sky-500/60 hover:bg-sky-900`}
+          >
+            +{versionCount} version{versionCount === 1 ? "" : "s"}
+            {stackOpen && stacks.failed.has(a.id) ? " (failed)" : ""}
+          </button>
+        </div>
       )}
       <div id={infoId} className="pointer-events-none contents">
         <div

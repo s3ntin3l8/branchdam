@@ -12,6 +12,8 @@ vi.mock("../api/client", () => ({
   api: {
     config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn(),
+    getAssetStack: vi.fn(),
+    listAssetGroups: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
     getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
@@ -332,6 +334,130 @@ describe("AssetListPage grid view", () => {
     expect(screen.getByRole("slider", { name: "Row height" })).toHaveValue("200");
     expect(screen.getByRole("button", { name: "Smaller rows" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Larger rows" })).toBeInTheDocument();
+  });
+});
+
+describe("AssetListPage grid version stacks", () => {
+  const root = () => asset(1, { fileName: "PXL_1.dng", stackCount: 2 });
+  const versions = () => [asset(11, { fileName: "PXL_1.jpg" }), asset(12, { fileName: "PXL_1.RAW-02.dng" })];
+
+  beforeEach(() => {
+    vi.mocked(api.getAssetStack).mockReset();
+    vi.mocked(api.getAssetStack).mockResolvedValue({ assets: versions() });
+  });
+
+  it("asks for stacked rows, and for unstacked ones once the toggle is off", async () => {
+    listing([root()]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
+    expect(vi.mocked(api.listAssets).mock.calls.every(([p]) => p?.stack !== false)).toBe(true);
+
+    vi.mocked(api.listAssets).mockClear();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Stack versions" }));
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ stack: false, limit: 100 })));
+    expect(query().get("stack")).toBe("false");
+  });
+
+  it("shows +2 versions on a stacked tile and nothing on a plain one", async () => {
+    listing([root(), asset(2)]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    const badge = screen.getByRole("button", { name: "+2 versions of PXL_1.dng" });
+    expect(badge).toHaveTextContent("+2 versions");
+    expect(badge).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByRole("button", { name: /versions? of / })).toHaveLength(1);
+  });
+
+  it("expands the versions after the root and folds them again", async () => {
+    listing([root(), asset(2)]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    await userEvent.click(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" }));
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    expect(api.getAssetStack).toHaveBeenCalledWith(1, expect.not.objectContaining({ stack: false }));
+    expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "2"]);
+    expect(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" })).toHaveAttribute("aria-expanded", "true");
+    expect(tiles()[1]).toHaveAttribute("data-stack-member", "version");
+    // A version says whose it is, not only by its tint.
+    expect(screen.getByRole("gridcell", { name: /^PXL_1\.jpg, .*version of PXL_1\.dng/ })).toBeInTheDocument();
+    // A version selects like any tile, on its own.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select PXL_1.jpg" }));
+    expect(screen.getByRole("checkbox", { name: "Select PXL_1.jpg" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select PXL_1.dng" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select PXL_1.jpg" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" }));
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens and folds a stack with V on the focused tile", async () => {
+    listing([root(), asset(2)]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    const cell = screen.getByRole("gridcell", { name: /^PXL_1\.dng,/ });
+    cell.focus();
+    await userEvent.keyboard("v");
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    await userEvent.keyboard("v");
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+  });
+
+  it("keeps the trash unstacked and badge-free", async () => {
+    listing([root()]);
+    renderPage("/assets?view=grid&sections=none&lifecycleState=TRASHED");
+    await tileLink("PXL_1.dng");
+    expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ stack: false }));
+    expect(screen.queryByRole("button", { name: /versions? of / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Stack versions" })).not.toBeInTheDocument();
+  });
+
+  it("asks the day sections for stacked rows", async () => {
+    vi.mocked(api.listAssetGroups).mockResolvedValue({
+      groups: [{ key: "2026-08-16", label: "2026-08-16", count: 1, offset: 0 }],
+    });
+    listing([root()]);
+    renderPage("/assets?view=grid&sections=day");
+    await waitFor(() => expect(api.listAssetGroups).toHaveBeenCalled());
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalled());
+    expect(vi.mocked(api.listAssetGroups).mock.calls.every(([p]) => p.stack !== false)).toBe(true);
+    expect(vi.mocked(api.listAssets).mock.calls.every(([p]) => p?.stack !== false)).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "Stack versions" })).toBeChecked();
+  });
+
+  it("opens a stack inside its day section and asks only for that section's rows", async () => {
+    const day = (key: string, offset: number) => ({ key, label: key, count: 1, offset });
+    vi.mocked(api.listAssetGroups).mockResolvedValue({ groups: [day("2026-08-16", 0), day("2026-08-15", 1)] });
+    listing([root(), asset(2)]);
+    renderPage("/assets?view=grid&sections=day");
+    await tileLink("PXL_1.dng");
+    vi.mocked(api.listAssets).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" }));
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "2"]);
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent(/· 3$/);
+    // The folded positions map back to the server's list: nothing past it.
+    expect(vi.mocked(api.listAssets).mock.calls.every(([p]) => (p?.offset ?? 0) < 2)).toBe(true);
+  });
+
+  it("shows a version two open roots return once", async () => {
+    const other = asset(3, { fileName: "PXL_3.dng", stackCount: 1 });
+    vi.mocked(api.getAssetStack).mockImplementation(async (id: number) => ({
+      assets: id === 1 ? versions() : [asset(11, { fileName: "PXL_1.jpg" })],
+    }));
+    listing([root(), other]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    await userEvent.click(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" }));
+    await userEvent.click(screen.getByRole("button", { name: "+1 version of PXL_3.dng" }));
+    await waitFor(() => expect(api.getAssetStack).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "3"]);
+    // The shared version is labelled with the root it sits under, and the
+    // second root reads collapsed.
+    expect(screen.getByRole("gridcell", { name: /PXL_1\.jpg.*version of PXL_1\.dng/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+1 version of PXL_3.dng" })).toHaveAttribute("aria-expanded", "false");
   });
 });
 

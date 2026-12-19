@@ -73,6 +73,21 @@
       "settle": "tr[data-version] a"
     },
     {
+      "name": "assets-grid-stack-expanded",
+      "path": "/assets?view=grid",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "steps": [
+        {
+          "click": "[data-testid=\"asset-tile\"] button[aria-expanded]:has-text(\"version\") >> nth=0"
+        },
+        {
+          "hover": "h1"
+        }
+      ],
+      "settle": "[data-stack-member=\"version\"]"
+    },
+    {
       "name": "assets-peek",
       "path": "/assets",
       "viewports": ["desktop"],

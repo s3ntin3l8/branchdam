@@ -468,6 +468,14 @@ export async function settle({ page, scene }) {
           const label = along?.tile.querySelector("a")?.getAttribute("aria-label");
           if (label && new RegExp(stills, "i").test(label)) return label;
         }
+        // Version stacks fold stills away, so the grid may have no still two tiles along a row: any other still below
+        // the band will do.
+        for (const [, row] of [...rows].sort((a, b) => a[0] - b[0])) {
+          for (const { tile } of row.sort((a, b) => a.r.left - b.r.left).slice(1)) {
+            const label = tile.querySelector("a")?.getAttribute("aria-label");
+            if (label && new RegExp(stills, "i").test(label)) return label;
+          }
+        }
       }, stills.source);
       if (!name) throw new Error(`${scene.name}: no still below the band to switch to`);
       target = page.locator(`[data-testid="asset-tile"] a[aria-label="${name}"]`);
@@ -478,7 +486,7 @@ export async function settle({ page, scene }) {
         if (scene === "assets-grid-mobile-expanded") return "DSC01103.jpg";
         const grid = document.querySelector('[role="grid"]');
         const box = grid.getBoundingClientRect();
-        return [...grid.querySelectorAll('[data-testid="asset-tile"]')]
+        const found = [...grid.querySelectorAll('[data-testid="asset-tile"]')]
           .filter((tile) => {
             const r = tile.getBoundingClientRect();
             const atRight = Math.abs(r.right - box.right) < 1;
@@ -486,7 +494,9 @@ export async function settle({ page, scene }) {
             return scene === "assets-grid-expanded-edge" ? atRight : !atRight && r.left > box.left + 1;
           })
           .map((tile) => tile.querySelector("a")?.getAttribute("aria-label"))
-          .filter((label) => new RegExp(stills, "i").test(label ?? ""))[2];
+          .filter((label) => new RegExp(stills, "i").test(label ?? ""));
+        // Version stacks fold stills away: with fewer than three, take the last one.
+        return found[2] ?? found[found.length - 1];
       }, { scene: scene.name, stills: stills.source });
       if (!name) throw new Error(`${scene.name}: no still to expand`);
       target = page.locator(`[data-testid="asset-tile"] a[aria-label="${name}"]`);
