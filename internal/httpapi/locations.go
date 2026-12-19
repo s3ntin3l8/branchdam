@@ -89,6 +89,11 @@ type locationDTO struct {
 	City        string  `json:"city"`
 	SetByUserID *int64  `json:"setByUserId,omitempty"`
 	UpdatedAt   int64   `json:"updatedAt"`
+	// AltitudeM is the height above sea level the file's own GPS (or a DJI
+	// photo's absolute altitude) states; RelativeAltitudeM is a DJI photo's
+	// height above take-off. Both are omitted when not stored.
+	AltitudeM         *float64 `json:"altitudeM,omitempty"`
+	RelativeAltitudeM *float64 `json:"relativeAltitudeM,omitempty"`
 	// Places are the named places whose radius contains the point.
 	Places []placeRefDTO `json:"places"`
 }
@@ -141,7 +146,35 @@ func (s *Server) loadLocation(ctx context.Context, q *sqlcgen.Queries, nodeID in
 	for i, p := range places {
 		dto.Places[i] = placeRefDTO{ID: p.ID, Name: p.Name}
 	}
+	// The stored heights belong to the file's own GPS fix: a person's manual
+	// location, or one copied down the lineage, may be somewhere else.
+	if row.Source == "exif" {
+		if dto.AltitudeM, err = loadAltitude(ctx, q, nodeID, "Composite:GPSAltitude", "DJI:AbsoluteAltitude"); err != nil {
+			return nil, err
+		}
+		if dto.RelativeAltitudeM, err = loadAltitude(ctx, q, nodeID, "DJI:RelativeAltitude"); err != nil {
+			return nil, err
+		}
+	}
 	return dto, nil
+}
+
+// loadAltitude returns the first of the node's own exiftool metadata keys
+// holding a finite number, or nil when none does.
+func loadAltitude(ctx context.Context, q *sqlcgen.Queries, nodeID int64, keys ...string) (*float64, error) {
+	for _, key := range keys {
+		v, err := q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: nodeID, Source: "exiftool", Key: key})
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if f, perr := strconv.ParseFloat(v, 64); perr == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return &f, nil
+		}
+	}
+	return nil, nil
 }
 
 // locationEditor resolves the person behind a location or place write.

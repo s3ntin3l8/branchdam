@@ -1300,6 +1300,15 @@ func exifMetadata(r Result) map[string]string {
 	if r.GPSLongitude != nil {
 		kv["Composite:GPSLongitude"] = strconv.FormatFloat(*r.GPSLongitude, 'f', -1, 64)
 	}
+	for key, v := range map[string]*float64{
+		"Composite:GPSAltitude": r.GPSAltitude,
+		"DJI:RelativeAltitude":  r.RelativeAltitude,
+		"DJI:AbsoluteAltitude":  r.AbsoluteAltitude,
+	} {
+		if v != nil {
+			kv[key] = strconv.FormatFloat(*v, 'f', -1, 64)
+		}
+	}
 	if !mediatype.IsAudio(r.FileExt) && r.ImageWidth > 0 && r.ImageHeight > 0 {
 		kv["width"] = strconv.Itoa(r.ImageWidth)
 		kv["height"] = strconv.Itoa(r.ImageHeight)
@@ -1489,6 +1498,9 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		SerialNumber:         exif.SerialNumber,
 		GPSLatitude:          exif.GPSLatitude,
 		GPSLongitude:         exif.GPSLongitude,
+		GPSAltitude:          exif.GPSAltitude,
+		RelativeAltitude:     exif.RelativeAltitude,
+		AbsoluteAltitude:     exif.AbsoluteAltitude,
 		ImageWidth:           exif.Width,
 		ImageHeight:          exif.Height,
 		CapturedAtSource:     exif.CapturedAtSource,

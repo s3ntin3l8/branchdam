@@ -27,7 +27,7 @@ const PALETTES = {
 };
 
 export const SHOOTS = [
-  { slug: "dolomites", title: "Dolomites", palette: "alpine", date: "2026:09:14", first: 1101, frames: 6, body: 0, keywords: ["mountains", "hiking trail"], gps: { lat: 46.5405, lon: 12.1357 } },
+  { slug: "dolomites", title: "Dolomites", palette: "alpine", date: "2026:09:14", first: 1101, frames: 6, body: 0, keywords: ["mountains", "hiking trail"], gps: { lat: 46.5405, lon: 12.1357, alt: 2312 } },
   { slug: "lisbon-coast", title: "Lisbon coast", palette: "ocean", date: "2026:08:02", first: 1201, frames: 5, body: 1, keywords: ["coast", "lighthouse"], gps: { lat: 38.7223, lon: -9.1393 } },
   { slug: "atacama", title: "Atacama", palette: "desert", date: "2026:07:19", first: 1301, frames: 5, body: 0, keywords: ["desert", "night sky"] },
   { slug: "midsummer", title: "Midsummer", palette: "dusk", date: "2026:06:28", first: 1401, frames: 6, body: 1, keywords: ["sunset", "festival"] },
@@ -130,6 +130,11 @@ export function generateMedia(roots) {
               "EXIF:GPSLatitudeRef": shoot.gps.lat >= 0 ? "N" : "S",
               "EXIF:GPSLongitude": Math.abs(shoot.gps.lon),
               "EXIF:GPSLongitudeRef": shoot.gps.lon >= 0 ? "E" : "W",
+              // Only the shoot's first frame states a height, so one asset (DSC01101.ARW,
+              // the asset-detail scene) shows the altitude line and every other scene is unchanged.
+              ...(i === 0 && shoot.gps.alt != null
+                ? { "EXIF:GPSAltitude": Math.abs(shoot.gps.alt), "EXIF:GPSAltitudeRef#": shoot.gps.alt >= 0 ? 0 : 1 }
+                : {}),
             }
           : {}),
       };

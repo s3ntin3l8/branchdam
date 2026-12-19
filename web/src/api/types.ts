@@ -1576,6 +1576,9 @@ export interface AssetLocation {
   city: string;
   setByUserId?: number;
   updatedAt: number;
+  // Metres above sea level and, for a DJI photo, above take-off (omitted when unknown).
+  altitudeM?: number;
+  relativeAltitudeM?: number;
   places: PlaceRef[];
 }
 

@@ -991,3 +991,71 @@ func TestAssetTrackAnglesAndEmbeddedMaxAltitude(t *testing.T) {
 	require.Len(t, listResp.Assets, 1)
 	assert.Equal(t, withAnglesID, listResp.Assets[0].ID)
 }
+
+func TestAssetLocationAltitude(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	ids := map[string]int64{}
+	meta := map[string]map[string]string{
+		"high.jpg":  {"Composite:GPSAltitude": "2312.4", "DJI:AbsoluteAltitude": "9", "DJI:RelativeAltitude": "85.2"},
+		"dji.jpg":   {"DJI:AbsoluteAltitude": "2300", "DJI:RelativeAltitude": "85.2"},
+		"below.jpg": {"Composite:GPSAltitude": "-12"},
+		"none.jpg":  {},
+	}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "alt", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		if err != nil {
+			return err
+		}
+		i := 0
+		for name, kv := range meta {
+			i++
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198eeee-0000-7000-8000-00000000010%d", i),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name, FileExt: "jpg",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[name] = node.ID
+			kv["Composite:GPSLatitude"], kv["Composite:GPSLongitude"] = "38.7223", "-9.1393"
+			for k, v := range kv {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "exiftool", Key: k, Value: v}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}))
+	_, err := geotag.NewWorker(database, nil, nil).Run(ctx)
+	require.NoError(t, err)
+
+	get := func(name string) map[string]any {
+		type out struct {
+			Location map[string]any `json:"location"`
+		}
+		got := getJSON[out](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location", ids[name]), adminCookie, nil))
+		require.NotNil(t, got.Location, name)
+		return got.Location
+	}
+
+	loc := get("high.jpg")
+	assert.InDelta(t, 2312.4, loc["altitudeM"], 1e-9)
+	assert.InDelta(t, 85.2, loc["relativeAltitudeM"], 1e-9)
+
+	loc = get("dji.jpg")
+	assert.InDelta(t, 2300.0, loc["altitudeM"], 1e-9)
+	assert.InDelta(t, 85.2, loc["relativeAltitudeM"], 1e-9)
+
+	loc = get("below.jpg")
+	assert.InDelta(t, -12.0, loc["altitudeM"], 1e-9)
+	assert.NotContains(t, loc, "relativeAltitudeM")
+
+	loc = get("none.jpg")
+	assert.NotContains(t, loc, "altitudeM")
+	assert.NotContains(t, loc, "relativeAltitudeM")
+}

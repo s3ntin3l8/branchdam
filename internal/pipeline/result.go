@@ -65,6 +65,11 @@ type Result struct {
 	SerialNumber string
 	GPSLatitude  *float64
 	GPSLongitude *float64
+	// GPSAltitude is metres above sea level (signed); RelativeAltitude and
+	// AbsoluteAltitude are a DJI photo's heights above take-off and above sea
+	// level. Persisted as Composite:GPSAltitude, DJI:RelativeAltitude and
+	// DJI:AbsoluteAltitude.
+	GPSAltitude, RelativeAltitude, AbsoluteAltitude *float64
 
 	// ImageWidth and ImageHeight are exiftool's stored pixel size, 0 when
 	// unknown; persisted as node_metadata (source='exiftool', width/height).

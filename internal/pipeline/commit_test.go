@@ -431,6 +431,7 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 
 	gpsLat := -33.915
 	gpsLong := 18.411
+	gpsAlt, relAlt, absAlt := -12.5, 85.2, 2312.0
 	result := Result{
 		Path: "/exports/shot.jpg", FileName: "shot.jpg", FileExt: "jpg",
 		Size: 100, ModTime: time.Now(), FastHash: "aaaaaaaaaaaaaaaa",
@@ -439,6 +440,7 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 		SerialNumber: "1234567",
 		GPSLatitude:  &gpsLat,
 		GPSLongitude: &gpsLong,
+		GPSAltitude:  &gpsAlt, RelativeAltitude: &relAlt, AbsoluteAltitude: &absAlt,
 		ExifRaw: map[string]string{
 			"EXIF:ISO":          "100",
 			"EXIF:JunkTag":      "must-not-persist",
@@ -465,6 +467,9 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 		"exiftool\x00EXIF:SerialNumber":      "1234567",
 		"exiftool\x00Composite:GPSLatitude":  "-33.915",
 		"exiftool\x00Composite:GPSLongitude": "18.411",
+		"exiftool\x00Composite:GPSAltitude":  "-12.5",
+		"exiftool\x00DJI:RelativeAltitude":   "85.2",
+		"exiftool\x00DJI:AbsoluteAltitude":   "2312",
 		"exiftool\x00EXIF:ISO":               "100",
 		"exiftool\x00XMP:Rating":             "5",
 	}
@@ -2197,5 +2202,43 @@ func TestIndexingStatusFor(t *testing.T) {
 	empty := ""
 	if got := IndexingStatusFor(&empty); got != "INDEXED_SHALLOW" {
 		t.Errorf("empty full hash: %q, want INDEXED_SHALLOW", got)
+	}
+}
+
+// A probed altitude reaches node_metadata through the real commit path, under
+// the keys the location API reads.
+func TestPersistExifMetadataWritesAltitude(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		{Path: "/exports/alt.jpg", FileName: "alt.jpg", FileExt: "jpg", Size: 100, ModTime: time.Now(), FastHash: "cccccccccccccccc"},
+	}, 0); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	node := mustGetLiveNode(t, database, "/exports/alt.jpg")
+
+	alt, rel, abs := -12.5, 85.2, 2312.0
+	exif := &probe.ExifResult{GPSAltitude: &alt, RelativeAltitude: &rel, AbsoluteAltitude: &abs}
+	if err := PersistExifMetadata(ctx, database, node.ID, exif, nil); err != nil {
+		t.Fatalf("PersistExifMetadata: %v", err)
+	}
+	rows, err := database.Reader.ListNodeMetadata(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("ListNodeMetadata: %v", err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Source+"\x00"+r.Key] = r.Value
+	}
+	for k, want := range map[string]string{
+		"exiftool\x00Composite:GPSAltitude": "-12.5",
+		"exiftool\x00DJI:RelativeAltitude":  "85.2",
+		"exiftool\x00DJI:AbsoluteAltitude":  "2312",
+	} {
+		if got[k] != want {
+			t.Errorf("metadata[%q] = %q, want %q", k, got[k], want)
+		}
 	}
 }
