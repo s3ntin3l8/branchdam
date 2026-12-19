@@ -100,7 +100,8 @@ export function MapSettings({
   const tileUrl = str("map.tileUrl");
   const styleUrl = str("map.styleUrl");
   const mapboxToken = str("map.mapboxToken");
-  const mapboxStyle = str("map.mapboxStyleUrl") || MAPBOX_DEFAULT_STYLE;
+  const savedMapboxStyle = str("map.mapboxStyleUrl");
+  const mapboxStyle = savedMapboxStyle || MAPBOX_DEFAULT_STYLE;
 
   // Unsaved edits of the Mapbox token and style URL; null shows the saved value.
   const [tokenDraft, setTokenDraft] = useState<string | null>(null);
@@ -332,7 +333,7 @@ export function MapSettings({
               />
               <button
                 type="button"
-                disabled={saving || mapboxStyleText.trim() === mapboxStyle || !MAPBOX_STYLE_RE.test(mapboxStyleText.trim())}
+                disabled={saving || mapboxStyleText.trim() === savedMapboxStyle || !MAPBOX_STYLE_RE.test(mapboxStyleText.trim())}
                 onClick={saveMapboxStyle}
                 className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
               >
@@ -486,7 +487,7 @@ function MapPreview() {
     <div>
       <span className="text-sm font-medium text-neutral-200">Preview</span>
       <LocationMap
-        key={`${vectorStyleUrl ?? "raster"}|${tileUrl}`}
+        key={`${vectorStyleUrl ?? "raster"}|${tileUrl}|${map.renderer === "mapbox" ? map.mapboxToken : ""}`}
         tileUrl={tileUrl}
         attribution={map.attribution}
         vectorStyleUrl={vectorStyleUrl}

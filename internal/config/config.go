@@ -1106,6 +1106,11 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 
+	// The map token is served to every browser, so a secret one is refused.
+	if strings.HasPrefix(strings.TrimSpace(cfg.Map.MapboxToken), "sk.") {
+		return cfg, fmt.Errorf("config validation: map.mapboxToken: use a public token (pk.…); a secret token would be exposed to every browser")
+	}
+
 	if err := ValidateCameraNames(cfg.CameraNames); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
