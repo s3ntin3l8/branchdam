@@ -926,8 +926,8 @@ export function useDeleteAsset() {
 export function useTrashAsset() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, keepExports }: { id: number; keepExports: boolean }) =>
-      api.trashAsset(id, { keepExports }),
+    mutationFn: ({ id, keepExports, removeFromDevices }: { id: number; keepExports: boolean; removeFromDevices?: boolean }) =>
+      api.trashAsset(id, removeFromDevices === undefined ? { keepExports } : { keepExports, removeFromDevices }),
     onSuccess: (_data, vars) => {
       invalidateAssetLifecycleQueries(queryClient, vars.id);
     },
@@ -1319,10 +1319,11 @@ export function useCancelJob() {
 // refetch. Detail-view reads aren't auto-invalidated -- those are only
 // pulled on a direct /companion/pairings/{id} navigation.
 
-export function usePairings() {
+export function usePairings(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["companion-pairings"],
     queryFn: api.listPairings,
+    enabled: options.enabled ?? true,
   });
 }
 

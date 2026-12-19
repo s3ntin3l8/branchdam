@@ -133,6 +133,11 @@ export interface AssetListConfig {
   defaultRowHeightPx: number;
 }
 
+// What the trash dialog pre-fills from the server's trash settings.
+export interface TrashConfig {
+  removeFromDevicesDefault: boolean;
+}
+
 export interface Config {
   version: string;
   // spaBuildId is the identifier the backend read from
@@ -145,6 +150,7 @@ export interface Config {
   pathRewrites?: PathRewrite[];
   map?: MapConfig;
   assetList?: AssetListConfig;
+  trash?: TrashConfig;
 }
 
 export interface StorageLocation {

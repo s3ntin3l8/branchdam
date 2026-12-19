@@ -438,6 +438,12 @@ type AssetListConfigDTO struct {
 	DefaultRowHeightPx int    `json:"defaultRowHeightPx"`
 }
 
+// TrashConfigDTO is the trash behaviour the browser needs to pre-fill its
+// trash dialog.
+type TrashConfigDTO struct {
+	RemoveFromDevicesDefault bool `json:"removeFromDevicesDefault"`
+}
+
 type ConfigOutput struct {
 	Body struct {
 		Version string `json:"version"`
@@ -451,6 +457,7 @@ type ConfigOutput struct {
 		PathRewrites []PathRewriteDTO   `json:"pathRewrites"`
 		Map          MapConfigDTO       `json:"map"`
 		AssetList    AssetListConfigDTO `json:"assetList"`
+		Trash        TrashConfigDTO     `json:"trash"`
 	}
 }
 
@@ -483,6 +490,7 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 			DefaultSections:    cfg.AssetList.DefaultSections,
 			DefaultRowHeightPx: cfg.AssetList.DefaultRowHeightPx,
 		}
+		out.Body.Trash = TrashConfigDTO{RemoveFromDevicesDefault: cfg.Trash.RemoveFromDevicesDefault}
 	}
 	return out, nil
 }

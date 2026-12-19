@@ -3,15 +3,17 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, type NavigateFunction } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import AssetDetailPage from "./AssetDetailPage";
 import { api } from "../api/client";
-import type { AssetDetail, Collection, StorageLocation } from "../api/types";
+import type { AssetDetail, Collection, CompanionPairingListItem, StorageLocation } from "../api/types";
 import { encodeListContext } from "../lib/listContext";
 
 vi.mock("../api/client", () => ({
   api: {
     me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false, attributionUserId: 7 }),
+    config: vi.fn().mockResolvedValue({ version: "test" }),
+    listPairings: vi.fn().mockResolvedValue({ pairings: [], total: 0 }),
     listProcessingFailures: vi.fn(),
     listAssets: vi.fn(),
     putAssetField: vi.fn(),
@@ -453,6 +455,79 @@ describe("AssetDetailPage trash control", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.trashAsset).not.toHaveBeenCalled();
+  });
+});
+
+describe("AssetDetailPage trash dialog: remove from devices", () => {
+  const pairing: CompanionPairingListItem = {
+    id: 1,
+    agentId: "phone",
+    friendlyLabel: "Phone",
+    createdAtUnix: 1700000000,
+    createdBy: "admin",
+    activeKeyCount: 1,
+    deleteDefault: "ask",
+  };
+
+  function setup(opts: { isAdmin?: boolean; defaultOn: boolean; pairings: CompanionPairingListItem[] }) {
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: opts.isAdmin ?? true, attributionUserId: 7 });
+    vi.mocked(api.config).mockResolvedValue({ version: "test", trash: { removeFromDevicesDefault: opts.defaultOn } });
+    vi.mocked(api.listPairings).mockResolvedValue({ pairings: opts.pairings, total: opts.pairings.length });
+    vi.mocked(api.getAsset).mockResolvedValue(asset);
+    vi.mocked(api.getAssetLineage).mockResolvedValue({ rootId: 42, nodes: [asset], edges: [] });
+    vi.mocked(api.trashAsset).mockReset();
+    vi.mocked(api.trashAsset).mockResolvedValue({ ok: true });
+  }
+
+  afterEach(() => {
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false, attributionUserId: 7 });
+  });
+
+  it("ticks the box when the setting is true and sends the value", async () => {
+    setup({ defaultOn: true, pairings: [pairing] });
+    renderWithClient();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    const box = await screen.findByRole("checkbox", { name: /also remove from my devices/i });
+    await waitFor(() => expect(box).toBeChecked());
+    expect(screen.getByText(/phones ask before deleting/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /confirm trash/i }));
+    await waitFor(() => expect(api.trashAsset).toHaveBeenCalledWith(42, { keepExports: false, removeFromDevices: true }));
+  });
+
+  it("leaves the box unticked when the setting is false and sends the chosen value", async () => {
+    setup({ defaultOn: false, pairings: [pairing] });
+    renderWithClient();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    const box = await screen.findByRole("checkbox", { name: /also remove from my devices/i });
+    expect(box).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: /confirm trash/i }));
+    await waitFor(() => expect(api.trashAsset).toHaveBeenCalledWith(42, { keepExports: false, removeFromDevices: false }));
+
+    vi.mocked(api.trashAsset).mockClear();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /also remove from my devices/i }));
+    await userEvent.click(screen.getByRole("button", { name: /confirm trash/i }));
+    await waitFor(() => expect(api.trashAsset).toHaveBeenCalledWith(42, { keepExports: false, removeFromDevices: true }));
+  });
+
+  it("hides the box when there are no active pairings", async () => {
+    setup({ defaultOn: true, pairings: [{ ...pairing, revokedAtUnix: 1700000100 }] });
+    renderWithClient();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    await screen.findByRole("dialog", { name: "Trash Asset" });
+    await waitFor(() => expect(api.listPairings).toHaveBeenCalled());
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /confirm trash/i }));
+    await waitFor(() => expect(api.trashAsset).toHaveBeenCalledWith(42, { keepExports: false }));
+  });
+
+  it("hides the box for non-admins without asking for pairings", async () => {
+    setup({ isAdmin: false, defaultOn: true, pairings: [pairing] });
+    renderWithClient();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    await screen.findByRole("dialog", { name: "Trash Asset" });
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(api.listPairings).not.toHaveBeenCalled();
   });
 });
 
