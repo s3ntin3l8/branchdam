@@ -10,6 +10,15 @@ SELECT n.id, n.storage_location_id, n.file_path, n.file_name,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'internal'
                         AND m.key = 'internal:capture_time_source'), '') AS TEXT) AS capture_time_source,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal'
+                        AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool'
+                        AND m.key = 'Composite:GPSLatitude'), '') AS TEXT) AS own_lat,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool'
+                        AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
        CAST(EXISTS (SELECT 1 FROM companion_nodes c WHERE c.node_id = n.id) AS INTEGER) AS is_companion
 FROM media_nodes n
 JOIN storage_locations l ON l.id = n.storage_location_id
@@ -44,4 +53,15 @@ SET captured_at_unix = sqlc.arg(new_captured_at_unix),
     updated_at = unixepoch()
 WHERE id = sqlc.arg(id)
   AND captured_at_unix IS sqlc.arg(old_captured_at_unix)
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN');
+
+-- name: UpdateNodePathAndNameForUploadRefile :execrows
+-- Moves a node and keeps its file name and stem in step with the path (a
+-- collision move renames the file). Guarded like UpdateNodePathForRepath.
+UPDATE media_nodes
+SET file_path = sqlc.arg(new_path), file_name = sqlc.arg(new_name),
+    filename_stem = sqlc.arg(new_stem), last_seen_at = unixepoch(), updated_at = unixepoch()
+WHERE id = sqlc.arg(id)
+  AND file_path = sqlc.arg(old_path)
+  AND storage_location_id = sqlc.arg(storage_location_id)
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN');

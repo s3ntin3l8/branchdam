@@ -67,6 +67,15 @@ SELECT n.id, n.storage_location_id, n.file_path, n.file_name,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'internal'
                         AND m.key = 'internal:capture_time_source'), '') AS TEXT) AS capture_time_source,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal'
+                        AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool'
+                        AND m.key = 'Composite:GPSLatitude'), '') AS TEXT) AS own_lat,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool'
+                        AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
        CAST(EXISTS (SELECT 1 FROM companion_nodes c WHERE c.node_id = n.id) AS INTEGER) AS is_companion
 FROM media_nodes n
 JOIN storage_locations l ON l.id = n.storage_location_id
@@ -102,6 +111,9 @@ type ListUploadRefileCandidatesRow struct {
 	CreatedAt                 int64
 	UploadedByUserID          sql.NullInt64
 	CaptureTimeSource         string
+	CameraModelRaw            string
+	OwnLat                    string
+	OwnLon                    string
 	IsCompanion               int64
 }
 
@@ -134,6 +146,9 @@ func (q *Queries) ListUploadRefileCandidates(ctx context.Context, arg ListUpload
 			&i.CreatedAt,
 			&i.UploadedByUserID,
 			&i.CaptureTimeSource,
+			&i.CameraModelRaw,
+			&i.OwnLat,
+			&i.OwnLon,
 			&i.IsCompanion,
 		); err != nil {
 			return nil, err
@@ -175,6 +190,42 @@ func (q *Queries) RedateUploadedNode(ctx context.Context, arg RedateUploadedNode
 		arg.NewMarkerUnix,
 		arg.ID,
 		arg.OldCapturedAtUnix,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateNodePathAndNameForUploadRefile = `-- name: UpdateNodePathAndNameForUploadRefile :execrows
+UPDATE media_nodes
+SET file_path = ?1, file_name = ?2,
+    filename_stem = ?3, last_seen_at = unixepoch(), updated_at = unixepoch()
+WHERE id = ?4
+  AND file_path = ?5
+  AND storage_location_id = ?6
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+`
+
+type UpdateNodePathAndNameForUploadRefileParams struct {
+	NewPath           string
+	NewName           string
+	NewStem           sql.NullString
+	ID                int64
+	OldPath           string
+	StorageLocationID int64
+}
+
+// Moves a node and keeps its file name and stem in step with the path (a
+// collision move renames the file). Guarded like UpdateNodePathForRepath.
+func (q *Queries) UpdateNodePathAndNameForUploadRefile(ctx context.Context, arg UpdateNodePathAndNameForUploadRefileParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateNodePathAndNameForUploadRefile,
+		arg.NewPath,
+		arg.NewName,
+		arg.NewStem,
+		arg.ID,
+		arg.OldPath,
+		arg.StorageLocationID,
 	)
 	if err != nil {
 		return 0, err

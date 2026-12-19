@@ -25,6 +25,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ type Item struct {
 	NewCapturedAt    int64
 	oldCapturedValid bool
 	newMarker        int64
+	markerSet        bool
 	zone, zoneSource string
 	// Move: the file and its companions change folder.
 	Move  bool
@@ -186,12 +188,22 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 
 			// Pass 1: re-date.
 			marker := row.UploadCapturedAtUnix.Int64
+			// placed: the engine put the file where the template said. The
+			// marker is the proof; a legacy upload without one counts only
+			// while its folder is what the template renders for its old time.
+			placed := row.UploadCapturedAtUnix.Valid && marker != 0
 			var noDate bool
 			if datedAtUpload(row) {
 				if wall, ok := naming.CaptureTimeFromFilename(row.FileName); ok {
 					res := &pipeline.Result{
 						CapturedAt: &wall, CapturedAtSource: probe.CaptureSourceExifLocal,
 						CameraModel: row.CameraModel.String, SerialNumber: row.CameraSerial.String,
+						CameraModelRaw: row.CameraModelRaw,
+					}
+					// The same evidence the engine's own call sees: the file's
+					// own GPS and the camera model it reported.
+					if lat, lon, ok := ownGPS(row); ok {
+						res.GPSLatitude, res.GPSLongitude = &lat, &lon
 					}
 					pipeline.ResolveCaptureZone(res, zs, pipeline.ZoneInput{})
 					item.Redate = true
@@ -199,13 +211,23 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 					item.NewCapturedAt = res.CapturedAt.Unix()
 					item.newMarker = wall.Unix()
 					item.zone, item.zoneSource = res.CaptureTZ, res.CaptureTZSource
-					marker = item.newMarker
+					if !placed && row.CapturedAtUnix.Valid {
+						old := NamingTime(row.CapturedAtUnix.Int64, row.CaptureClockOffsetSeconds)
+						placed = legacyPlaced(root, tpl, row, old)
+					}
+					// Only a template-placed file gets (or keeps) the naming
+					// marker; a custom-path upload stays unmarked, so no later
+					// run mistakes it for one the engine filed.
+					item.markerSet = placed
+					if placed {
+						marker = item.newMarker
+					}
 				} else {
 					noDate = true
 				}
 			}
 			if reason != "" {
-				if item.Redate || noDate || marker != 0 {
+				if item.Redate || noDate || placed {
 					skip(row, ReasonBlocked+": "+reason)
 				}
 				continue
@@ -213,7 +235,7 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 
 			// Pass 2: re-file. Only a file the engine placed (it has the
 			// marker, possibly just set by pass 1) is ever moved.
-			if marker != 0 {
+			if placed && marker != 0 {
 				moves, skipReason, err := planMove(ctx, database, guard, root, tpl, row, NamingTime(marker, row.CaptureClockOffsetSeconds), claimed)
 				if err != nil {
 					return nil, err
@@ -236,6 +258,60 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 			}
 		}
 	}
+}
+
+// ownGPS reads the node's own exiftool GPS position.
+func ownGPS(row sqlcgen.ListUploadRefileCandidatesRow) (lat, lon float64, ok bool) {
+	lat, err1 := strconv.ParseFloat(row.OwnLat, 64)
+	lon, err2 := strconv.ParseFloat(row.OwnLon, 64)
+	return lat, lon, row.OwnLat != "" && row.OwnLon != "" && err1 == nil && err2 == nil
+}
+
+// templateDir renders the folder the template gives a node for a time.
+func templateDir(root, tpl string, row sqlcgen.ListUploadRefileCandidatesRow, when time.Time) (rel string, ok bool) {
+	cur, err := filepath.Rel(root, row.FilePath)
+	if err != nil || !filepath.IsLocal(cur) {
+		return "", false
+	}
+	cameraModel := row.CameraModel.String
+	if row.UploadCameraModel.Valid && row.UploadCameraModel.String != "" {
+		cameraModel = row.UploadCameraModel.String
+	}
+	rendered := naming.RenderPath(tpl, naming.TemplateVars{
+		CapturedAt:   when,
+		CameraMake:   row.CameraMake.String,
+		CameraModel:  cameraModel,
+		LensModel:    row.LensModel.String,
+		OriginalName: filepath.Base(cur),
+	})
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rendered)))
+	if !filepath.IsLocal(filepath.FromSlash(clean)) {
+		return "", false
+	}
+	d := path.Dir(clean)
+	if d == "." {
+		d = ""
+	}
+	return d, true
+}
+
+// legacyPlaced reports whether a node without the naming marker sits in the
+// folder the template renders for its pre-redate time: an upload from before
+// the marker existed, as opposed to a custom path chosen by the uploader.
+func legacyPlaced(root, tpl string, row sqlcgen.ListUploadRefileCandidatesRow, old time.Time) bool {
+	want, ok := templateDir(root, tpl, row, old)
+	if !ok {
+		return false
+	}
+	cur, err := filepath.Rel(root, filepath.Dir(row.FilePath))
+	if err != nil {
+		return false
+	}
+	cur = filepath.ToSlash(cur)
+	if cur == "." {
+		cur = ""
+	}
+	return cur == want
 }
 
 // datedAtUpload reports whether a node's capture time is the upload time, or
@@ -308,17 +384,33 @@ func planMove(ctx context.Context, database *db.DB, guard *storage.Guard, root, 
 	}
 	sort.SliceStable(files[1:], func(i, j int) bool { return files[1+i].from < files[1+j].from })
 
-	// One collision suffix for the whole group, so a master and its companions
-	// keep sharing a stem. Never overwrite: a target that exists on disk, is
-	// indexed, or is taken earlier in this plan advances the suffix.
+	// One collision suffix for the whole group, applied to the master's name
+	// and carried onto each companion relative to it, so a master and its
+	// companions keep sharing a stem. Never overwrite: a target that exists on
+	// disk, is indexed, or is taken earlier in this plan advances the suffix.
+	masterBase := path.Base(relFrom)
+	masterExt := path.Ext(masterBase)
+	masterStem := strings.TrimSuffix(masterBase, masterExt)
 	for n := 0; n < 10000; n++ {
 		moves := make([]FileMove, 0, len(files))
 		free := true
 		for _, f := range files {
 			base := path.Base(f.from)
 			if n > 0 {
-				ext := path.Ext(base)
-				base = fmt.Sprintf("%s_%d%s", strings.TrimSuffix(base, ext), n, ext)
+				newMaster := fmt.Sprintf("%s_%d%s", masterStem, n, masterExt)
+				switch {
+				case base == masterBase:
+					base = newMaster
+				case strings.HasPrefix(base, masterBase):
+					// VID.mp4.xmp -> VID_1.mp4.xmp
+					base = newMaster + base[len(masterBase):]
+				case strings.HasPrefix(base, masterStem+"."):
+					// VID.lrf -> VID_1.lrf
+					base = fmt.Sprintf("%s_%d", masterStem, n) + base[len(masterStem):]
+				default:
+					ext := path.Ext(base)
+					base = fmt.Sprintf("%s_%d%s", strings.TrimSuffix(base, ext), n, ext)
+				}
 			}
 			to := path.Join(targetDir, base)
 			abs := filepath.Join(root, filepath.FromSlash(to))
@@ -364,6 +456,9 @@ type Runner struct {
 	// Fault, if set, is called inside the writer transaction after the rows
 	// are updated; an error rolls the transaction back (a test seam).
 	Fault func(stage string) error
+	// Blocked, if set, is asked again before each node ("" when its location
+	// is free), so a scan started after planning stops the run.
+	Blocked func(ctx context.Context, locationID int64) string
 }
 
 // Apply carries out a plan, one node at a time. A node whose files cannot be
@@ -384,6 +479,12 @@ func (r *Runner) Apply(ctx context.Context, p *Plan) (Result, error) {
 			return res, err
 		}
 		root := roots[it.LocationID]
+		if r.Blocked != nil {
+			if reason := r.Blocked(ctx, it.LocationID); reason != "" {
+				res.Failed = append(res.Failed, Skipped{NodeID: it.NodeID, FileName: it.FileName, Reason: ReasonBlocked + ": " + reason})
+				continue
+			}
+		}
 		if err := r.applyItem(ctx, root, it); err != nil {
 			res.Failed = append(res.Failed, Skipped{NodeID: it.NodeID, FileName: it.FileName, Reason: err.Error()})
 			continue
@@ -451,7 +552,7 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 				ID:                it.NodeID,
 				OldCapturedAtUnix: sql.NullInt64{Int64: it.OldCapturedAt, Valid: it.oldCapturedValid},
 				NewCapturedAtUnix: sql.NullInt64{Int64: it.NewCapturedAt, Valid: true},
-				NewMarkerUnix:     sql.NullInt64{Int64: it.newMarker, Valid: true},
+				NewMarkerUnix:     sql.NullInt64{Int64: it.newMarker, Valid: it.markerSet},
 			})
 			if err != nil {
 				return err
@@ -484,8 +585,11 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 				if occupied > 0 {
 					return fmt.Errorf("target %s was indexed meanwhile", m.To)
 				}
-				n, err := q.UpdateNodePathForRepath(ctx, sqlcgen.UpdateNodePathForRepathParams{
-					NewPath: newAbs, ID: m.NodeID, OldPath: oldAbs, StorageLocationID: it.LocationID,
+				newName := filepath.Base(newAbs)
+				n, err := q.UpdateNodePathAndNameForUploadRefile(ctx, sqlcgen.UpdateNodePathAndNameForUploadRefileParams{
+					NewPath: newAbs, NewName: newName,
+					NewStem: sql.NullString{String: naming.Stem(newName), Valid: naming.Stem(newName) != ""},
+					ID:      m.NodeID, OldPath: oldAbs, StorageLocationID: it.LocationID,
 				})
 				if err != nil {
 					return err
@@ -510,17 +614,28 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 	return nil
 }
 
-// rename never replaces an existing file. Without renameat2 support it checks
-// first, which only a concurrent writer to the same name could defeat.
+// rename never replaces an existing file. Without renameat2 support it
+// reserves the target name exclusively first, so the plain (overwriting)
+// rename can only replace our own empty file.
 func (r *Runner) rename(from, to string) error {
 	err := r.Guard.RenameNoReplace(from, to)
 	if !storage.IsRenameNoReplaceUnsupported(err) {
 		return err
 	}
-	if exists, xerr := r.Guard.Exists(to); xerr != nil {
-		return xerr
-	} else if exists {
-		return fs.ErrExist
+	reserved, err := r.Guard.CreateExcl(to, 0o644)
+	if err != nil {
+		return err
 	}
-	return r.Guard.Rename(from, to)
+	mine, statErr := reserved.Stat()
+	if err := errors.Join(statErr, reserved.Close()); err != nil {
+		return err
+	}
+	if err := r.Guard.Rename(from, to); err != nil {
+		// Remove the reservation only while it is still our empty file.
+		if now, lerr := os.Lstat(to); lerr == nil && now.Size() == 0 && os.SameFile(mine, now) {
+			err = errors.Join(err, r.Guard.Remove(to))
+		}
+		return err
+	}
+	return nil
 }

@@ -268,7 +268,12 @@ func TestUploadRefile_CompanionsMoveAndCollisionsNeverOverwrite(t *testing.T) {
 	gx, err := srv.db.Reader.GetMediaNodeByID(ctx, xmp.ID)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(filepath.Dir(targetMaster), "VID-20260812-WA0001_1.mp4"), gm.FilePath)
-	assert.Equal(t, filepath.Join(filepath.Dir(targetMaster), "VID-20260812-WA0001.mp4_1.xmp"), gx.FilePath)
+	assert.Equal(t, filepath.Join(filepath.Dir(targetMaster), "VID-20260812-WA0001_1.mp4.xmp"), gx.FilePath)
+	// The name and stem columns follow the collision-renamed file.
+	assert.Equal(t, "VID-20260812-WA0001_1.mp4", gm.FileName)
+	assert.Equal(t, naming.Stem("VID-20260812-WA0001_1.mp4"), gm.FilenameStem.String)
+	assert.Equal(t, "VID-20260812-WA0001_1.mp4.xmp", gx.FileName)
+	assert.Equal(t, naming.Stem("VID-20260812-WA0001_1.mp4.xmp"), gx.FilenameStem.String)
 	assert.FileExists(t, gm.FilePath)
 	assert.FileExists(t, gx.FilePath)
 	assert.NoFileExists(t, master.FilePath)
@@ -299,4 +304,28 @@ func TestUploadRefile_RequiresAdmin(t *testing.T) {
 	srv, _, _ := setupRefile(t)
 	rr := doRepath(t, srv, nil, http.MethodPost, "/api/v1/maintenance/upload-refile", map[string]any{})
 	assert.NotEqual(t, http.StatusOK, rr.Code)
+}
+
+func TestUploadRefile_CustomPathUploadIsRedatedButNeverMoved(t *testing.T) {
+	srv, loc, dir := setupRefile(t)
+	ctx := context.Background()
+	// An upload with a chosen RelativePath: uploaded by a user, no naming marker.
+	node := seedArchiveNode(t, srv, loc.ID, dir, "Projects/Trip/IMG-20260812-WA0001.jpg", "ACTIVE", nil, "", "", true)
+	created := node.CreatedAt
+	sys, err := users.NewService(srv.db).EnsureSystemUser(ctx)
+	require.NoError(t, err)
+	_, err = srv.db.ExecInTx(ctx, `UPDATE media_nodes SET captured_at_unix = ?, uploaded_by_user_id = ? WHERE id = ?`, created, sys.ID, node.ID)
+	require.NoError(t, err)
+
+	for i := 0; i < 2; i++ { // a second run must not move it either
+		resp := runRefile(t, srv, true)
+		assert.Zero(t, resp.Moved)
+		assert.Empty(t, resp.Failed)
+	}
+	got, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, node.FilePath, got.FilePath)
+	assert.FileExists(t, node.FilePath)
+	assert.False(t, got.UploadCapturedAtUnix.Valid, "no naming marker is invented")
+	assert.Equal(t, time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC).Unix(), got.CapturedAtUnix.Int64)
 }

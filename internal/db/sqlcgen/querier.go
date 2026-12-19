@@ -2916,6 +2916,9 @@ type Querier interface {
 	// empty or unchanged is passed through as the node's current value, so this
 	// query is only ever reached with at least one genuine change.
 	UpdateMediaNodePromotedColumns(ctx context.Context, arg UpdateMediaNodePromotedColumnsParams) error
+	// Moves a node and keeps its file name and stem in step with the path (a
+	// collision move renames the file). Guarded like UpdateNodePathForRepath.
+	UpdateNodePathAndNameForUploadRefile(ctx context.Context, arg UpdateNodePathAndNameForUploadRefileParams) (int64, error)
 	// Moves a node's path and nothing else: id, uuid, hashes and lifecycle_state
 	// (a HIDDEN node stays HIDDEN) are kept. Guarded on the old path and on a live
 	// state, so a node trashed, superseded or moved meanwhile matches no row.
