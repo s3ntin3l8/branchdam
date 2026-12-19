@@ -1610,9 +1610,11 @@ export function useDeletePlace() {
 
 // --- Tag rules (docs/smart-search.md "Tag rules") -------------------------
 // "tag-rules" is the rule list; "tag-rule-count" is each saved rule's
-// would-match count (its saved preview). Both are refreshed by a rule write
-// and by the SSE nudge (a sweep or another session's edit). The editor's
-// live preview of unsaved values is "tag-rule-preview".
+// would-match count (its saved preview). "tag-rule-preview" is the editor's
+// live preview of unsaved values. All of them are refreshed by a rule write
+// (invalidateTagRuleQueries) and by the SSE nudge (a sweep, a thumbnail
+// regeneration or another session's edit), so the preview's thumbnails
+// pick up a regenerated version.
 export const TAG_RULE_QUERY_KEYS = ["tag-rules", "tag-rule-count", "tag-rule-suggestions", "tag-rule-preview"] as const;
 
 export function useTagRules() {
