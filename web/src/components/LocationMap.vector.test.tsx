@@ -68,6 +68,7 @@ describe("LocationMap with the vector renderer", () => {
     expect(k().state.markers[0]!.lngLat).toEqual([12.1, 46.5]);
     expect(k().state.markers[0]!.options.draggable).toBe(false);
     expect(screen.queryByRole("button", { name: "3D" })).toBeNull();
+    expect(k().map.addControl).not.toHaveBeenCalled();
   });
 
   it("places the pin on click through onPick, normalising the longitude", async () => {
@@ -76,6 +77,8 @@ describe("LocationMap with the vector renderer", () => {
     await loaded();
     act(() => k().state.handlers.click?.({ lngLat: { lat: 10, lng: 190 } }));
     expect(onPick).toHaveBeenCalledWith(10, -170);
+    expect(k().module.NavigationControl).toHaveBeenCalled();
+    expect(k().map.addControl).toHaveBeenCalledTimes(1);
   });
 
   it("saves a dragged pin through onPick", async () => {
