@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
+	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
@@ -73,4 +75,41 @@ func TestAgentUpload_CaptureTimeSourcePrecedence(t *testing.T) {
 			assert.Equal(t, tc.wantSource, sources[node.ID])
 		})
 	}
+}
+
+// TestAgentUpload_FilenameTimeResolvesCaptureZone: a filename time has no
+// offset, so it is read in the configured zone like a zone-less EXIF time, and
+// the zone is recorded while the source stays "filename".
+func TestAgentUpload_FilenameTimeResolvesCaptureZone(t *testing.T) {
+	installUploadExiftoolDouble(t)
+	srv, _, _ := setupUploadTestArchive(t)
+	srv.prober = probe.New()
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
+		Metadata: config.Metadata{DefaultTimezone: "America/New_York"},
+	}}
+	clock.Freeze(time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC))
+	t.Cleanup(clock.Unfreeze)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", strings.NewReader("whatsapp image"))
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "IMG-20260817-WA0002.jpg")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Contains(t, resp.RelativePath, "2026-08-17")
+
+	ctx := context.Background()
+	node, err := srv.db.Reader.GetMediaNodeByUUID(ctx, resp.NodeUUID)
+	require.NoError(t, err)
+	require.True(t, node.CapturedAtUnix.Valid)
+	// 12:00 New York (EDT, UTC-4) is 16:00 UTC.
+	assert.Equal(t, time.Date(2026, 8, 17, 16, 0, 0, 0, time.UTC).Unix(), node.CapturedAtUnix.Int64)
+	sources, err := internalMetadataByKey(ctx, srv.db.Reader, []int64{node.ID}, probe.CaptureTimeSourceMetadataKey)
+	require.NoError(t, err)
+	assert.Equal(t, probe.CaptureSourceFilename, sources[node.ID])
+	zones, err := internalMetadataByKey(ctx, srv.db.Reader, []int64{node.ID}, pipeline.CaptureTZMetadataKey)
+	require.NoError(t, err)
+	assert.Equal(t, "America/New_York", zones[node.ID])
 }
