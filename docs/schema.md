@@ -1477,7 +1477,11 @@ above).
   `ix_media_edges_target` or the source index. SQLite materializes the compound view when it is
   joined inside a recursive CTE, so the stack walks (`ListStackPairs*`) step through the two plain
   views directly with `UNION`, which also terminates a loop among version edges. Keep both views
-  plain (no CTE, no compound select) when editing them.
+  plain (no CTE, no compound select) when editing them. A future migration that rebuilds
+  `media_edges` or `media_nodes` must drop and recreate all three views (`version_edges`,
+  `version_edges_cover`, `version_edges_rest`), not just `version_edges`: SQLite validates the
+  plain views on the rebuild and fails with `error in view version_edges_cover: no such table:
+  main.media_edges`.
 - **Folding is relative to the result set.** The list's filters (including `q`, `smart`,
   `collection` and companion folding) are applied first. A node in that set is folded when a
   version parent of it is also in the set. A search matching only an export still lists the
