@@ -9,6 +9,8 @@ import {
   useReviewFaceNameSuggestion,
   useReviewFacesBulk,
 } from "../hooks/queries";
+import { usePageParam } from "../hooks/usePageParam";
+import Pagination from "./Pagination";
 import { FaceCrop } from "./faces";
 
 const PAGE_SIZE = 50;
@@ -26,7 +28,8 @@ export default function FaceReviewPanel() {
 }
 
 function FaceMatchReview() {
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = usePageParam();
+  const offset = (page - 1) * PAGE_SIZE;
   const { data, isLoading, isError, isFetching, isPlaceholderData } = useFaceReview(PAGE_SIZE, offset);
   const bulk = useReviewFacesBulk();
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
@@ -36,9 +39,9 @@ function FaceMatchReview() {
   const total = data?.total ?? 0;
   // Deciding the last face on a later page empties it: step back to the
   // last page that still has faces instead of showing an empty page.
-  const lastPageOffset = Math.max(0, Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE);
-  if (!isFetching && items.length === 0 && total > 0 && offset > lastPageOffset) {
-    setOffset(lastPageOffset);
+  const pageCount = Math.ceil(total / PAGE_SIZE);
+  if (!isFetching && items.length === 0 && total > 0 && page > pageCount) {
+    setPage(pageCount, { replace: true });
   }
   // Only faces still in the queue as it stands now are sent.
   const selectedIds = useMemo(() => items.map((i) => i.appearanceId).filter((id) => selected.has(id)), [items, selected]);
@@ -150,26 +153,12 @@ function FaceMatchReview() {
           {total} face {total === 1 ? "match" : "matches"} awaiting review
           {items.length > 0 && ` · showing ${offset + 1}–${offset + items.length}`}
         </div>
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            aria-label="Previous page"
-            disabled={offset === 0 || (isFetching && isPlaceholderData)}
-            onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            aria-label="Next page"
-            disabled={offset + PAGE_SIZE >= total || (isFetching && isPlaceholderData)}
-            onClick={() => setOffset((o) => o + PAGE_SIZE)}
-            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-          >
-            Next
-          </button>
-        </div>
+        <Pagination
+          page={page}
+          pageCount={pageCount}
+          onPage={setPage}
+          disabled={isFetching && isPlaceholderData}
+        />
       </div>
     </div>
   );

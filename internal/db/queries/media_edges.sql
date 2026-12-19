@@ -74,6 +74,9 @@ LIMIT ?1 OFFSET ?2;
 -- the total and the review_source view alike (a read-side hide: the rows are
 -- untouched, so a restore brings them back).
 --
+-- `OFFSET` is for jumping to a page number; it applies only with a zero
+-- `before_id` (the handler refuses both together) and walks the same order.
+--
 -- Keyset over offset: a confirm/reject while the user is on page N
 -- shifts the offset window in the offset-based query, so page N+1 may
 -- duplicate or skip rows. Keyset pagination is stable across mutations
@@ -189,7 +192,7 @@ ORDER BY CASE WHEN f.sort = 'delta'
               THEN abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix)
               ELSE -e.confidence END ASC,
          e.id ASC
-LIMIT ?1;
+LIMIT ?1 OFFSET ?2;
 
 -- name: ListAuditQueueResolvers :many
 -- Distinct resolvers across the whole NEEDS_REVIEW queue, for the audit

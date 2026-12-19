@@ -1097,6 +1097,9 @@ type Querier interface {
 	// the total and the review_source view alike (a read-side hide: the rows are
 	// untouched, so a restore brings them back).
 	//
+	// `OFFSET` is for jumping to a page number; it applies only with a zero
+	// `before_id` (the handler refuses both together) and walks the same order.
+	//
 	// Keyset over offset: a confirm/reject while the user is on page N
 	// shifts the offset window in the offset-based query, so page N+1 may
 	// duplicate or skip rows. Keyset pagination is stable across mutations

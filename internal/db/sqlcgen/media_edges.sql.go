@@ -165,12 +165,12 @@ func (q *Queries) ListAuditQueue(ctx context.Context, arg ListAuditQueueParams) 
 
 const listAuditQueueDetailed = `-- name: ListAuditQueueDetailed :many
 WITH f(tier, resolver, relationship_type, min_confidence, review_source, sort) AS (
-  SELECT CAST(?3 AS INTEGER) AS tier,
-         CAST(?4 AS TEXT) AS resolver,
-         CAST(?5 AS TEXT) AS relationship_type,
-         CAST(?6 AS REAL) AS min_confidence,
-         CAST(?7 AS TEXT) AS review_source,
-         CAST(?8 AS TEXT) AS sort
+  SELECT CAST(?4 AS INTEGER) AS tier,
+         CAST(?5 AS TEXT) AS resolver,
+         CAST(?6 AS TEXT) AS relationship_type,
+         CAST(?7 AS REAL) AS min_confidence,
+         CAST(?8 AS TEXT) AS review_source,
+         CAST(?9 AS TEXT) AS sort
 ),
 cursor(cd, id, dl) AS (
   SELECT m.confidence AS cd, m.id AS id,
@@ -178,7 +178,7 @@ cursor(cd, id, dl) AS (
   FROM media_edges m
   JOIN media_nodes cs ON cs.id = m.source_node_id
   JOIN media_nodes ct ON ct.id = m.target_node_id
-  WHERE m.id = CAST(?2 AS INTEGER)
+  WHERE m.id = CAST(?3 AS INTEGER)
 ),
 total_rows AS (
   SELECT COUNT(*) AS n
@@ -213,7 +213,7 @@ WHERE ((f.review_source IS NULL AND e.review_state = 'NEEDS_REVIEW')
   AND (f.resolver IS NULL OR e.resolver = f.resolver)
   AND (f.relationship_type IS NULL OR e.relationship_type = f.relationship_type)
   AND (f.min_confidence IS NULL OR e.confidence >= f.min_confidence)
-  AND (CAST(?2 AS INTEGER) = 0
+  AND (CAST(?3 AS INTEGER) = 0
        OR (f.sort <> 'delta'
            AND (e.confidence < (SELECT cd FROM cursor)
                 OR (e.confidence = (SELECT cd FROM cursor) AND e.id > (SELECT id FROM cursor))))
@@ -233,11 +233,12 @@ ORDER BY CASE WHEN f.sort = 'delta'
               THEN abs(sn.captured_at_corrected_unix - tn.captured_at_corrected_unix)
               ELSE -e.confidence END ASC,
          e.id ASC
-LIMIT ?1
+LIMIT ?1 OFFSET ?2
 `
 
 type ListAuditQueueDetailedParams struct {
 	Limit            int64
+	Offset           int64
 	BeforeID         int64
 	Tier             sql.NullInt64
 	Resolver         sql.NullString
@@ -285,6 +286,9 @@ type ListAuditQueueDetailedRow struct {
 // Edges with a trashed or archived parent or child are left out of the queue,
 // the total and the review_source view alike (a read-side hide: the rows are
 // untouched, so a restore brings them back).
+//
+// `OFFSET` is for jumping to a page number; it applies only with a zero
+// `before_id` (the handler refuses both together) and walks the same order.
 //
 // Keyset over offset: a confirm/reject while the user is on page N
 // shifts the offset window in the offset-based query, so page N+1 may
@@ -335,6 +339,7 @@ type ListAuditQueueDetailedRow struct {
 func (q *Queries) ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueueDetailedParams) ([]ListAuditQueueDetailedRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAuditQueueDetailed,
 		arg.Limit,
+		arg.Offset,
 		arg.BeforeID,
 		arg.Tier,
 		arg.Resolver,

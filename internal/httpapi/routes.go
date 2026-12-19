@@ -2994,6 +2994,9 @@ type AuditQueueInput struct {
 	// drifted when confirm/reject mutated the queue while the user was
 	// on page N.
 	BeforeID int64 `query:"beforeId" default:"0" minimum:"0"`
+	// Offset skips that many rows of the same order, for jumping to a page
+	// number. It is used only when BeforeID is 0; sending both is a 422.
+	Offset int64 `query:"offset" default:"0" minimum:"0"`
 	// Server-side filters, applied to both the page and Total (so Total
 	// is the size of the filtered queue, and the SPA's batch actions and
 	// keyset paging see the same set). Zero values mean "no filter".
@@ -3059,7 +3062,11 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 	params := sqlcgen.ListAuditQueueDetailedParams{
 		Limit:    in.Limit,
 		BeforeID: in.BeforeID,
+		Offset:   in.Offset,
 		Sort:     in.Sort,
+	}
+	if in.Offset > 0 && in.BeforeID != 0 {
+		return nil, huma.Error422UnprocessableEntity("offset and beforeId cannot be combined")
 	}
 	if in.Tier > 0 {
 		params.Tier = sql.NullInt64{Int64: in.Tier, Valid: true}
@@ -3089,12 +3096,27 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list audit queue", err)
 	}
+	// A page past the end has no row to carry the total; read it from the
+	// first row so the client can clamp to the last page.
+	var pastEndTotal int64
+	if len(rows) == 0 && in.Offset > 0 {
+		first := params
+		first.Limit, first.Offset = 1, 0
+		head, err := s.db.Reader.ListAuditQueueDetailed(ctx, first)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list audit queue", err)
+		}
+		if len(head) > 0 {
+			pastEndTotal = head[0].Total
+		}
+	}
 	resolvers, err := s.db.Reader.ListAuditQueueResolvers(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list audit queue resolvers", err)
 	}
 	out := &AuditQueueOutput{}
 	out.Body.Resolvers = resolvers
+	out.Body.Total = pastEndTotal
 	out.Body.Entries = make([]auditEntryDTO, len(rows))
 	for i, r := range rows {
 		if i == 0 {
