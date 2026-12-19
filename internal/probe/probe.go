@@ -69,11 +69,12 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 8 re-reads files so the offset a capture time states (CapturedAtOffsetMin,
+// 9 re-reads files so the GPS altitude (GPSAltitude, and the DJI relative and
+// absolute altitudes) reaches existing nodes. 8 re-reads files so the offset a capture time states (CapturedAtOffsetMin,
 // internal:capture_file_offset_min) reaches existing nodes. 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
 // exiftool's width and height. 6 is the DJI exposure bump and does not.
-const Version = "8"
+const Version = "9"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -628,6 +629,16 @@ type ExifResult struct {
 	GPSLatitude  *float64
 	GPSLongitude *float64
 
+	// GPSAltitude is Composite:GPSAltitude, metres above sea level and
+	// signed (GPSAltitudeRef=1 makes it negative), the same reason the
+	// coordinates come from the Composite group. RelativeAltitude and
+	// AbsoluteAltitude are a DJI photo's XMP drone-dji tags: metres above
+	// take-off and above sea level. Each is nil when absent, not finite or
+	// outside altitudeMinM..altitudeMaxM.
+	GPSAltitude      *float64
+	RelativeAltitude *float64
+	AbsoluteAltitude *float64
+
 	Orientation int // EXIF:Orientation (1-8, 0 if absent/invalid)
 
 	// Width and Height are the stored pixel size, before any orientation is
@@ -724,7 +735,68 @@ func exifResultWithSidecar(row, sidecar map[string]any) *ExifResult {
 	if lat, lon := conflictGPS(sidecar); lat != nil && lon != nil {
 		result.GPSLatitude, result.GPSLongitude = lat, lon
 	}
+	// A sidecar's heights replace the embedded ones the same way its GPS does.
+	if alt := conflictGPSAltitude(sidecar); alt != nil {
+		result.GPSAltitude = alt
+	}
+	if v := valAltitudePtr(sidecar, "XMP:RelativeAltitude"); v != nil {
+		result.RelativeAltitude = v
+	}
+	if v := valAltitudePtr(sidecar, "XMP:AbsoluteAltitude"); v != nil {
+		result.AbsoluteAltitude = v
+	}
 	return result
+}
+
+// Heights outside this range (metres) are treated as bad data: the Dead Sea
+// shore is near -430 m and Everest is 8,849 m.
+const (
+	altitudeMinM = -500
+	altitudeMaxM = 9000
+)
+
+// valAltitudePtr reads a height in metres. exiftool gives a plain number for
+// most tags but a string such as "+85.20" for DJI's XMP altitudes. Non-finite
+// and out-of-range values read as absent.
+func valAltitudePtr(row map[string]any, key string) *float64 {
+	var f float64
+	switch t := row[key].(type) {
+	case float64:
+		f = t
+	case string:
+		v, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+		if err != nil {
+			return nil
+		}
+		f = v
+	default:
+		return nil
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || f < altitudeMinM || f > altitudeMaxM {
+		return nil
+	}
+	return &f
+}
+
+// conflictGPSAltitude reads a standalone XMP sidecar's height: the signed
+// Composite value, else XMP:GPSAltitude with its GPSAltitudeRef applied
+// (the raw tag is an unsigned magnitude, 1 meaning below sea level).
+func conflictGPSAltitude(row map[string]any) *float64 {
+	if v := valAltitudePtr(row, "Composite:GPSAltitude"); v != nil {
+		return v
+	}
+	v := valAltitudePtr(row, "XMP:GPSAltitude")
+	if v == nil {
+		return nil
+	}
+	if ref, ok := row["XMP:GPSAltitudeRef"]; ok && strings.TrimSpace(fmt.Sprint(ref)) == "1" {
+		neg := -*v
+		if neg < altitudeMinM {
+			return nil
+		}
+		return &neg
+	}
+	return v
 }
 
 // exifResultFromRow maps one exiftool JSON row (already merged with its XMP
@@ -738,6 +810,9 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 		LensModel:          valString(row, "EXIF:LensModel"),
 		GPSLatitude:        valFloatPtr(row, "Composite:GPSLatitude"),
 		GPSLongitude:       valFloatPtr(row, "Composite:GPSLongitude"),
+		GPSAltitude:        valAltitudePtr(row, "Composite:GPSAltitude"),
+		RelativeAltitude:   valAltitudePtr(row, "XMP:RelativeAltitude"),
+		AbsoluteAltitude:   valAltitudePtr(row, "XMP:AbsoluteAltitude"),
 		Orientation:        valOrientation(row, "EXIF:Orientation"),
 		Raw:                flattenToStrings(row),
 	}

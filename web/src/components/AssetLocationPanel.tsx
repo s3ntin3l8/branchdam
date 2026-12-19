@@ -72,6 +72,29 @@ function sameName(a?: string | null, b?: string | null): boolean {
   return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+// Whole metres in the user's locale, with a true minus sign below sea level.
+function formatMetres(m: number): string {
+  const rounded = Math.round(m);
+  const text = Math.abs(rounded).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  return `${rounded < 0 ? "\u2212" : ""}${text} m`;
+}
+
+// The single-point height a photo or clip states; drone videos show their
+// track-derived figures instead.
+function altitudeText(location: AssetLocation): string | null {
+  const { altitudeM, relativeAltitudeM } = location;
+  const parts: string[] = [];
+  if (altitudeM != null) parts.push(`Altitude ${formatMetres(altitudeM)}`);
+  if (relativeAltitudeM != null) {
+    parts.push(
+      altitudeM != null
+        ? `${formatMetres(relativeAltitudeM)} above take-off`
+        : `Altitude ${formatMetres(relativeAltitudeM)} above take-off`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" \u00b7 ") : null;
+}
+
 function LocationSourceLabel({ location }: { location: AssetLocation }) {
   switch (location.source) {
     case "exif":
@@ -270,6 +293,11 @@ export default function AssetLocationPanel({
               </Link>
             ))}
           </div>
+          {!hasTrack && altitudeText(loc) && (
+            <p className="text-xs text-neutral-300" data-testid="asset-altitude">
+              {altitudeText(loc)}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
             <span className="font-mono text-neutral-300">
               {loc.lat.toFixed(4)}, {loc.lon.toFixed(4)}

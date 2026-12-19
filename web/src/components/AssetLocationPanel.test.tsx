@@ -276,6 +276,30 @@ describe("AssetLocationPanel", () => {
     expect(screen.queryByRole("button", { name: "Clear manual location" })).not.toBeInTheDocument();
   });
 
+  it("shows the altitude above sea level and above take-off", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({ altitudeM: 2312.4, relativeAltitudeM: 85.2 }),
+    });
+    renderPanel();
+    const line = await screen.findByTestId("asset-altitude");
+    expect(line).toHaveTextContent(`Altitude ${(2312).toLocaleString()} m \u00b7 85 m above take-off`);
+  });
+
+  it("shows only the altitude when there is no take-off height", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation({ altitudeM: -12 }) });
+    renderPanel();
+    expect(await screen.findByTestId("asset-altitude")).toHaveTextContent("Altitude \u221212 m");
+    expect(screen.queryByText(/above take-off/)).not.toBeInTheDocument();
+  });
+
+  it("shows no altitude line when none is stored", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    renderPanel();
+    await screen.findByText("From EXIF");
+    expect(screen.queryByTestId("asset-altitude")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Altitude/)).not.toBeInTheDocument();
+  });
+
   it("shows a city-state's name once", async () => {
     vi.mocked(api.getAssetLocation).mockResolvedValue({
       location: makeLocation({
