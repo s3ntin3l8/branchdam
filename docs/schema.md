@@ -1470,7 +1470,9 @@ above).
   target id is flipped; a later export of the same RAW stays its child and so folds under the
   RAW, which folds under the cover. The extension list is hardcoded in the view and must be
   kept in sync with `rawExts` in `internal/mediatype/mediatype.go`. `media_edges`, the lineage
-  graph, pruning and the agent API still see RAW → JPEG. The stack walks use `UNION`, so a loop
+  graph, pruning and the agent API still see RAW → JPEG. The view is a flat `UNION ALL` over
+  `media_edges` with no CTE, so a `node_id`/`parent_id` predicate is pushed into both branches and
+  seeks `ix_media_edges_target` or the source index; keep it flat when editing it. The stack walks use `UNION`, so a loop
   among version edges terminates.
 - **Folding is relative to the result set.** The list's filters (including `q`, `smart`,
   `collection` and companion folding) are applied first. A node in that set is folded when a

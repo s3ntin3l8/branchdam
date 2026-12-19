@@ -376,31 +376,29 @@ func TestAssetStacks_RawJPEGPairWithLaterExport(t *testing.T) {
 
 func TestAssetStacks_RawJPEGPairCycleTerminates(t *testing.T) {
 	e := newCompanionHTTPTestEnv(t)
+	// The pair edge DNG -> JPEG flips to JPEG -> DNG in the view; the extra
+	// JPEG -> DNG edge collapses into it, so this alone is no loop.
 	dng := e.seedNode(t, "IMG_4.dng")
 	jpg := e.seedNode(t, "IMG_4.jpg")
-	other := e.seedNode(t, "IMG_4-other.png")
 	e.capturedAt(t, dng.ID, rawPairBase)
 	e.capturedAt(t, jpg.ID, rawPairBase)
 	e.link(t, dng.ID, jpg.ID, "DERIVED_FROM")
 	e.link(t, jpg.ID, dng.ID, "DERIVED_FROM")
-	e.link(t, jpg.ID, other.ID, "DERIVED_FROM")
 
-	// A closed loop has no root; the point is that the queries return.
-	rr := e.get(t, "/api/v1/assets")
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	// A real loop that survives the view: root -> a -> b -> a.
+	root := e.seedNode(t, "loop-root.png")
+	a := e.seedNode(t, "loop-a.png")
+	b := e.seedNode(t, "loop-b.png")
+	e.link(t, root.ID, a.ID, "DERIVED_FROM")
+	e.link(t, a.ID, b.ID, "DERIVED_FROM")
+	e.link(t, b.ID, a.ID, "DERIVED_FROM")
+
+	got := e.rows(t, "/api/v1/assets")
+	assert.Equal(t, map[string]int64{"IMG_4.jpg": 1, "loop-root.png": 2}, got.counts)
+	assert.Equal(t, int64(2), got.total)
+
 	stack := e.rows(t, fmt.Sprintf("/api/v1/assets/%d/stack", jpg.ID))
-	assert.ElementsMatch(t, []string{"IMG_4.dng", "IMG_4-other.png"}, uniqueStrings(stack.names))
-	assert.Len(t, stack.names, 2)
-}
-
-func uniqueStrings(in []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, s := range in {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
+	assert.Equal(t, []string{"IMG_4.dng"}, stack.names)
+	stack = e.rows(t, fmt.Sprintf("/api/v1/assets/%d/stack", root.ID))
+	assert.ElementsMatch(t, []string{"loop-a.png", "loop-b.png"}, stack.names)
 }

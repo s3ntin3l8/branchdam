@@ -9,47 +9,88 @@
 --
 -- The RAW extension list must be kept in sync with rawExts in
 -- internal/mediatype/mediatype.go.
+--
+-- Written as one flat UNION ALL of two disjoint branches over media_edges,
+-- without CTEs, so a predicate on parent_id or node_id is pushed into each
+-- branch and seeks ix_media_edges_target / the unique source index.
 
 -- +goose Up
 DROP VIEW version_edges;
 
 CREATE VIEW version_edges AS
-WITH base AS (
-    SELECT e.source_node_id AS parent_id,
-           e.target_node_id AS node_id,
-           e.relationship_type AS relationship_type
-    FROM media_edges e
-    WHERE e.is_active = 1
-      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-      AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'DUPLICATE_OF')
-      -- Companion edges are folded by companion_nodes, not stacked.
-      AND NOT EXISTS (SELECT 1 FROM companion_edges ce WHERE ce.edge_id = e.id)
-),
-pair AS (
-    SELECT b.parent_id AS raw_id, b.node_id AS jpeg_id
-    FROM base b
-    JOIN media_nodes r ON r.id = b.parent_id
-    JOIN media_nodes j ON j.id = b.node_id
-    WHERE b.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT')
+-- The cover edge, reversed: the JPEG is the parent, the RAW the child.
+SELECT e.target_node_id AS parent_id,
+       e.source_node_id AS node_id
+FROM media_edges e
+JOIN media_nodes r ON r.id = e.source_node_id
+JOIN media_nodes j ON j.id = e.target_node_id
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'DUPLICATE_OF')
+  AND NOT EXISTS (SELECT 1 FROM companion_edges ce WHERE ce.edge_id = e.id)
+  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT')
+  AND lower(ltrim(r.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+  AND lower(ltrim(j.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif')
+  AND r.captured_at_corrected_unix IS NOT NULL
+  AND j.captured_at_corrected_unix IS NOT NULL
+  AND abs(r.captured_at_corrected_unix - j.captured_at_corrected_unix) <= 2
+  AND NOT EXISTS (
+  SELECT 1
+  FROM media_edges e2
+  JOIN media_nodes r2 ON r2.id = e2.source_node_id
+  JOIN media_nodes j2 ON j2.id = e2.target_node_id
+  WHERE e2.source_node_id = e.source_node_id
+    AND e2.target_node_id < e.target_node_id
+    AND e2.is_active = 1
+    AND e2.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+    AND NOT EXISTS (SELECT 1 FROM companion_edges ce2 WHERE ce2.edge_id = e2.id)
+    AND e2.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT')
+    AND lower(ltrim(r2.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+    AND lower(ltrim(j2.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif')
+    AND r2.captured_at_corrected_unix IS NOT NULL
+    AND j2.captured_at_corrected_unix IS NOT NULL
+    AND abs(r2.captured_at_corrected_unix - j2.captured_at_corrected_unix) <= 2
+)
+UNION ALL
+-- Every other version edge, as before.
+SELECT e.source_node_id AS parent_id,
+       e.target_node_id AS node_id
+FROM media_edges e
+WHERE e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'DUPLICATE_OF')
+  AND NOT EXISTS (SELECT 1 FROM companion_edges ce WHERE ce.edge_id = e.id)
+  AND NOT (
+    EXISTS (
+      SELECT 1
+      FROM media_nodes r
+      JOIN media_nodes j ON j.id = e.target_node_id
+      WHERE r.id = e.source_node_id
+        AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT')
       AND lower(ltrim(r.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
       AND lower(ltrim(j.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif')
       AND r.captured_at_corrected_unix IS NOT NULL
       AND j.captured_at_corrected_unix IS NOT NULL
       AND abs(r.captured_at_corrected_unix - j.captured_at_corrected_unix) <= 2
-),
-cover AS (
-    SELECT p.raw_id, p.jpeg_id
-    FROM pair p
-    WHERE NOT EXISTS (SELECT 1 FROM pair q WHERE q.raw_id = p.raw_id AND q.jpeg_id < p.jpeg_id)
-)
-SELECT c.jpeg_id AS parent_id,
-       c.raw_id AS node_id
-FROM cover c
-UNION
-SELECT b.parent_id, b.node_id
-FROM base b
-WHERE NOT EXISTS (SELECT 1 FROM cover c
-                  WHERE c.raw_id = b.parent_id AND c.jpeg_id = b.node_id);
+    )
+    AND NOT EXISTS (
+    SELECT 1
+    FROM media_edges e2
+    JOIN media_nodes r2 ON r2.id = e2.source_node_id
+    JOIN media_nodes j2 ON j2.id = e2.target_node_id
+    WHERE e2.source_node_id = e.source_node_id
+      AND e2.target_node_id < e.target_node_id
+      AND e2.is_active = 1
+      AND e2.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND NOT EXISTS (SELECT 1 FROM companion_edges ce2 WHERE ce2.edge_id = e2.id)
+      AND e2.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT')
+      AND lower(ltrim(r2.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+      AND lower(ltrim(j2.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif')
+      AND r2.captured_at_corrected_unix IS NOT NULL
+      AND j2.captured_at_corrected_unix IS NOT NULL
+      AND abs(r2.captured_at_corrected_unix - j2.captured_at_corrected_unix) <= 2
+  )
+  );
 
 -- +goose Down
 DROP VIEW version_edges;
