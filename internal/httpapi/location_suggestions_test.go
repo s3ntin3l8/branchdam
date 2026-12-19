@@ -918,3 +918,141 @@ func TestLocationSuggestionsMarkAFrameSet(t *testing.T) {
 	assert.Equal(t, "timelapse", got.Suggestions[0].FrameSet.Kind)
 	assert.Equal(t, 3, got.Suggestions[0].FrameSet.FrameCount)
 }
+
+// seedSuggestionPair makes the unlocated asset and the clip its proposal is
+// taken from, and returns their ids.
+func seedSuggestionPair(t *testing.T, database *db.DB, prefix string) (basisID, nodeID int64) {
+	t.Helper()
+	ctx := context.Background()
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"phone.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("%s-0000-7000-8000-00000000000%d", prefix, i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + prefix + "/" + name, FileName: name,
+				FileExt: "mov", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				basisID = node.ID
+			} else {
+				nodeID = node.ID
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	return basisID, nodeID
+}
+
+func TestAssetLocationSuggestionEndpoint(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	basisID, nodeID := seedSuggestionPair(t, database, "0198fffd")
+
+	path := fmt.Sprintf("/api/v1/assets/%d/location-suggestion", nodeID)
+
+	// Nothing pending yet.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, path, adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, "null", strings.TrimSpace(rr.Body.String()))
+
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+	got := getJSON[locationSuggestionDTO](t, handler, withSessionCookie(http.MethodGet, path, adminCookie, nil))
+	assert.Equal(t, suggestionID, got.ID)
+	assert.Equal(t, nodeID, got.NodeID)
+	assert.Equal(t, basisID, got.BasisNodeID)
+	assert.Equal(t, "NEEDS_REVIEW", got.State)
+	assert.Equal(t, "Lisbon", got.City)
+	assert.False(t, got.Located)
+
+	// Decided: null again.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/reject", suggestionID), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, path, adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "null", strings.TrimSpace(rr.Body.String()))
+
+	// An unknown asset is a 404.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/assets/999999/location-suggestion", adminCookie, nil))
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestLocationSuggestionConfirmAtAMovedPoint(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	basisID, nodeID := seedSuggestionPair(t, database, "0198fffc")
+	suggestionID := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+	confirm := fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", suggestionID)
+
+	// Out of range: 422, and nothing changes.
+	for _, body := range []string{`{"lat":91,"lon":0.5}`, `{"lat":10,"lon":181}`} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, confirm, adminCookie, []byte(body)))
+		assert.Equal(t, http.StatusUnprocessableEntity, rr.Code, "%s: %s", body, rr.Body.String())
+	}
+	row, err := database.Reader.GetLocationSuggestion(ctx, suggestionID)
+	require.NoError(t, err)
+	assert.Equal(t, "NEEDS_REVIEW", row.State)
+	_, err = database.Reader.GetNodeLocation(ctx, nodeID)
+	require.Error(t, err)
+
+	// A moved point is what gets written.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, confirm, adminCookie, []byte(`{"lat":41.1579,"lon":-8.6291}`)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	loc, err := database.Reader.GetNodeLocation(ctx, nodeID)
+	require.NoError(t, err)
+	assert.Equal(t, "user", loc.Source)
+	assert.InDelta(t, 41.1579, loc.Lat, 1e-9)
+	assert.InDelta(t, -8.6291, loc.Lon, 1e-9)
+
+	row, err = database.Reader.GetLocationSuggestion(ctx, suggestionID)
+	require.NoError(t, err)
+	assert.Equal(t, "CONFIRMED", row.State)
+	var evidence map[string]any
+	require.NoError(t, json.Unmarshal([]byte(row.EvidenceJson), &evidence))
+	assert.Equal(t, true, evidence["adjusted"])
+	assert.InDelta(t, 38.7223, evidence["originalLat"], 1e-9)
+	assert.InDelta(t, -9.1393, evidence["originalLon"], 1e-9)
+	assert.EqualValues(t, 30, evidence["windowMinutes"], "the worker's evidence is kept")
+}
+
+func TestLocationSuggestionConfirmWithoutBodyOrAtTheProposedPointIsNotAdjusted(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	for i, body := range [][]byte{nil, []byte(`{"lat":38.7223,"lon":-9.1393}`)} {
+		basisID, nodeID := seedSuggestionPair(t, database, fmt.Sprintf("0198ffa%d", i))
+		id := seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", id), adminCookie, body))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		loc, err := database.Reader.GetNodeLocation(ctx, nodeID)
+		require.NoError(t, err)
+		assert.InDelta(t, 38.7223, loc.Lat, 1e-9)
+		row, err := database.Reader.GetLocationSuggestion(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, "CONFIRMED", row.State)
+		assert.NotContains(t, row.EvidenceJson, "adjusted")
+	}
+}

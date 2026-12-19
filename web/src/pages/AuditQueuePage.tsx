@@ -501,7 +501,7 @@ function LocationSuggestionRow({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => confirm.mutate(suggestion.id, { onSuccess: () => setDecided("CONFIRMED") })}
+                onClick={() => confirm.mutate({ id: suggestion.id }, { onSuccess: () => setDecided("CONFIRMED") })}
                 className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
               >
                 Confirm

@@ -1168,6 +1168,11 @@ pending (`NEEDS_REVIEW`, non-expired) proposals whose node now has a
 
 `GET /api/v1/location-suggestions` returns the queue (the proposals
 awaiting review first, then the ones already decided).
+`GET /api/v1/assets/{id}/location-suggestion` returns one asset's pending
+proposal, or `null`. The confirm takes an optional body `{lat, lon}`: a point
+that differs from the proposal is written instead, and the row's evidence
+records `adjusted: true` with `originalLat`/`originalLon` and
+`adjustedLat`/`adjustedLon` (the row keeps the proposed point for the record).
 `POST /api/v1/location-suggestions/{id}/confirm` and `/reject` decide one,
 `POST /api/v1/location-suggestions/bulk` decides several at once. Only a
 person may decide: an assistant (an OAuth MCP session or an `mcp:*` token)

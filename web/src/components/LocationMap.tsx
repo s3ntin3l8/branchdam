@@ -10,6 +10,8 @@ interface LocationMapProps {
   lon?: number | null;
   editable?: boolean;
   onPick?: (lat: number, lon: number) => void;
+  /** "suggested" draws a dashed blue pin, apart from a set location's solid orange one. */
+  variant?: "set" | "suggested";
   /** Accessible name of the map region. */
   label: string;
   className: string;
@@ -28,7 +30,15 @@ function normalize(lat: number, lon: number): [number, number] {
   return [Math.max(-90, Math.min(90, lat)), ((((lon + 180) % 360) + 360) % 360) - 180];
 }
 
-function createPinIcon(): L.DivIcon {
+function createPinIcon(variant: "set" | "suggested"): L.DivIcon {
+  if (variant === "suggested") {
+    return L.divIcon({
+      className: "",
+      iconSize: [28, 36],
+      iconAnchor: [14, 36],
+      html: `<svg aria-hidden="true" width="28" height="36" viewBox="0 0 28 36" fill="none"><path d="M14 1C7 1 2 6.2 2 12.8 2 21.5 14 35 14 35s12-13.5 12-22.2C26 6.2 21 1 14 1Z" fill="#dbeafe" fill-opacity="0.9" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="4 3"/><circle cx="14" cy="13" r="4.5" fill="#1d4ed8"/></svg>`,
+    });
+  }
   return L.divIcon({
     className: "",
     iconSize: [28, 36],
@@ -44,6 +54,7 @@ export default function LocationMap({
   lon,
   editable = false,
   onPick,
+  variant = "set",
   label,
   className,
 }: LocationMapProps) {
@@ -105,11 +116,11 @@ export default function LocationMap({
     let marker = markerRef.current;
     if (!marker) {
       marker = L.marker(latLng, {
-        icon: createPinIcon(),
+        icon: createPinIcon(variant),
         draggable: editable,
         interactive: editable,
         keyboard: editable,
-        title: editable ? "Location pin (drag to move)" : undefined,
+        title: editable ? (variant === "suggested" ? "Suggested location pin (drag to move)" : "Location pin (drag to move)") : undefined,
         alt: "",
       }).addTo(map);
       if (editable) {
@@ -125,7 +136,7 @@ export default function LocationMap({
       marker.setLatLng(latLng);
     }
     if (!map.getBounds().contains(latLng)) map.panTo(latLng);
-  }, [hasPin, lat, lon, editable, tileUrl, attribution]);
+  }, [hasPin, lat, lon, editable, variant, tileUrl, attribution]);
 
   // Removing the pin (cleared coordinates) drops the marker.
   useEffect(() => {

@@ -265,3 +265,34 @@ SELECT EXISTS (
       AND c.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.offsetSeconds'), 0)
       AND b.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisOffsetSeconds'), 0)
 );
+
+-- name: GetPendingLocationSuggestionForNode :one
+-- The asset's own proposal awaiting review, with the same columns as
+-- ListLocationSuggestions. The partial unique index on (node_id) WHERE
+-- state = 'NEEDS_REVIEW' allows at most one; an expired one is not open.
+SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
+       s.reviewed_by_user_id, s.reviewed_at, s.created_at,
+       n.file_name, n.file_path, n.thumb_state, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       b.file_name AS basis_file_name, b.file_path AS basis_file_path,
+       b.thumb_state AS basis_thumb_state, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
+FROM node_location_suggestions s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN media_nodes b ON b.id = s.basis_node_id
+WHERE s.node_id = ?1
+  AND s.state = 'NEEDS_REVIEW'
+  AND s.expired_at IS NULL;
+
+-- name: MarkLocationSuggestionAdjusted :exec
+-- Records in the evidence that a person confirmed the proposal at a moved
+-- point. lat and lon keep the proposed point, so the row records the proposal
+-- as made.
+UPDATE node_location_suggestions
+SET evidence_json = json_set(
+    CASE WHEN json_valid(evidence_json) THEN evidence_json ELSE '{}' END,
+    '$.adjusted', json('true'),
+    '$.originalLat', lat,
+    '$.originalLon', lon,
+    '$.adjustedLat', CAST(sqlc.arg('adjusted_lat') AS REAL),
+    '$.adjustedLon', CAST(sqlc.arg('adjusted_lon') AS REAL))
+WHERE id = sqlc.arg('id');
