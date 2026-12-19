@@ -248,6 +248,10 @@ describe("AssetLocationPanel", () => {
     expect(screen.queryByRole("region", { name: "Location map" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Show map" }));
     expect(screen.getByText("Click the map to set a location")).toBeInTheDocument();
+    const previewCls = screen.getByRole("region", { name: "Location map" }).getAttribute("data-class") ?? "";
+    expect(previewCls).toContain("h-56");
+    expect(previewCls).toContain("sm:h-72");
+    expect(previewCls).not.toContain("h-32");
     await userEvent.click(screen.getByRole("button", { name: "pick" }));
     expect(screen.getByLabelText("Latitude")).toHaveValue(48.8566);
   });
