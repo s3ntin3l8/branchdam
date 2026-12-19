@@ -267,6 +267,7 @@ Every migration after `00001_init.sql`, in order:
 | `00097_backfill_ingest_hash_from_collision_copies.sql` | Data only: records `ingest_full_hash`, `ingest_fast_hash` and `ingest_size_bytes` on a rewritten node from a live collision-renamed copy (`<stem>_<N><ext>`, `N` one or two digits) in the same directory and location, uploaded by the same device (`node_creators.agent_id`). The sibling must be live, rewritten (`mtime_unix > created_at`) and have no ingest hash yet; the lowest copy id wins. Trashes nothing; a dedup hint only, like the columns it fills. Down is a no-op |
 | `00098_capture_utc_offset.sql` | `media_nodes.capture_utc_offset_min` (`INTEGER`, nullable); view `v_node_first_hand_position`; view `v_node_date_groups` recreated with `offset_seconds`; table `pending_capture_offset` | The UTC offset, in minutes, of the local time at the place and moment of capture ("Local capture offset" below). A plain `ADD COLUMN`, so no partial index is touched. `v_node_first_hand_position` is a node's own EXIF GPS and DJI `.srt` fix (never an inherited, suggested or user-set location; a `0, 0` fix is left out). `v_node_date_groups` carries the offset so day, month and year groups bucket on it. `pending_capture_offset` is the background pass's queue (FK `RESTRICT`), seeded with every dated node. Down drops them in that order and the column |
 | `00099_phone_telemetry.sql` | `agent_mobile_telemetry`, `device_pairing_seen`, `device_pairing_kind`, index `node_creators_agent_created_idx` | Latest `mobile` telemetry block per paired phone, a last-seen time per pairing (handshake and telemetry), a PHONE/WORKSTATION marker per pairing (survives dismissing a workstation), and an agent_id index for the Phones card's upload count and last upload on Storage health |
+| `00100_clip_scan_sampling.sql` | `clip_scan_state.sampling` (`TEXT NOT NULL DEFAULT ''`) | The frame sampling (`<interval>:<cap>`) a scan stored. A video whose recorded sampling differs from `smartSearch.frameIntervalSec`/`maxFramesPerClip` is a scan candidate again; its frames are replaced in one writer transaction and the old vectors serve search until then. Still images ignore it. Existing rows get `''`, so existing videos are re-embedded once in the background. Down drops the column |
 
 ### Camera names
 
@@ -1298,9 +1299,9 @@ Smart (semantic) search is described in [smart-search.md](smart-search.md). Its 
   A completed rescan deletes the node's frames (of any model) and inserts the new ones in the
   same transaction; a `FAILED` or `SKIPPED` scan leaves them alone.
 - **`clip_scan_state`**: like `face_scan_state`: `DONE`/`SKIPPED`/`FAILED`, `attempts`,
-  `model`, `stamp` (`mtime_unix:size_bytes`), `version` (`smartsearch.EmbedVersion`), `frames`.
-  `ListClipScanCandidates` rescans a node when its stamp, model, or embed version differs and
-  retries `FAILED` until 3 attempts (resetting attempts when stamp, model, or version changes).
+  `model`, `stamp` (`mtime_unix:size_bytes`), `version` (`smartsearch.EmbedVersion`), `sampling` (`<interval>:<cap>` a video was embedded with), `frames`.
+  `ListClipScanCandidates` rescans a node when its stamp, model, or embed version differs, when a video's sampling differs from the current settings, and
+  retries `FAILED` until 3 attempts (resetting attempts when stamp, model, version, or sampling changes).
   It also lists a node whose `node_metadata` `quality:version` is stale, to recompute its
   quality scores ([smart-search.md](smart-search.md) "Quality scores"). Candidates are
   live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.

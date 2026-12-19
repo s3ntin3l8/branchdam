@@ -123,6 +123,7 @@ type ClipScanState struct {
 	Frames    int64
 	ScannedAt int64
 	Version   string
+	Sampling  string
 }
 
 type CompanionEdge struct {

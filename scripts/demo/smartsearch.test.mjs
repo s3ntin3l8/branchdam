@@ -4,6 +4,7 @@ import { after, before, describe, it } from "node:test";
 import {
   CLIP_DIM,
   DEMO_CLIP_FRAMES,
+  DEMO_CLIP_SAMPLING,
   DEMO_CLIP_VERSION,
   DEMO_QUALITY_VERSION,
   DEMO_QUERIES,
@@ -30,6 +31,15 @@ describe("demo smart search vectors", () => {
     };
     assert.equal(DEMO_CLIP_VERSION, goConst("internal/smartsearch/worker.go", "EmbedVersion"));
     assert.equal(DEMO_QUALITY_VERSION, goConst("internal/quality/quality.go", "Version"));
+  });
+
+  it("are seeded with the server's default frame sampling", () => {
+    const source = readFileSync(new URL("../../internal/config/config.go", import.meta.url), "utf8");
+    const block = source.match(/SmartSearch: SmartSearch\{([\s\S]*?)\n\t\t\},/)?.[1] ?? "";
+    const interval = block.match(/FrameIntervalSec:\s*(\d+)/)?.[1];
+    const cap = block.match(/MaxFramesPerClip:\s*(\d+)/)?.[1];
+    assert.ok(interval && cap, "smartSearch sampling defaults not found in config.go");
+    assert.equal(DEMO_CLIP_SAMPLING, `${interval}:${cap}`);
   });
 
   it("are unit length and CLIP_DIM wide", () => {

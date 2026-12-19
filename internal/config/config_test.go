@@ -51,6 +51,10 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MCP.Enabled {
 		t.Error("MCP.Enabled default = true, want false")
 	}
+	if cfg.SmartSearch.FrameIntervalSec != 5 || cfg.SmartSearch.MaxFramesPerClip != 360 {
+		t.Errorf("SmartSearch sampling default = %d s, cap %d; want 5 s, cap 360",
+			cfg.SmartSearch.FrameIntervalSec, cfg.SmartSearch.MaxFramesPerClip)
+	}
 }
 
 func TestLoadImmichAutoExportDisabled(t *testing.T) {

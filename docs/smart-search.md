@@ -20,7 +20,8 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 2. **Candidates.** Live images and videos on every tier: masters **and** exports. Proxies
    (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
    its master's vectors at query time. A node is rescanned when its file changes (`mtime:size`
-   stamp), the model changes, or an upgrade bumps `smartsearch.EmbedVersion`. A `FAILED` scan is retried up to 3 times;
+   stamp), the model changes, an upgrade bumps `smartsearch.EmbedVersion`, or (videos only) the
+   frame sampling it was embedded with differs from `frameIntervalSec` and `maxFramesPerClip`. A `FAILED` scan is retried up to 3 times;
    changing `faces.mlUrl` (or installing `ffmpeg` and restarting) resets `FAILED`
    items' `attempts` to `0` at the start of the next usable pass (via
    `worker_fingerprints`). A node is also
@@ -30,8 +31,8 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    edge that is not `REJECTED`) are skipped. A frame embedded before its set formed loses
    its vectors, scan state, quality scores and `auto` tags on the worker's next pass; a
    frame rejected from its set is embedded again.
-3. **Frames.** One frame every `frameIntervalSec` (10 s), at most `maxFramesPerClip` (8) per
-   clip spread evenly over it, scaled to 448 px on the long edge. A still is one frame. ffmpeg
+3. **Frames.** One frame every `frameIntervalSec` (5 s), at most `maxFramesPerClip` (360) per
+   clip (a ceiling for very long clips, which are sampled evenly over their length), scaled to 448 px on the long edge. A still is one frame. ffmpeg
    and the thumbnail decoder read media through `storage.Guard`, as for faces.
 4. **Storage.** All ffmpeg and HTTP work happens outside any transaction; one short writer
    transaction per node then replaces its rows in `node_clip_frames` (float32, normalised) and
@@ -381,12 +382,19 @@ its memory; no API response carries one.
 - **`minScorePercent`** (18). Text-to-image similarity is low in absolute terms: a good match
   is roughly 0.20–0.35. Raise it for fewer, surer results; lower it to see more.
 - **`maxResults`** (2000). The cap on one search's results.
-- **`frameIntervalSec`, `maxFramesPerClip`** (10, 8). More frames find short moments in long
-  clips at the cost of scan time and memory. Changing them affects new and changed assets
-  only.
+- **`frameIntervalSec`, `maxFramesPerClip`** (5, 360). The interval sets the density; the cap
+  is a ceiling for very long clips (360 frames at 5 s covers 30 minutes, longer clips are
+  sampled evenly). More frames find short moments in long clips at the cost of scan time and
+  memory. The sampling a video was embedded with is recorded in `clip_scan_state.sampling`
+  (`<interval>:<cap>`); changing either setting re-embeds every existing video in the
+  background, replacing its frames in one writer transaction, and the old vectors keep
+  answering searches until then. Still images are not re-embedded. Videos embedded before the
+  upgrade that introduced the column have no recorded sampling and are re-embedded once. The
+  status backlog counts videos waiting for re-embedding like any other pending item.
 - **`concurrency`** (1, restart). Assets encoded at once; CPU-only services rarely gain from
   more.
 - **Memory.** The index costs about 520 bytes per frame (512 int8 values plus overhead):
-  100,000 clips at 8 frames is roughly 400 MB (about 520 MB with a 640-dimension model).
+  100,000 clips at 120 frames (a 10-minute clip at the default 5 s interval) is roughly 6 GB
+  (about 7.8 GB with a 640-dimension model). A clip costs at most `maxFramesPerClip` frames (about 190 KB at 360), which bounds the growth.
 - **Model.** Changing `smartSearch.model` re-embeds the whole library; until a node is
   re-embedded it does not match. Stored vectors of the old model are replaced node by node.

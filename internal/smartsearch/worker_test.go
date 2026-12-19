@@ -22,6 +22,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/quality"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -654,5 +655,106 @@ func TestEmbedVersionReembedsStaleNodes(t *testing.T) {
 	}
 	if len(newMatches) != 2 {
 		t.Fatalf("new vector matches = %+v, want 2 nodes", newMatches)
+	}
+}
+
+// TestSamplingChangeReembedsVideosOnly changes the frame interval after a
+// video and a still were embedded: only the video is listed again, it keeps
+// answering searches from its old vectors until the pass replaces them, it
+// ends up with the new number of frames, and it is not listed a second time.
+func TestSamplingChangeReembedsVideosOnly(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	video := filepath.Join(e.root, "archive", "long.mp4")
+	still := filepath.Join(e.root, "archive", "still.png")
+	if err := os.MkdirAll(filepath.Dir(video), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(video, []byte("not decoded: the frame source is fake"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, still)
+	videoID, stillID := e.node(video, e.locID), e.node(still, e.locID)
+	w := e.worker()
+	w.frames = &countingFrames{} // 25 s clip
+
+	oldFrames := len(faces.PlanTimestamps(25, e.cfg.FrameIntervalSec, e.cfg.MaxFramesPerClip))
+	if s, err := w.Run(ctx); err != nil || s.Done != 2 {
+		t.Fatalf("first pass %+v %v", s, err)
+	}
+	st := e.states()
+	if st[videoID].Frames != int64(oldFrames) || st[videoID].Sampling != e.cfg.Sampling() || st[stillID].Frames != 1 {
+		t.Fatalf("states after first pass: %+v", st)
+	}
+	candidates := func() []int64 {
+		t.Helper()
+		cfg := e.config()
+		rows, err := e.db.Reader.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
+			Model: cfg.Model, Version: EmbedVersion, Sampling: cfg.Sampling(), QualityVersion: quality.Version, Lim: 100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	if got := candidates(); len(got) != 0 {
+		t.Fatalf("candidates after a clean pass = %v", got)
+	}
+
+	e.cfgMu.Lock()
+	e.cfg.FrameIntervalSec = 5
+	e.cfgMu.Unlock()
+	newFrames := len(faces.PlanTimestamps(25, 5, e.cfg.MaxFramesPerClip))
+	if newFrames <= oldFrames {
+		t.Fatalf("test needs a denser sampling: %d -> %d", oldFrames, newFrames)
+	}
+	if got := candidates(); len(got) != 1 || got[0] != videoID {
+		t.Fatalf("candidates after the interval change = %v, want only the video %d", got, videoID)
+	}
+	backlog, err := e.db.Reader.CountClipScanBacklog(ctx, sqlcgen.CountClipScanBacklogParams{
+		Model: e.cfg.Model, Version: EmbedVersion, Sampling: e.cfg.Sampling(), QualityVersion: quality.Version,
+	})
+	if err != nil || backlog != 1 {
+		t.Fatalf("backlog = %d, %v; want 1", backlog, err)
+	}
+
+	// Engine down: nothing is replaced and the old vectors still answer.
+	e.engine.down.Store(true)
+	if _, err := w.Run(ctx); err == nil {
+		t.Fatal("run with the engine down succeeded")
+	}
+	e.engine.down.Store(false)
+	q := Query{Model: e.cfg.Model, Vec: []float32{1, 0, 0, 0}, MinScore: 0.9, Max: 10}
+	if got, err := e.idx.Search(q); err != nil || len(got) != 2 {
+		t.Fatalf("search during re-embedding = %v, %v; want both assets", got, err)
+	}
+	if rows, err := e.db.Reader.ListClipFrames(ctx, e.cfg.Model); err != nil || len(rows) != oldFrames+1 {
+		t.Fatalf("stored frames before re-embedding = %d, %v; want %d", len(rows), err, oldFrames+1)
+	}
+
+	before := e.engine.images.Load()
+	s, err := w.Run(ctx)
+	if err != nil || s.Done != 1 {
+		t.Fatalf("re-embed pass %+v %v", s, err)
+	}
+	if n := e.engine.images.Load() - before; n != int64(newFrames) {
+		t.Fatalf("encoder calls = %d, want %d (the still must not be re-embedded)", n, newFrames)
+	}
+	st = e.states()
+	if st[videoID].Frames != int64(newFrames) || st[videoID].Sampling != "5:8" || st[stillID].Sampling != "10:8" {
+		t.Fatalf("states after re-embedding: video %+v still %+v", st[videoID], st[stillID])
+	}
+	if rows, err := e.db.Reader.ListClipFrames(ctx, e.cfg.Model); err != nil || len(rows) != newFrames+1 {
+		t.Fatalf("stored frames after re-embedding = %d, %v; want %d", len(rows), err, newFrames+1)
+	}
+	if got := candidates(); len(got) != 0 {
+		t.Fatalf("candidates after re-embedding = %v", got)
+	}
+	if s, err := w.Run(ctx); err != nil || s.Done != 0 {
+		t.Fatalf("pass after re-embedding %+v %v; want no work", s, err)
 	}
 }

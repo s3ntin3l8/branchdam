@@ -196,9 +196,9 @@ type SmartSearch struct {
 	MinScorePercent int `yaml:"minScorePercent"`
 	// MaxResults caps the matches of one smart search (default 2000).
 	MaxResults int `yaml:"maxResults"`
-	// FrameIntervalSec is the spacing of sampled video frames (default 10).
+	// FrameIntervalSec is the spacing of sampled video frames (default 5). Changing it re-embeds videos.
 	FrameIntervalSec int `yaml:"frameIntervalSec"`
-	// MaxFramesPerClip caps the frames sampled from one video (default 8).
+	// MaxFramesPerClip caps the frames sampled from one video (default 360). Changing it re-embeds videos.
 	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
 	// Concurrency is how many assets are sampled and encoded at once
 	// (default 1).
@@ -963,8 +963,8 @@ func defaultConfig() Config {
 			Model:            "ViT-B-32__openai",
 			MinScorePercent:  18,
 			MaxResults:       2000,
-			FrameIntervalSec: 10,
-			MaxFramesPerClip: 8,
+			FrameIntervalSec: 5,
+			MaxFramesPerClip: 360,
 			Concurrency:      1,
 		},
 		Graph: Graph{ClipLineage: ClipLineage{MinScore: 90, MaxCandidates: 5}},

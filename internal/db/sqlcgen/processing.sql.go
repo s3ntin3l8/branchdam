@@ -354,9 +354,21 @@ SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, versi
 FROM clip_scan_state WHERE node_id = ?1
 `
 
-func (q *Queries) GetClipScanState(ctx context.Context, nodeID int64) (ClipScanState, error) {
+type GetClipScanStateRow struct {
+	NodeID    int64
+	State     string
+	Reason    string
+	Attempts  int64
+	Model     string
+	Stamp     string
+	Frames    int64
+	ScannedAt int64
+	Version   string
+}
+
+func (q *Queries) GetClipScanState(ctx context.Context, nodeID int64) (GetClipScanStateRow, error) {
 	row := q.db.QueryRowContext(ctx, getClipScanState, nodeID)
-	var i ClipScanState
+	var i GetClipScanStateRow
 	err := row.Scan(
 		&i.NodeID,
 		&i.State,

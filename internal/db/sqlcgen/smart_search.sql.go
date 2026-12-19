@@ -35,22 +35,31 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
        OR s.model <> ?1
        OR s.version <> ?2
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> ?3)
        OR (s.state = 'FAILED' AND s.attempts < 3)
        OR NOT EXISTS (
            SELECT 1 FROM node_metadata qv
            WHERE qv.node_id = n.id AND qv.source = 'internal'
-             AND qv.key = 'quality:version' AND qv.value = ?3))
+             AND qv.key = 'quality:version' AND qv.value = ?4))
 `
 
 type CountClipScanBacklogParams struct {
 	Model          string
 	Version        string
+	Sampling       string
 	QualityVersion string
 }
 
 // How many nodes ListClipScanCandidates would still return (status).
 func (q *Queries) CountClipScanBacklog(ctx context.Context, arg CountClipScanBacklogParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countClipScanBacklog, arg.Model, arg.Version, arg.QualityVersion)
+	row := q.db.QueryRowContext(ctx, countClipScanBacklog,
+		arg.Model,
+		arg.Version,
+		arg.Sampling,
+		arg.QualityVersion,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -217,16 +226,22 @@ SELECT n.id, n.file_path, n.file_ext,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = ?1
                       AND s.version = ?2
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                      AND NOT COALESCE((lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> ?3), 0)
                  THEN s.attempts ELSE 0 END AS INTEGER) AS attempts,
        CAST(CASE WHEN s.model <> ?1
                       OR s.version <> ?2
-                      OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) THEN 0
+                      OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                      OR COALESCE((lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> ?3), 0) THEN 0
                  WHEN s.state = 'DONE' THEN 1
                  WHEN s.state = 'SKIPPED' OR (s.state = 'FAILED' AND s.attempts >= 3) THEN 2
                  ELSE 0 END AS INTEGER) AS clip_current
 FROM media_nodes n
 LEFT JOIN clip_scan_state s ON s.node_id = n.id
-WHERE n.id > ?3
+WHERE n.id > ?4
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
@@ -248,18 +263,22 @@ WHERE n.id > ?3
        OR s.model <> ?1
        OR s.version <> ?2
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> ?3)
        OR (s.state = 'FAILED' AND s.attempts < 3)
        OR NOT EXISTS (
            SELECT 1 FROM node_metadata qv
            WHERE qv.node_id = n.id AND qv.source = 'internal'
-             AND qv.key = 'quality:version' AND qv.value = ?4))
+             AND qv.key = 'quality:version' AND qv.value = ?5))
 ORDER BY n.id
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListClipScanCandidatesParams struct {
 	Model          string
 	Version        string
+	Sampling       string
 	AfterID        int64
 	QualityVersion string
 	Lim            int64
@@ -280,7 +299,10 @@ type ListClipScanCandidatesRow struct {
 // edge (a proxy is searched through its master's vectors). Rescanned when
 // the file changed (stamp is mtime_unix:size_bytes), the model changed, or
 // the embed version changed; a FAILED scan is retried until it has failed 3
-// times for the same stamp, model, and version. .lrf is a DJI low-res proxy
+// times for the same stamp, model, version, and sampling. A video is also rescanned
+// when the sampling it was embedded with (s.sampling, "<interval>:<cap>")
+// differs from the current one (sampling); a still image never is. Until the
+// rescan replaces them, its old vectors keep answering searches. .lrf is a DJI low-res proxy
 // and is left out.
 // A node is also listed when its quality:version row (internal/quality)
 // is not quality_version. clip_current says its CLIP scan is already
@@ -293,6 +315,7 @@ func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCa
 	rows, err := q.db.QueryContext(ctx, listClipScanCandidates,
 		arg.Model,
 		arg.Version,
+		arg.Sampling,
 		arg.AfterID,
 		arg.QualityVersion,
 		arg.Lim,
@@ -326,7 +349,7 @@ func (q *Queries) ListClipScanCandidates(ctx context.Context, arg ListClipScanCa
 }
 
 const listClipScanStatesForTest = `-- name: ListClipScanStatesForTest :many
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version, sampling
 FROM clip_scan_state ORDER BY node_id
 `
 
@@ -350,6 +373,7 @@ func (q *Queries) ListClipScanStatesForTest(ctx context.Context) ([]ClipScanStat
 			&i.Frames,
 			&i.ScannedAt,
 			&i.Version,
+			&i.Sampling,
 		); err != nil {
 			return nil, err
 		}
@@ -1573,12 +1597,12 @@ func (q *Queries) ListQualityFaceRefresh(ctx context.Context, arg ListQualityFac
 }
 
 const upsertClipScanState = `-- name: UpsertClipScanState :exec
-INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, frames, scanned_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
+INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, sampling, frames, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
     model = excluded.model, stamp = excluded.stamp, version = excluded.version,
-    frames = excluded.frames, scanned_at = unixepoch()
+    sampling = excluded.sampling, frames = excluded.frames, scanned_at = unixepoch()
 `
 
 type UpsertClipScanStateParams struct {
@@ -1589,6 +1613,7 @@ type UpsertClipScanStateParams struct {
 	Model    string
 	Stamp    string
 	Version  string
+	Sampling string
 	Frames   int64
 }
 
@@ -1601,6 +1626,7 @@ func (q *Queries) UpsertClipScanState(ctx context.Context, arg UpsertClipScanSta
 		arg.Model,
 		arg.Stamp,
 		arg.Version,
+		arg.Sampling,
 		arg.Frames,
 	)
 	return err

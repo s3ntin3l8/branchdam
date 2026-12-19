@@ -309,8 +309,8 @@ Semantic search over footage; see [smart-search.md](smart-search.md). Off by def
 | `model` | string | `ViT-B-32__openai` | CLIP model the service runs (512 dims, MIT licence, English only). `XLM-Roberta-Large-Vit-B-16Plus` understands German, English and many more languages (640 dims, about 2 GB of service RAM); see [smart search languages](smart-search.md#languages). Changing it drops the old vectors from search and re-indexes every asset. |
 | `minScorePercent` | int | `18` | Minimum text-to-frame cosine similarity, 1–99 percent, for an asset to match. A good match scores about 20–35. |
 | `maxResults` | int | `2000` | Most assets one smart search returns, best first. With another filter set, only the filtered assets are ranked, so the cap applies to them. |
-| `frameIntervalSec` | int | `10` | Seconds between sampled video frames. |
-| `maxFramesPerClip` | int | `8` | Most frames sampled from one video; longer clips are sampled evenly. |
+| `frameIntervalSec` | int | `5` | Seconds between sampled video frames. Changing it re-embeds existing videos in the background; their old vectors keep answering searches until then. |
+| `maxFramesPerClip` | int | `360` | Ceiling on frames sampled from one video; longer clips are sampled evenly. Changing it re-embeds existing videos in the background. |
 | `concurrency` | int | `1` | Assets sampled and encoded at once. Applies on restart. |
 
 ## `graph`

@@ -1043,7 +1043,7 @@ var smartSearchFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.FrameIntervalSec = v.(int); return nil },
 		Validate: positiveInt,
 		Editable: true,
-		Doc:      "Seconds between sampled video frames.",
+		Doc:      "Seconds between sampled video frames. Changing it re-embeds existing videos in the background; their old vectors keep answering searches until then.",
 	},
 	{
 		Key:      "smartSearch.maxFramesPerClip",
@@ -1055,7 +1055,7 @@ var smartSearchFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.SmartSearch.MaxFramesPerClip = v.(int); return nil },
 		Validate: positiveInt,
 		Editable: true,
-		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly.",
+		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly. Changing it re-embeds existing videos in the background; their old vectors keep answering searches until then.",
 	},
 	{
 		Key:      "smartSearch.concurrency",

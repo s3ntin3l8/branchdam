@@ -82,6 +82,9 @@ export const DEMO_QUALITY_VERSION = "1";
 // internal/smartsearch.EmbedVersion: a seeded scan with any other value is re-embedded through the stub,
 // which replaces the seeded vectors (smartsearch.test.mjs pins both versions to the Go constants).
 export const DEMO_CLIP_VERSION = "1";
+// internal/smartsearch.Sampling at the config defaults (frameIntervalSec:maxFramesPerClip). A seeded video scan
+// with any other value is re-embedded through the stub (smartsearch.test.mjs pins it to the Go defaults).
+export const DEMO_CLIP_SAMPLING = "5:360";
 const DEMO_QUALITY = {
   "DSC01101.ARW": { score: 93.8, sharpness: 525.8, exposure_mean: 0.48, clipped_pct: 1.2, face_score: 0.03744 },
   "DSC01102.ARW": { score: 78.4, sharpness: 156.3, exposure_mean: 0.57, clipped_pct: 4.1, face_score: 0.029568 },
@@ -127,8 +130,8 @@ export function encodeVec(v) {
  * Writes seeded vectors, DONE scans and quality scores into the database at
  * dbPath after the scans and before smart search is switched on. The worker
  * treats these nodes as done and never re-embeds them only while the model, the
- * embed version and the stamp (the node's mtime_unix:size_bytes) all match what
- * it would record itself.
+ * embed version, the sampling and the stamp (the node's mtime_unix:size_bytes)
+ * all match what it would record itself.
  */
 export async function seedSmartSearch({ dbPath, seededAt }) {
   const { DatabaseSync } = await import("node:sqlite");
@@ -144,8 +147,8 @@ export async function seedSmartSearch({ dbPath, seededAt }) {
       "INSERT INTO node_clip_frames (node_id, frame_ms, embedding, model) VALUES (?, ?, ?, ?)",
     );
     const insertState = db.prepare(
-      `INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, frames, scanned_at)
-       VALUES (?, 'DONE', '', 1, ?, ?, ?, ?, ?)`,
+      `INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, sampling, frames, scanned_at)
+       VALUES (?, 'DONE', '', 1, ?, ?, ?, ?, ?, ?)`,
     );
     const insertMetadata = db.prepare(
       "INSERT INTO node_metadata (node_id, source, key, value) VALUES (?, 'internal', ?, ?)",
@@ -159,7 +162,7 @@ export async function seedSmartSearch({ dbPath, seededAt }) {
         frames++;
       }
       const stamp = `${node.mtime_unix}:${node.size_bytes}`;
-      insertState.run(node.id, DEMO_CLIP_MODEL, stamp, DEMO_CLIP_VERSION, list.length, seededAt);
+      insertState.run(node.id, DEMO_CLIP_MODEL, stamp, DEMO_CLIP_VERSION, DEMO_CLIP_SAMPLING, list.length, seededAt);
       const quality = DEMO_QUALITY[file];
       if (quality) {
         insertMetadata.run(node.id, "quality:version", DEMO_QUALITY_VERSION);
