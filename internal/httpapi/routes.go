@@ -70,6 +70,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/restart", s.handlePostRestart)
 
 	huma.Get(api, "/api/v1/processing/failures", s.handleProcessingFailures)
+	huma.Get(api, "/api/v1/processing/hash-status", s.handleProcessingHashStatus)
 	huma.Post(api, "/api/v1/processing/retry", s.handleProcessingRetry)
 
 	huma.Get(api, "/api/v1/storage-locations", s.handleListStorageLocations)

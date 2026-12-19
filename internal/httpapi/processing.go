@@ -8,10 +8,12 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
+	"github.com/s3ntin3l8/branchdam/internal/rehash"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
@@ -42,6 +44,18 @@ type ProcessingFailuresOutput struct {
 		// worker's failed count regardless of them.
 		Total  int64            `json:"total"`
 		Counts map[string]int64 `json:"counts"`
+	}
+}
+
+type HashFiguresOut struct {
+	Done    int64 `json:"done"`
+	Backlog int64 `json:"backlog"`
+}
+
+type ProcessingHashStatusOutput struct {
+	Body struct {
+		HashBackfill HashFiguresOut `json:"hashBackfill"`
+		Rehash       HashFiguresOut `json:"rehash"`
 	}
 }
 
@@ -212,4 +226,39 @@ func (s *Server) kickWorker(worker string) {
 			s.summaries.Kick()
 		}
 	}
+}
+
+// handleProcessingHashStatus serves GET /api/v1/processing/hash-status: the
+// done and backlog figures of the hash backfill and rehash workers, which
+// have no status route of their own. Admin only, like the failures list.
+func (s *Server) handleProcessingHashStatus(ctx context.Context, _ *struct{}) (*ProcessingHashStatusOutput, error) {
+	if err := s.requireSettingsAdmin(ctx); err != nil {
+		return nil, err
+	}
+	scope := s.failedScope()
+	now := clock.Now()
+	out := &ProcessingHashStatusOutput{}
+	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		if out.Body.HashBackfill.Done, err = q.CountServerHashed(ctx); err != nil {
+			return err
+		}
+		if !scope.HashDisabled {
+			if out.Body.HashBackfill.Backlog, err = q.CountHashBackfillBacklog(ctx, scope.HashAllTiers); err != nil {
+				return err
+			}
+		}
+		if out.Body.Rehash.Done, err = q.CountRehashDone(ctx); err != nil {
+			return err
+		}
+		out.Body.Rehash.Backlog, err = q.CountRehashBacklog(ctx, sqlcgen.CountRehashBacklogParams{
+			RetryBefore: sql.NullInt64{Int64: now.Add(-rehash.DefaultRetryAfter).Unix(), Valid: true},
+			NowUnix:     sql.NullInt64{Int64: now.Unix(), Valid: true},
+		})
+		return err
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("hash status", err)
+	}
+	return out, nil
 }

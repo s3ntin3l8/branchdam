@@ -283,6 +283,72 @@ func (q *Queries) CountFailedTranscript(ctx context.Context, arg CountFailedTran
 	return count, err
 }
 
+const countRehashBacklog = `-- name: CountRehashBacklog :one
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+JOIN storage_locations s ON s.id = n.storage_location_id
+WHERE p.source = 'AGENT'
+  AND p.full_hash = n.full_hash
+  AND (p.rehash_state IS NULL
+       OR (p.rehash_state = 'ERROR' AND p.rehash_checked_at < ?1)
+       OR (p.rehash_state = 'MISMATCH' AND p.rehash_retry_at <= ?2))
+  AND s.tier = 'TIER3_MASTER_ARCHIVE'
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+`
+
+type CountRehashBacklogParams struct {
+	RetryBefore sql.NullInt64
+	NowUnix     sql.NullInt64
+}
+
+// Processing page's Rehash backlog: every node ListRehashCandidates would
+// claim now, counted without the cursor and the batch limit. Keep the WHERE
+// clause in step with that query.
+func (q *Queries) CountRehashBacklog(ctx context.Context, arg CountRehashBacklogParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRehashBacklog, arg.RetryBefore, arg.NowUnix)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRehashDone = `-- name: CountRehashDone :one
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+WHERE p.source = 'SERVER'
+  AND p.rehash_attempts > 0
+  AND p.full_hash = n.full_hash
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+`
+
+// Live nodes whose asserted full_hash the rehash worker re-read and found
+// matching: MarkRehashMatched flips the row to SERVER and bumps
+// rehash_attempts, which a scan or backfill never does.
+func (q *Queries) CountRehashDone(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRehashDone)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countServerHashed = `-- name: CountServerHashed :one
+SELECT COUNT(*)
+FROM full_hash_provenance p
+JOIN media_nodes n ON n.id = p.node_id
+WHERE p.source = 'SERVER'
+  AND p.full_hash = n.full_hash
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+`
+
+// Live nodes whose current full_hash the server computed itself.
+func (q *Queries) CountServerHashed(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countServerHashed)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getClipScanState = `-- name: GetClipScanState :one
 SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
 FROM clip_scan_state WHERE node_id = ?1

@@ -5,9 +5,11 @@ import {
   useLLMStatus,
   useMe,
   useOcrStatus,
+  useProcessingHashStatus,
   useProcessingFailures,
   useRetryProcessing,
   useSmartSearchStatus,
+  useThumbnailStatus,
   useTranscribeStatus,
 } from "../hooks/queries";
 import type { ProcessingWorker } from "../api/types";
@@ -36,7 +38,9 @@ function useWorkerFigures(enabled: boolean) {
   const smart = useSmartSearchStatus(options);
   const llm = useLLMStatus(options);
   const faces = useFaceStatus(options);
-  const queries = [transcribe, ocr, smart, llm, faces];
+  const thumbs = useThumbnailStatus(options);
+  const hashes = useProcessingHashStatus(options);
+  const queries = [transcribe, ocr, smart, llm, faces, thumbs, hashes];
 
   const figures: Partial<Record<ProcessingWorker, Figures>> = {
     transcription: transcribe.data && {
@@ -66,6 +70,22 @@ function useWorkerFigures(enabled: boolean) {
       done: llm.data.summarized,
       backlog: llm.data.backlog,
       off: llm.data.enabled === false || llm.data.summariesEnabled === false,
+    },
+    thumbnails: thumbs.data && {
+      done: thumbs.data.thumbnails.ready,
+      backlog: thumbs.data.thumbnails.pending,
+      skipped: thumbs.data.thumbnails.unsupported,
+      off: false,
+    },
+    hashBackfill: hashes.data && {
+      done: hashes.data.hashBackfill.done,
+      backlog: hashes.data.hashBackfill.backlog,
+      off: false,
+    },
+    rehash: hashes.data && {
+      done: hashes.data.rehash.done,
+      backlog: hashes.data.rehash.backlog,
+      off: false,
     },
   };
   return {
