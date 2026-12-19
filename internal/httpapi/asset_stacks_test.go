@@ -313,3 +313,92 @@ func TestAssetStacks_UnstackedMatchesStackedWithoutEdges(t *testing.T) {
 		}
 	}
 }
+
+func (e *companionHTTPTestEnv) capturedAt(t *testing.T, id, unix int64) {
+	t.Helper()
+	_, err := e.db.ExecInTx(context.Background(),
+		`UPDATE media_nodes SET captured_at_unix = ? WHERE id = ?`, unix, id)
+	require.NoError(t, err)
+}
+
+const rawPairBase = int64(1_700_000_000)
+
+func TestAssetStacks_RawJPEGPairCoverIsTheJPEG(t *testing.T) {
+	e := newCompanionHTTPTestEnv(t)
+	dng := e.seedNode(t, "IMG_1.dng")
+	jpg := e.seedNode(t, "IMG_1.jpg")
+	e.capturedAt(t, dng.ID, rawPairBase)
+	e.capturedAt(t, jpg.ID, rawPairBase+1)
+	e.link(t, dng.ID, jpg.ID, "DERIVED_FROM")
+
+	got := e.rows(t, "/api/v1/assets")
+	assert.Equal(t, map[string]int64{"IMG_1.jpg": 1}, got.counts)
+	assert.Equal(t, int64(1), got.total)
+	stack := e.rows(t, fmt.Sprintf("/api/v1/assets/%d/stack", jpg.ID))
+	assert.Equal(t, []string{"IMG_1.dng"}, stack.names)
+
+	// A filter matching only the RAW lists the RAW alone.
+	got = e.rows(t, "/api/v1/assets?q=IMG_1.dng")
+	assert.Equal(t, map[string]int64{"IMG_1.dng": 0}, got.counts)
+
+	got = e.rows(t, "/api/v1/assets?stack=false")
+	assert.Len(t, got.names, 2)
+}
+
+func TestAssetStacks_RawJPEGPairTooFarApartKeepsRawAsRow(t *testing.T) {
+	e := newCompanionHTTPTestEnv(t)
+	dng := e.seedNode(t, "IMG_2.dng")
+	jpg := e.seedNode(t, "IMG_2.jpg")
+	e.capturedAt(t, dng.ID, rawPairBase)
+	e.capturedAt(t, jpg.ID, rawPairBase+10)
+	e.link(t, dng.ID, jpg.ID, "DERIVED_FROM")
+
+	got := e.rows(t, "/api/v1/assets")
+	assert.Equal(t, map[string]int64{"IMG_2.dng": 1}, got.counts)
+}
+
+func TestAssetStacks_RawJPEGPairWithLaterExport(t *testing.T) {
+	e := newCompanionHTTPTestEnv(t)
+	dng := e.seedNode(t, "IMG_3.dng")
+	pair := e.seedNode(t, "IMG_3.jpg")
+	export := e.seedNode(t, "IMG_3-edit.jpg")
+	e.capturedAt(t, dng.ID, rawPairBase)
+	e.capturedAt(t, pair.ID, rawPairBase)
+	e.capturedAt(t, export.ID, rawPairBase)
+	e.link(t, dng.ID, pair.ID, "DERIVED_FROM")
+	e.link(t, dng.ID, export.ID, "FINAL_EXPORT")
+
+	got := e.rows(t, "/api/v1/assets")
+	assert.Equal(t, map[string]int64{"IMG_3.jpg": 2}, got.counts)
+	stack := e.rows(t, fmt.Sprintf("/api/v1/assets/%d/stack", pair.ID))
+	assert.ElementsMatch(t, []string{"IMG_3.dng", "IMG_3-edit.jpg"}, stack.names)
+}
+
+func TestAssetStacks_RawJPEGPairCycleTerminates(t *testing.T) {
+	e := newCompanionHTTPTestEnv(t)
+	// The pair edge DNG -> JPEG flips to JPEG -> DNG in the view; the extra
+	// JPEG -> DNG edge collapses into it, so this alone is no loop.
+	dng := e.seedNode(t, "IMG_4.dng")
+	jpg := e.seedNode(t, "IMG_4.jpg")
+	e.capturedAt(t, dng.ID, rawPairBase)
+	e.capturedAt(t, jpg.ID, rawPairBase)
+	e.link(t, dng.ID, jpg.ID, "DERIVED_FROM")
+	e.link(t, jpg.ID, dng.ID, "DERIVED_FROM")
+
+	// A real loop that survives the view: root -> a -> b -> a.
+	root := e.seedNode(t, "loop-root.png")
+	a := e.seedNode(t, "loop-a.png")
+	b := e.seedNode(t, "loop-b.png")
+	e.link(t, root.ID, a.ID, "DERIVED_FROM")
+	e.link(t, a.ID, b.ID, "DERIVED_FROM")
+	e.link(t, b.ID, a.ID, "DERIVED_FROM")
+
+	got := e.rows(t, "/api/v1/assets")
+	assert.Equal(t, map[string]int64{"IMG_4.jpg": 1, "loop-root.png": 2}, got.counts)
+	assert.Equal(t, int64(2), got.total)
+
+	stack := e.rows(t, fmt.Sprintf("/api/v1/assets/%d/stack", jpg.ID))
+	assert.Equal(t, []string{"IMG_4.dng"}, stack.names)
+	stack = e.rows(t, fmt.Sprintf("/api/v1/assets/%d/stack", root.ID))
+	assert.ElementsMatch(t, []string{"loop-a.png", "loop-b.png"}, stack.names)
+}

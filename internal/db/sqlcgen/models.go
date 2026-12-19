@@ -867,6 +867,16 @@ type VersionEdge struct {
 	NodeID   int64
 }
 
+type VersionEdgesCover struct {
+	ParentID int64
+	NodeID   int64
+}
+
+type VersionEdgesRest struct {
+	ParentID int64
+	NodeID   int64
+}
+
 type WorkerFingerprint struct {
 	Worker      string
 	Fingerprint string

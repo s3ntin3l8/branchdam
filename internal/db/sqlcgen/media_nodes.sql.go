@@ -6974,7 +6974,14 @@ walk(root_id, node_id) AS (
     UNION
     SELECT w.root_id, ve.node_id
     FROM walk AS w
-    CROSS JOIN version_edges AS ve ON ve.parent_id = w.node_id
+    CROSS JOIN version_edges_cover AS ve ON ve.parent_id = w.node_id
+    WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
+    UNION
+    -- Two steps over the plain views, not version_edges: SQLite would
+    -- materialize and scan that compound view once per walk.
+    SELECT w.root_id, ve.node_id
+    FROM walk AS w
+    CROSS JOIN version_edges_rest AS ve ON ve.parent_id = w.node_id
     WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
 )
 SELECT walk.root_id, walk.node_id
@@ -7296,7 +7303,14 @@ walk(root_id, node_id) AS (
     UNION
     SELECT w.root_id, ve.node_id
     FROM walk AS w
-    CROSS JOIN version_edges AS ve ON ve.parent_id = w.node_id
+    CROSS JOIN version_edges_cover AS ve ON ve.parent_id = w.node_id
+    WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
+    UNION
+    -- Two steps over the plain views, not version_edges: SQLite would
+    -- materialize and scan that compound view once per walk.
+    SELECT w.root_id, ve.node_id
+    FROM walk AS w
+    CROSS JOIN version_edges_rest AS ve ON ve.parent_id = w.node_id
     WHERE EXISTS (SELECT 1 FROM filtered AS pf WHERE pf.fid = ve.node_id)
 )
 SELECT walk.root_id, walk.node_id
