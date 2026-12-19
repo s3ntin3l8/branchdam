@@ -45,7 +45,7 @@ import AssetGrid from "../components/AssetGrid";
 import { revealFrom } from "../hooks/useReveal";
 import VersionRows from "../components/VersionRows";
 import { useStackVersions } from "../hooks/useStackVersions";
-import { foldVersionsIntoSections, spliceVersions, type StackView } from "../lib/stackTiles";
+import { useStackedTiles, type StackView } from "../lib/stackTiles";
 import PeekProvider from "../components/PeekProvider";
 import { PeekRow, PeekThumbnail } from "../components/PeekTable";
 import AssetViewControls from "../components/AssetViewControls";
@@ -818,22 +818,31 @@ function AssetList() {
     for (const [root, list] of stackVersions.versions) for (const v of list) map.set(v.id, root);
     return map;
   }, [stackVersions.versions]);
-  const gridStackView: StackView | undefined = gridStacks
-    ? {
-        open: new Set(openRoots),
-        versionOf,
-        loading: stackVersions.loading,
-        failed: stackVersions.failed,
-        onToggle: toggleExpanded,
-      }
-    : undefined;
-  // Memoized by the compiler: both are a pass-through while nothing is open.
-  const displayAssets =
-    invalidDuration ? [] : gridStacks && !groupBy ? spliceVersions(listedAssets, stackVersions.versions) : listedAssets;
-  const folded =
-    gridStacks && groupBy && stackVersions.versions.size > 0
-      ? foldVersionsIntoSections(groupList ?? [], sectioned.assets, stackVersions.versions)
-      : undefined;
+  const gridStackView = useMemo<StackView | undefined>(
+    () =>
+      gridStacks
+        ? {
+            open: new Set(openRoots),
+            versionOf,
+            rootName: (id) =>
+              listedAssets.find((a) => a.id === id)?.fileName ??
+              [...sectioned.assets.values()].find((a) => a.id === id)?.fileName,
+            loading: stackVersions.loading,
+            failed: stackVersions.failed,
+            onToggle: toggleExpanded,
+          }
+        : undefined,
+    [gridStacks, openRoots, versionOf, listedAssets, sectioned.assets, stackVersions.loading, stackVersions.failed],
+  );
+  const { displayAssets, folded } = useStackedTiles({
+    stacked: gridStacks,
+    flat: !groupBy,
+    invalid: invalidDuration,
+    listedAssets,
+    groups: groupList,
+    sectionAssets: sectioned.assets,
+    versions: stackVersions.versions,
+  });
 
   const toggleRow = (id: number) => {
     if (selectAllMatching) {

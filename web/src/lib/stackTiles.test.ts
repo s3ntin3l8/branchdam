@@ -10,6 +10,10 @@ describe("spliceVersions", () => {
     const out = spliceVersions([a(1), a(2), a(3)], new Map([[1, [a(10), a(3)]]]));
     expect(out.map((x) => x.id)).toEqual([1, 10, 2, 3]);
   });
+  it("shows a version two open roots return once, under the first", () => {
+    const out = spliceVersions([a(1), a(2)], new Map([[1, [a(10)]], [2, [a(10), a(11)]]]));
+    expect(out.map((x) => x.id)).toEqual([1, 10, 2, 11]);
+  });
   it("returns the list itself when nothing is open", () => {
     const list = [a(1)];
     expect(spliceVersions(list, new Map())).toBe(list);
@@ -24,6 +28,11 @@ describe("foldVersionsIntoSections", () => {
   it("grows the group and moves the ones after it", () => {
     expect(folded.groups.map((g) => [g.key, g.offset, g.count])).toEqual([["d1", 0, 4], ["d2", 4, 3]]);
     expect([...folded.assets].map(([at, x]) => [at, x.id])).toEqual([[0, 1], [1, 10], [2, 11], [3, 2], [4, 3], [5, 4], [6, 12]]);
+  });
+  it("places a version two open roots return once", () => {
+    const f = foldVersionsIntoSections(groups, assets, new Map([[1, [a(10)]], [2, [a(10)]]]));
+    expect([...f.assets].filter(([, x]) => x.id === 10)).toHaveLength(1);
+    expect(f.groups.map((g) => g.count)).toEqual([3, 2]);
   });
   it("maps a folded position back to the server's", () => {
     expect([0, 1, 2, 3, 4, 5, 6].map(folded.serverPosition)).toEqual([0, 0, 0, 1, 2, 3, 3]);

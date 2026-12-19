@@ -379,6 +379,8 @@ describe("AssetListPage grid version stacks", () => {
     expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "2"]);
     expect(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" })).toHaveAttribute("aria-expanded", "true");
     expect(tiles()[1]).toHaveAttribute("data-stack-member", "version");
+    // A version says whose it is, not only by its tint.
+    expect(screen.getByRole("gridcell", { name: /^PXL_1\.jpg, .*version of PXL_1\.dng/ })).toBeInTheDocument();
     // A version selects like any tile, on its own.
     await userEvent.click(screen.getByRole("checkbox", { name: "Select PXL_1.jpg" }));
     expect(screen.getByRole("checkbox", { name: "Select PXL_1.jpg" })).toBeChecked();
@@ -422,6 +424,36 @@ describe("AssetListPage grid version stacks", () => {
     expect(vi.mocked(api.listAssetGroups).mock.calls.every(([p]) => p.stack !== false)).toBe(true);
     expect(vi.mocked(api.listAssets).mock.calls.every(([p]) => p?.stack !== false)).toBe(true);
     expect(screen.getByRole("checkbox", { name: "Stack versions" })).toBeChecked();
+  });
+
+  it("opens a stack inside its day section and asks only for that section's rows", async () => {
+    const day = (key: string, offset: number) => ({ key, label: key, count: 1, offset });
+    vi.mocked(api.listAssetGroups).mockResolvedValue({ groups: [day("2026-08-16", 0), day("2026-08-15", 1)] });
+    listing([root(), asset(2)]);
+    renderPage("/assets?view=grid&sections=day");
+    await tileLink("PXL_1.dng");
+    vi.mocked(api.listAssets).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" }));
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "2"]);
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent(/· 3$/);
+    // The folded positions map back to the server's list: nothing past it.
+    expect(vi.mocked(api.listAssets).mock.calls.every(([p]) => (p?.offset ?? 0) < 2)).toBe(true);
+  });
+
+  it("shows a version two open roots return once", async () => {
+    const other = asset(3, { fileName: "PXL_3.dng", stackCount: 1 });
+    vi.mocked(api.getAssetStack).mockImplementation(async (id: number) => ({
+      assets: id === 1 ? versions() : [asset(11, { fileName: "PXL_1.jpg" })],
+    }));
+    listing([root(), other]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    await userEvent.click(screen.getByRole("button", { name: "+2 versions of PXL_1.dng" }));
+    await userEvent.click(screen.getByRole("button", { name: "+1 version of PXL_3.dng" }));
+    await waitFor(() => expect(api.getAssetStack).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "3"]);
   });
 });
 

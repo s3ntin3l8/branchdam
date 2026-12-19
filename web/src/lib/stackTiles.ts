@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Asset, AssetGroup } from "../api/types";
 
 // What the grids know about version stacks: which roots are open, which
@@ -7,6 +8,8 @@ export interface StackView {
   open: ReadonlySet<number>;
   // A loaded version's root.
   versionOf: ReadonlyMap<number, number>;
+  // A root's file name, for a version tile's accessible name.
+  rootName?: (rootId: number) => string | undefined;
   loading: ReadonlySet<number>;
   failed: ReadonlySet<number>;
   onToggle: (rootId: number) => void;
@@ -16,9 +19,10 @@ export interface StackView {
 // version the list holds as a row itself stays where the list put it.
 export function spliceVersions(assets: readonly Asset[], versions: ReadonlyMap<number, Asset[]>): Asset[] {
   if (versions.size === 0) return assets as Asset[];
-  const listed = new Set(assets.map((a) => a.id));
+  // A version two open roots both return shows once, under the first.
+  const seen = new Set(assets.map((a) => a.id));
   return assets.flatMap((a) => {
-    const under = versions.get(a.id)?.filter((v) => !listed.has(v.id));
+    const under = versions.get(a.id)?.filter((v) => !seen.has(v.id) && seen.add(v.id));
     return under && under.length > 0 ? [a, ...under] : [a];
   });
 }
@@ -42,6 +46,8 @@ export function foldVersionsIntoSections(
 ): FoldedSections {
   const folded: AssetGroup[] = [];
   const placed = new Map<number, Asset>();
+  // Versions already inserted, so one under two open roots shows once.
+  const seen = new Set<number>();
   // Positions (in the folded list) taken by an inserted version, ascending.
   const inserted: number[] = [];
   let shift = 0;
@@ -56,7 +62,7 @@ export function foldVersionsIntoSections(
       const a = assets.get(group.offset + i);
       const at = group.offset + i + shift + added;
       if (a) placed.set(at, a);
-      const under = a && versions.get(a.id)?.filter((v) => !listed.has(v.id));
+      const under = a && versions.get(a.id)?.filter((v) => !listed.has(v.id) && !seen.has(v.id) && seen.add(v.id));
       if (!under) continue;
       for (const v of under) {
         added++;
@@ -86,4 +92,27 @@ export function foldVersionsIntoSections(
     serverPosition: (position) => position - before(position),
     original: (key) => byKey.get(key),
   };
+}
+
+// useStackedTiles is the grids' view of the list with the open stacks spliced
+// in; both results keep their identity until an input changes.
+export function useStackedTiles(p: {
+  stacked: boolean;
+  flat: boolean;
+  invalid: boolean;
+  listedAssets: Asset[];
+  groups: readonly AssetGroup[] | undefined;
+  sectionAssets: ReadonlyMap<number, Asset>;
+  versions: ReadonlyMap<number, Asset[]>;
+}) {
+  const { stacked, flat, invalid, listedAssets, groups, sectionAssets, versions } = p;
+  const displayAssets = useMemo(
+    () => (invalid ? [] : stacked && flat ? spliceVersions(listedAssets, versions) : listedAssets),
+    [invalid, stacked, flat, listedAssets, versions],
+  );
+  const folded = useMemo(
+    () => (stacked && !flat && versions.size > 0 ? foldVersionsIntoSections(groups ?? [], sectionAssets, versions) : undefined),
+    [stacked, flat, groups, sectionAssets, versions],
+  );
+  return { displayAssets, folded };
 }

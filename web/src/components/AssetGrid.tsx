@@ -521,6 +521,8 @@ export function Tile({
   const versionCount = isVersion ? 0 : (a.stackCount ?? 0);
   const stackOpen = versionCount > 0 && (stacks?.open.has(a.id) ?? false);
   const grouped = isVersion || stackOpen;
+  const rootName = isVersion ? stacks?.rootName?.(stacks.versionOf.get(a.id) ?? -1) : undefined;
+  const versionLabel = rootName ? `version of ${rootName}` : "version";
   // Once something is selected, a plain click toggles the tile, and a
   // shift-click selects a range. When nothing is selected, a plain click
   // expands the tile, while double-click and modified clicks open the asset
@@ -683,6 +685,7 @@ export function Tile({
             ...(expanded
               ? [stripDetails(a).join(" · "), "Open details"]
               : [capturedAt]),
+            isVersion ? versionLabel : undefined,
             selected ? "selected" : "not selected",
           ]
             .filter(Boolean)
