@@ -259,7 +259,7 @@ Every migration after `00001_init.sql`, in order:
 | `00088_frame_of_edge.sql` | Rebuilds `media_edges` to add `FRAME_OF` to the `relationship_type` CHECK | Recreates its indexes, `v_media_edges_resolved` and the companion views unchanged. Down refuses while any `FRAME_OF` row exists, because lineage rows are never deleted |
 | `00089_companion_frames.sql` | Replaces `companion_edges` (and `companion_nodes` on top of it) | Adds the targets of accepted or human-decided `FRAME_OF` edges, see "Companion files". Down restores the 00086 rule |
 | `00091_node_path_history.sql` | `node_path_history` (`id`, `node_id` FK `media_nodes(id)` `ON DELETE RESTRICT`, `file_path`, `replaced_at`, `UNIQUE(file_path, node_id)`), plus `idx_node_path_history_file_path (file_path)` | Records a node's previous `file_path` whenever its path changes (repath, move detection, agent node-moved/rebase) so project-file and render-manifest references to the old path can still resolve to the moved node. Down drops the index then the table |
-| `00092_version_edges_view.sql` | View `version_edges` | The one definition of a version edge, see "Version stacks" below. A migration that rebuilds `media_edges` or `media_nodes` must drop it before the companion views it reads and recreate it. Down drops the view |
+| `00092_version_edges_view.sql` | View `version_edges` | The one definition of a version edge, see "Version stacks" below. A migration that rebuilds `media_edges` or `media_nodes` must drop it before the companion views it reads and recreate it; since 00102 that means all three version views (see 00102 and "Version stacks"). Down drops the view |
 | `00093_media_nodes_location_size_idx.sql` | Partial covering index `ix_media_nodes_location_size` on `media_nodes(storage_location_id, lifecycle_state, size_bytes)` `WHERE lifecycle_state <> 'ARCHIVED'` | Lets `ListNodeCountsByLocation` sum live and trashed bytes without table lookups. Uses `<> 'ARCHIVED'` instead of `ix_media_nodes_file_path`'s `NOT IN ('ARCHIVED','TRASHED')` because `ListNodeCountsByLocation` also sums `TRASHED` bytes; the query's `WHERE lifecycle_state <> 'ARCHIVED'` must keep matching this predicate for the index to stay covering. Down drops the index |
 | `00094_node_tracks_angles.sql` | Nullable `REAL` columns `roll`, `pitch`, `yaw`, `gimbal_pitch`, `gimbal_yaw`, `gimbal_roll` on `node_tracks` | Stores per-frame drone and gimbal attitude angles extracted from a DJI video's embedded `djmd` stream (`exiftool -ee3`) alongside merged flight-track points. Additive only; existing rows keep `NULL` angles. Down drops the six columns |
 | `00095_camera_model_raw_clock.sql` | View `v_node_clock_offsets` recreated; partial index `ix_node_metadata_camera_model_raw` on `node_metadata(value)` for `internal:camera_model_raw`; table `pending_camera_name_reapply` | A serial-less node takes the clock offset keyed by its raw model (`internal:camera_model_raw`), else by its stored model, so renaming a camera never moves a capture time. The table is the camera-name worker's resumable queue: one row `(id = 1, after_id)`. Down restores the old view and drops the index and table |
@@ -269,6 +269,7 @@ Every migration after `00001_init.sql`, in order:
 | `00099_phone_telemetry.sql` | `agent_mobile_telemetry`, `device_pairing_seen`, `device_pairing_kind`, index `node_creators_agent_created_idx` | Latest `mobile` telemetry block per paired phone, a last-seen time per pairing (handshake and telemetry), a PHONE/WORKSTATION marker per pairing (survives dismissing a workstation), and an agent_id index for the Phones card's upload count and last upload on Storage health |
 | `00100_clip_scan_sampling.sql` | `clip_scan_state.sampling` (`TEXT NOT NULL DEFAULT ''`) | The frame sampling (`<interval>:<cap>`) a scan stored. A video whose recorded sampling differs from `smartSearch.frameIntervalSec`/`maxFramesPerClip` is a scan candidate again; its frames are replaced in one writer transaction and the old vectors serve search until then. Still images ignore it. Existing rows get `''`, so existing videos are re-embedded once in the background. Down drops the column |
 | `00101_transcript_words.sql` | `transcripts.words_requested` and `words_returned` (`INTEGER NOT NULL DEFAULT 0`, CHECK 0/1); table `transcript_words` (`node_id` FK RESTRICT, `start_ms`/`end_ms`, `word`) with index `idx_transcript_words_node` | Word-level transcript timestamps ([transcription.md](transcription.md#word-timestamps)). No triggers, and the words are not in `transcript_fts`. Existing transcript rows keep every value (both flags 0). The worker deletes and rewrites a node's words in the writer transaction that replaces its segments; with `transcribe.wordTimestamps` on, a `DONE` transcript with `words_requested = 0` is re-run once. Down drops the index, table and both columns |
+| `00102_version_edges_raw_jpeg_cover.sql` | Views `version_edges_cover`, `version_edges_rest`; `version_edges` recreated | An in-camera RAW+JPEG pair edge is emitted reversed, so the JPEG is the stack cover, see "Version stacks". Down restores the 00092 definition |
 
 ### Camera names
 
@@ -1461,6 +1462,26 @@ view `version_edges(parent_id, node_id)` (00092): an active (`is_active = 1`),
 `DUPLICATE_OF` that is not a companion edge (`companion_edges`; companions are folded as
 above).
 
+- **RAW+JPEG cover:** the JPEG of an in-camera pair is the cover row and the RAW folds under it.
+  A pair edge is a version edge of type `DERIVED_FROM` or `FINAL_EXPORT` from a still RAW
+  (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`, `heic` or `heif`, where both
+  nodes have `captured_at_corrected_unix` and the two differ by at most 2 seconds. The view
+  (00102) emits it reversed (`parent_id` = the JPEG). Only the RAW's pair edge with the lowest
+  target id is flipped; a later export of the same RAW stays its child and so folds under the
+  RAW, which folds under the cover. The extension list is hardcoded in the view and must be
+  kept in sync with `rawExts` in `internal/mediatype/mediatype.go`. `media_edges`, the lineage
+  graph, pruning and the agent API still see RAW → JPEG. `version_edges` is the `UNION ALL` of two
+  plain views, `version_edges_cover` (the reversed pair edge) and `version_edges_rest` (every other
+  version edge); it may emit the same `(parent_id, node_id)` pair twice, so consumers dedupe or use
+  `EXISTS`. A `node_id`/`parent_id` predicate in a direct subquery is pushed into both and seeks
+  `ix_media_edges_target` or the source index. SQLite materializes the compound view when it is
+  joined inside a recursive CTE, so the stack walks (`ListStackPairs*`) step through the two plain
+  views directly with `UNION`, which also terminates a loop among version edges. Keep both views
+  plain (no CTE, no compound select) when editing them. A future migration that rebuilds
+  `media_edges` or `media_nodes` must drop and recreate all three views (`version_edges`,
+  `version_edges_cover`, `version_edges_rest`), not just `version_edges`: SQLite validates the
+  plain views on the rebuild and fails with `error in view version_edges_cover: no such table:
+  main.media_edges`.
 - **Folding is relative to the result set.** The list's filters (including `q`, `smart`,
   `collection` and companion folding) are applied first. A node in that set is folded when a
   version parent of it is also in the set. A search matching only an export still lists the

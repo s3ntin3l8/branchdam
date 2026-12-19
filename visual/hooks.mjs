@@ -146,6 +146,8 @@ export async function beforeScene({ context, page, scene }) {
       const url = new URL(route.request().url());
       url.searchParams.delete("hasMetadataConflicts");
       url.searchParams.set("q", "DSC01101.ARW");
+      // The ARW folds under its JPEG in a stacked list; keep the scene on the ARW row.
+      url.searchParams.set("stack", "false");
       const response = await route.fetch({ url: url.href });
       const body = await response.json();
       const assets = body.assets.filter((asset) => asset.fileName === "DSC01101.ARW");

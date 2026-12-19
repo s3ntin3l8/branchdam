@@ -38,6 +38,8 @@ var imageExts = map[string]bool{
 	"tif": true, "tiff": true, "bmp": true, "heic": true, "heif": true,
 }
 
+// rawExts: migration 00102's version_edges views hardcode this list (RAW+JPEG
+// pair cover). Keep the two in sync.
 var rawExts = map[string]bool{
 	"arw": true, "cr2": true, "cr3": true, "nef": true, "dng": true,
 	"raf": true, "rw2": true, "orf": true, "pef": true, "srw": true,
