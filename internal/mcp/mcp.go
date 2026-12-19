@@ -169,6 +169,40 @@ type CollectionAssetsInput struct {
 	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
 }
 
+// view_frames limits. Frames is capped per call; a bare id spreads
+// DefaultFrames evenly over the clip.
+const (
+	MaxFrames     = 12
+	DefaultFrames = 9
+)
+
+// ViewFramesInput is view_frames. Either TimesMs, or any of FromMs, ToMs and
+// Count (an evenly spread range, both ends included; FromMs defaults to 0,
+// ToMs to the clip's end and Count to DefaultFrames), but not both. With
+// none of them set it behaves as the range form with every default.
+type ViewFramesInput struct {
+	ID      int64   `json:"id" jsonschema:"asset id of a video"`
+	TimesMs []int64 `json:"timesMs,omitempty" jsonschema:"millisecond offsets into the clip, at most 12; clamped to the clip, sorted and de-duplicated. Omit when using fromMs, toMs and count."`
+	FromMs  *int64  `json:"fromMs,omitempty" jsonschema:"start of an evenly spread range in milliseconds; omitted means 0"`
+	ToMs    *int64  `json:"toMs,omitempty" jsonschema:"end of the range in milliseconds, included; omitted means the end of the clip"`
+	Count   int     `json:"count,omitempty" jsonschema:"number of frames in the range, 1 to 12; omitted means 9"`
+}
+
+// FrameCell is one cell of a contact sheet, in reading order (left to right,
+// then top to bottom) starting at index 0.
+type FrameCell struct {
+	Index int   `json:"index"`
+	Ms    int64 `json:"ms"`
+}
+
+// FramesResult is a rendered contact sheet: one JPEG, the number of grid
+// columns and the time of each cell.
+type FramesResult struct {
+	JPEG    []byte
+	Columns int
+	Frames  []FrameCell
+}
+
 // Backend is implemented by the HTTP layer so this package does not
 // import it. Each method returns the same body the named Huma handler
 // returns. ViewAsset reports ready=false when no JPEG is cached yet;
@@ -183,6 +217,7 @@ type Backend interface {
 	FindMoments(ctx context.Context, in FindMomentsInput) (Moments, error)
 	GetLineage(ctx context.Context, id int64, depth int) (any, error)
 	ViewAsset(ctx context.Context, id int64) (jpeg []byte, ready bool, err error)
+	ViewFrames(ctx context.Context, in ViewFramesInput) (FramesResult, error)
 	ListReviewQueue(ctx context.Context, limit, beforeID int64) (any, error)
 	ListJobs(ctx context.Context, kind, state string) (any, error)
 	GetScanProgress(ctx context.Context) (any, error)

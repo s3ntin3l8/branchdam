@@ -1328,11 +1328,15 @@ func ParseKeywords(value string) []string {
 type FFProbeResult struct {
 	FormatName      string
 	DurationSeconds *float64
-	SizeBytes       *int64
-	VideoCodec      string
-	Width, Height   int
-	AudioCodec      string
-	RawJSON         string
+	// VideoDurationSeconds is the first video stream's own duration, nil when
+	// ffprobe reports none ("N/A"). It can be shorter than DurationSeconds
+	// when the audio or an edit list runs past the picture.
+	VideoDurationSeconds *float64
+	SizeBytes            *int64
+	VideoCodec           string
+	Width, Height        int
+	AudioCodec           string
+	RawJSON              string
 
 	// Video production fields (#741), all from the first video stream unless
 	// noted. Empty / nil / zero means ffprobe did not report the field.
@@ -1437,6 +1441,7 @@ type ffprobeStream struct {
 	ColorTransfer    string      `json:"color_transfer"`
 	ColorPrimaries   string      `json:"color_primaries"`
 	ColorSpace       string      `json:"color_space"`
+	Duration         string      `json:"duration"`
 	Channels         int         `json:"channels"`
 	SampleRate       string      `json:"sample_rate"`
 	Tags             ffprobeTags `json:"tags"`
@@ -1585,6 +1590,9 @@ func applyVideoStream(result *FFProbeResult, s ffprobeStream) {
 	result.VideoCodec = s.CodecName
 	result.Width = s.Width
 	result.Height = s.Height
+	if d, err := strconv.ParseFloat(s.Duration, 64); err == nil && d > 0 {
+		result.VideoDurationSeconds = &d
+	}
 
 	if validRational(s.RFrameRate) {
 		result.FrameRate = s.RFrameRate
@@ -1735,13 +1743,22 @@ func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, e
 // missing or produced nothing at that time (past the end, an undecodable
 // codec); a ctx cancellation is returned as an error.
 func (p *Prober) ExtractVideoFrame(ctx context.Context, path string, seekSeconds float64) ([]byte, error) {
+	return p.ExtractVideoFrameWithTransform(ctx, path, seekSeconds, nil)
+}
+
+// ExtractVideoFrameWithTransform is ExtractVideoFrame with the display
+// transform (see DisplayTransform) applied as a leading filter, so log and
+// HDR footage comes out the way the poster path renders it. A nil or empty
+// vfPrefix behaves exactly like ExtractVideoFrame. The ffmpeg process is
+// killed when ctx ends.
+func (p *Prober) ExtractVideoFrameWithTransform(ctx context.Context, path string, seekSeconds float64, vfPrefix []string) ([]byte, error) {
 	if !p.HasFFmpeg() {
 		return nil, nil
 	}
 	if seekSeconds < 0 {
 		seekSeconds = 0
 	}
-	cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, strconv.FormatFloat(seekSeconds, 'f', 3, 64))...)
+	cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, strconv.FormatFloat(seekSeconds, 'f', 3, 64), vfPrefix...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
