@@ -14,7 +14,7 @@ func TestMigration00100ClipScanSampling(t *testing.T) {
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.UpTo(database, migrationsDir, 98); err != nil {
+	if err := goose.UpTo(database, migrationsDir, 99); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(statement string, args ...any) {
@@ -27,7 +27,7 @@ func TestMigration00100ClipScanSampling(t *testing.T) {
 	exec(`INSERT INTO media_nodes (id, node_uuid, storage_location_id, file_path, file_name) VALUES (1, 'u1', 1, '/a/1.mp4', '1.mp4')`)
 	exec(`INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, frames) VALUES (1, 'DONE', '', 0, 'ViT-B-32', '100:10', '1', 8)`)
 
-	if err := goose.UpTo(database, migrationsDir, 99); err != nil {
+	if err := goose.UpTo(database, migrationsDir, 100); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,7 +45,7 @@ func TestMigration00100ClipScanSampling(t *testing.T) {
 		t.Fatalf("version = %q, %v; want it untouched", version, err)
 	}
 
-	if err := goose.DownTo(database, migrationsDir, 98); err != nil {
+	if err := goose.DownTo(database, migrationsDir, 99); err != nil {
 		t.Fatal(err)
 	}
 	var n int
