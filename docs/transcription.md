@@ -61,7 +61,7 @@ records nothing and waits; the node is retried on the next pass.
 Segments often run 10 to 12 seconds, too coarse to start or end a sound bite on
 a sentence. With `transcribe.wordTimestamps: true` (default `false`, live) the
 worker asks the engine for the time of every word and stores them in
-`transcript_words` (`node_id`, `start_ms`, `end_ms`, `word`; migration 00100).
+`transcript_words` (`node_id`, `start_ms`, `end_ms`, `word`; migration 00101).
 Only the audio already sent today is sent. The words are not in the FTS index,
 and the web UI does not show them.
 
