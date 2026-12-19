@@ -282,7 +282,12 @@ export async function settle({ page, scene }) {
     if (await disclosure.isVisible()) await disclosure.click();
   }
 
-  if (scene.name === "asset-detail-graded-playback") {
+  // visual-kit settles once right after goto, before the scene's click step, and again after the steps: on the first
+  // call the asset list is showing and there is no player yet.
+  if (
+    scene.name === "asset-detail-graded-playback" &&
+    (await page.locator("[data-testid=asset-video-player]").count()) > 0
+  ) {
     // Play to a fixed frame and pause once the canvas has drawn it: the shot must show the graded canvas, not the
     // poster or the plain fallback video.
     const graded = page.locator("[data-testid=graded-video][data-graded=true]");
