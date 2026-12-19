@@ -311,6 +311,12 @@ touched by a rename.
   (case-insensitive, excluding the extension and trailing role suffixes) use ordinary direction
   and scoring because they retain the same number. Role suffixes (`_edit`, `_edit_N`, `_proxy`,
   `_vN`, ` copy`) can match on the shared stem.
+- A Google Pixel's RAW+JPEG pair (`PXL_*.RAW-01.COVER.jpg`, `.RAW-01.MP.COVER.jpg`, `.RAW-01.jpg`,
+  `PXL_*.RAW-02.ORIGINAL.dng`) shares one stem: for names starting `PXL_`, a trailing `.RAW-NN`
+  with an optional `.COVER`, `.ORIGINAL`, `.MP` or `.MP.COVER` is dropped before the index/role
+  markers, and counts as no suffix (not an index). The resolver proposes the DNG as parent of the
+  JPEG as `DERIVED_FROM`, the type the Android app sends, so a pair the phone already linked gets
+  no second edge. Normal Tier-2 scoring applies.
 - At startup, a batched backfill updates stored non-NULL stems to the current normalization.
 - Migration `00006_downgrade_index_suffix_stem_edges.sql` is the matching one-time data correction
   for historical edges. `CONFIRMED`/`REJECTED` rows are never touched, migrations included.

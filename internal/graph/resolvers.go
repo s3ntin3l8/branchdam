@@ -115,6 +115,18 @@ func inferRelationship(childFileName, childExt, parentExt string) string {
 	return "DERIVED_FROM"
 }
 
+// inferNodeRelationship is inferRelationship plus the Pixel RAW+JPEG case: a
+// Pixel's RAW+JPEG pair is DERIVED_FROM (DNG -> JPEG), the type the phone
+// sends, so no Tier-2 source adds a second edge of another type. The bool
+// reports that the Pixel rewrite applied.
+func inferNodeRelationship(child, parent Node) (string, bool) {
+	rel := inferRelationship(child.FileName, child.FileExt, parent.FileExt)
+	if rel == "FINAL_EXPORT" && naming.IsPixelRawBurst(child.FileName) && naming.IsPixelRawBurst(parent.FileName) {
+		return "DERIVED_FROM", true
+	}
+	return rel, false
+}
+
 // XMPOriginalDocumentIDResolver matches a child's XMP:OriginalDocumentID
 // against a candidate parent's document_id -- Tier 2, confidence 0.95 (the
 // build plan's table). This is the strongest deterministic signal short of
@@ -138,10 +150,11 @@ func (XMPOriginalDocumentIDResolver) Resolve(ctx context.Context, child Node, lo
 		if parent.ID == child.ID {
 			continue
 		}
+		rel, _ := inferNodeRelationship(child, parent)
 		candidates = append(candidates, Candidate{
 			ParentID:   parent.ID,
 			ChildID:    child.ID,
-			Rel:        inferRelationship(child.FileName, child.FileExt, parent.FileExt),
+			Rel:        rel,
 			Confidence: 0.95,
 			Tier:       2,
 			Resolver:   "xmp_original_document_id",
@@ -440,7 +453,11 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			confidence = AutoAcceptThresholdForTier(2)
 			evidence["audio_companion"] = true
 		} else {
-			rel = inferRelationship(childNode.FileName, childNode.FileExt, parentNode.FileExt)
+			var pixelPair bool
+			rel, pixelPair = inferNodeRelationship(childNode, parentNode)
+			if pixelPair {
+				evidence["pixel_raw_pair"] = true
+			}
 		}
 		if indexGated {
 			evidence["index_suffix_gated"] = true

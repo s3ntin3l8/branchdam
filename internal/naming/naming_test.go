@@ -355,3 +355,39 @@ func TestCaptureTimeFromFilename(t *testing.T) {
 		}
 	}
 }
+
+func TestPixelRawBurstStem(t *testing.T) {
+	const want = "pxl_20260824_170617340"
+	for _, name := range []string{
+		"PXL_20260824_170617340.RAW-01.COVER.jpg",
+		"PXL_20260824_170617340.RAW-01.MP.COVER.jpg",
+		"PXL_20260824_170617340.RAW-01.jpg",
+		"PXL_20260824_170617340.RAW-02.ORIGINAL.dng",
+		"pxl_20260824_170617340.raw-01.mp.jpg",
+	} {
+		stem, kind := Analyze(name)
+		if stem != want || kind != SuffixNone {
+			t.Errorf("Analyze(%q) = %q, %v; want %q, SuffixNone", name, stem, kind, want)
+		}
+		if !IsPixelRawBurst(name) {
+			t.Errorf("IsPixelRawBurst(%q) = false", name)
+		}
+	}
+	for name, want := range map[string]struct {
+		stem string
+		kind SuffixKind
+	}{
+		"holiday.raw-01.jpg": {"holiday.raw", SuffixIndex},
+		"DSC-0001.JPG":       {"dsc-0001", SuffixNone},
+		"photo-2.jpg":        {"photo", SuffixIndex},
+		"PXL_1.RAW-01x.jpg":  {"pxl_1.raw-01x", SuffixNone},
+	} {
+		stem, kind := Analyze(name)
+		if stem != want.stem || kind != want.kind {
+			t.Errorf("Analyze(%q) = %q, %v; want %q, %v", name, stem, kind, want.stem, want.kind)
+		}
+		if IsPixelRawBurst(name) {
+			t.Errorf("IsPixelRawBurst(%q) = true", name)
+		}
+	}
+}

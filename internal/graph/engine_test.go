@@ -3261,3 +3261,72 @@ func TestFinalExportSuppressesOtherPairCandidates(t *testing.T) {
 		t.Fatalf("expected candidate under inactive FINAL_EXPORT to commit, got edges=%+v created=%d", edges, created)
 	}
 }
+
+func seedPixelPair(t *testing.T, database *db.DB) (dng, jpg sqlcgen.MediaNode) {
+	t.Helper()
+	locationID := seedLocation(t, database)
+	capturedAt := time.Date(2026, time.August, 24, 17, 6, 17, 0, time.UTC)
+	dng = seedNode(t, database, locationID, nodeFixture{
+		Path: "/pixel/PXL_20260824_170617340.RAW-02.ORIGINAL.dng", FileName: "PXL_20260824_170617340.RAW-02.ORIGINAL.dng",
+		FileExt: ".dng", CapturedAt: &capturedAt, CameraModel: "Pixel 9",
+	})
+	jpg = seedNode(t, database, locationID, nodeFixture{
+		Path: "/pixel/PXL_20260824_170617340.RAW-01.COVER.jpg", FileName: "PXL_20260824_170617340.RAW-01.COVER.jpg",
+		FileExt: ".jpg", CapturedAt: &capturedAt, CameraModel: "Pixel 9",
+	})
+	return dng, jpg
+}
+
+// TestFilenameStemPairsPixelRawWithJPEG: a Pixel's .RAW-01 JPEG and
+// .RAW-02.ORIGINAL.dng share a stem; the DNG is the parent as DERIVED_FROM
+// (not FINAL_EXPORT), whichever node is resolved.
+func TestFilenameStemPairsPixelRawWithJPEG(t *testing.T) {
+	for _, resolveDNG := range []bool{false, true} {
+		database := openTestDB(t)
+		ctx := context.Background()
+		dng, jpg := seedPixelPair(t, database)
+		start := jpg
+		if resolveDNG {
+			start = dng
+		}
+		edges, _, err := newEngine(database).ResolveAndCommit(ctx, asGraphNode(start))
+		if err != nil {
+			t.Fatalf("ResolveAndCommit: %v", err)
+		}
+		if len(edges) != 1 {
+			t.Fatalf("got %d edges, want 1: %+v", len(edges), edges)
+		}
+		e := edges[0]
+		if e.SourceNodeID != dng.ID || e.TargetNodeID != jpg.ID || e.RelationshipType != "DERIVED_FROM" || e.ReviewState != "AUTO_ACCEPTED" {
+			t.Errorf("edge = %+v, want AUTO_ACCEPTED DERIVED_FROM from DNG %d to JPEG %d", e, dng.ID, jpg.ID)
+		}
+	}
+}
+
+// TestFilenameStemPixelPairKeepsPhoneEdge: an android_camera_pair edge the
+// phone already sent is not duplicated by the filename resolver.
+func TestFilenameStemPixelPairKeepsPhoneEdge(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	dng, jpg := seedPixelPair(t, database)
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: dng.ID, TargetNodeID: jpg.ID, RelationshipType: "DERIVED_FROM",
+			Confidence: 1.0, Tier: 1, Resolver: "android_camera_pair", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed phone edge: %v", err)
+	}
+	if _, _, err := newEngine(database).ResolveAndCommit(ctx, asGraphNode(jpg)); err != nil {
+		t.Fatalf("ResolveAndCommit: %v", err)
+	}
+	rows, err := database.Reader.ListEdgesBySource(ctx, dng.ID)
+	if err != nil {
+		t.Fatalf("ListEdgesBySource: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Resolver != "android_camera_pair" {
+		t.Errorf("edges = %+v, want only the android_camera_pair edge", rows)
+	}
+}

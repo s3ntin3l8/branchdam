@@ -94,6 +94,35 @@ var indexSuffixRe = regexp.MustCompile(`(?i)(-\d{1,2}|\(\d+\)| \d{1,2})$`)
 // roleSuffixRe matches a single trailing derivation-role marker.
 var roleSuffixRe = regexp.MustCompile(`(?i)(_edit(_\d+)?|_proxy|_v\d+| copy)$`)
 
+// pixelRawBurstRe matches the marker a Google Pixel appends to a RAW+JPEG
+// pair: ".RAW-NN", optionally followed by ".COVER", ".ORIGINAL", ".MP" or
+// ".MP.COVER" ("PXL_x.RAW-01.COVER.jpg", "PXL_x.RAW-02.ORIGINAL.dng"). The
+// bare ".RAW-01" is what an uploaded copy is left with.
+var pixelRawBurstRe = regexp.MustCompile(`(?i)\.raw-\d{2}(\.(cover|original|mp(\.cover)?))?$`)
+
+// pixelPrefix is the name every Pixel capture starts with.
+const pixelPrefix = "pxl_"
+
+// pixelRawBurstStart returns the index where a Pixel RAW-burst marker starts
+// in base, or -1 when base is not a Pixel capture name carrying one.
+func pixelRawBurstStart(base string) int {
+	if len(base) < len(pixelPrefix) || !strings.EqualFold(base[:len(pixelPrefix)], pixelPrefix) {
+		return -1
+	}
+	match := pixelRawBurstRe.FindStringIndex(base)
+	if match == nil {
+		return -1
+	}
+	return match[0]
+}
+
+// IsPixelRawBurst reports whether fileName carries a Google Pixel RAW+JPEG
+// pair marker (".RAW-01.COVER", ".RAW-02.ORIGINAL", ...).
+func IsPixelRawBurst(fileName string) bool {
+	base, _ := splitBase(fileName)
+	return pixelRawBurstStart(strings.TrimSpace(base)) >= 0
+}
+
 // Analyze strips the extension, lowercases, trims whitespace, and repeatedly
 // strips one trailing index or role marker at a time. When it strips markers of
 // both kinds ("photo-2_edit.jpg"), the returned SuffixKind is SuffixIndex:
@@ -106,7 +135,13 @@ func Analyze(fileName string) (string, SuffixKind) {
 
 func analyze(fileName string) (string, SuffixKind, bool) {
 	base, _ := splitBase(fileName)
-	stem := strings.ToLower(strings.TrimSpace(base))
+	base = strings.TrimSpace(base)
+	// A Pixel's ".RAW-NN" marker names the file's role in a pair, not a
+	// duplicate index, so it is dropped without changing the suffix kind.
+	if i := pixelRawBurstStart(base); i >= 0 {
+		base = base[:i]
+	}
+	stem := strings.ToLower(base)
 
 	kind := SuffixNone
 	spaceIndex := false
