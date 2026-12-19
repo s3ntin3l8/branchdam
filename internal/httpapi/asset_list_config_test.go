@@ -45,3 +45,30 @@ func TestConfigReportsAssetListDefaults(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, AssetListConfigDTO{DefaultView: "grid", DefaultSections: "month", DefaultRowHeightPx: 260}, get())
 }
+
+func TestConfigReportsTrashRemoveFromDevicesDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("authz:\n  groups: [dam-admins]\n"), 0o600))
+	base, err := config.Load(path)
+	require.NoError(t, err)
+
+	database := newAuditWiredServer(t, false, false, nil).db
+	store, err := settings.NewStore(context.Background(), database, base, settingsTestKey(t), nil)
+	require.NoError(t, err)
+	srv := New(Deps{Settings: store, DB: database, Hub: sse.New(), Version: "test"})
+
+	get := func() TrashConfigDTO {
+		t.Helper()
+		return getJSON[struct {
+			Trash TrashConfigDTO `json:"trash"`
+		}](t, srv.Handler(), adminReq(http.MethodGet, "/api/v1/config", nil)).Trash
+	}
+	assert.Equal(t, TrashConfigDTO{RemoveFromDevicesDefault: false}, get())
+
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{"set": map[string]any{
+		"trash.removeFromDevicesDefault": true,
+	}})))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, TrashConfigDTO{RemoveFromDevicesDefault: true}, get())
+}

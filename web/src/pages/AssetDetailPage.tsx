@@ -5,6 +5,9 @@ import {
   useAssetLineage,
   useAssetMetadata,
   useAssetSyncStatus,
+  useConfig,
+  useMe,
+  usePairings,
   useTrashAsset,
   useInheritMetadata,
   usePreviewInheritMetadata,
@@ -273,6 +276,73 @@ function AssetPruneControl({ asset }: { asset: Asset }) {
   );
 }
 
+function TrashAssetDialog({
+  asset,
+  trashAsset,
+  onClose,
+}: {
+  asset: Asset;
+  trashAsset: ReturnType<typeof useTrashAsset>;
+  onClose: () => void;
+}) {
+  const frameSet = asset.frameSet;
+  const config = useConfig();
+  const me = useMe();
+  // The pairings list is admin-only, so other users never see the choice.
+  const isAdmin = me.data?.isAdmin === true;
+  const pairings = usePairings({ enabled: isAdmin });
+  const hasDevices = isAdmin && (pairings.data?.pairings ?? []).some((p) => !p.revokedAtUnix);
+  // null until the user ticks or unticks it: the box follows the server
+  // default, which may arrive after the dialog opens.
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const removeFromDevices = choice ?? config.data?.trash?.removeFromDevicesDefault ?? false;
+
+  return (
+    <ConfirmDialog
+      titleId="trash-asset-title"
+      title={frameSet ? `Trash all ${frameSet.frameCount} frames?` : "Trash Asset"}
+      body={
+        <>
+          {frameSet && `This is the first frame of a ${frameSet.kind}: the whole set is trashed together. `}
+          Move <strong className="text-amber-300">{asset.fileName}</strong> to <code className="text-amber-300">.trash/</code>?
+          The master file and any linked Tier-2 export copies will be removed from their original locations.
+          The media node is marked <code className="text-amber-300">TRASHED</code> and the bytes are auto-purged after 30 days unless restored.
+          {hasDevices && (
+            <label className="mt-3 flex items-start gap-2 text-neutral-200">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={removeFromDevices}
+                onChange={(e) => setChoice(e.target.checked)}
+              />
+              <span>
+                Also remove from my devices
+                <span className="block text-neutral-400">
+                  Phones ask before deleting. The desktop app removes only its local edit copy.
+                </span>
+              </span>
+            </label>
+          )}
+        </>
+      }
+      confirmLabel="Confirm Trash"
+      pendingLabel="Trashing…"
+      isPending={trashAsset.isPending}
+      error={trashAsset.isError ? trashAsset.error : undefined}
+      errorLabel="Failed to trash"
+      onConfirm={() => {
+        trashAsset.mutate(
+          hasDevices
+            ? { id: asset.id, keepExports: false, removeFromDevices }
+            : { id: asset.id, keepExports: false },
+          { onSuccess: onClose },
+        );
+      }}
+      onCancel={onClose}
+    />
+  );
+}
+
 function AssetDeleteControl({ asset }: { asset: Asset }) {
   const [trashOpen, setTrashOpen] = useState(false);
   const [freeUpOpen, setFreeUpOpen] = useState(false);
@@ -370,29 +440,10 @@ function AssetDeleteControl({ asset }: { asset: Asset }) {
       </button>
 
       {trashOpen && (
-        <ConfirmDialog
-          titleId="trash-asset-title"
-          title={frameSet ? `Trash all ${frameSet.frameCount} frames?` : "Trash Asset"}
-          body={
-            <>
-              {frameSet && `This is the first frame of a ${frameSet.kind}: the whole set is trashed together. `}
-              Move <strong className="text-amber-300">{asset.fileName}</strong> to <code className="text-amber-300">.trash/</code>?
-              The master file and any linked Tier-2 export copies will be removed from their original locations.
-              The media node is marked <code className="text-amber-300">TRASHED</code> and the bytes are auto-purged after 30 days unless restored.
-            </>
-          }
-          confirmLabel="Confirm Trash"
-          pendingLabel="Trashing…"
-          isPending={trashAsset.isPending}
-          error={trashAsset.isError ? trashAsset.error : undefined}
-          errorLabel="Failed to trash"
-          onConfirm={() => {
-            trashAsset.mutate(
-              { id: asset.id, keepExports: false },
-              { onSuccess: () => setTrashOpen(false) },
-            );
-          }}
-          onCancel={() => setTrashOpen(false)}
+        <TrashAssetDialog
+          asset={asset}
+          trashAsset={trashAsset}
+          onClose={() => setTrashOpen(false)}
         />
       )}
 
