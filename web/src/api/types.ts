@@ -1987,6 +1987,43 @@ export interface RetryFailedThumbnailsResponse {
   requeued: number;
 }
 
+export interface UploadRefileMove {
+  nodeId: number;
+  from: string;
+  to: string;
+}
+
+export interface UploadRefileItem {
+  nodeId: number;
+  fileName: string;
+  redated: boolean;
+  /** Unix seconds; omitted when the node had no capture time or it does not change. */
+  oldCapturedAtUnix?: number;
+  newCapturedAtUnix?: number;
+  /** The file first, then its companion files. */
+  moves: UploadRefileMove[];
+}
+
+export interface UploadRefileSkipped {
+  nodeId: number;
+  fileName: string;
+  path?: string;
+  reason: string;
+}
+
+export interface UploadRefileResponse {
+  applied: boolean;
+  items: UploadRefileItem[];
+  skipped: UploadRefileSkipped[];
+  skippedTotal: number;
+  redated: number;
+  /** Files moved, companions included. */
+  moved: number;
+  failed: UploadRefileSkipped[];
+  /** The batch limit stopped the run early; run again. */
+  more: boolean;
+}
+
 export type ProcessingWorker =
   | "transcription"
   | "ocr"
