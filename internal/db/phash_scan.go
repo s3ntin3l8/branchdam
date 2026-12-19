@@ -11,7 +11,7 @@ import (
 // folded or orphaned (companion_nodes: set frames, .lrf/.srt proxies,
 // .xmp, .aac), are excluded in SQL regardless of parent liveness.
 const livePhashesSQL = `
-SELECT id, node_uuid, file_path, file_name, thumb_state, phash
+SELECT id, node_uuid, file_path, file_name, thumb_state, thumb_version, updated_at, phash
 FROM media_nodes
 WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND phash IS NOT NULL
@@ -25,7 +25,10 @@ type LivePhash struct {
 	FilePath   string
 	FileName   string
 	ThumbState string
-	Phash      int64
+	// ThumbVersion and UpdatedAt feed the regeneration stamp.
+	ThumbVersion string
+	UpdatedAt    int64
+	Phash        int64
 }
 
 // ForEachLivePhash calls fn for each live node that has a perceptual
@@ -38,7 +41,7 @@ func (d *DB) ForEachLivePhash(ctx context.Context, fn func(LivePhash) error) err
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var row LivePhash
-		if err := rows.Scan(&row.ID, &row.NodeUUID, &row.FilePath, &row.FileName, &row.ThumbState, &row.Phash); err != nil {
+		if err := rows.Scan(&row.ID, &row.NodeUUID, &row.FilePath, &row.FileName, &row.ThumbState, &row.ThumbVersion, &row.UpdatedAt, &row.Phash); err != nil {
 			return fmt.Errorf("scan live phash: %w", err)
 		}
 		if err := fn(row); err != nil {

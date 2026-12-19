@@ -580,6 +580,8 @@ export interface SimilarAsset {
   filePath: string;
   fileName: string;
   thumbState: ThumbState;
+  // Moves when the thumbnail is regenerated; the thumbnail cache-buster.
+  thumbUpdatedAt?: number;
   // Hamming distance; perceptual mode only.
   distance?: number;
   // Best frame-to-frame cosine similarity and this asset's frame of that
@@ -630,6 +632,7 @@ export interface AuditNode {
   cameraModel?: string;
   phash?: number;
   thumbState: ThumbState;
+  thumbUpdatedAt?: number;
 }
 
 export interface EdgeAuditEntry {
@@ -689,6 +692,7 @@ export interface LocationSuggestionNode {
   fileName: string;
   filePath: string;
   thumbState: ThumbState;
+  thumbUpdatedAt?: number;
   capturedAtUnix?: number;
   cameraModel?: string;
 }
@@ -1810,6 +1814,7 @@ export interface TagRuleMatch {
   lifecycleState: string;
   score: number;
   frameMs: number;
+  thumbUpdatedAt?: number;
 }
 
 /** POST /api/v1/tag-rules/preview and /api/v1/tag-rules/{id}/preview. Writes nothing. */
