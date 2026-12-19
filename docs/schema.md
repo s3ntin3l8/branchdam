@@ -1466,7 +1466,7 @@ above).
   A pair edge is a version edge of type `DERIVED_FROM` or `FINAL_EXPORT` from a still RAW
   (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`, `heic` or `heif`, where both
   nodes have `captured_at_corrected_unix` and the two differ by at most 2 seconds. The view
-  (00100) emits it reversed (`parent_id` = the JPEG). Only the RAW's pair edge with the lowest
+  (00102) emits it reversed (`parent_id` = the JPEG). Only the RAW's pair edge with the lowest
   target id is flipped; a later export of the same RAW stays its child and so folds under the
   RAW, which folds under the cover. The extension list is hardcoded in the view and must be
   kept in sync with `rawExts` in `internal/mediatype/mediatype.go`. `media_edges`, the lineage
