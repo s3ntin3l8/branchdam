@@ -192,6 +192,12 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 			// marker is the proof; a legacy upload without one counts only
 			// while its folder is what the template renders for its old time.
 			placed := row.UploadCapturedAtUnix.Valid && marker != 0
+			if !placed && row.CapturedAtUnix.Valid {
+				// The engine rendered the folder from the stored capture time
+				// with no clock offset, so compare against that, whatever the
+				// node's offset or capture source is now.
+				placed = legacyPlaced(root, tpl, row, NamingTime(row.CapturedAtUnix.Int64, 0))
+			}
 			var noDate bool
 			if datedAtUpload(row) {
 				if wall, ok := naming.CaptureTimeFromFilename(row.FileName); ok {
@@ -211,10 +217,6 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 					item.NewCapturedAt = res.CapturedAt.Unix()
 					item.newMarker = wall.Unix()
 					item.zone, item.zoneSource = res.CaptureTZ, res.CaptureTZSource
-					if !placed && row.CapturedAtUnix.Valid {
-						old := NamingTime(row.CapturedAtUnix.Int64, row.CaptureClockOffsetSeconds)
-						placed = legacyPlaced(root, tpl, row, old)
-					}
 					// Only a template-placed file gets (or keeps) the naming
 					// marker; a custom-path upload stays unmarked, so no later
 					// run mistakes it for one the engine filed.
@@ -225,6 +227,9 @@ func Build(ctx context.Context, database *db.DB, guard *storage.Guard, p Params)
 				} else {
 					noDate = true
 				}
+			}
+			if placed && marker == 0 && row.CapturedAtUnix.Valid {
+				marker = row.CapturedAtUnix.Int64 // legacy upload: the stored time is the engine's
 			}
 			if reason != "" {
 				if item.Redate || noDate || placed {

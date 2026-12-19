@@ -329,3 +329,70 @@ func TestUploadRefile_CustomPathUploadIsRedatedButNeverMoved(t *testing.T) {
 	assert.False(t, got.UploadCapturedAtUnix.Valid, "no naming marker is invented")
 	assert.Equal(t, time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC).Unix(), got.CapturedAtUnix.Int64)
 }
+
+// seedLegacyUpload seeds a pre-marker engine upload: filed at the path for
+// capturedAt, uploaded by a user, no naming marker.
+func seedLegacyUpload(t *testing.T, srv *Server, locID int64, dir, name string, capturedAt time.Time, source string) sqlcgen.MediaNode {
+	t.Helper()
+	ctx := context.Background()
+	rel := filepath.ToSlash(uploadPath(capturedAt, name))
+	node := seedArchiveNode(t, srv, locID, dir, rel, "ACTIVE", nil, "", "", true)
+	sys, err := users.NewService(srv.db).EnsureSystemUser(ctx)
+	require.NoError(t, err)
+	_, err = srv.db.ExecInTx(ctx, `UPDATE media_nodes SET captured_at_unix = ?, uploaded_by_user_id = ? WHERE id = ?`, capturedAt.Unix(), sys.ID, node.ID)
+	require.NoError(t, err)
+	if source != "" {
+		require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: node.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: source,
+			})
+		}))
+	}
+	got, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	return got
+}
+
+func setOffset(t *testing.T, srv *Server, id int64, offset int64) {
+	t.Helper()
+	ctx := context.Background()
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.ApplyNodeClockOffset(ctx, sqlcgen.ApplyNodeClockOffsetParams{ID: id, CaptureClockOffsetSeconds: offset})
+	}))
+}
+
+func TestUploadRefile_LegacyUploadWithDayCrossingOffsetIsStillRedatedAndMoved(t *testing.T) {
+	srv, loc, dir := setupRefile(t)
+	ctx := context.Background()
+	name := "IMG-20260812-WA0001.jpg"
+	node := seedLegacyUpload(t, srv, loc.ID, dir, name, refileUploadTime, probe.CaptureSourceUploadTime)
+	setOffset(t, srv, node.ID, 20*3600) // the upload day crosses into 12-19
+
+	resp := runRefile(t, srv, true)
+	assert.Equal(t, 1, resp.Redated)
+	assert.Equal(t, 1, resp.Moved)
+	got, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	want := time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
+	assert.Equal(t, filepath.Join(dir, uploadPath(want.Add(20*time.Hour), name)), got.FilePath)
+	assert.FileExists(t, got.FilePath)
+	assert.Empty(t, runRefile(t, srv, false).Items)
+}
+
+func TestUploadRefile_LegacyExifUploadMovesAfterOffsetChange(t *testing.T) {
+	srv, loc, dir := setupRefile(t)
+	ctx := context.Background()
+	at := time.Date(2026, 8, 10, 14, 30, 0, 0, time.UTC)
+	name := "DSC_0001.jpg"
+	node := seedLegacyUpload(t, srv, loc.ID, dir, name, at, "exif_offset")
+	assert.Empty(t, runRefile(t, srv, false).Items)
+	setOffset(t, srv, node.ID, 10*3600)
+
+	resp := runRefile(t, srv, true)
+	assert.Zero(t, resp.Redated)
+	assert.Equal(t, 1, resp.Moved)
+	got, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, uploadPath(at.Add(10*time.Hour), name)), got.FilePath)
+	assert.Empty(t, runRefile(t, srv, false).Items)
+}
