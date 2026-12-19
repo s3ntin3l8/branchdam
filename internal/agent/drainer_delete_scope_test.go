@@ -359,3 +359,51 @@ func TestDrainer_NodeRestoredViaAliasRestoresCanonical(t *testing.T) {
 	require.FileExists(t, canonPath)
 	require.Empty(t, requireRestoreAudit(t, env.db, audit.EventAgentRestoreApplied, "phone-2", node.ID))
 }
+
+// A restore whose cascaded export cannot come back (its original path is
+// occupied again while its .trash/ copy exists) fails AFTER the master was
+// restored inside the event's transaction. That must roll back -- master
+// still TRASHED, file still in .trash/ -- not commit as an "ignored" restore.
+func TestDrainer_NodeRestoredExportCollisionRollsBack(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	ctx := context.Background()
+
+	nodeUUID := createDeviceNode(t, env, drainer, "phone-1", "master.jpg")
+	master := nodeState(t, env.db, nodeUUID)
+
+	exportPath := filepath.Join(env.exports, "export.jpg")
+	require.NoError(t, os.WriteFile(exportPath, []byte("export"), 0o644))
+	var export sqlcgen.MediaNode
+	require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		export, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: uuid.New().String(), StorageLocationID: env.locID2, FilePath: exportPath, FileName: "export.jpg",
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: master.ID, TargetNodeID: export.ID, RelationshipType: "FINAL_EXPORT",
+			Confidence: 0.8, Tier: 2, Resolver: "test", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
+	deviceDelete(t, env, drainer, "phone-1", nodeUUID)
+	require.Equal(t, "TRASHED", nodeState(t, env.db, nodeUUID).LifecycleState)
+	require.NoFileExists(t, exportPath, "the export must have been cascaded into .trash/")
+
+	// Something re-creates the export's original path: both copies exist.
+	require.NoError(t, os.WriteFile(exportPath, []byte("new"), 0o644))
+
+	enqueueEventAs(t, env.db, "phone-1", agent.EventNodeRestored, agent.NodeRestoredPayload{NodeUUID: nodeUUID})
+	_, err := drainer.DrainAll(ctx)
+	require.NoError(t, err)
+
+	require.Equal(t, "TRASHED", nodeState(t, env.db, nodeUUID).LifecycleState, "a half-applied restore must roll back")
+	require.NoFileExists(t, master.FilePath, "the master file must be back in .trash/")
+	require.Empty(t, auditEvents(t, env.db, audit.EventAgentRestoreApplied))
+	require.Empty(t, auditEvents(t, env.db, audit.EventAgentRestoreIgnored))
+}

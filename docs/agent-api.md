@@ -375,7 +375,7 @@ that state; restoring a pre-migration backup is the safe rollback in that case.
 > `EVENT_PATH_REBASED`, and `POST /api/v1/agent/rebase` all refuse to rebase a node whose
 > `lifecycle_state` is `ARCHIVED` or `TRASHED`. An `ARCHIVED` node_uuid identifies a superseded
 > version and a `TRASHED` one a deleted asset; a rebase sets the node `ACTIVE`, so it would
-> resurrect either one. Restoring from trash is a human action in the web UI.
+> resurrect either one. Restoring from trash is a human action in the web UI, or a device's `EVENT_NODE_RESTORED` for a trash that device caused (§3.7).
 > `EVENT_NODE_MOVED`/`EVENT_PATH_REBASED` mark the event `FAILED` with `error_log` describing the
 > refusal (`node is archived` / `node is trashed`); `POST /api/v1/agent/rebase` returns
 > `404 Not Found` for both. An agent holding a stale `node_uuid` should treat either as terminal,
