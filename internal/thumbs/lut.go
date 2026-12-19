@@ -787,3 +787,11 @@ func (c *Cache) ResolveLUT(profile, camera string) (path, etag string, ok bool) 
 	c.lutHashMu.Unlock()
 	return p, etag, true
 }
+
+// DisplayTransformFor is the ffmpeg filter prefix that makes a video's frames
+// viewable: the poster path's transform for colorProfile (internal:color_profile),
+// hdr (ffprobe:hdr) and camera, resolving a LUT the same way GenerateForColor
+// does. Nil when the footage needs none.
+func (c *Cache) DisplayTransformFor(colorProfile, hdr, camera string) []string {
+	return probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile, camera))
+}

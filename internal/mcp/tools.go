@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -36,6 +37,11 @@ type createEdgeIn struct {
 	SourceNodeID     int64  `json:"sourceNodeId" jsonschema:"parent asset id"`
 	TargetNodeID     int64  `json:"targetNodeId" jsonschema:"child asset id"`
 	RelationshipType string `json:"relationshipType" jsonschema:"DERIVED_FROM, FINAL_EXPORT, PROXY_OF, PROJECT_SIDECAR, DUPLICATE_OF or FRAME_OF"`
+}
+
+type framesOut struct {
+	MIMEType string      `json:"mimeType"`
+	Frames   []FrameCell `json:"frames"`
 }
 
 type viewOut struct {
@@ -198,6 +204,23 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 					&sdkmcp.ImageContent{MIMEType: "image/jpeg", Data: jpeg},
 				},
 			}, viewOut{Ready: true, MIMEType: "image/jpeg"}, nil
+		})
+
+	sdkmcp.AddTool(s, tool("view_frames", "Return one JPEG contact sheet of video frames at chosen times, so you can pick in and out points by looking. Video assets only. Give timesMs (millisecond offsets), or fromMs, toMs and count for an evenly spread range with both ends included; with only id, 9 frames are spread over the clip. At most 12 frames per call; times are clamped to the clip, sorted and de-duplicated. The sheet is a grid of up to 4 columns, each cell at most 384 px on its long edge, with the frame's time (m:ss.s) drawn on a strip in the cell; the structured frames list gives each cell's index (row by row from the top left) and time in milliseconds. Log and HDR footage is shown with the same display transform as its thumbnail. The call can take several seconds, and fails when ffmpeg is unavailable."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in ViewFramesInput) (*sdkmcp.CallToolResult, framesOut, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, framesOut{}, err
+			}
+			res, err := b.ViewFrames(ctx, in)
+			if err != nil {
+				return nil, framesOut{}, err
+			}
+			return &sdkmcp.CallToolResult{
+				Content: []sdkmcp.Content{
+					&sdkmcp.TextContent{Text: framesSummary(res)},
+					&sdkmcp.ImageContent{MIMEType: "image/jpeg", Data: res.JPEG},
+				},
+			}, framesOut{MIMEType: "image/jpeg", Frames: res.Frames}, nil
 		})
 
 	sdkmcp.AddTool(s, tool("list_review_queue", "List edges waiting for review, including confidence, tier, resolver, evidence and both endpoints' file names. beforeId is a keyset cursor."),
@@ -470,4 +493,16 @@ func momentsSummary(m Moments) string {
 		}
 	}
 	return fmt.Sprintf("%s; best frame at %d ms (score %.3f)", counted(len(m.Frames), "frame", "frames"), best.Ms, best.Score)
+}
+
+// framesSummary lists every cell's position (row and column, one-based) and
+// time in milliseconds, so a reader of the text alone can map cells to times.
+func framesSummary(res FramesResult) string {
+	cols := max(res.Columns, 1)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "contact sheet of %s, %d columns; cells read left to right, top to bottom:", counted(len(res.Frames), "frame", "frames"), cols)
+	for _, f := range res.Frames {
+		fmt.Fprintf(&sb, "\n%d: row %d, column %d, %d ms", f.Index, f.Index/cols+1, f.Index%cols+1, f.Ms)
+	}
+	return sb.String()
 }

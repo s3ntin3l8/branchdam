@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"image"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,6 +26,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
@@ -52,7 +59,7 @@ func TestMCPReadTools(t *testing.T) {
 			assert.Contains(t, tool.Description, "untrusted", tool.Name)
 		}
 		assert.ElementsMatch(t, []string{
-			"search_assets", "list_facets", "get_asset", "get_transcript", "find_similar", "find_moments", "get_lineage", "view_asset",
+			"search_assets", "list_facets", "get_asset", "get_transcript", "find_similar", "find_moments", "get_lineage", "view_asset", "view_frames",
 			"list_review_queue", "list_jobs", "get_scan_progress", "storage_health",
 			"confirm_edge", "reject_edge", "reset_edge_review", "create_edge",
 			"trash_asset", "restore_asset", "retry_sync",
@@ -198,7 +205,7 @@ func TestMCPDisabledIs404(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rr.Code, "no PAT is 401 even when MCP is off, body: %s", rr.Body.String())
 }
 
-func newMCPReadServer(t *testing.T, enabled bool) (*Server, *db.DB, *auth.PATService, *users.Service, *thumbs.Cache) {
+func newMCPReadServer(t *testing.T, enabled bool, opts ...func(*Deps)) (*Server, *db.DB, *auth.PATService, *users.Service, *thumbs.Cache) {
 	t.Helper()
 	root := t.TempDir()
 	database, err := db.Open(context.Background(), filepath.Join(root, "mcp.db"))
@@ -211,7 +218,7 @@ func newMCPReadServer(t *testing.T, enabled bool) (*Server, *db.DB, *auth.PATSer
 	sessionMw := session.New(userSvc, session.Config{CookieName: "branchdam_session"})
 	patSvc := auth.NewPATService(database, patTestPepper)
 	cache := thumbs.New(filepath.Join(root, "thumbs"), nil, nil, 0)
-	srv := New(Deps{
+	deps := Deps{
 		Config: &config.Config{
 			MCP:   config.MCP{Enabled: enabled},
 			Agent: config.Agent{},
@@ -228,7 +235,11 @@ func newMCPReadServer(t *testing.T, enabled bool) (*Server, *db.DB, *auth.PATSer
 			AuthMode:  auth.AuthModeBoth,
 		},
 		agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey),
-	})
+	}
+	for _, opt := range opts {
+		opt(&deps)
+	}
+	srv := New(deps)
 	return srv, database, patSvc, userSvc, cache
 }
 
@@ -527,6 +538,7 @@ func TestMCPFindMoments(t *testing.T) {
 	assert.Contains(t, mcpText(res), "mcp:read")
 }
 
+<<<<<<< HEAD
 // TestMCPGroupAssets drives group_assets through the real MCP entry point.
 func TestMCPGroupAssets(t *testing.T) {
 	f := newGroupsFixture(t, []groupAsset{
@@ -573,4 +585,186 @@ func TestMCPGroupAssets(t *testing.T) {
 	assert.Contains(t, mcpText(bad), "day, month, year, place, camera")
 	missing := callMCP(t, session, "group_assets", map[string]any{})
 	require.True(t, missing.IsError)
+=======
+// seedMCPFramesMedia writes a 3 s test-pattern video and a photo into a
+// fresh storage location, registers the location with guard and returns the
+// two node rows.
+func seedMCPFramesMedia(t *testing.T, database *db.DB, guard *storage.Guard) (video, photo sqlcgen.MediaNode) {
+	t.Helper()
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed, skipping")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed, skipping")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	videoPath := filepath.Join(root, "clip.mp4")
+	out, err := exec.Command("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=3",
+		"-pix_fmt", "yuv420p", videoPath).CombinedOutput()
+	require.NoError(t, err, string(out))
+	photoPath := filepath.Join(root, "still.jpg")
+	require.NoError(t, os.WriteFile(photoPath, []byte{0xFF, 0xD8, 0xFF, 0xD9}, 0o644))
+
+	var locID int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "frames", RootPath: root, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+		video, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198cccc-0000-7000-8000-000000000003", StorageLocationID: loc.ID,
+			FilePath: videoPath, FileName: "clip.mp4", FileExt: "mp4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		photo, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198dddd-0000-7000-8000-000000000004", StorageLocationID: loc.ID,
+			FilePath: photoPath, FileName: "still.jpg", FileExt: "jpg",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		return err
+	})
+	require.NoError(t, err)
+	require.NoError(t, guard.ReloadLocations([]storage.Location{{ID: locID, Name: "frames", RootPath: root, Tier: "TIER2_EXPORTS"}}))
+	return video, photo
+}
+
+func TestMCPViewFrames(t *testing.T) {
+	guard := storage.NewGuard(nil)
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true, func(d *Deps) {
+		d.Prober = probe.New()
+		d.Guard = guard
+	})
+	ctx := context.Background()
+	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	readToken, _, err := patSvc.Mint(ctx, bobID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	reviewToken, _, err := patSvc.Mint(ctx, bobID, "reviewer", []string{"mcp:review"}, 0)
+	require.NoError(t, err)
+
+	video, photo := seedMCPFramesMedia(t, database, guard)
+	session := dialMCP(t, srv.Handler(), readToken)
+
+	frameTimes := func(res *sdkmcp.CallToolResult) []int64 {
+		out := []int64{}
+		for i, f := range structuredSlice(t, res, "frames") {
+			assert.EqualValues(t, i, f["index"].(float64))
+			out = append(out, int64(f["ms"].(float64)))
+		}
+		return out
+	}
+	sheet := func(t *testing.T, res *sdkmcp.CallToolResult) image.Image {
+		t.Helper()
+		require.False(t, res.IsError, "view_frames: %s", mcpText(res))
+		img := mcpImage(res)
+		require.NotNil(t, img, "content: %#v", res.Content)
+		assert.Equal(t, "image/jpeg", img.MIMEType)
+		assert.Equal(t, "image/jpeg", structuredMap(t, res)["mimeType"])
+		decoded, err := jpeg.Decode(bytes.NewReader(img.Data))
+		require.NoError(t, err)
+		return decoded
+	}
+
+	t.Run("times are sorted, de-duplicated and clamped", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{
+			"id": video.ID, "timesMs": []int64{2000, 500, 500, 999999},
+		})
+		decoded := sheet(t, res)
+		times := frameTimes(res)
+		require.Len(t, times, 3)
+		assert.Equal(t, int64(500), times[0])
+		assert.Equal(t, int64(2000), times[1])
+		assert.InDelta(t, 3000, times[2], 200, "a time past the end is clamped to the clip duration")
+		// 320x240 frames stay at their size; three cells in one row.
+		assert.Equal(t, image.Rect(0, 0, 3*320, 240), decoded.Bounds())
+		assert.Contains(t, mcpText(res), "row 1, column 2, 2000 ms")
+	})
+
+	t.Run("range returns count frames across both ends", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{
+			"id": video.ID, "fromMs": 0, "toMs": 2000, "count": 5,
+		})
+		decoded := sheet(t, res)
+		assert.Equal(t, []int64{0, 500, 1000, 1500, 2000}, frameTimes(res))
+		// Five frames fill four columns and wrap to a second row.
+		assert.Equal(t, image.Rect(0, 0, 4*320, 2*240), decoded.Bounds())
+	})
+
+	t.Run("bare id spreads nine frames over the clip", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{"id": video.ID})
+		sheet(t, res)
+		times := frameTimes(res)
+		require.Len(t, times, 9)
+		assert.Equal(t, int64(0), times[0])
+		assert.InDelta(t, 3000, times[8], 200)
+	})
+
+	t.Run("photo is refused naming its type", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{"id": photo.ID})
+		require.True(t, res.IsError)
+		assert.Contains(t, mcpText(res), "photo")
+		assert.Contains(t, mcpText(res), "video")
+	})
+
+	t.Run("more than twelve frames is refused", func(t *testing.T) {
+		times := make([]int64, 13)
+		for i := range times {
+			times[i] = int64(i) * 100
+		}
+		res := callMCP(t, session, "view_frames", map[string]any{"id": video.ID, "timesMs": times})
+		require.True(t, res.IsError)
+		assert.Contains(t, mcpText(res), "12")
+		res = callMCP(t, session, "view_frames", map[string]any{"id": video.ID, "count": 13})
+		require.True(t, res.IsError)
+		assert.Contains(t, mcpText(res), "12")
+	})
+
+	t.Run("both forms together are refused", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{"id": video.ID, "timesMs": []int64{100}, "count": 3})
+		require.True(t, res.IsError)
+	})
+
+	t.Run("unknown asset is an error", func(t *testing.T) {
+		res := callMCP(t, session, "view_frames", map[string]any{"id": 987654})
+		require.True(t, res.IsError)
+	})
+
+	t.Run("a token without mcp:read is refused", func(t *testing.T) {
+		review := dialMCP(t, srv.Handler(), reviewToken)
+		res := callMCP(t, review, "view_frames", map[string]any{"id": video.ID})
+		require.True(t, res.IsError)
+		assert.Contains(t, mcpText(res), "forbidden")
+	})
+}
+
+// TestMCPViewFramesWithoutFFmpeg: a server with no prober answers with a
+// tool error, not a transport error.
+func TestMCPViewFramesWithoutFFmpeg(t *testing.T) {
+	srv, database, patSvc, userSvc, cache := newMCPReadServer(t, true)
+	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	readToken, _, err := patSvc.Mint(context.Background(), bobID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	_, child := seedMCPAssets(t, database, cache)
+	var videoID int64
+	err = database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198eeee-0000-7000-8000-000000000005", StorageLocationID: child.StorageLocationID,
+			FilePath: "/exports/v.mp4", FileName: "v.mp4", FileExt: "mp4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+		})
+		videoID = n.ID
+		return err
+	})
+	require.NoError(t, err)
+
+	res := callMCP(t, dialMCP(t, srv.Handler(), readToken), "view_frames", map[string]any{"id": videoID})
+	require.True(t, res.IsError)
+	assert.Contains(t, mcpText(res), "unavailable")
+>>>>>>> fd484ac4 (feat(mcp): view video frames at chosen times)
 }
