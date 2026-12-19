@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.39.0](https://github.com/s3ntin3l8/branchdam/compare/v0.38.1...v0.39.0) (2026-12-19)
+
+
+### Features
+
+* **api:** make the JPEG of a RAW+JPEG pair the cover of its version stack ([#1289](https://github.com/s3ntin3l8/branchdam/issues/1289)) ([5a00ee2](https://github.com/s3ntin3l8/branchdam/commit/5a00ee2cd7bbbd7689c9a236d44245a5fe30a480))
+* **api:** optional word-level transcript timestamps ([d625467](https://github.com/s3ntin3l8/branchdam/commit/d625467ac61a4bf142d84bae258dddada1520d04))
+* **api:** per-device delete default and delete scope replace agent.trashOnDeviceDeletion ([827fa48](https://github.com/s3ntin3l8/branchdam/commit/827fa482910af29060a392769a81aef5332750d4))
+* **api:** queue removals to devices when a server trash applies everywhere ([e33a2ea](https://github.com/s3ntin3l8/branchdam/commit/e33a2eabf8d96f3eaadd245a41999b1a216a6560))
+* **api:** record each asset's local capture offset and group days by it ([dec42e3](https://github.com/s3ntin3l8/branchdam/commit/dec42e3fcfa1ac22210a0f7f16e3877799740c40))
+* **api:** restore on the server when the device that trashed an asset restores it ([512b64b](https://github.com/s3ntin3l8/branchdam/commit/512b64b409e181cf27c4413160b45fcd35e44bc5))
+* **api:** sample smart-search frames by interval and re-embed when sampling changes ([01d6877](https://github.com/s3ntin3l8/branchdam/commit/01d6877814492feb368717e48883ea2751187473))
+* **api:** show paired phones on Storage health ([6edb4e2](https://github.com/s3ntin3l8/branchdam/commit/6edb4e2a7c7531279ff53b67aa142e6c0646d3e4))
+* **api:** tell devices the server's free space and answer a full disk with 507 STORAGE_FULL ([9463929](https://github.com/s3ntin3l8/branchdam/commit/9463929813ac7408b92b27a4fc7fdbfbc5fc26ad))
+* **mcp:** group assets by day, place, camera or person ([2fdefa1](https://github.com/s3ntin3l8/branchdam/commit/2fdefa15f29ac5f0e364990b3b1ec1d394f00fab))
+* **mcp:** report when the searched person appears in each result ([52da4f5](https://github.com/s3ntin3l8/branchdam/commit/52da4f5b8f6de6ec4a01a9af45b3925b9dab130c))
+* **mcp:** score every sampled frame of a clip for a smart query ([1c025b7](https://github.com/s3ntin3l8/branchdam/commit/1c025b7d2b278058527ba7d7fc149af260572268))
+* **mcp:** show pending location suggestions as inferred places ([afaa238](https://github.com/s3ntin3l8/branchdam/commit/afaa238a1516296655ea570d2124c7b1726b4b19))
+* **mcp:** view video frames at chosen times ([b7d191f](https://github.com/s3ntin3l8/branchdam/commit/b7d191f358153ce3a508531d3bc38d898a714601))
+* **probe:** read and show the GPS altitude of photos and videos ([b7b88f0](https://github.com/s3ntin3l8/branchdam/commit/b7b88f0e292c1f9668db463f331eec3e1deaafd6))
+* **upload:** answer a device upload of server-trashed content as deduplicated, not as a new node ([e0630e4](https://github.com/s3ntin3l8/branchdam/commit/e0630e4fbf88467a9e16ee8d942e9f2b21400e30))
+* **web:** draw the flight path and location maps as vector maps when the vector renderer is on ([575340f](https://github.com/s3ntin3l8/branchdam/commit/575340fee839451f7b841d16fdac3c5eef0aa9ae))
+* **web:** map tile presets, dark-theme tiles and subdomain tile URLs ([7f940ac](https://github.com/s3ntin3l8/branchdam/commit/7f940ac2e1e63896aaf288c27bf63d5b9f58e3d8))
+* **web:** opt-in vector Map page with 3D buildings (MapLibre, OpenFreeMap) ([82c8a0a](https://github.com/s3ntin3l8/branchdam/commit/82c8a0a3a710aa92dbd9bafd6e5e08b95736d1ba))
+* **web:** page numbers in the review queue ([57a09e1](https://github.com/s3ntin3l8/branchdam/commit/57a09e108408e0bf658f623518aa3d1b82647166))
+* **web:** play log footage graded with the camera's display LUT ([7c0c710](https://github.com/s3ntin3l8/branchdam/commit/7c0c71036d1d1017d71b4a212d3bc64152e7b16f))
+* **web:** review an asset's location suggestion on its detail map ([b7e81ff](https://github.com/s3ntin3l8/branchdam/commit/b7e81ffd7c63983577c7ba678ee50eda08de3b16))
+* **web:** show capture times in local time at the place of capture ([a7dce0f](https://github.com/s3ntin3l8/branchdam/commit/a7dce0f9f12daa15020731f9693c70d90f52d26e))
+* **web:** show the asset's location on a map in asset details and set it by placing a pin ([9e99b5d](https://github.com/s3ntin3l8/branchdam/commit/9e99b5dbba4ed8991fe3e4c4366fcc32d003827a))
+* **web:** sort the review queue by capture-time gap ([0d23a75](https://github.com/s3ntin3l8/branchdam/commit/0d23a757f1b68bfce5384f748098bf35f842e9ba))
+* **web:** stack versions in the asset grid ([e20940a](https://github.com/s3ntin3l8/branchdam/commit/e20940ad85312ea7036b3aa19404420c412d4605))
+
+
+### Bug Fixes
+
+* **api:** infer the capture time zone from geotagged neighbours ([1fd9ecc](https://github.com/s3ntin3l8/branchdam/commit/1fd9ecca7b260bcf0dc54a5e55d3d35c8ff904da))
+* **graph:** pair a Pixel .RAW-01 JPEG with its .RAW-02.ORIGINAL.dng by filename stem ([c0eba8c](https://github.com/s3ntin3l8/branchdam/commit/c0eba8cd3366334388ef75d2b6481a8441992880))
+* **upload:** date a no-EXIF upload from the client time or its filename, and record the source ([c4c71b8](https://github.com/s3ntin3l8/branchdam/commit/c4c71b8e719f747e46dd53ca9c2ca1819d454f3d))
+* **upload:** deduplicate against a file's ingest hash after the server rewrites it in place ([8c9def5](https://github.com/s3ntin3l8/branchdam/commit/8c9def583367290743f075000bb682c26fbbd849))
+* **web:** show a regenerated thumbnail without a reload ([a6c00a2](https://github.com/s3ntin3l8/branchdam/commit/a6c00a2458925e882dd852fc342880b8edf547c3))
+* **web:** show done, backlog and skipped figures for thumbnails, hash backfill and rehash on Processing ([63a032d](https://github.com/s3ntin3l8/branchdam/commit/63a032d894c9f7a273b4a4f1b6d7d565f89c3f9e))
+
 ## [0.38.1](https://github.com/s3ntin3l8/branchdam/compare/v0.38.0...v0.38.1) (2026-12-18)
 
 
