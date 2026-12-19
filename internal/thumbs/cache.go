@@ -26,6 +26,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 
 	_ "golang.org/x/image/bmp"
 	xdraw "golang.org/x/image/draw"
@@ -63,6 +64,9 @@ type Cache struct {
 	guard     *storage.Guard
 	prober    *probe.Prober
 	maxEdgePx int
+
+	lutHashMu sync.Mutex
+	lutHashes map[lutHashKey]string
 }
 
 func (c *Cache) capabilityFingerprint(version string) string {

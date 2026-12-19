@@ -1,4 +1,5 @@
 import type {
+  DisplayLut,
   AssetField,
   AssetFieldName,
   AdminResetPasswordInput,
@@ -556,6 +557,14 @@ export const api = {
     `/api/v1/assets/${id}/thumbnail${version ? `?v=${encodeURIComponent(version)}` : ""}`,
   // A plain URL for a <video src>; revalidated by ETag like thumbnails.
   previewClipUrl: (id: number) => `/api/v1/assets/${id}/preview-clip`,
+  // lutUrl is the .cube display LUT a log node is graded with; the etag
+  // keeps a replaced LUT from being served out of the browser cache.
+  lutUrl: (lut: DisplayLut) => {
+    const qs = new URLSearchParams();
+    if (lut.camera) qs.set("camera", lut.camera);
+    qs.set("v", lut.etag);
+    return `/api/v1/luts/${encodeURIComponent(lut.profile)}?${qs}`;
+  },
   streamUrl: (id: number, version?: string) =>
     `/api/v1/assets/${id}/stream${version ? `?v=${encodeURIComponent(version)}` : ""}`,
 

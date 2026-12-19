@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Asset, AssetFrame, FrameSet } from "../api/types";
+import type { Asset, AssetFrame, DisplayLut, FrameSet } from "../api/types";
 import { useAssetPeople } from "../hooks/queries";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { useFrameFlip } from "../hooks/useFrameFlip";
@@ -12,6 +12,7 @@ import { formatBytes } from "../lib/formatBytes";
 import { DETAILS_HEIGHT, matchStartMs, peekSize, placePeek, previewSource } from "../lib/peek";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { formatMediaTime } from "../lib/videoMetadata";
+import GradedVideo from "./GradedVideo";
 import PeekFrames from "./PeekFrames";
 import Thumbnail from "./Thumbnail";
 
@@ -27,7 +28,19 @@ interface AssetPeekProps {
 
 // PeekVideo plays muted and looping. The source is set and removed here, so
 // that closing really ends the download.
-export function PeekVideo({ src, poster, startMs, onError }: { src: string; poster?: string; startMs?: number; onError: () => void }) {
+export function PeekVideo({
+  src,
+  poster,
+  startMs,
+  lut,
+  onError,
+}: {
+  src: string;
+  poster?: string;
+  startMs?: number;
+  lut?: DisplayLut;
+  onError: () => void;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const video = ref.current!;
@@ -39,25 +52,33 @@ export function PeekVideo({ src, poster, startMs, onError }: { src: string; post
     };
   }, [src]);
 
-  return (
-    <video
-      ref={ref}
-      muted
-      loop
-      playsInline
-      preload="metadata"
-      poster={poster}
-      aria-label="Video preview"
-      className="h-full w-full object-contain"
-      onError={onError}
-      onLoadedMetadata={(e) => {
-        const video = e.currentTarget;
-        if (startMs !== undefined) video.currentTime = startMs / 1000;
-        else if (Number.isFinite(video.duration)) video.currentTime = video.duration * 0.1;
-        // Refused autoplay leaves the frame showing.
-        void video.play()?.catch(() => {});
-      }}
+  const videoProps = {
+    muted: true,
+    loop: true,
+    playsInline: true,
+    preload: "metadata" as const,
+    poster,
+    "aria-label": "Video preview",
+    onError,
+    onLoadedMetadata: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      const video = e.currentTarget;
+      if (startMs !== undefined) video.currentTime = startMs / 1000;
+      else if (Number.isFinite(video.duration)) video.currentTime = video.duration * 0.1;
+      // Refused autoplay leaves the frame showing.
+      void video.play()?.catch(() => {});
+    },
+  };
+
+  return lut ? (
+    <GradedVideo
+      lut={lut}
+      videoRef={ref}
+      className="h-full w-full"
+      videoClassName="h-full w-full object-contain"
+      {...videoProps}
     />
+  ) : (
+    <video ref={ref} {...videoProps} className="h-full w-full object-contain" />
   );
 }
 
@@ -193,7 +214,7 @@ export default function AssetPeek({ ref, asset, anchor, onClose }: AssetPeekProp
           {asset.frameSet ? (
             <PeekFrames flip={flip}>{thumbnail}</PeekFrames>
           ) : source.kind === "video" && !videoFailed ? (
-            <PeekVideo src={source.url} poster={poster} startMs={startMs} onError={() => setVideoFailed(true)} />
+            <PeekVideo src={source.url} poster={poster} startMs={startMs} lut={source.lut} onError={() => setVideoFailed(true)} />
           ) : (
             thumbnail
           )}

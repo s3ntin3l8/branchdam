@@ -21,6 +21,12 @@ describe("previewSource", () => {
   it("plays a previewable original without a proxy", () => {
     expect(previewSource(asset({ fileExt: ".MOV" }))).toEqual({ kind: "video", url: "/api/v1/assets/1/stream" });
   });
+  it("carries the display LUT of a log proxy or original, never of the clip", () => {
+    const displayLut = { profile: "dlog_m", etag: "e" };
+    expect(previewSource(asset({ previewNodeId: 7, displayLut }))).toEqual({ kind: "video", url: "/api/v1/assets/7/stream", lut: displayLut });
+    expect(previewSource(asset({ displayLut }))).toMatchObject({ lut: displayLut });
+    expect(previewSource(asset({ previewClip: true, displayLut }))).not.toHaveProperty("lut");
+  });
   it("falls back to the thumbnail", () => {
     expect(previewSource(asset({ fileExt: "mts" })).kind).toBe("thumbnail");
     expect(previewSource(asset({ fileExt: "jpg" })).kind).toBe("thumbnail");

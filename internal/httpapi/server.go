@@ -630,6 +630,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/faces/appearances/{id}/crop", s.handleFaceCrop)
 	// Asset media streaming with HTTP byte-range support for video and full-res preview
 	mux.HandleFunc("GET /api/v1/assets/{id}/stream", s.handleAssetStream)
+	// The display LUT the browser grades log video with: a raw .cube file.
+	mux.HandleFunc("GET /api/v1/luts/{profile}", s.handleGetLUT)
 	// Agent original download: raw bytes with Range, so not a Huma route.
 	mux.HandleFunc("GET /api/v1/agent/assets/{nodeUuid}/content", s.handleAgentAssetContent)
 	// Companion pairing /qr.svg is registered directly on the mux, for

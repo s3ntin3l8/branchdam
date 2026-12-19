@@ -46,7 +46,7 @@ export function ExpandedMedia({ asset, stepRef }: { asset: Asset; stepRef: Frame
       {asset.frameSet ? (
         <PeekFrames flip={flip}>{thumbnail}</PeekFrames>
       ) : source.kind === "video" && !videoFailed ? (
-        <PeekVideo src={source.url} poster={poster} startMs={startMs} onError={() => setVideoFailed(true)} />
+        <PeekVideo src={source.url} poster={poster} startMs={startMs} lut={source.lut} onError={() => setVideoFailed(true)} />
       ) : (
         thumbnail
       )}

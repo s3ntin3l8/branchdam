@@ -715,3 +715,51 @@ func (c *Cache) RemoveLUT(profile string) (bool, error) {
 	staged.Commit()
 	return true, nil
 }
+
+// lutHashKey identifies one version of a LUT file for the etag memo.
+type lutHashKey struct {
+	path  string
+	mtime int64
+	size  int64
+}
+
+// ResolveLUT returns the LUT file a node of profile recorded by camera is
+// graded with, and the SHA-256 of its content (hex) as a cache validator. The
+// camera's own LUT wins over the profile default, the rule thumbnails and
+// preview clips use (lutPath). ok is false when no LUT applies.
+func (c *Cache) ResolveLUT(profile, camera string) (path, etag string, ok bool) {
+	p := c.lutPath(profile, camera)
+	if p == "" {
+		return "", "", false
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", "", false
+	}
+	key := lutHashKey{path: p, mtime: fi.ModTime().UnixNano(), size: fi.Size()}
+	c.lutHashMu.Lock()
+	cached, hit := c.lutHashes[key]
+	c.lutHashMu.Unlock()
+	if hit {
+		return p, cached, true
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return "", "", false
+	}
+	sum := sha256.Sum256(data)
+	etag = hex.EncodeToString(sum[:])
+	c.lutHashMu.Lock()
+	// Keep only the current version of each file.
+	for k := range c.lutHashes {
+		if k.path == p {
+			delete(c.lutHashes, k)
+		}
+	}
+	if c.lutHashes == nil {
+		c.lutHashes = map[lutHashKey]string{}
+	}
+	c.lutHashes[key] = etag
+	c.lutHashMu.Unlock()
+	return p, etag, true
+}

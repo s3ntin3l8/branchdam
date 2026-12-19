@@ -242,6 +242,15 @@
       "settle": "text=Multi-hop Lineage Graph"
     },
     {
+      "name": "asset-detail-graded-playback",
+      "path": "/assets?q=DJI_0001.mp4",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "table >> text=DJI_0001.mp4" }],
+      "settle": "[data-testid=graded-video]",
+      "target": "[data-testid=graded-video]",
+      "padding": 16
+    },
+    {
       "name": "asset-detail-stepping",
       "path": "/assets",
       "tags": ["check", "audit"],
