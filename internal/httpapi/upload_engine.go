@@ -288,16 +288,21 @@ func dedupUploadResult(existing sqlcgen.GetMediaNodeByContentHashRow, relativePa
 // trashedDedup answers an offer of bytes that no live node holds but a
 // trashed, unpurged node does (agent uploads only). It writes nothing and
 // never backfills the uploader: the node stays trashed and untouched.
-func (s *Server) trashedDedup(ctx context.Context, params UploadParams, hash string, bytesWritten int64) *UploadResult {
+// Only sql.ErrNoRows is a miss: any other lookup error is returned, so a
+// database fault never lets the upload fall through to creating a live node.
+func (s *Server) trashedDedup(ctx context.Context, params UploadParams, hash string, bytesWritten int64) (*UploadResult, error) {
 	if !params.AnswerTrashedAsDedup || s.db == nil || hash == "" {
-		return nil
+		return nil, nil
 	}
 	trashed, err := s.db.Reader.GetTrashedNodeByContentHash(ctx, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("look up trashed node by content hash: %w", err)
 	}
 	existing := sqlcgen.GetMediaNodeByContentHashRow(trashed)
-	return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten)
+	return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 }
 
 // processUploadedStream is the unified ingest pipeline for agent and web uploads.
@@ -315,6 +320,14 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		if existing, err := s.db.Reader.GetMediaNodeByContentHash(ctx, &cleanHash); err == nil {
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 			return dedupUploadResult(existing, s.nodeRelativePath(existing), 0), nil
+		}
+		// A trashed hit answers before any byte is read or staged.
+		res, err := s.trashedDedup(ctx, params, cleanHash, 0)
+		if err != nil {
+			return nil, err
+		}
+		if res != nil {
+			return res, nil
 		}
 	}
 
@@ -447,7 +460,13 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 			return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 		}
-		if res := s.trashedDedup(ctx, params, computedBlake3, bytesWritten); res != nil {
+		res, err := s.trashedDedup(ctx, params, computedBlake3, bytesWritten)
+		if err != nil {
+			_ = outFile.Close()
+			_ = s.removeFile(partPath)
+			return nil, err
+		}
+		if res != nil {
 			_ = outFile.Close()
 			_ = s.removeFile(partPath)
 			return res, nil
@@ -652,6 +671,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 				s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 				return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 			}
+			if res, tErr := s.trashedDedup(ctx, params, computedBlake3, bytesWritten); tErr == nil && res != nil {
+				return res, nil
+			}
 		}
 		return nil, fmt.Errorf("failed to record media node: %w", err)
 	}
@@ -662,7 +684,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 			return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
 		}
-		if res := s.trashedDedup(ctx, params, computedBlake3, bytesWritten); res != nil {
+		res, tErr := s.trashedDedup(ctx, params, computedBlake3, bytesWritten)
+		if tErr != nil {
+			return nil, tErr
+		}
+		if res != nil {
 			return res, nil
 		}
 		return nil, fmt.Errorf("uploaded file deduplicated but existing node not found")

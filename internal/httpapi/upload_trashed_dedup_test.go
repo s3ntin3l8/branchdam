@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -390,4 +391,35 @@ func TestAgentCheckContent_TrashedContent(t *testing.T) {
 		assert.False(t, res.Trashed)
 		assert.Equal(t, "ACTIVE", res.LifecycleState)
 	})
+}
+
+// failingBody errors on the first Read: a pre-write dedup answer must not
+// touch the body at all.
+type failingBody struct{ read bool }
+
+func (b *failingBody) Read([]byte) (int, error) {
+	b.read = true
+	return 0, errors.New("body must not be read")
+}
+
+func TestAgentUpload_TrashedPreWriteAnswersBeforeReadingBody(t *testing.T) {
+	f := newTrashedUploadFixture(t)
+	f.trash(t)
+	filesBefore := f.filesInArchive(t)
+
+	body := &failingBody{}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", body)
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	req.Header.Set("X-Filename", "AGAIN.JPG")
+	req.Header.Set("X-Blake3-Hash", f.hash)
+	rec := httptest.NewRecorder()
+	f.srv.Handler().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var resp AgentUploadResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, "DEDUPLICATED", resp.Status)
+	assert.Equal(t, "TRASHED", resp.LifecycleState)
+	assert.False(t, body.read, "no body bytes are consumed on a pre-write trashed hit")
+	assert.ElementsMatch(t, filesBefore, f.filesInArchive(t))
 }
