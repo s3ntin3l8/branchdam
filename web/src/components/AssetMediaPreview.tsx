@@ -48,6 +48,7 @@ function getVideoMimeType(ext: string): string {
   switch (ext.toLowerCase()) {
     case "mp4":
     case "m4v":
+    case "lrf":
       return "video/mp4";
     case "webm":
       return "video/webm";
@@ -140,11 +141,9 @@ export default function AssetMediaPreview({
   const handleLoadedMetadata = () => setFailedSource((failed) => failed === mediaKey ? undefined : failed);
 
   const hasProxyPair = Boolean(originalNode && proxyNode && originalNode.id !== proxyNode.id);
-  // A log master and its proxy are graded with the same LUT, though only the
-  // master may carry the camera name.
-  const displayLut = isVideo
-    ? (activeAsset.displayLut ?? (hasProxyPair ? (originalNode?.displayLut ?? asset.displayLut) : undefined))
-    : undefined;
+  // The server's per-node hint decides: a proxy that needs no grading
+  // (normal, HLG, no LUT) stays plain even under a log master.
+  const displayLut = isVideo ? activeAsset.displayLut ?? undefined : undefined;
   const videoProps = {
     onErrorCapture: () => setFailedSource(mediaKey),
     onLoadedMetadata: handleLoadedMetadata,

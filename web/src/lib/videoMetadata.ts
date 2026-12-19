@@ -121,7 +121,7 @@ export function summarizeVideoProduction(rows: Row[]): VideoProductionField[] {
   return out;
 }
 
-const PREVIEWABLE_VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv"]);
+const PREVIEWABLE_VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "m4v", "ogv", "mkv", "lrf"]);
 
 export function isPreviewableVideo(ext: string): boolean {
   return PREVIEWABLE_VIDEO_EXTENSIONS.has(ext.toLowerCase());

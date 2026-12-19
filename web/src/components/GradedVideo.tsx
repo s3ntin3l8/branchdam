@@ -95,26 +95,45 @@ export default function GradedVideo({ lut, videoRef, className, videoClassName, 
   }, [lutKey]);
 
   const active = status === "ready" && graded && grader !== null;
+  // The canvas stays hidden until a frame has been drawn on it: an undrawn
+  // alpha-less WebGL canvas is opaque black and would cover the poster.
+  const [drawn, setDrawn] = useState(false);
   useEffect(() => {
     const video = innerRef.current;
     if (!active || !video || !grader) return;
     let stopped = false;
     let handle = 0;
     const withCallback = typeof video.requestVideoFrameCallback === "function";
-    const paint = () => {
-      if (stopped) return;
+    const paintOnce = () => {
+      if (stopped) return true;
+      // HAVE_CURRENT_DATA (2): a frame to upload.
+      if (video.readyState < 2) return true;
       try {
-        grader.draw(video);
+        if (grader.draw(video)) setDrawn(true);
       } catch (err) {
         logFallback(err);
         setStatus("failed");
-        return;
+        return false;
       }
+      return true;
+    };
+    const paint = () => {
+      if (!paintOnce()) return;
       handle = withCallback ? video.requestVideoFrameCallback(paint) : requestAnimationFrame(paint);
     };
+    // A paused video presents no new frame callbacks until it plays; these
+    // events cover the first frame and a seek while paused.
+    const onFrameReady = () => {
+      paintOnce();
+    };
+    video.addEventListener("loadeddata", onFrameReady);
+    video.addEventListener("seeked", onFrameReady);
     paint();
     return () => {
       stopped = true;
+      video.removeEventListener("loadeddata", onFrameReady);
+      video.removeEventListener("seeked", onFrameReady);
+      setDrawn(false);
       if (withCallback) video.cancelVideoFrameCallback(handle);
       else cancelAnimationFrame(handle);
     };
@@ -140,9 +159,10 @@ export default function GradedVideo({ lut, videoRef, className, videoClassName, 
           ref={canvasRef}
           aria-hidden="true"
           data-testid="graded-video-canvas"
+          data-drawn={active && drawn ? "true" : "false"}
           className="pointer-events-none absolute inset-0 h-full w-full object-contain"
           style={{
-            visibility: active ? "visible" : "hidden",
+            visibility: active && drawn ? "visible" : "hidden",
             clipPath: controls ? `inset(0 0 ${CONTROLS_STRIP_PX}px 0)` : undefined,
           }}
         />

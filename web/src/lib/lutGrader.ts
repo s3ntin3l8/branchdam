@@ -30,8 +30,9 @@ void main() {
 }`;
 
 export interface LutGrader {
-  // draw renders the video's current frame, graded, onto the canvas.
-  draw(video: HTMLVideoElement): void;
+  // draw renders the video's current frame, graded, onto the canvas. It
+  // returns whether a frame was drawn (no size yet or a GL error: false).
+  draw(video: HTMLVideoElement): boolean;
   dispose(): void;
 }
 
@@ -94,7 +95,7 @@ export function createLutGrader(canvas: HTMLCanvasElement, lut: CubeLut): LutGra
     draw(video) {
       const w = video.videoWidth;
       const h = video.videoHeight;
-      if (!w || !h) return;
+      if (!w || !h) return false;
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -104,6 +105,7 @@ export function createLutGrader(canvas: HTMLCanvasElement, lut: CubeLut): LutGra
       gl.bindTexture(gl.TEXTURE_2D, videoTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return gl.getError() === gl.NO_ERROR;
     },
     dispose() {
       gl.deleteTexture(lutTexture);

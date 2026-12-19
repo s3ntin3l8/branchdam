@@ -445,6 +445,7 @@ type StagedLUTChange struct {
 	hasBackup  bool
 	isRemove   bool
 	done       bool
+	cache      *Cache
 }
 
 // Commit finalizes the staged LUT change by removing any temporary backup file.
@@ -467,6 +468,9 @@ func (s *StagedLUTChange) Rollback() {
 		return
 	}
 	s.done = true
+	// The file changes back, possibly to the same size and mtime as a memoised
+	// version.
+	defer s.cache.forgetLUTHash(s.dest)
 	if s.isRemove {
 		if s.backupPath != "" {
 			if err := os.Rename(s.backupPath, s.dest); err != nil {
@@ -626,7 +630,9 @@ func (c *Cache) stageSave(profile, camera, uploadName string, data []byte) (*Sta
 		}
 		return nil, fmt.Errorf("thumbs: stat saved LUT: %w", err)
 	}
+	c.forgetLUTHash(dest)
 	return &StagedLUTChange{
+		cache: c,
 		Status: LUTStatus{
 			Profile:    profile,
 			Label:      label,
@@ -697,7 +703,9 @@ func (c *Cache) stageRemove(profile, camera string) (*StagedLUTChange, bool, err
 		}
 		return nil, false, fmt.Errorf("thumbs: remove LUT: %w", err)
 	}
+	c.forgetLUTHash(dest)
 	return &StagedLUTChange{
+		cache:      c,
 		dest:       dest,
 		backupPath: backupPath,
 		hasBackup:  true,
@@ -721,6 +729,22 @@ type lutHashKey struct {
 	path  string
 	mtime int64
 	size  int64
+}
+
+// forgetLUTHash drops the memoised etag of path. A replacement by rename can
+// keep the size and, on a coarse-mtime filesystem, the mtime, so the memo key
+// alone cannot tell it from the file it replaced.
+func (c *Cache) forgetLUTHash(path string) {
+	if c == nil {
+		return
+	}
+	c.lutHashMu.Lock()
+	defer c.lutHashMu.Unlock()
+	for k := range c.lutHashes {
+		if k.path == path {
+			delete(c.lutHashes, k)
+		}
+	}
 }
 
 // ResolveLUT returns the LUT file a node of profile recorded by camera is

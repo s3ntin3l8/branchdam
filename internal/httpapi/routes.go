@@ -1162,6 +1162,17 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 	}
 
 	assets := make([]assetDTO, len(rows))
+	// One LUT resolution (file stats) per distinct profile and camera.
+	lutHints := map[[2]string]*displayLutDTO{}
+	lutHint := func(profile, camera string) *displayLutDTO {
+		key := [2]string{profile, camera}
+		hint, seen := lutHints[key]
+		if !seen {
+			hint = s.displayLutFor(profile, camera)
+			lutHints[key] = hint
+		}
+		return hint
+	}
 	for i, r := range rows {
 		assets[i] = toAssetDTO(r)
 		setDisplayMetadata(&assets[i], columns[r.ID].display)
@@ -1170,7 +1181,7 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		assets[i].OrphanedCompanion = orphans[r.ID]
 		assets[i].CaptureTimeSource = captureSources[r.ID]
 		assets[i].ColorProfile = colorProfiles[r.ID]
-		assets[i].DisplayLut = s.displayLutFor(colorProfiles[r.ID], r.CameraModel.String)
+		assets[i].DisplayLut = lutHint(colorProfiles[r.ID], r.CameraModel.String)
 		assets[i].HasMetadataConflicts = conflicts[r.ID]
 		assets[i].CompanionCount = companions[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
@@ -1930,6 +1941,7 @@ type GetAssetOutput struct {
 
 func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAssetOutput, error) {
 	out := &GetAssetOutput{}
+	var camera string
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		node, err := q.GetMediaNodeByID(ctx, in.ID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1975,7 +1987,7 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			}
 			*field.value = value
 		}
-		out.Body.DisplayLut = s.displayLutFor(out.Body.ColorProfile, node.CameraModel.String)
+		camera = node.CameraModel.String
 		scores, err := qualityScores(ctx, q, []int64{node.ID})
 		if err != nil {
 			return huma.Error500InternalServerError("get quality score", err)
@@ -2009,6 +2021,8 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 	if err != nil {
 		return nil, err
 	}
+	// File stats, so outside the read transaction.
+	out.Body.DisplayLut = s.displayLutFor(out.Body.ColorProfile, camera)
 	return out, nil
 }
 

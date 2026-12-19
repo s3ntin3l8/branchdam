@@ -229,44 +229,6 @@ async function seedTranscripts(dbPath) {
   }
 }
 
-// One D-Log M clip and a small display LUT, so the asset page offers the Log / Graded toggle. The colour
-// profile row is what a DJI probe records; the LUT is read on demand, so writing it after the scan is enough.
-const DEMO_LOG_FILE = "DJI_0001.mp4";
-const DEMO_LUT_CUBE = [
-  "TITLE \"demo dlog_m\"",
-  "LUT_3D_SIZE 2",
-  "0.00 0.00 0.00",
-  "0.90 0.05 0.00",
-  "0.05 0.90 0.05",
-  "1.00 0.95 0.05",
-  "0.00 0.05 0.90",
-  "0.95 0.05 1.00",
-  "0.05 0.95 0.95",
-  "1.00 1.00 1.00",
-  "",
-].join("\n");
-
-async function seedDisplayLut(dbPath, dataDir) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(dbPath);
-  try {
-    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
-    const rows = db
-      .prepare(
-        "SELECT id FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
-      )
-      .all(DEMO_LOG_FILE);
-    if (rows.length !== 1) throw new Error(`demo display LUT: ${rows.length} live assets named ${DEMO_LOG_FILE}, want 1`);
-    db.prepare(
-      "INSERT OR REPLACE INTO node_metadata (node_id, source, key, value) VALUES (?, 'internal', 'internal:color_profile', 'dlog_m')",
-    ).run(rows[0].id);
-  } finally {
-    db.close();
-  }
-  mkdirSync(path.join(dataDir, "luts"), { recursive: true });
-  writeFileSync(path.join(dataDir, "luts", "dlog_m.cube"), DEMO_LUT_CUBE);
-}
-
 // One failed OCR scan, so the Processing page and the asset's own block have a
 // row. OCR stays off in the demo, so nothing retries it.
 async function seedOcrFailure(dbPath) {
@@ -551,7 +513,6 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
-    await seedDisplayLut(cfg.database.path, dirs.data);
     await seedIngestBatches(cfg.database.path);
     // Smart collections (saved searches), including one shared with every user.
     // Seeded after the faces so "Anna" already matches.

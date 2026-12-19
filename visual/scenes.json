@@ -246,7 +246,7 @@
       "path": "/assets?q=DJI_0001.mp4",
       "tags": ["check", "audit"],
       "steps": [{ "click": "table >> text=DJI_0001.mp4" }],
-      "settle": "[data-testid=graded-video]",
+      "settle": "[data-testid=graded-video][data-graded=true]",
       "target": "[data-testid=graded-video]",
       "padding": 16
     },

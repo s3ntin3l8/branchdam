@@ -20,6 +20,7 @@ function mockGl() {
       if (prop in target) return target[prop];
       if (/^[A-Z0-9_]+$/.test(prop)) return prop;
       return (calls[prop] ??= vi.fn((...args: unknown[]) => {
+        if (prop === "getError") return "NO_ERROR";
         if (prop === "getShaderParameter" || prop === "getProgramParameter") return true;
         if (prop.startsWith("create")) return {};
         return args.length ? undefined : undefined;
@@ -139,8 +140,20 @@ describe("GradedVideo", () => {
     const video = screen.getByTestId("player") as HTMLVideoElement;
     Object.defineProperty(video, "videoWidth", { value: 1920 });
     Object.defineProperty(video, "videoHeight", { value: 1080 });
-    await waitFor(() => expect(contexts.calls.drawArrays).toHaveBeenCalled());
+    Object.defineProperty(video, "readyState", { value: 2 });
+    expect(screen.getByTestId("graded-video-canvas")).toHaveStyle({ visibility: "hidden" });
+    await waitFor(() => expect(paint).toBeDefined());
     await act(async () => paint?.());
+    expect(contexts.calls.drawArrays).toHaveBeenCalled();
     expect(contexts.calls.texImage2D).toHaveBeenCalledWith("TEXTURE_2D", 0, "RGBA", "RGBA", "UNSIGNED_BYTE", video);
+    await waitFor(() => expect(screen.getByTestId("graded-video-canvas")).toHaveStyle({ visibility: "visible" }));
+  });
+
+  it("keeps the canvas hidden until the video has a frame", async () => {
+    render(<GradedVideo lut={uniqueLut()} data-testid="player" />);
+    await waitFor(() => expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "true"));
+    // jsdom's readyState is HAVE_NOTHING: nothing to draw, so the poster stays visible.
+    expect(contexts.calls.drawArrays).toBeUndefined();
+    expect(screen.getByTestId("graded-video-canvas")).toHaveStyle({ visibility: "hidden" });
   });
 });

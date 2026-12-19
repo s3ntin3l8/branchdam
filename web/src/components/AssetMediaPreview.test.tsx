@@ -285,9 +285,9 @@ describe("AssetMediaPreview", () => {
       expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "false");
     });
 
-    it("grades the proxy with the master's LUT", async () => {
+    it("grades a DJI LRF proxy with its own LUT hint", async () => {
       const master = asset({ id: 1, fileName: "clip.mp4", fileExt: "mp4", displayLut: lut });
-      const proxy = asset({ id: 2, fileName: "clip.lrf.mp4", fileExt: "mp4" });
+      const proxy = asset({ id: 2, fileName: "clip.lrf", fileExt: "lrf", displayLut: lut });
       const lineage: LineageResponse = {
         rootId: 1,
         nodes: [master, proxy],
@@ -297,9 +297,26 @@ describe("AssetMediaPreview", () => {
         }],
       };
       renderPreview({ asset: master, lineage });
-      await userEvent.click(screen.getByRole("button", { name: /proxy \(mp4\)/i }));
+      await userEvent.click(screen.getByRole("button", { name: /proxy \(lrf\)/i }));
       await waitFor(() => expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "true"));
       expect(screen.getByTestId("asset-video-player").querySelector("source")).toHaveAttribute("src", "/api/v1/assets/2/stream");
+    });
+
+    it("keeps a proxy without its own LUT hint plain under a log master", async () => {
+      const master = asset({ id: 1, fileName: "clip.mp4", fileExt: "mp4", displayLut: lut });
+      const proxy = asset({ id: 2, fileName: "clip.lrf", fileExt: "lrf" });
+      const lineage: LineageResponse = {
+        rootId: 1,
+        nodes: [master, proxy],
+        edges: [{
+          id: 9, sourceNodeId: 1, targetNodeId: 2, relationshipType: "PROXY_OF", confidence: 1,
+          reviewState: "CONFIRMED", resolver: "test",
+        }],
+      };
+      renderPreview({ asset: master, lineage });
+      await userEvent.click(screen.getByRole("button", { name: /proxy \(lrf\)/i }));
+      expect(screen.queryByTestId("graded-video")).not.toBeInTheDocument();
+      expect(screen.getByTestId("asset-video-player")).toBeInTheDocument();
     });
 
     it("plays a video with no LUT as the plain video", () => {
