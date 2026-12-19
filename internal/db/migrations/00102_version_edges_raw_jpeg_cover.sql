@@ -10,15 +10,21 @@
 -- The RAW extension list must be kept in sync with rawExts in
 -- internal/mediatype/mediatype.go.
 --
--- Written as one flat UNION ALL of two disjoint branches over media_edges,
--- without CTEs, so a predicate on parent_id or node_id is pushed into each
--- branch and seeks ix_media_edges_target / the unique source index.
+-- Written as two plain (non-compound) views, version_edges_cover and
+-- version_edges_rest, so SQLite flattens each into a join and a correlated
+-- parent_id / node_id seeks ix_media_edges_target / the source index. The
+-- recursive stack walks (ListStackPairs*) step through both views directly
+-- for that reason; version_edges is their UNION ALL for every other reader.
+--
+-- version_edges may emit the same (parent_id, node_id) pair more than once
+-- (a pair edge plus a reverse edge between the same two nodes): consumers
+-- must dedupe or use EXISTS.
 
 -- +goose Up
 DROP VIEW version_edges;
 
-CREATE VIEW version_edges AS
 -- The cover edge, reversed: the JPEG is the parent, the RAW the child.
+CREATE VIEW version_edges_cover AS
 SELECT e.target_node_id AS parent_id,
        e.source_node_id AS node_id
 FROM media_edges e
@@ -50,9 +56,10 @@ WHERE e.is_active = 1
     AND r2.captured_at_corrected_unix IS NOT NULL
     AND j2.captured_at_corrected_unix IS NOT NULL
     AND abs(r2.captured_at_corrected_unix - j2.captured_at_corrected_unix) <= 2
-)
-UNION ALL
+);
+
 -- Every other version edge, as before.
+CREATE VIEW version_edges_rest AS
 SELECT e.source_node_id AS parent_id,
        e.target_node_id AS node_id
 FROM media_edges e
@@ -92,8 +99,15 @@ WHERE e.is_active = 1
   )
   );
 
+CREATE VIEW version_edges AS
+SELECT parent_id, node_id FROM version_edges_cover
+UNION ALL
+SELECT parent_id, node_id FROM version_edges_rest;
+
 -- +goose Down
 DROP VIEW version_edges;
+DROP VIEW version_edges_rest;
+DROP VIEW version_edges_cover;
 
 CREATE VIEW version_edges AS
 SELECT e.source_node_id AS parent_id,
