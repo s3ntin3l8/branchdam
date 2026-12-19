@@ -12,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -502,20 +504,28 @@ func TestHandleThumbnailRevalidatesAfterRegeneration(t *testing.T) {
 		return rr
 	}
 
-	dtoVersion := func() string {
+	dtoFields := func() (string, int64) {
 		t.Helper()
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/assets/"+fmt.Sprint(node.ID), nil))
 		var body struct {
-			ThumbVersion string `json:"thumbVersion"`
+			ThumbVersion   string `json:"thumbVersion"`
+			ThumbUpdatedAt int64  `json:"thumbUpdatedAt"`
 		}
 		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || rr.Code != http.StatusOK {
 			t.Fatalf("GET asset: code=%d err=%v", rr.Code, err)
 		}
-		return body.ThumbVersion
+		return body.ThumbVersion, body.ThumbUpdatedAt
 	}
 
-	versionBefore := dtoVersion()
+	dtoVersion := func() string { v, _ := dtoFields(); return v }
+	versionBefore, stampBefore := dtoFields()
+	if stampBefore == 0 {
+		t.Fatalf("thumbUpdatedAt = 0 after generation, want the regeneration stamp")
+	}
+	// Move the clock so the regeneration lands in a later second.
+	clock.Freeze(clock.Now().Add(time.Hour))
+	t.Cleanup(clock.Unfreeze)
 	first := get("")
 	etag := first.Header().Get("ETag")
 	if first.Code != http.StatusOK || etag == "" {
@@ -535,6 +545,9 @@ func TestHandleThumbnailRevalidatesAfterRegeneration(t *testing.T) {
 	after := get(etag)
 	if after.Code != http.StatusOK || after.Header().Get("ETag") == etag || bytes.Equal(after.Body.Bytes(), first.Body.Bytes()) {
 		t.Fatalf("after regeneration: code=%d etag=%q, want 200 with a new ETag and image", after.Code, after.Header().Get("ETag"))
+	}
+	if _, stampAfter := dtoFields(); stampAfter <= stampBefore {
+		t.Fatalf("thumbUpdatedAt %d -> %d, want it to move when the thumbnail is regenerated", stampBefore, stampAfter)
 	}
 	if versionAfter := dtoVersion(); versionBefore == "" || versionAfter == versionBefore {
 		t.Fatalf("thumbVersion %q -> %q, want the asset DTO to change so the image URL does", versionBefore, versionAfter)

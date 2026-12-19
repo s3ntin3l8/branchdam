@@ -541,6 +541,14 @@ type assetDTO struct {
 	// ThumbVersion is the generation version of the cached thumbnail, empty
 	// until there is one. It changes when the thumbnail is regenerated.
 	ThumbVersion string `json:"thumbVersion,omitempty"`
+	// ThumbUpdatedAt is the node's updated_at in unix seconds. Every thumbnail
+	// write (SetThumbState, StampReadyThumbVersion) bumps it, so it moves when
+	// the cached JPEG is rewritten even if thumbVersion and the hash do not
+	// (LUT upload/removal requeue, InvalidateThumbnail, a GenerationVersion
+	// stale sweep, a manual retry). It is the shared updated_at, so unrelated
+	// node writes move it too; that only costs a revalidation. The SPA folds it
+	// into the thumbnail URL's cache-buster. Omitted until there is a thumbnail.
+	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
 	// PreviewClip is true when GET /api/v1/assets/{id}/preview-clip has a
 	// clip to serve (never for an ARCHIVED asset).
 	PreviewClip bool `json:"previewClip,omitempty"`
@@ -733,6 +741,7 @@ func toAssetDTO(n sqlcgen.MediaNode) assetDTO {
 		IndexedAtUnix:     n.CreatedAt,
 		ThumbState:        n.ThumbState,
 		ThumbVersion:      n.ThumbVersion,
+		ThumbUpdatedAt:    thumbUpdatedAt(n),
 		PreviewClip:       hasServablePreviewClip(n),
 	}
 	if n.SupersededBy.Valid {
@@ -6415,4 +6424,13 @@ func (s *Server) captureZones() pipeline.ZoneSettings {
 		return pipeline.ZoneSettingsFromConfig(*cfg)
 	}
 	return pipeline.ZoneSettings{}
+}
+
+// thumbUpdatedAt is the regeneration stamp for the asset DTO: the node's
+// updated_at once a thumbnail exists, else 0 (omitted).
+func thumbUpdatedAt(n sqlcgen.MediaNode) int64 {
+	if n.ThumbVersion == "" {
+		return 0
+	}
+	return n.UpdatedAt
 }
