@@ -454,6 +454,10 @@ describe("AssetListPage grid version stacks", () => {
     await waitFor(() => expect(api.getAssetStack).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(tiles()).toHaveLength(4));
     expect(tiles().map((t) => t.getAttribute("data-tile"))).toEqual(["1", "11", "12", "3"]);
+    // The shared version is labelled with the root it sits under, and the
+    // second root reads collapsed.
+    expect(screen.getByRole("gridcell", { name: /PXL_1\.jpg.*version of PXL_1\.dng/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+1 version of PXL_3.dng" })).toHaveAttribute("aria-expanded", "false");
   });
 });
 

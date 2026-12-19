@@ -34,6 +34,12 @@ describe("foldVersionsIntoSections", () => {
     expect([...f.assets].filter(([, x]) => x.id === 10)).toHaveLength(1);
     expect(f.groups.map((g) => g.count)).toEqual([3, 2]);
   });
+  it("leaves a version listed in another section where the list put it", () => {
+    const g = [group("d1", 0, 1), group("d2", 1, 1)];
+    const f = foldVersionsIntoSections(g, new Map([[0, a(1)], [1, a(11)]]), new Map([[1, [a(11)]]]));
+    expect([...f.assets].map(([, x]) => x.id)).toEqual([1, 11]);
+    expect(f.groups.map((x) => x.count)).toEqual([1, 1]);
+  });
   it("maps a folded position back to the server's", () => {
     expect([0, 1, 2, 3, 4, 5, 6].map(folded.serverPosition)).toEqual([0, 0, 0, 1, 2, 3, 3]);
     expect(folded.original("d2")).toBe(groups[1]);
@@ -42,9 +48,14 @@ describe("foldVersionsIntoSections", () => {
 
 describe("placeVersions", () => {
   it("gives a shared version to the first root in display order", () => {
-    const r = placeVersions([a(1), a(3)], new Map([[3, [a(11)]], [1, [a(11), a(12)]]]), true);
+    const r = placeVersions([a(1), a(3)], new Map([[3, [a(11)]], [1, [a(11), a(12)]]]));
     expect(r.versionOf.get(11)).toBe(1);
     expect(r.versionOf.get(12)).toBe(1);
     expect(r.shownRoots.has(3)).toBe(false);
+  });
+  it("skips a version the list holds as a row, in any section", () => {
+    const r = placeVersions([a(1), a(11)], new Map([[1, [a(11)]]]));
+    expect(r.versionOf.size).toBe(0);
+    expect(r.shownRoots.size).toBe(0);
   });
 });

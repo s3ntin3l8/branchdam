@@ -827,7 +827,6 @@ function AssetList() {
       placeVersions(
         sectionedStacks ? [...sectioned.assets.entries()].sort((x, y) => x[0] - y[0]).map(([, a]) => a) : listedAssets,
         stackedVersions,
-        !sectionedStacks,
       ),
     [stackedVersions, sectionedStacks, sectioned.assets, listedAssets],
   );

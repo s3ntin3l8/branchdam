@@ -29,15 +29,15 @@ export function spliceVersions(assets: readonly Asset[], versions: ReadonlyMap<n
 
 // placeVersions says which root each shown version sits under: the first open
 // root in display order that returns it. shownRoots are the roots with a
-// version under them. A flat list skips versions it holds as rows itself.
+// version under them. A version the list holds as a row itself, in any
+// section, stays where the list put it.
 export function placeVersions(
   ordered: readonly Asset[],
   versions: ReadonlyMap<number, Asset[]>,
-  flat: boolean,
 ): { versionOf: Map<number, number>; shownRoots: Set<number> } {
   const versionOf = new Map<number, number>();
   const shownRoots = new Set<number>();
-  const listed = flat ? new Set(ordered.map((a) => a.id)) : new Set<number>();
+  const listed = new Set(ordered.map((a) => a.id));
   for (const root of ordered) {
     for (const v of versions.get(root.id) ?? []) {
       if (versionOf.has(v.id) || listed.has(v.id)) continue;
@@ -72,12 +72,16 @@ export function foldVersionsIntoSections(
   // Positions (in the folded list) taken by an inserted version, ascending.
   const inserted: number[] = [];
   let shift = 0;
+  // Rows the list holds in any section: a version listed in a second section
+  // is not also placed under a root in the first.
+  const listed = new Set<number>();
   for (const group of groups) {
-    const listed = new Set<number>();
     for (let i = 0; i < group.count; i++) {
       const a = assets.get(group.offset + i);
       if (a) listed.add(a.id);
     }
+  }
+  for (const group of groups) {
     let added = 0;
     for (let i = 0; i < group.count; i++) {
       const a = assets.get(group.offset + i);
