@@ -76,6 +76,11 @@ const (
 	// configuration this request needs (no storage guard, no virtual
 	// location, no writable location). 409, 500 or 503.
 	CodeStorageNotConfigured = "STORAGE_NOT_CONFIGURED"
+	// CodeStorageFull: the server ran out of disk space (or quota) while
+	// taking an upload, or a resumable upload's declared length does not
+	// fit. Not a bug and not worth burning retries on: retry once the
+	// operator has freed space. 507.
+	CodeStorageFull = "STORAGE_FULL"
 	// CodeInternal: an unexpected server-side failure. 500.
 	CodeInternal = "INTERNAL_ERROR"
 	// CodeSkippedFile: an upload was rejected because the filename is a

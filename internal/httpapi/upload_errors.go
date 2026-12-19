@@ -96,6 +96,12 @@ func (s *Server) writeUploadError(ctx context.Context, w http.ResponseWriter, er
 	case errors.Is(err, ErrNoWritableLocation):
 		status, code = http.StatusServiceUnavailable, apierr.CodeStorageNotConfigured
 		userMsg = "no writable storage location configured"
+	case isStorageFull(err):
+		status, code = http.StatusInsufficientStorage, apierr.CodeStorageFull
+		userMsg = "the server is out of storage space"
+		if s.log != nil {
+			s.log.Error("upload refused: storage full", "err", sanitizeForLog(err.Error()))
+		}
 	default:
 		if s.log != nil {
 			errMessage := "<nil>"

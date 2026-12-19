@@ -4011,7 +4011,40 @@ type AgentHandshakeOutput struct {
 		// Read-only Tier-3 locations are listed with readOnly true; an
 		// upload naming one is refused.
 		StorageLocations []agentStorageLocationDTO `json:"storageLocations"`
+		// IngestTarget is the disk the next agent upload lands on (the
+		// location an upload naming no target resolves to), read through a
+		// statfs cached for about 30 seconds. Omitted when no writable
+		// Tier-3 location exists or its disk cannot be read.
+		IngestTarget *agentIngestTargetDTO `json:"ingestTarget,omitempty"`
+		// TrashOnDeviceDeletion is agent.trashOnDeviceDeletion: whether
+		// deleting a file on the device trashes its node on the server.
+		TrashOnDeviceDeletion bool `json:"trashOnDeviceDeletion"`
 	}
+}
+
+// agentIngestTargetDTO is the handshake's ingestTarget.
+type agentIngestTargetDTO struct {
+	StorageLocationID int64  `json:"storageLocationId"`
+	FreeBytes         uint64 `json:"freeBytes"`
+	TotalBytes        uint64 `json:"totalBytes"`
+	// LowSpace follows the storage-health threshold: under 10% or 20 GiB free.
+	LowSpace bool `json:"lowSpace"`
+}
+
+// agentHandshakeIngestTarget reports the disk figures of the location an
+// upload without a named target lands in. Nil when there is none or its disk
+// cannot be read; a handshake never fails over it.
+func (s *Server) agentHandshakeIngestTarget(ctx context.Context) *agentIngestTargetDTO {
+	loc, _, err := s.resolveTargetStorageLocation(ctx, 0)
+	if err != nil || loc == nil {
+		return nil
+	}
+	free, total, err := s.freeSpace(loc.RootPath)
+	if err != nil {
+		return nil
+	}
+	low, _ := lowSpaceThreshold(free, total)
+	return &agentIngestTargetDTO{StorageLocationID: loc.ID, FreeBytes: free, TotalBytes: total, LowSpace: low}
 }
 
 // agentStorageLocationDTO is one entry of the handshake's storageLocations.
@@ -4129,6 +4162,10 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "list storage locations", err)
 	}
 	out.Body.StorageLocations = locs
+	out.Body.IngestTarget = s.agentHandshakeIngestTarget(ctx)
+	if cfg := s.cfg(); cfg != nil {
+		out.Body.TrashOnDeviceDeletion = cfg.Agent.TrashOnDeviceDeletion
+	}
 
 	// currentKeyId + pendingRotation (S13): the service resolves the key
 	// this request authenticated with and, when its pairing has a newer
@@ -5262,13 +5299,7 @@ func toAgentScratchHealthDTO(t sqlcgen.AgentScratchTelemetry, nowUnix int64) age
 
 	var isCritical, isLow bool
 	if t.TotalBytes > 0 {
-		freeRatio := float64(t.FreeBytes) / float64(t.TotalBytes)
-		if freeRatio < 0.05 || t.FreeBytes < 5*1024*1024*1024 {
-			isCritical = true
-			isLow = true
-		} else if freeRatio < 0.10 || t.FreeBytes < 20*1024*1024*1024 {
-			isLow = true
-		}
+		isLow, isCritical = lowSpaceThreshold(uint64(max(t.FreeBytes, 0)), uint64(t.TotalBytes))
 	}
 
 	isStale := (nowUnix - t.TimestampUnix) > 86400

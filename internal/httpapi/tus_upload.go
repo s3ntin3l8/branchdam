@@ -282,8 +282,14 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 	// Refuse an unusable target before the client transfers a byte: a
 	// read-only or non-Tier-3 location must fail here, not after a multi-GB
 	// upload. This is the same resolution the ingest re-runs on completion.
-	if _, _, resErr := s.resolveTargetStorageLocation(ctx, params.StorageLocationID); resErr != nil {
+	targetLoc, _, resErr := s.resolveTargetStorageLocation(ctx, params.StorageLocationID)
+	if resErr != nil {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{}, tusTargetError(resErr)
+	}
+	// Refuse an upload that cannot fit before the client sends a byte. A
+	// deferred length is unknown here, so it is only caught by the write path.
+	if !hook.Upload.SizeIsDeferred && s.exceedsFreeSpace(hook.Upload.Size, targetLoc.RootPath) {
+		return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTUSStorageFull
 	}
 
 	cleanFilename, err := cleanUploadFilename(params.Filename)
@@ -470,6 +476,8 @@ func (s *Server) tusIngestError(ctx context.Context, err error) error {
 		return tusError(http.StatusForbidden, "ERR_READ_ONLY_TARGET", "storage location is read-only")
 	case errors.Is(err, ErrNoWritableLocation), errors.Is(err, ErrDatabaseUnavailable):
 		return tusError(http.StatusServiceUnavailable, "ERR_STORAGE_NOT_CONFIGURED", "no writable storage location configured")
+	case isStorageFull(err):
+		return errTUSStorageFull
 	default:
 		// An error tusd raised itself (a cancelled body read, a shutdown)
 		// already carries its own status and code; keep it.
