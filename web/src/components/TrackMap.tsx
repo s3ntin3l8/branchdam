@@ -34,6 +34,8 @@ interface TrackMapProps {
   vectorStyleUrl?: string;
   /** Raster-DEM template: with the vector map, its "3D" toggle draws terrain and the path at its height. */
   vectorTerrainUrl?: string;
+  /** `map.threeD` (see useMapRenderer): false hides the "3D" button. Default true. */
+  vectorThreeD?: boolean;
   track?: AssetTrackGeoJSON;
   label: string;
   className: string;
@@ -80,6 +82,7 @@ export default function TrackMap({
   attribution,
   vectorStyleUrl,
   vectorTerrainUrl,
+  vectorThreeD = true,
   track,
   label,
   className,
@@ -308,6 +311,7 @@ export default function TrackMap({
           <VectorTrackCanvas
             styleUrl={vectorStyleUrl!}
             terrainUrl={vectorTerrainUrl}
+            threeD={vectorThreeD}
             track={track}
             points={allPoints}
             currentTimeMs={currentTimeMs}

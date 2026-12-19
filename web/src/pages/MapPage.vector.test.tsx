@@ -115,7 +115,7 @@ function stubWebGL(available: boolean) {
     available ? {} : null) as unknown as HTMLCanvasElement["getContext"]);
 }
 
-function configure(renderer: "raster" | "vector", terrainUrl?: string) {
+function configure(renderer: "raster" | "vector", terrainUrl?: string, threeD?: boolean) {
   vi.mocked(api.config).mockResolvedValue({
     version: "v1",
     map: {
@@ -124,6 +124,7 @@ function configure(renderer: "raster" | "vector", terrainUrl?: string) {
       renderer,
       styleUrl: STYLE,
       terrainUrl,
+      threeD,
       attribution: "© Test",
     },
   });
@@ -153,9 +154,9 @@ describe("MapPage vector renderer", () => {
     vi.restoreAllMocks();
   });
 
-  async function loadVectorMap(terrainUrl?: string) {
+  async function loadVectorMap(terrainUrl?: string, threeD?: boolean) {
     stubWebGL(true);
-    configure("vector", terrainUrl);
+    configure("vector", terrainUrl, threeD);
     renderMapPage();
     await waitFor(() => expect(h.handlers.load).toBeDefined());
     act(() => h.handlers.load!());
@@ -207,6 +208,14 @@ describe("MapPage vector renderer", () => {
       expect.objectContaining({ type: "raster-dem", encoding: "terrarium", tiles: [dem] }),
     );
     expect(mapInstance.setTerrain).toHaveBeenLastCalledWith({ source: "bdam-terrain-dem", exaggeration: 1 });
+  });
+
+  it("has no 3D button and never enables terrain or tilt with threeD off", async () => {
+    await loadVectorMap("https://dem.example.com/terrarium/{z}/{x}/{y}.png", false);
+    expect(screen.queryByRole("button", { name: "3D" })).not.toBeInTheDocument();
+    expect(mapInstance.addSource).not.toHaveBeenCalledWith("bdam-terrain-dem", expect.anything());
+    expect(mapInstance.setTerrain).not.toHaveBeenCalledWith(expect.objectContaining({ source: "bdam-terrain-dem" }));
+    expect(mapInstance.easeTo).not.toHaveBeenCalledWith({ pitch: 60 });
   });
 
   it("stays flat with 3D on when no terrain URL is set", async () => {

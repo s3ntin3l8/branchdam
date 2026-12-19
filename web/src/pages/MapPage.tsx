@@ -355,6 +355,7 @@ export default function MapPage() {
           <VectorMap
             styleUrl={mapConfig!.styleUrl!}
             terrainUrl={mapConfig!.terrainUrl || undefined}
+            threeD={mapConfig!.threeD !== false}
             points={points}
             selectedAssetId={selectedAssetId}
             track={trackData}

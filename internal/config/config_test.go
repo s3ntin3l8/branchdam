@@ -671,3 +671,9 @@ func TestStorageLocationWriteSidecarsValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultMapThreeDOn(t *testing.T) {
+	if !defaultConfig().Map.ThreeD {
+		t.Fatal("default map.threeD = false, want true")
+	}
+}

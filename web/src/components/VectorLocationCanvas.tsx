@@ -16,6 +16,10 @@ import VectorTiltButton from "./VectorTiltButton";
 export interface VectorLocationCanvasProps {
   styleUrl: string;
   terrainUrl?: string;
+  /** `map.threeD`: false hides the "3D" button. Default true. */
+  threeD?: boolean;
+  /** Shows the "3D" button on a read-only map too (the settings preview). */
+  showTilt?: boolean;
   lat?: number | null;
   lon?: number | null;
   editable: boolean;
@@ -36,6 +40,8 @@ const PIN_ZOOM = 12;
 export default function VectorLocationCanvas({
   styleUrl,
   terrainUrl,
+  threeD = true,
+  showTilt = false,
   lat,
   lon,
   editable,
@@ -56,6 +62,7 @@ export default function VectorLocationCanvas({
   const { containerRef, mapRef, ready, tilted, toggleTilt } = useVectorMap({
     styleUrl,
     terrainUrl,
+    threeD,
     interactive: editable,
     // Like the Leaflet map, it sits in a scrolling page: the wheel scrolls the page and the zoom control zooms.
     scrollZoom: false,
@@ -141,7 +148,7 @@ export default function VectorLocationCanvas({
   return (
     <>
       <div ref={containerRef} role="region" aria-label={label} className={`h-full w-full ${editable ? "cursor-crosshair" : ""}`} />
-      {editable && <VectorTiltButton tilted={tilted} disabled={!ready} onToggle={toggleTilt} />}
+      {threeD && (editable || showTilt) && <VectorTiltButton tilted={tilted} disabled={!ready} onToggle={toggleTilt} />}
     </>
   );
 }

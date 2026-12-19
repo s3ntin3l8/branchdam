@@ -17,6 +17,8 @@ interface Options {
   styleUrl: string;
   /** Raster-DEM (Terrarium) tile template; with it, the "3D" toggle also draws terrain. */
   terrainUrl?: string;
+  /** False (`map.threeD` off): no tilt and no terrain. Default true. */
+  threeD?: boolean;
   /** False draws a fixed preview: no pan, zoom, rotate or keyboard handling. */
   interactive: boolean;
   /** False keeps the scroll wheel for the page (a map inside a scrolling page). Default true. */
@@ -34,11 +36,13 @@ interface Options {
  * maplibre-gl is imported here, so a component that uses this hook only ever
  * loads in the lazy chunk.
  */
-export function useVectorMap({ styleUrl, terrainUrl, interactive, scrollZoom = true, initialView, onLoad, onUnavailable }: Options) {
+export function useVectorMap({ styleUrl, terrainUrl, threeD = true, interactive, scrollZoom = true, initialView, onLoad, onUnavailable }: Options) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
   const [tilted, setTilted] = useState(false);
+  // Switching `map.threeD` off drops the tilt state (adjusting state during render, not in an effect).
+  if (!threeD && tilted) setTilted(false);
 
   const latest = useRef({ onLoad, onUnavailable, initialView });
   useEffect(() => {
@@ -113,12 +117,18 @@ export function useVectorMap({ styleUrl, terrainUrl, interactive, scrollZoom = t
   }, [styleUrl, interactive, scrollZoom]);
 
   // Terrain follows the "3D" toggle: no DEM tile is requested while it is off.
-  const terrainOn = ready && tilted && !!terrainUrl;
+  const terrainOn = threeD && ready && tilted && !!terrainUrl;
   useEffect(() => {
     const m = mapRef.current;
     if (!ready || !m) return;
     setTerrainEnabled(m, terrainUrl, terrainOn);
   }, [ready, terrainOn, terrainUrl]);
+
+  // Switching `map.threeD` off while the map is tilted levels it again.
+  useEffect(() => {
+    if (threeD) return;
+    mapRef.current?.easeTo({ pitch: 0 });
+  }, [threeD]);
 
   const toggleTilt = useCallback(() => {
     const next = !tilted;

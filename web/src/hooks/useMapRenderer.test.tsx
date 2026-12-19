@@ -26,6 +26,19 @@ describe("useMapRenderer", () => {
     await waitFor(() => expect(result.current.vectorStyleUrl).toBe("https://s/style.json"));
   });
 
+  it("reports vectorThreeD: false only when map.threeD is false", async () => {
+    const off = setup({ enabled: true, renderer: "vector", styleUrl: "https://s/s.json", threeD: false }, true);
+    await waitFor(() => expect(off.result.current.vectorStyleUrl).toBe("https://s/s.json"));
+    expect(off.result.current.vectorThreeD).toBe(false);
+    const on = setup({ enabled: true, renderer: "vector", styleUrl: "https://s/s.json", threeD: true }, true);
+    await waitFor(() => expect(on.result.current.vectorStyleUrl).toBe("https://s/s.json"));
+    expect(on.result.current.vectorThreeD).toBe(true);
+    // An older server sends no threeD: on, as before.
+    const absent = setup({ enabled: true, renderer: "vector", styleUrl: "https://s/s.json" }, true);
+    await waitFor(() => expect(absent.result.current.vectorStyleUrl).toBe("https://s/s.json"));
+    expect(absent.result.current.vectorThreeD).toBe(true);
+  });
+
   it("returns nothing for the raster renderer", async () => {
     const { result } = setup({ enabled: true, renderer: "raster", styleUrl: "https://s/style.json" }, true);
     await waitFor(() => expect(api.config).toHaveBeenCalled());

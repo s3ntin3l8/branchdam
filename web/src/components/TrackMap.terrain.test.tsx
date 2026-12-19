@@ -164,6 +164,13 @@ describe("TrackMap 3D terrain on the vector renderer", () => {
     expect(k().map.addSource).not.toHaveBeenCalledWith("bdam-terrain-dem", expect.anything());
   });
 
+  it("offers no 3D toggle with threeD off, even when interactive and with a terrain URL", async () => {
+    renderMap({ vectorThreeD: false, interactive: true });
+    await loaded();
+    expect(screen.queryByRole("button", { name: "3D" })).toBeNull();
+    expect(k().map.addSource).not.toHaveBeenCalledWith("bdam-terrain-dem", expect.anything());
+  });
+
   it("interactive map without a terrain URL tilts but requests no terrain", async () => {
     renderMap({ vectorTerrainUrl: undefined, interactive: true });
     await loaded();

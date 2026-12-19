@@ -17,6 +17,8 @@ export interface VectorMapProps {
   styleUrl: string;
   /** Raster-DEM (Terrarium) template: the "3D" toggle then also draws terrain and the track at its height. */
   terrainUrl?: string;
+  /** False (`map.threeD` off): no "3D" button, no tilt and no terrain. Default true. */
+  threeD?: boolean;
   points?: LocationPoint[];
   selectedAssetId: number | null;
   track?: AssetTrackGeoJSON;
@@ -61,6 +63,7 @@ function pointsToGeoJSON(points: LocationPoint[] | undefined, selectedAssetId: n
 export default function VectorMap({
   styleUrl,
   terrainUrl,
+  threeD = true,
   points,
   selectedAssetId,
   track,
@@ -74,6 +77,8 @@ export default function VectorMap({
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
   const [tilted, setTilted] = useState(false);
+  // Switching `map.threeD` off drops the tilt state (adjusting state during render, not in an effect).
+  if (!threeD && tilted) setTilted(false);
 
   // The map is created once per style; the callbacks it holds are read through refs.
   const callbacks = useRef({ onViewportChange, onSelectAsset, onUnavailable });
@@ -239,8 +244,14 @@ export default function VectorMap({
     };
   }, [styleUrl]);
 
+  // Switching `map.threeD` off while the map is tilted levels it again.
+  useEffect(() => {
+    if (threeD) return;
+    mapRef.current?.easeTo({ pitch: 0 });
+  }, [threeD]);
+
   // Terrain follows the "3D" toggle: no DEM tile is requested while it is off.
-  const terrainOn = ready && tilted && !!terrainUrl;
+  const terrainOn = threeD && ready && tilted && !!terrainUrl;
   useEffect(() => {
     const m = mapRef.current;
     if (!ready || !m) return;
@@ -285,15 +296,17 @@ export default function VectorMap({
       <div role="region" aria-label={label} className="absolute inset-0 overflow-hidden rounded-lg">
         <div ref={containerRef} className="h-full w-full" />
       </div>
-      <button
-        type="button"
-        onClick={toggleTilt}
-        aria-pressed={tilted}
-        disabled={!ready}
-        className="absolute left-3 top-3 z-10 rounded border border-neutral-600 bg-neutral-900/90 px-2.5 py-1 text-xs font-medium text-neutral-100 hover:bg-neutral-800 disabled:opacity-50 aria-pressed:border-sky-500 aria-pressed:text-sky-300"
-      >
-        3D
-      </button>
+      {threeD && (
+        <button
+          type="button"
+          onClick={toggleTilt}
+          aria-pressed={tilted}
+          disabled={!ready}
+          className="absolute left-3 top-3 z-10 rounded border border-neutral-600 bg-neutral-900/90 px-2.5 py-1 text-xs font-medium text-neutral-100 hover:bg-neutral-800 disabled:opacity-50 aria-pressed:border-sky-500 aria-pressed:text-sky-300"
+        >
+          3D
+        </button>
+      )}
     </div>
   );
 }
