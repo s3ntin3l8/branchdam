@@ -195,11 +195,11 @@ total_rows AS (
 SELECT e.id, e.source_node_id, e.target_node_id, e.relationship_type, e.confidence,
        e.tier, e.resolver, e.evidence_json, e.review_source, e.parent_alive, e.parent_missing,
        sn.node_uuid AS source_node_uuid, sn.file_name AS source_file_name, sn.file_path AS source_file_path,
-       sn.captured_at_corrected_unix AS source_captured_at_unix, sn.camera_model AS source_camera_model,
+       sn.captured_at_corrected_unix AS source_captured_at_unix, sn.capture_utc_offset_min AS source_capture_utc_offset_min, sn.camera_model AS source_camera_model,
        sn.phash AS source_phash, sn.thumb_state AS source_thumb_state,
        sn.thumb_version AS source_thumb_version, sn.updated_at AS source_updated_at,
        tn.node_uuid AS target_node_uuid, tn.file_name AS target_file_name, tn.file_path AS target_file_path,
-       tn.captured_at_corrected_unix AS target_captured_at_unix, tn.camera_model AS target_camera_model,
+       tn.captured_at_corrected_unix AS target_captured_at_unix, tn.capture_utc_offset_min AS target_capture_utc_offset_min, tn.camera_model AS target_camera_model,
        tn.phash AS target_phash, tn.thumb_state AS target_thumb_state,
        tn.thumb_version AS target_thumb_version, tn.updated_at AS target_updated_at,
        (SELECT n FROM total_rows) AS total
@@ -251,36 +251,38 @@ type ListAuditQueueDetailedParams struct {
 }
 
 type ListAuditQueueDetailedRow struct {
-	ID                   int64
-	SourceNodeID         int64
-	TargetNodeID         int64
-	RelationshipType     string
-	Confidence           float64
-	Tier                 int64
-	Resolver             string
-	EvidenceJson         string
-	ReviewSource         sql.NullString
-	ParentAlive          bool
-	ParentMissing        bool
-	SourceNodeUuid       string
-	SourceFileName       string
-	SourceFilePath       string
-	SourceCapturedAtUnix sql.NullInt64
-	SourceCameraModel    sql.NullString
-	SourcePhash          sql.NullInt64
-	SourceThumbState     string
-	SourceThumbVersion   string
-	SourceUpdatedAt      int64
-	TargetNodeUuid       string
-	TargetFileName       string
-	TargetFilePath       string
-	TargetCapturedAtUnix sql.NullInt64
-	TargetCameraModel    sql.NullString
-	TargetPhash          sql.NullInt64
-	TargetThumbState     string
-	TargetThumbVersion   string
-	TargetUpdatedAt      int64
-	Total                int64
+	ID                        int64
+	SourceNodeID              int64
+	TargetNodeID              int64
+	RelationshipType          string
+	Confidence                float64
+	Tier                      int64
+	Resolver                  string
+	EvidenceJson              string
+	ReviewSource              sql.NullString
+	ParentAlive               bool
+	ParentMissing             bool
+	SourceNodeUuid            string
+	SourceFileName            string
+	SourceFilePath            string
+	SourceCapturedAtUnix      sql.NullInt64
+	SourceCaptureUtcOffsetMin sql.NullInt64
+	SourceCameraModel         sql.NullString
+	SourcePhash               sql.NullInt64
+	SourceThumbState          string
+	SourceThumbVersion        string
+	SourceUpdatedAt           int64
+	TargetNodeUuid            string
+	TargetFileName            string
+	TargetFilePath            string
+	TargetCapturedAtUnix      sql.NullInt64
+	TargetCaptureUtcOffsetMin sql.NullInt64
+	TargetCameraModel         sql.NullString
+	TargetPhash               sql.NullInt64
+	TargetThumbState          string
+	TargetThumbVersion        string
+	TargetUpdatedAt           int64
+	Total                     int64
 }
 
 // Keyset (cursor) pagination: when `before_id` is non-zero, only rows
@@ -377,6 +379,7 @@ func (q *Queries) ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueue
 			&i.SourceFileName,
 			&i.SourceFilePath,
 			&i.SourceCapturedAtUnix,
+			&i.SourceCaptureUtcOffsetMin,
 			&i.SourceCameraModel,
 			&i.SourcePhash,
 			&i.SourceThumbState,
@@ -386,6 +389,7 @@ func (q *Queries) ListAuditQueueDetailed(ctx context.Context, arg ListAuditQueue
 			&i.TargetFileName,
 			&i.TargetFilePath,
 			&i.TargetCapturedAtUnix,
+			&i.TargetCaptureUtcOffsetMin,
 			&i.TargetCameraModel,
 			&i.TargetPhash,
 			&i.TargetThumbState,

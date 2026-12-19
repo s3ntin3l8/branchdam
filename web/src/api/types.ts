@@ -639,6 +639,8 @@ export interface AuditNode {
   fileName: string;
   filePath: string;
   capturedAtUnix?: number;
+  // captureUtcOffsetMin: UTC offset in minutes at the place of capture.
+  captureUtcOffsetMin?: number;
   cameraModel?: string;
   phash?: number;
   thumbState: ThumbState;
@@ -704,6 +706,8 @@ export interface LocationSuggestionNode {
   thumbState: ThumbState;
   thumbUpdatedAt?: number;
   capturedAtUnix?: number;
+  // captureUtcOffsetMin: UTC offset in minutes at the place of capture.
+  captureUtcOffsetMin?: number;
   cameraModel?: string;
 }
 

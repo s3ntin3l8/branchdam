@@ -234,3 +234,31 @@ func TestAuditQueueOffsetPaging(t *testing.T) {
 	code, _ = getQueue(t, srv, url.Values{"offset": {"2"}, "beforeId": {fmt.Sprint(edgeIDs[0])}})
 	require.Equal(t, http.StatusUnprocessableEntity, code)
 }
+
+// TestAuditQueueCarriesCaptureUtcOffset: each end of an entry reports its own
+// capture offset, and an end without one omits the field.
+func TestAuditQueueCarriesCaptureUtcOffset(t *testing.T) {
+	srv, database, _ := newReviewTestServer(t)
+	locID := seedAuditLocation(t, database)
+	parent, _, _ := seedAuditQueueEntry(t, database, locID, 0.9, 2, "stem")
+	_, err := database.ExecInTx(context.Background(),
+		`UPDATE media_nodes SET capture_utc_offset_min = 480 WHERE id = ?`, parent)
+	require.NoError(t, err)
+
+	rr := serve(srv, adminReq(http.MethodGet, "/api/v1/edges/audit", nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var body struct {
+		Entries []struct {
+			SourceNodeID int64        `json:"sourceNodeId"`
+			SourceNode   auditNodeDTO `json:"sourceNode"`
+			TargetNode   auditNodeDTO `json:"targetNode"`
+		} `json:"entries"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Len(t, body.Entries, 1)
+	e := body.Entries[0]
+	require.Equal(t, parent, e.SourceNodeID)
+	require.NotNil(t, e.SourceNode.CaptureUtcOffsetMin)
+	assert.Equal(t, int64(480), *e.SourceNode.CaptureUtcOffsetMin)
+	assert.Nil(t, e.TargetNode.CaptureUtcOffsetMin)
+}

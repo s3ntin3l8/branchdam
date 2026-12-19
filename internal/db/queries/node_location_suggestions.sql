@@ -189,11 +189,11 @@ LIMIT sqlc.arg('lim');
 WITH f(sort) AS (SELECT CAST(sqlc.arg('sort') AS TEXT) AS sort)
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.capture_utc_offset_min, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix, b.capture_utc_offset_min AS basis_capture_utc_offset_min,
        a.file_name AS basis_after_file_name, a.file_path AS basis_after_file_path,
-       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix,
+       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix, a.capture_utc_offset_min AS basis_after_capture_utc_offset_min,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
@@ -286,11 +286,11 @@ SELECT EXISTS (
 -- state = 'NEEDS_REVIEW' allows at most one; an expired one is not open.
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.capture_utc_offset_min, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix, b.capture_utc_offset_min AS basis_capture_utc_offset_min,
        a.file_name AS basis_after_file_name, a.file_path AS basis_after_file_path,
-       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix,
+       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix, a.capture_utc_offset_min AS basis_after_capture_utc_offset_min,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id

@@ -118,6 +118,43 @@ describe("AuditQueuePage location suggestions", () => {
     expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
   });
 
+  it("shows capture times at the place of capture when the node has an offset", async () => {
+    const base = suggestion();
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [
+        suggestion({
+          node: {
+            ...base.node,
+            capturedAtUnix: 1755417600,
+            captureUtcOffsetMin: 480,
+          },
+          basisNode: { ...base.basisNode, capturedAtUnix: 1755417600 },
+        }),
+      ],
+      total: 1,
+    });
+    await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    const withOffset = new Date((1755417600 + 480 * 60) * 1000).toLocaleString(
+      undefined,
+      { timeZone: "UTC" },
+    );
+    const local = within(row).getByText(`${withOffset} (UTC+8)`);
+    expect(local).toHaveAttribute(
+      "title",
+      "Local time at the place of capture",
+    );
+    // The basis clip has no offset: the browser zone, no suffix, no title.
+    const browser = within(row).getByText(
+      new Date(1755417600 * 1000).toLocaleString(),
+    );
+    expect(browser).not.toHaveAttribute("title");
+    expect(within(row).getAllByText(/UTC[+-]/)).toHaveLength(1);
+    // The gap compares instants, not wall-clock times.
+    expect(within(row).getByText("10 min apart")).toBeInTheDocument();
+  });
+
   it("shows an interpolated suggestion between the clips shot before and after", async () => {
     const node = { thumbState: "READY" as const, cameraModel: "iPhone" };
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
@@ -125,8 +162,8 @@ describe("AuditQueuePage location suggestions", () => {
         suggestion({
           mode: "interpolated",
           basisNodeId: 12,
-          basisNode: { ...node, id: 12, fileName: "BEFORE.MOV", filePath: "/p/BEFORE.MOV", capturedAtUnix: 1750000000 - 720 },
-          basisAfterNode: { ...node, id: 13, fileName: "AFTER.MOV", filePath: "/p/AFTER.MOV", capturedAtUnix: 1750000000 + 480 },
+          basisNode: { ...node, id: 12, fileName: "BEFORE.MOV", filePath: "/p/BEFORE.MOV", capturedAtUnix: 1750000000 - 720, captureUtcOffsetMin: 480 },
+          basisAfterNode: { ...node, id: 13, fileName: "AFTER.MOV", filePath: "/p/AFTER.MOV", capturedAtUnix: 1750000000 + 480, captureUtcOffsetMin: 60 },
         }),
       ],
       total: 1,
@@ -139,6 +176,8 @@ describe("AuditQueuePage location suggestions", () => {
     expect(within(row).getByRole("link", { name: "AFTER.MOV" })).toHaveAttribute("href", "/assets/13");
     expect(within(row).getByText("12 min before")).toBeInTheDocument();
     expect(within(row).getByText("8 min after")).toBeInTheDocument();
+    expect(within(row).getAllByText(/\(UTC\+8\)/)).toHaveLength(1);
+    expect(within(row).getAllByText(/\(UTC\+1\)/)).toHaveLength(1);
   });
 
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {

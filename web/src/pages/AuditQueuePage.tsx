@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { formatCaptureTime } from "../lib/captureTime";
+import { captureTimeTitle, formatCaptureTime } from "../lib/captureTime";
 import { formatRelativeCapture } from "../lib/locationSuggestion";
 import { Link, useSearchParams } from "react-router";
 import {
@@ -85,11 +85,11 @@ function edgeSummary(entry: EdgeAuditEntry): string {
   return `${src} -> ${tgt} (${entry.relationshipType})`;
 }
 
-// The audit and suggestion node DTOs carry no captureUtcOffsetMin, so these
-// stay in the browser zone until they do.
-function formatTimestamp(unix?: number): string {
+// A node with a capture offset shows the local time at the place of capture
+// plus its UTC offset; one without shows the browser zone.
+function formatTimestamp(unix?: number, offsetMin?: number): string {
   if (!unix) return "—";
-  return formatCaptureTime(unix);
+  return formatCaptureTime(unix, offsetMin);
 }
 
 // formatCaptureDelta renders the capture-time gap between a GPS-less clip
@@ -217,7 +217,10 @@ function NodePanel({
       </div>
       <div className="mt-2 space-y-1 text-xs text-neutral-400">
         <div>
-          <span className="text-neutral-500">Captured:</span> {formatTimestamp(node?.capturedAtUnix)}
+          <span className="text-neutral-500">Captured:</span>{" "}
+          <span title={captureTimeTitle(node?.captureUtcOffsetMin)}>
+            {formatTimestamp(node?.capturedAtUnix, node?.captureUtcOffsetMin)}
+          </span>
         </div>
         <div>
           <span className="text-neutral-500">Camera:</span> {node?.cameraModel || "—"}
@@ -544,7 +547,9 @@ function LocationSuggestionRow({
             <>
               <div>
                 <span className="text-neutral-500">Captured:</span>{" "}
-                {formatTimestamp(suggestion.node.capturedAtUnix)}
+                <span title={captureTimeTitle(suggestion.node.captureUtcOffsetMin)}>
+                  {formatTimestamp(suggestion.node.capturedAtUnix, suggestion.node.captureUtcOffsetMin)}
+                </span>
               </div>
               <div>
                 <span className="text-neutral-500">Camera:</span>{" "}
@@ -600,7 +605,10 @@ function LocationSuggestionRow({
                 footer={
                   <>
                     <div>
-                      <span className="text-neutral-500">Captured:</span> {formatTimestamp(node.capturedAtUnix)}
+                      <span className="text-neutral-500">Captured:</span>{" "}
+                      <span title={captureTimeTitle(node.captureUtcOffsetMin)}>
+                        {formatTimestamp(node.capturedAtUnix, node.captureUtcOffsetMin)}
+                      </span>
                     </div>
                     <div>{formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}</div>
                   </>
@@ -618,7 +626,9 @@ function LocationSuggestionRow({
               <>
                 <div>
                   <span className="text-neutral-500">Captured:</span>{" "}
-                  {formatTimestamp(suggestion.basisNode.capturedAtUnix)}
+                  <span title={captureTimeTitle(suggestion.basisNode.captureUtcOffsetMin)}>
+                  {formatTimestamp(suggestion.basisNode.capturedAtUnix, suggestion.basisNode.captureUtcOffsetMin)}
+                </span>
                 </div>
                 <div>
                   <span className="text-neutral-500">Time apart:</span>{" "}
