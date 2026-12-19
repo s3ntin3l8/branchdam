@@ -79,7 +79,7 @@
       "tags": ["check", "audit"],
       "steps": [
         {
-          "click": "[data-testid=\"asset-tile\"] button[aria-expanded]:has-text(\"version\") >> nth=0"
+          "click": "[data-testid=\"asset-tile\"] button[aria-expanded][aria-label*=version] >> nth=0"
         },
         {
           "hover": "h1"

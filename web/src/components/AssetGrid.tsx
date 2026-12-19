@@ -703,34 +703,6 @@ export function Tile({
       ) : (
         content
       )}
-      {/* A cell of its own: a button may not sit directly in a grid row, and
-          beside the thumbnail's glyph the tile cell's name would have to
-          repeat the badge's text. Its tab stop is the cell's V key. */}
-      {!expanded && versionCount > 0 && stacks && (
-        <div
-          role={cell && "gridcell"}
-          className={`absolute left-1 z-10 ${a.frameSet ? "bottom-7" : "bottom-1"}`}
-        >
-          <button
-            type="button"
-            tabIndex={cell && -1}
-            aria-expanded={stackOpen}
-            aria-busy={stackOpen && stacks.loading.has(a.id) ? true : undefined}
-            aria-label={`+${versionCount} version${versionCount === 1 ? "" : "s"} of ${a.fileName}${
-              stackOpen && stacks.failed.has(a.id) ? ", failed to load" : ""
-            }`}
-            onClick={(e) => {
-              e.stopPropagation();
-              stacks.onToggle(a.id);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className={`${badge} border border-sky-500/60 hover:bg-sky-900`}
-          >
-            +{versionCount} version{versionCount === 1 ? "" : "s"}
-            {stackOpen && stacks.failed.has(a.id) ? " (failed)" : ""}
-          </button>
-        </div>
-      )}
       <div id={infoId} className="pointer-events-none contents">
         <div
           className={`pointer-events-none absolute right-1 flex flex-col items-end gap-1 ${
@@ -783,13 +755,46 @@ export function Tile({
               <span>Quality {Math.round(a.qualityScore)}/100</span>
             )}
           </div>
-          <div className="flex justify-end gap-1 p-1 empty:hidden">
+          <div className="flex flex-wrap justify-end gap-1 p-1 empty:hidden">
             {a.frameSet && (
               <FrameSetBadge frameSet={a.frameSet} className="mr-auto" />
             )}
+            {/* A gridcell of its own, so the button is reachable as a
+                separate cell even though it lives in the described subtree
+                (its label joins the tile's description). Its tab stop is the
+                cell's V key. */}
+            {!expanded && versionCount > 0 && stacks && (
+              <span role={cell && "gridcell"} className="pointer-events-auto">
+                <button
+                  type="button"
+                  tabIndex={cell && -1}
+                  aria-expanded={stackOpen}
+                  aria-busy={stackOpen && stacks.loading.has(a.id) ? true : undefined}
+                  aria-label={`+${versionCount} version${versionCount === 1 ? "" : "s"} of ${a.fileName}${
+                    stackOpen && stacks.failed.has(a.id) ? ", failed to load" : ""
+                  }`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stacks.onToggle(a.id);
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  className={`${badge} inline-flex shrink-0 items-center gap-1 border border-sky-500/60 hover:bg-sky-900`}
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="h-3 w-3">
+                    <rect x="1.75" y="5.75" width="8.5" height="8.5" rx="1" />
+                    <rect x="5.75" y="1.75" width="8.5" height="8.5" rx="1" />
+                  </svg>
+                  +{versionCount}
+                  {stackOpen && stacks.failed.has(a.id) ? " (failed)" : ""}
+                </button>
+              </span>
+            )}
             {companions > 0 && (
-              <span className={badge}>
-                <span aria-hidden="true">⧉ {companions}</span>
+              <span className={`${badge} inline-flex items-center gap-1`}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-3 w-3">
+                  <path d="M13.5 7.5 8 13a3.2 3.2 0 0 1-4.5-4.5l6-6a2.1 2.1 0 0 1 3 3l-6 6a1 1 0 0 1-1.5-1.5L9 4.5" />
+                </svg>
+                <span aria-hidden="true">{companions}</span>
                 <span className="sr-only">
                   {companions} companion{companions === 1 ? "" : "s"}
                 </span>

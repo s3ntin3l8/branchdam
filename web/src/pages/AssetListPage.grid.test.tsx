@@ -249,7 +249,7 @@ describe("AssetListPage grid view", () => {
     listing([asset(1, { companionCount: 4, frameSet: { kind: "timelapse", frameCount: 3, foldedCount: 3 } })]);
     renderPage();
     await tileLink("photo1.jpg");
-    expect(within(tiles()[0]).getByText("⧉ 1")).toBeInTheDocument();
+    expect(within(tiles()[0]).getByText("1")).toBeInTheDocument();
   });
 
   it("shows a D-Log M badge on log tiles and omits it on normal tiles", async () => {
@@ -364,9 +364,24 @@ describe("AssetListPage grid version stacks", () => {
     renderPage();
     await tileLink("PXL_1.dng");
     const badge = screen.getByRole("button", { name: "+2 versions of PXL_1.dng" });
-    expect(badge).toHaveTextContent("+2 versions");
+    expect(badge).toHaveTextContent("+2");
+    expect(badge).not.toHaveTextContent("versions");
     expect(badge).toHaveAttribute("aria-expanded", "false");
     expect(screen.getAllByRole("button", { name: /versions? of / })).toHaveLength(1);
+  });
+
+  it("puts the version button in the badge row with the companion and duration badges", async () => {
+    listing([asset(1, { fileName: "PXL_1.dng", stackCount: 2, companionCount: 2, durationSec: 65 }), asset(2)]);
+    renderPage();
+    await tileLink("PXL_1.dng");
+    const badge = screen.getByRole("button", { name: "+2 versions of PXL_1.dng" });
+    const companion = screen.getByText("2 companions");
+    const row = badge.closest("div.flex-wrap");
+    expect(row).not.toBeNull();
+    expect(row).toContainElement(companion);
+    expect(row).toHaveTextContent("1:05");
+    expect(row!.firstElementChild).toContainElement(badge);
+    expect(companion.parentElement).not.toHaveTextContent("⧉");
   });
 
   it("expands the versions after the root and folds them again", async () => {
