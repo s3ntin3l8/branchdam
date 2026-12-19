@@ -1069,9 +1069,10 @@ function LocationSuggestionsPanel() {
   const pageCount = Math.ceil(total / PAGE_SIZE);
   // Deciding the last items of the last page empties it: step back to the
   // last page that still has suggestions instead of showing an empty page.
-  if (!isFetching && suggestions.length === 0 && total > 0 && page > pageCount) {
-    setPage(pageCount, { replace: true });
-  }
+  const pastEnd = !isFetching && suggestions.length === 0 && total > 0 && page > pageCount;
+  useEffect(() => {
+    if (pastEnd) setPage(pageCount, { replace: true });
+  }, [pastEnd, pageCount, setPage]);
   // Only a proposal that still awaits a decision can be decided, so only
   // those are selectable. The queue lists the decided ones too, and they
   // would be answered with a conflict. A proposal whose clip carries a

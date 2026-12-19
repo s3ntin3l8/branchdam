@@ -2990,9 +2990,9 @@ type AuditQueueInput struct {
 	// strictly after this edge are returned. The query reads that edge's
 	// sort key, so the keyset is (capture gap, id) for sort=delta and
 	// (confidence, id) otherwise.
-	// 0 means "first page". Replaces offset-based pagination, which
-	// drifted when confirm/reject mutated the queue while the user was
-	// on page N.
+	// 0 means "first page". The select-all walk follows this cursor
+	// because offset drifts when confirm/reject mutates the queue while
+	// the user is on page N; Offset below is for jumping to a page.
 	BeforeID int64 `query:"beforeId" default:"0" minimum:"0"`
 	// Offset skips that many rows of the same order, for jumping to a page
 	// number. It is used only when BeforeID is 0; sending both is a 422.
@@ -3054,11 +3054,10 @@ type AuditQueueOutput struct {
 }
 
 func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*AuditQueueOutput, error) {
-	// Keyset pagination + total via COUNT(*) OVER(): one query per page
-	// turn, total consistent with the rows returned. Replaces the
-	// offset+separate-COUNT(*) pair, which both drifted across mutations
-	// (offset shifted out from under the user) and could disagree
-	// (confirm between list and count made total stale).
+	// Total via COUNT(*) OVER(): one query per page turn, total consistent
+	// with the rows returned. beforeId stays the keyset cursor for the
+	// select-all walk (offset drifts across mutations); offset is
+	// supported again for jumping to a page, only with beforeId=0.
 	params := sqlcgen.ListAuditQueueDetailedParams{
 		Limit:    in.Limit,
 		BeforeID: in.BeforeID,

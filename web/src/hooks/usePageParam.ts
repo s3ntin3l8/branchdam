@@ -7,7 +7,8 @@ import { useSearchParams } from "react-router";
 export function usePageParam(): [number, (page: number, opts?: { replace?: boolean }) => void] {
   const [searchParams, setSearchParams] = useSearchParams();
   const raw = Number(searchParams.get("page"));
-  const page = Number.isInteger(raw) && raw >= 1 ? raw : 1;
+  // Bounded so a junk link cannot push offset past what the API accepts.
+  const page = Number.isSafeInteger(raw) && raw >= 1 && raw <= 10_000 ? raw : 1;
   const setPage = useCallback(
     (next: number, opts?: { replace?: boolean }) => {
       setSearchParams(

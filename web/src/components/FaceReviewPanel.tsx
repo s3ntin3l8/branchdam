@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { FaceNameSuggestion, FaceReviewItem } from "../api/types";
 import {
@@ -40,9 +40,10 @@ function FaceMatchReview() {
   // Deciding the last face on a later page empties it: step back to the
   // last page that still has faces instead of showing an empty page.
   const pageCount = Math.ceil(total / PAGE_SIZE);
-  if (!isFetching && items.length === 0 && total > 0 && page > pageCount) {
-    setPage(pageCount, { replace: true });
-  }
+  const pastEnd = !isFetching && items.length === 0 && total > 0 && page > pageCount;
+  useEffect(() => {
+    if (pastEnd) setPage(pageCount, { replace: true });
+  }, [pastEnd, pageCount, setPage]);
   // Only faces still in the queue as it stands now are sent.
   const selectedIds = useMemo(() => items.map((i) => i.appearanceId).filter((id) => selected.has(id)), [items, selected]);
   const pageAllSelected = items.length > 0 && items.every((i) => selected.has(i.appearanceId));
