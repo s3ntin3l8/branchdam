@@ -436,6 +436,11 @@ func TestMCPTranscriptWordsAndWindow(t *testing.T) {
 	require.False(t, res.IsError, mcpText(res))
 	segs, _ = structuredMap(t, res)["segments"].([]any)
 	assert.Empty(t, segs, "the gap between segments holds none")
+
+	for _, arg := range []string{"fromMs", "toMs"} {
+		res = callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, arg: -1})
+		assert.True(t, res.IsError, "negative %s is rejected like the route does", arg)
+	}
 }
 
 func TestTranscriptRouteWordsQuery(t *testing.T) {

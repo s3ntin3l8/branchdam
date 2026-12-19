@@ -539,8 +539,11 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		// An engine that refuses the word granularities (4xx) must not turn
 		// an already DONE transcript into FAILED: ask once more without
 		// them. The run still counts as having asked, so it is not repeated.
-		if _, serr := f.Seek(0, io.SeekStart); serr == nil {
-			res, err = eng.Transcribe(tctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint(), false)
+		// A fresh descriptor: the first request's body-streaming goroutine
+		// may still be reading f, so seeking it would truncate the retry.
+		if f2, oerr := os.Open(audioPath); oerr == nil {
+			res, err = eng.Transcribe(tctx, f2, filepath.Base(audioPath), cfg.Model, cfg.languageHint(), false)
+			_ = f2.Close()
 		}
 	}
 	if err != nil {

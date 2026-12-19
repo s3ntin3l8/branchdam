@@ -164,6 +164,11 @@ func parseTranscriptMs(name, v string) (*int64, error) {
 // from and to (nil = unbounded) keep the segments overlapping that window;
 // words attaches each segment's word timestamps.
 func (s *Server) assetTranscript(ctx context.Context, id int64, from, to *int64, withWords bool) (*AssetTranscriptOutput, error) {
+	for name, v := range map[string]*int64{"fromMs": from, "toMs": to} {
+		if v != nil && *v < 0 {
+			return nil, huma.Error422UnprocessableEntity(name + " must be a whole number of milliseconds, 0 or more")
+		}
+	}
 	if err := s.enrichmentNode(ctx, id); err != nil {
 		return nil, err
 	}

@@ -31,6 +31,7 @@ type fakeEngine struct {
 	languages     []string
 	filenames     []string
 	wordsAsked    []bool
+	bytesRead     []int64
 	// wordless makes the engine answer without words even when asked.
 	wordless bool
 	// refuseWords makes the engine answer 4xx to a request asking for words.
@@ -59,9 +60,13 @@ func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, mo
 	if transcribeErr != nil {
 		return Result{}, transcribeErr
 	}
-	if _, err := io.Copy(io.Discard, audio); err != nil {
+	n, err := io.Copy(io.Discard, audio)
+	if err != nil {
 		return Result{}, err
 	}
+	f.mu.Lock()
+	f.bytesRead = append(f.bytesRead, n)
+	f.mu.Unlock()
 	if words && f.refuseWords {
 		return Result{}, fmt.Errorf("transcribe status 400: unsupported timestamp_granularities")
 	}
@@ -831,5 +836,12 @@ func TestWorkerWordTimestampsRefusedFallsBackToPlainRequest(t *testing.T) {
 	tr := e.transcripts()[id]
 	if tr.State != "DONE" || tr.WordsRequested != 1 || tr.WordsReturned != 0 {
 		t.Fatalf("transcript %+v, want DONE without words", tr)
+	}
+	// The retry reads the whole audio from its own descriptor.
+	e.engine.mu.Lock()
+	defer e.engine.mu.Unlock()
+	n := len(e.engine.bytesRead)
+	if n < 3 || e.engine.bytesRead[n-1] != e.engine.bytesRead[n-2] || e.engine.bytesRead[n-1] == 0 {
+		t.Fatalf("bytes read per call = %v, retry must read the full audio", e.engine.bytesRead)
 	}
 }

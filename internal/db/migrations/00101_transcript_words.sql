@@ -8,7 +8,9 @@
 -- any words came back. The candidate query re-runs a DONE transcript that
 -- never asked once the setting is on (words_requested = 0); the re-run sets
 -- words_requested = 1 whether or not the engine answered with words, so an
--- engine without word support is asked once and not again.
+-- engine without word support is asked once and not again. words_returned is
+-- diagnostic bookkeeping only (whether the last run got any words); no
+-- behaviour reads it.
 ALTER TABLE transcripts ADD COLUMN words_requested INTEGER NOT NULL DEFAULT 0 CHECK (words_requested IN (0, 1));
 ALTER TABLE transcripts ADD COLUMN words_returned INTEGER NOT NULL DEFAULT 0 CHECK (words_returned IN (0, 1));
 
