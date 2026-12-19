@@ -590,6 +590,10 @@ function LocationSuggestionRow({
         {suggestion.mode === "interpolated" && suggestion.basisAfterNode ? (
           <div className="space-y-2">
             <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">Estimated between</div>
+            <div className="text-xs text-neutral-300">
+              <span className="text-neutral-500">Closest clip:</span>{" "}
+              {formatCaptureDelta(suggestion.captureDeltaSeconds)}
+            </div>
             {(
               [
                 { heading: "Shot before", node: suggestion.basisNode, side: "before" },
@@ -1064,10 +1068,14 @@ function ReviewSortSelect({
   id,
   value,
   onChange,
+  defaultLabel = "Confidence",
 }: {
   id: string;
   value: ReviewSort;
   onChange: (sort: ReviewSort) => void;
+  // What the "confidence" value is called. Location suggestions have no
+  // confidence: that order is simply the newest proposal first.
+  defaultLabel?: string;
 }) {
   return (
     <div>
@@ -1078,7 +1086,7 @@ function ReviewSortSelect({
         onChange={(e) => onChange(sortFromUrl(e.target.value))}
         className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
       >
-        <option value="confidence">Confidence</option>
+        <option value="confidence">{defaultLabel}</option>
         <option value="delta">Closest in time</option>
       </select>
     </div>
@@ -1087,12 +1095,15 @@ function ReviewSortSelect({
 
 function LocationSuggestionsPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const sort = sortFromUrl(searchParams.get("sort"));
+  // The closest clip is the order that helps review, so it is the default
+  // here; ?sort=confidence (newest first) stays a valid link.
+  const sortParam = searchParams.get("sort");
+  const sort: ReviewSort = sortParam === "confidence" ? "confidence" : "delta";
   const [page, setPage] = usePageParam();
   const offset = (page - 1) * PAGE_SIZE;
   const changeSort = (next: ReviewSort) => {
     const params = new URLSearchParams(searchParams);
-    if (next === "confidence") params.delete("sort");
+    if (next === "delta") params.delete("sort");
     else params.set("sort", next);
     // A new order starts again from the first page.
     params.delete("page");
@@ -1181,7 +1192,12 @@ function LocationSuggestionsPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3 text-xs">
-        <ReviewSortSelect id="location-sort" value={sort} onChange={changeSort} />
+        <ReviewSortSelect
+          id="location-sort"
+          value={sort}
+          onChange={changeSort}
+          defaultLabel="Newest first"
+        />
       </div>
 
       {decidableSuggestions.length > 0 && (

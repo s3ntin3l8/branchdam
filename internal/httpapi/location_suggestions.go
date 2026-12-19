@@ -50,7 +50,8 @@ type locationSuggestionDTO struct {
 	// "interpolated" (a point between BasisNode, shot before, and
 	// BasisAfterNode, shot after).
 	Mode string `json:"mode"`
-	// CaptureDeltaSeconds is how far apart the two clips were shot.
+	// CaptureDeltaSeconds is how far the asset was shot from its closest
+	// basis clip (the smaller of the two gaps for an interpolated one).
 	CaptureDeltaSeconds *int64 `json:"captureDeltaSeconds,omitempty"`
 	// State is NEEDS_REVIEW, CONFIRMED or REJECTED.
 	State string `json:"state"`
@@ -96,6 +97,31 @@ func (s *Server) handleGetAssetLocationSuggestion(ctx context.Context, in *Asset
 	// two queries drift apart.
 	dto := toLocationSuggestionDTO(sqlcgen.ListLocationSuggestionsRow(row))
 	return &AssetLocationSuggestionOutput{Body: &dto}, nil
+}
+
+// captureDeltaSeconds is the gap the review queue sorts by: how far the
+// asset was shot from the nearest of its basis clips. An interpolated
+// proposal has two (before and after), so the smaller gap counts; an
+// undated clip is ignored, and nil means no dated pair at all. It is the
+// same rule as ListLocationSuggestions' sort = 'delta'.
+func captureDeltaSeconds(node, basis, basisAfter sql.NullInt64) *int64 {
+	if !node.Valid {
+		return nil
+	}
+	var best *int64
+	for _, other := range []sql.NullInt64{basis, basisAfter} {
+		if !other.Valid {
+			continue
+		}
+		d := other.Int64 - node.Int64
+		if d < 0 {
+			d = -d
+		}
+		if best == nil || d < *best {
+			best = &d
+		}
+	}
+	return best
 }
 
 func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSuggestionDTO {
@@ -152,13 +178,7 @@ func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSug
 		v := row.BasisCaptureUtcOffsetMin.Int64
 		dto.BasisNode.CaptureUtcOffsetMin = &v
 	}
-	if row.CapturedAtUnix.Valid && row.BasisCapturedAtUnix.Valid {
-		d := row.BasisCapturedAtUnix.Int64 - row.CapturedAtUnix.Int64
-		if d < 0 {
-			d = -d
-		}
-		dto.CaptureDeltaSeconds = &d
-	}
+	dto.CaptureDeltaSeconds = captureDeltaSeconds(row.CapturedAtUnix, row.BasisCapturedAtUnix, row.BasisAfterCapturedAtUnix)
 	// The suggestion stores the coordinates; the city comes from the
 	// offline geocoder, like every other location in the app.
 	if p, ok := geo.Lookup(row.Lat, row.Lon); ok {

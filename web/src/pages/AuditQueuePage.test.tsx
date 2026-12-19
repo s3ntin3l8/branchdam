@@ -41,6 +41,16 @@ describe("AuditQueuePage", () => {
     expect(await screen.findByText(/nothing needs review/i)).toBeInTheDocument();
   });
 
+  it("keeps the edge sort select's Confidence label and default", async () => {
+    vi.mocked(api.listAuditQueue).mockResolvedValue({ entries: [], total: 0 });
+    renderWithClient(<AuditQueuePage />);
+
+    const select = await screen.findByLabelText("Sort");
+    expect(select).toHaveValue("confidence");
+    expect(within(select).getByRole("option", { name: "Confidence" })).toBeInTheDocument();
+    expect(within(select).queryByRole("option", { name: "Newest first" })).not.toBeInTheDocument();
+  });
+
   it("renders queue entries with side-by-side nodes and flags a missing parent", async () => {
     vi.mocked(api.listAuditQueue).mockResolvedValue({
       entries: [
