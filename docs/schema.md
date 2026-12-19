@@ -1300,8 +1300,8 @@ Smart (semantic) search is described in [smart-search.md](smart-search.md). Its 
   same transaction; a `FAILED` or `SKIPPED` scan leaves them alone.
 - **`clip_scan_state`**: like `face_scan_state`: `DONE`/`SKIPPED`/`FAILED`, `attempts`,
   `model`, `stamp` (`mtime_unix:size_bytes`), `version` (`smartsearch.EmbedVersion`), `sampling` (`<interval>:<cap>` a video was embedded with), `frames`.
-  `ListClipScanCandidates` rescans a node when its stamp, model, or embed version differs, a video's sampling differs from the current settings, and
-  retries `FAILED` until 3 attempts (resetting attempts when stamp, model, or version changes).
+  `ListClipScanCandidates` rescans a node when its stamp, model, or embed version differs, when a video's sampling differs from the current settings, and
+  retries `FAILED` until 3 attempts (resetting attempts when stamp, model, version, or sampling changes).
   It also lists a node whose `node_metadata` `quality:version` is stale, to recompute its
   quality scores ([smart-search.md](smart-search.md) "Quality scores"). Candidates are
   live images and videos on every tier, except targets of an active, accepted `PROXY_OF` edge.

@@ -298,7 +298,7 @@ type Faces struct {
 	// AutoAssignPercent is the cosine similarity, 1-99, at or above which a
 	// face is tagged with a named person without review (default 60).
 	AutoAssignPercent int `yaml:"autoAssignPercent"`
-	// FrameIntervalSec is the spacing of sampled video frames (default 5). Changing it re-embeds videos.
+	// FrameIntervalSec is the spacing of sampled video frames (default 10).
 	FrameIntervalSec int `yaml:"frameIntervalSec"`
 	// MaxFramesPerClip caps the frames sampled from one video (default 20).
 	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
