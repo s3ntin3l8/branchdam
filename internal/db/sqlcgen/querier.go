@@ -49,7 +49,7 @@ type Querier interface {
 	CaptureTimesStillAligned(ctx context.Context, arg CaptureTimesStillAlignedParams) (bool, error)
 	// A writer re-adding a tag held by a lower source takes the row. A person
 	// (source user) takes any non-user row; an assistant takes a projected one
-	// (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
+	// (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
@@ -702,6 +702,8 @@ type Querier interface {
 	// the zone and source recorded for a zone-less capture time, the offset the
 	// file itself states, and whether a camera clock offset applies.
 	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
+	// One catalog's annotation of one node, edit state included.
+	GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnotationParams) (CatalogAnnotation, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
 	// the writer-side re-check of a scored pair. All proposals land in review.
@@ -1239,9 +1241,13 @@ type Querier interface {
 	// The nodes one catalog annotates.
 	ListCatalogAnnotationNodes(ctx context.Context, arg ListCatalogAnnotationNodesParams) ([]int64, error)
 	// Every catalog's annotation of the given nodes (a JSON array of ids), most
-	// recently updated first, so the first row with a value for a field wins.
+	// recently changed first (revision, not the second-granularity updated_at),
+	// so the first row with a value for a field wins.
 	ListCatalogAnnotationsForNodes(ctx context.Context, nodeIds string) ([]ListCatalogAnnotationsForNodesRow, error)
 	ListCatalogAssetFields(ctx context.Context, nodeIds string) ([]ListCatalogAssetFieldsRow, error)
+	// The pick or reject flags of the given nodes (a JSON array of ids), most
+	// recently changed first, so the first row of a node wins.
+	ListCatalogPicks(ctx context.Context, nodeIds string) ([]ListCatalogPicksRow, error)
 	ListCatalogTags(ctx context.Context, nodeIds string) ([]ListCatalogTagsRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
@@ -1376,7 +1382,7 @@ type Querier interface {
 	// e.g. "+02:00"), the only zone marker a scan persists today. A node without
 	// one has no known local capture time.
 	ListExportCaptureOffsets(ctx context.Context, nodeIds string) ([]ListExportCaptureOffsetsRow, error)
-	// The effective (user > assistant > embedded) value of every asset field
+	// The effective (user > catalog > assistant > embedded) value of every asset field
 	// for a page of nodes, for GET /api/v1/export/metadata.*. node_ids is a JSON
 	// array; the view is migration 00067's single definition of "effective".
 	ListExportEffectiveFields(ctx context.Context, nodeIds string) ([]ListExportEffectiveFieldsRow, error)
@@ -2976,8 +2982,9 @@ type Querier interface {
 	// embedded row, and never re-adds a tag a person removed.
 	UpsertAutoTag(ctx context.Context, arg UpsertAutoTagParams) (int64, error)
 	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
-	// updated_at moves only when the content changes, so re-sending an
-	// unchanged snapshot does not make its catalog the most recent one.
+	// updated_at and revision move only when the content changes, so re-sending
+	// an unchanged snapshot does not make its catalog the most recent one.
+	// revision is the next number of the whole table (one writer, so no race).
 	UpsertCatalogAnnotation(ctx context.Context, arg UpsertCatalogAnnotationParams) (int64, error)
 	UpsertCatalogAssetField(ctx context.Context, arg UpsertCatalogAssetFieldParams) error
 	// A catalog pick or reject. Outranks embedded, auto and lineage, never user
@@ -2989,8 +2996,8 @@ type Querier interface {
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
 	UpsertDuplicateCopy(ctx context.Context, arg UpsertDuplicateCopyParams) error
 	UpsertEmbeddedAssetField(ctx context.Context, arg UpsertEmbeddedAssetFieldParams) error
-	// A file keyword. Outranks auto and lineage, never user or assistant, and
-	// never re-adds a tag a person removed.
+	// A file keyword. Outranks auto and lineage, never user, assistant or
+	// catalog, and never re-adds a tag a person removed.
 	UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error)
 	UpsertFaceScanState(ctx context.Context, arg UpsertFaceScanStateParams) error
 	UpsertMFACredentials(ctx context.Context, arg UpsertMFACredentialsParams) error

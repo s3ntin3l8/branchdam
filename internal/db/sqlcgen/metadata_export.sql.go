@@ -59,7 +59,7 @@ type ListExportEffectiveFieldsRow struct {
 	Value  string
 }
 
-// The effective (user > assistant > embedded) value of every asset field
+// The effective (user > catalog > assistant > embedded) value of every asset field
 // for a page of nodes, for GET /api/v1/export/metadata.*. node_ids is a JSON
 // array; the view is migration 00067's single definition of "effective".
 func (q *Queries) ListExportEffectiveFields(ctx context.Context, nodeIds string) ([]ListExportEffectiveFieldsRow, error) {

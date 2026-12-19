@@ -124,6 +124,7 @@ type CatalogAnnotation struct {
 	EditedAt      sql.NullInt64
 	EditToolsJson sql.NullString
 	UpdatedAt     int64
+	Revision      int64
 }
 
 type ClipScanState struct {

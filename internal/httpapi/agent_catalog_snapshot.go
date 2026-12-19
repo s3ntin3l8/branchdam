@@ -155,8 +155,15 @@ func (s *Server) handleCatalogSnapshot(ctx context.Context, in *CatalogSnapshotI
 	if err != nil {
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "apply catalog snapshot", err)
 	}
-	if (out.Applied > 0 || out.Removed > 0) && s.hub != nil {
-		s.hub.Broadcast()
+	if out.Applied > 0 || out.Removed > 0 {
+		// A catalog pick or reject displaces an auto tag, and removing it
+		// frees the tag again: a rule sweep re-derives the auto rows.
+		if s.tagRules != nil {
+			s.tagRules.RequestRuleSweep()
+		}
+		if s.hub != nil {
+			s.hub.Broadcast()
+		}
 	}
 	return &CatalogSnapshotOutput{Body: out}, nil
 }

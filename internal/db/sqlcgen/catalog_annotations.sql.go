@@ -60,6 +60,37 @@ func (q *Queries) DeleteCatalogTag(ctx context.Context, arg DeleteCatalogTagPara
 	return err
 }
 
+const getCatalogAnnotation = `-- name: GetCatalogAnnotation :one
+SELECT id, app, catalog_key, node_id, rating, pick, color_label, edited_at, edit_tools_json, updated_at, revision FROM catalog_annotations
+WHERE app = ?1 AND catalog_key = ?2 AND node_id = ?3
+`
+
+type GetCatalogAnnotationParams struct {
+	App        string
+	CatalogKey string
+	NodeID     int64
+}
+
+// One catalog's annotation of one node, edit state included.
+func (q *Queries) GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnotationParams) (CatalogAnnotation, error) {
+	row := q.db.QueryRowContext(ctx, getCatalogAnnotation, arg.App, arg.CatalogKey, arg.NodeID)
+	var i CatalogAnnotation
+	err := row.Scan(
+		&i.ID,
+		&i.App,
+		&i.CatalogKey,
+		&i.NodeID,
+		&i.Rating,
+		&i.Pick,
+		&i.ColorLabel,
+		&i.EditedAt,
+		&i.EditToolsJson,
+		&i.UpdatedAt,
+		&i.Revision,
+	)
+	return i, err
+}
+
 const listCatalogAnnotationNodes = `-- name: ListCatalogAnnotationNodes :many
 SELECT node_id FROM catalog_annotations
 WHERE app = ?1 AND catalog_key = ?2
@@ -98,7 +129,7 @@ func (q *Queries) ListCatalogAnnotationNodes(ctx context.Context, arg ListCatalo
 const listCatalogAnnotationsForNodes = `-- name: ListCatalogAnnotationsForNodes :many
 SELECT node_id, rating, pick, color_label, updated_at FROM catalog_annotations
 WHERE node_id IN (SELECT CAST(value AS INTEGER) FROM json_each(CAST(?1 AS TEXT)))
-ORDER BY node_id, updated_at DESC, id DESC
+ORDER BY node_id, revision DESC, id DESC
 `
 
 type ListCatalogAnnotationsForNodesRow struct {
@@ -110,7 +141,8 @@ type ListCatalogAnnotationsForNodesRow struct {
 }
 
 // Every catalog's annotation of the given nodes (a JSON array of ids), most
-// recently updated first, so the first row with a value for a field wins.
+// recently changed first (revision, not the second-granularity updated_at),
+// so the first row with a value for a field wins.
 func (q *Queries) ListCatalogAnnotationsForNodes(ctx context.Context, nodeIds string) ([]ListCatalogAnnotationsForNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCatalogAnnotationsForNodes, nodeIds)
 	if err != nil {
@@ -163,6 +195,43 @@ func (q *Queries) ListCatalogAssetFields(ctx context.Context, nodeIds string) ([
 	for rows.Next() {
 		var i ListCatalogAssetFieldsRow
 		if err := rows.Scan(&i.NodeID, &i.Field, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCatalogPicks = `-- name: ListCatalogPicks :many
+SELECT node_id, pick FROM catalog_annotations
+WHERE pick IS NOT NULL
+  AND node_id IN (SELECT CAST(value AS INTEGER) FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY node_id, revision DESC, id DESC
+`
+
+type ListCatalogPicksRow struct {
+	NodeID int64
+	Pick   sql.NullString
+}
+
+// The pick or reject flags of the given nodes (a JSON array of ids), most
+// recently changed first, so the first row of a node wins.
+func (q *Queries) ListCatalogPicks(ctx context.Context, nodeIds string) ([]ListCatalogPicksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCatalogPicks, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCatalogPicksRow{}
+	for rows.Next() {
+		var i ListCatalogPicksRow
+		if err := rows.Scan(&i.NodeID, &i.Pick); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -286,13 +355,15 @@ func (q *Queries) ListNodeIDsByUUID(ctx context.Context, nodeUuids string) ([]Li
 }
 
 const upsertCatalogAnnotation = `-- name: UpsertCatalogAnnotation :execrows
-INSERT INTO catalog_annotations (app, catalog_key, node_id, rating, pick, color_label, edited_at, edit_tools_json)
+INSERT INTO catalog_annotations (app, catalog_key, node_id, rating, pick, color_label, edited_at, edit_tools_json, revision)
 VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6, ?7, ?8)
+        ?6, ?7, ?8,
+        (SELECT COALESCE(MAX(c.revision), 0) + 1 FROM catalog_annotations c))
 ON CONFLICT (app, catalog_key, node_id) DO UPDATE SET
     rating = excluded.rating, pick = excluded.pick, color_label = excluded.color_label,
     edited_at = excluded.edited_at, edit_tools_json = excluded.edit_tools_json,
-    updated_at = unixepoch()
+    updated_at = unixepoch(),
+    revision = (SELECT COALESCE(MAX(c.revision), 0) + 1 FROM catalog_annotations c)
 WHERE catalog_annotations.rating IS NOT excluded.rating
    OR catalog_annotations.pick IS NOT excluded.pick
    OR catalog_annotations.color_label IS NOT excluded.color_label
@@ -311,8 +382,9 @@ type UpsertCatalogAnnotationParams struct {
 	EditToolsJson sql.NullString
 }
 
-// updated_at moves only when the content changes, so re-sending an
-// unchanged snapshot does not make its catalog the most recent one.
+// updated_at and revision move only when the content changes, so re-sending
+// an unchanged snapshot does not make its catalog the most recent one.
+// revision is the next number of the whole table (one writer, so no race).
 func (q *Queries) UpsertCatalogAnnotation(ctx context.Context, arg UpsertCatalogAnnotationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, upsertCatalogAnnotation,
 		arg.App,

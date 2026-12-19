@@ -40,7 +40,7 @@ func SetAutoTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want ma
 	higher := make(map[lineageKey]bool, len(sources))
 	for _, row := range sources {
 		switch row.Source {
-		case "user", "assistant", "embedded":
+		case "user", "assistant", "catalog", "embedded":
 			higher[lineageKey{row.NodeID, row.Tag}] = true
 		}
 	}

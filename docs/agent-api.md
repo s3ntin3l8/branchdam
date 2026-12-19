@@ -363,8 +363,9 @@ that state; restoring a pre-migration backup is the safe rollback in that case.
 A synchronous snapshot of what one desktop photo catalog (Luminar Neo first)
 says about the nodes the server knows: star ratings, pick and reject flags,
 colour labels and edit state. Agent auth, like the other `/api/v1/agent/*`
-routes (a non-agent principal gets `403 AUTH_FORBIDDEN`). Everything commits in
-one transaction.
+routes: a browser session, a user token or a request without a valid
+`X-API-Key` gets `401 AUTH_INVALID_KEY`; any other principal that reaches the
+handler gets `403 AUTH_FORBIDDEN`. Everything commits in one transaction.
 
 ```json
 {
@@ -407,8 +408,10 @@ projects it: `rating` and `colorLabel` into the `rating` and `label` asset field
 (source `catalog`, precedence user > catalog > assistant > embedded), a pick or
 reject into the tag `pick` or `reject` (source `catalog`, precedence user >
 assistant > catalog > embedded > auto > lineage; a tag the user removed is never
-projected back). When several catalogs annotate a node, the most recently
-changed annotation wins per field. Edit state is kept in `catalog_annotations`
+projected back). When several catalogs annotate a node, the catalog whose
+annotation changed most recently and holds a non-empty value for a field wins
+that field: a catalog that clears a field (rating 0, no pick, no label) stops
+contributing it, so an older catalog's value for the node shows through. Edit state is kept in `catalog_annotations`
 only. See [schema.md](schema.md) "Tags and annotations".
 
 ## 3. Event Payloads (`payload` JSON)

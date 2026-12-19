@@ -6,8 +6,8 @@
 // truth. ApplyTx writes it and derives two projections from it in the same
 // writer transaction: the rating and label asset_fields rows (source
 // catalog) and the pick and reject asset_tags rows (source catalog). When
-// several catalogs annotate one node, the most recently updated annotation
-// wins per field. Edit state stays only in catalog_annotations.
+// several catalogs annotate one node, the most recently changed annotation
+// with a non-empty value wins per field. Edit state stays only in catalog_annotations.
 //
 // Everything here runs inside the caller's writer transaction and does no
 // I/O.
@@ -252,7 +252,10 @@ func removeUnnamedTx(ctx context.Context, q *sqlcgen.Queries, app, key string, n
 }
 
 // projectTx re-derives the catalog asset_fields and asset_tags rows of
-// nodeIDs from every catalog's annotation of them.
+// nodeIDs from every catalog's annotation of them. Per field the most
+// recently changed catalog with a non-empty value wins: a catalog that clears
+// a field (rating 0, no pick) stops contributing it, so an older catalog's
+// value for the node can show through.
 func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) error {
 	if len(nodeIDs) == 0 {
 		return nil
@@ -266,12 +269,11 @@ func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) error {
 		return err
 	}
 	wantFields := make(map[int64]map[string]string)
-	wantTags := make(map[int64][]string)
 	set := func(id int64, field, value string) {
 		if wantFields[id] == nil {
 			wantFields[id] = map[string]string{}
 		}
-		// Rows come most recently updated first: the first value wins.
+		// Rows come most recently changed first: the first value wins.
 		if _, ok := wantFields[id][field]; !ok {
 			wantFields[id][field] = value
 		}
@@ -283,17 +285,12 @@ func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) error {
 		if r.ColorLabel.Valid {
 			set(r.NodeID, fields.Label, r.ColorLabel.String)
 		}
-		if r.Pick.Valid && len(wantTags[r.NodeID]) == 0 {
-			tag := tags.TagPick
-			if r.Pick.String == Reject {
-				tag = tags.TagReject
-			}
-			wantTags[r.NodeID] = []string{tag}
-		}
 	}
 	if _, err := fields.SetCatalogTx(ctx, q, nodeIDs, wantFields); err != nil {
 		return err
 	}
-	_, err = tags.SetCatalogTx(ctx, q, nodeIDs, wantTags)
+	// The pick and reject tags are derived from catalog_annotations by the
+	// shared tag refresh, which every tag write also runs.
+	_, err = tags.RefreshTx(ctx, q, nodeIDs)
 	return err
 }

@@ -29,7 +29,7 @@ type ClaimAssetTagParams struct {
 
 // A writer re-adding a tag held by a lower source takes the row. A person
 // (source user) takes any non-user row; an assistant takes a projected one
-// (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
+// (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 // only what an assistant wrote, and the projection columns are cleared.
 func (q *Queries) ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error) {
 	row := q.db.QueryRowContext(ctx, claimAssetTag,
@@ -935,8 +935,8 @@ type UpsertEmbeddedTagParams struct {
 	CreatedByUserID int64
 }
 
-// A file keyword. Outranks auto and lineage, never user or assistant, and
-// never re-adds a tag a person removed.
+// A file keyword. Outranks auto and lineage, never user, assistant or
+// catalog, and never re-adds a tag a person removed.
 func (q *Queries) UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, upsertEmbeddedTag, arg.NodeID, arg.Tag, arg.CreatedByUserID)
 	if err != nil {

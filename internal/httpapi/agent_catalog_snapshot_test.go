@@ -14,6 +14,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
 type catalogFixture struct {
@@ -150,6 +151,12 @@ func TestCatalogSnapshotProjectsAndRemoves(t *testing.T) {
 	require.Equal(t, map[string]string{"reject": "catalog"}, f.tags(t, f.nodeB.ID))
 	require.Equal(t, 2, f.annotationCount(t))
 
+	// The annotation row holds the edit.
+	row, err := f.srv.db.Reader.GetCatalogAnnotation(context.Background(), sqlcgen.GetCatalogAnnotationParams{App: "luminar-neo", CatalogKey: "k1", NodeID: f.nodeA.ID})
+	require.NoError(t, err)
+	require.Equal(t, int64(1797718673), row.EditedAt.Int64)
+	require.JSONEq(t, `["AIEnhanceAdjustmentLayer","AIStructureEffect"]`, row.EditToolsJson.String)
+
 	// A user rating stays effective over the catalog's.
 	rr := httptest.NewRecorder()
 	f.handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/fields/rating", f.nodeA.ID), f.cookie, []byte(`{"value":"1"}`)))
@@ -241,4 +248,70 @@ func TestCatalogSnapshotRefusals(t *testing.T) {
 	rr := httptest.NewRecorder()
 	f.handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, "/api/v1/agent/catalog-snapshot", f.cookie, body))
 	require.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, rr.Code, rr.Body.String())
+}
+
+func TestCatalogSnapshotInvalidItems(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 3})
+	tools := make([]string, 51)
+	for i := range tools {
+		tools[i] = "t"
+	}
+	for name, item := range map[string]map[string]any{
+		"51 tools":       {"edit": map[string]any{"tools": tools}},
+		"empty tool":     {"edit": map[string]any{"tools": []string{""}}},
+		"65-rune tool":   {"edit": map[string]any{"tools": []string{strings.Repeat("é", 65)}}},
+		"bad pick":       {"pick": "flag"},
+		"bad colorLabel": {"colorLabel": "Mauve"},
+		"negative edit":  {"edit": map[string]any{"editedAt": -1}},
+		"rating 6":       {"rating": 6},
+	} {
+		item["nodeUuid"] = f.nodeB.NodeUuid
+		// complete:true with an invalid item keeps the node's annotation.
+		res := f.snapshot(t, "k1", true, item)
+		require.Equal(t, CatalogSnapshotResult{SkippedInvalid: 1}, res, name)
+		require.Equal(t, "3", f.fields(t, f.nodeB.ID)["rating"].Effective.Value, name)
+	}
+	// A repeated nodeUuid keeps the first item.
+	res := f.snapshot(t, "k1", true,
+		map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 4},
+		map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 1})
+	require.Equal(t, CatalogSnapshotResult{Applied: 1, SkippedInvalid: 1}, res)
+	require.Equal(t, "4", f.fields(t, f.nodeB.ID)["rating"].Effective.Value)
+}
+
+func TestCatalogSnapshotRecencyWithinOneSecond(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 1, "pick": "pick"})
+	f.snapshot(t, "k2", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 2, "pick": "reject"})
+	require.Equal(t, "2", f.fields(t, f.nodeB.ID)["rating"].Effective.Value)
+	require.Equal(t, map[string]string{"reject": "catalog"}, f.tags(t, f.nodeB.ID))
+	// k1 changes next, within the same second: it is now the most recent.
+	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 5, "pick": "pick"})
+	require.Equal(t, "5", f.fields(t, f.nodeB.ID)["rating"].Effective.Value)
+	require.Equal(t, map[string]string{"pick": "catalog"}, f.tags(t, f.nodeB.ID))
+	// Re-sending k2 unchanged does not make it the most recent.
+	f.snapshot(t, "k2", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 2, "pick": "reject"})
+	require.Equal(t, "5", f.fields(t, f.nodeB.ID)["rating"].Effective.Value)
+}
+
+// A tag write that deletes a higher row (an assistant's claim of the catalog
+// tag) re-derives the catalog tag: the annotation still stands.
+func TestCatalogTagReturnsWhenHigherRowGoes(t *testing.T) {
+	f := newCatalogFixture(t)
+	ctx := context.Background()
+	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "pick": "pick"})
+	require.NoError(t, f.srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.ClaimAssetTag(ctx, sqlcgen.ClaimAssetTagParams{Source: "assistant", CreatedByUserID: f.userID, NodeID: f.nodeB.ID, Tag: "pick"})
+		return err
+	}))
+	require.Equal(t, map[string]string{"pick": "assistant"}, f.tags(t, f.nodeB.ID))
+	require.NoError(t, f.srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.DeleteAssetTag(ctx, sqlcgen.DeleteAssetTagParams{NodeID: f.nodeB.ID, Tag: "pick"}); err != nil {
+			return err
+		}
+		_, err := tags.RefreshTx(ctx, q, []int64{f.nodeB.ID})
+		return err
+	}))
+	require.Equal(t, map[string]string{"pick": "catalog"}, f.tags(t, f.nodeB.ID))
 }

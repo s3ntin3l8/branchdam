@@ -15,20 +15,28 @@ WHERE node_uuid IN (SELECT value FROM json_each(CAST(sqlc.arg(node_uuids) AS TEX
 ORDER BY id;
 
 -- name: UpsertCatalogAnnotation :execrows
--- updated_at moves only when the content changes, so re-sending an
--- unchanged snapshot does not make its catalog the most recent one.
-INSERT INTO catalog_annotations (app, catalog_key, node_id, rating, pick, color_label, edited_at, edit_tools_json)
+-- updated_at and revision move only when the content changes, so re-sending
+-- an unchanged snapshot does not make its catalog the most recent one.
+-- revision is the next number of the whole table (one writer, so no race).
+INSERT INTO catalog_annotations (app, catalog_key, node_id, rating, pick, color_label, edited_at, edit_tools_json, revision)
 VALUES (sqlc.arg(app), sqlc.arg(catalog_key), sqlc.arg(node_id), sqlc.narg(rating), sqlc.narg(pick),
-        sqlc.narg(color_label), sqlc.narg(edited_at), sqlc.narg(edit_tools_json))
+        sqlc.narg(color_label), sqlc.narg(edited_at), sqlc.narg(edit_tools_json),
+        (SELECT COALESCE(MAX(c.revision), 0) + 1 FROM catalog_annotations c))
 ON CONFLICT (app, catalog_key, node_id) DO UPDATE SET
     rating = excluded.rating, pick = excluded.pick, color_label = excluded.color_label,
     edited_at = excluded.edited_at, edit_tools_json = excluded.edit_tools_json,
-    updated_at = unixepoch()
+    updated_at = unixepoch(),
+    revision = (SELECT COALESCE(MAX(c.revision), 0) + 1 FROM catalog_annotations c)
 WHERE catalog_annotations.rating IS NOT excluded.rating
    OR catalog_annotations.pick IS NOT excluded.pick
    OR catalog_annotations.color_label IS NOT excluded.color_label
    OR catalog_annotations.edited_at IS NOT excluded.edited_at
    OR catalog_annotations.edit_tools_json IS NOT excluded.edit_tools_json;
+
+-- name: GetCatalogAnnotation :one
+-- One catalog's annotation of one node, edit state included.
+SELECT * FROM catalog_annotations
+WHERE app = sqlc.arg(app) AND catalog_key = sqlc.arg(catalog_key) AND node_id = sqlc.arg(node_id);
 
 -- name: ListCatalogAnnotationNodes :many
 -- The nodes one catalog annotates.
@@ -44,10 +52,19 @@ WHERE app = sqlc.arg(app) AND catalog_key = sqlc.arg(catalog_key)
 
 -- name: ListCatalogAnnotationsForNodes :many
 -- Every catalog's annotation of the given nodes (a JSON array of ids), most
--- recently updated first, so the first row with a value for a field wins.
+-- recently changed first (revision, not the second-granularity updated_at),
+-- so the first row with a value for a field wins.
 SELECT node_id, rating, pick, color_label, updated_at FROM catalog_annotations
 WHERE node_id IN (SELECT CAST(value AS INTEGER) FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
-ORDER BY node_id, updated_at DESC, id DESC;
+ORDER BY node_id, revision DESC, id DESC;
+
+-- name: ListCatalogPicks :many
+-- The pick or reject flags of the given nodes (a JSON array of ids), most
+-- recently changed first, so the first row of a node wins.
+SELECT node_id, pick FROM catalog_annotations
+WHERE pick IS NOT NULL
+  AND node_id IN (SELECT CAST(value AS INTEGER) FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+ORDER BY node_id, revision DESC, id DESC;
 
 -- name: ListCatalogAssetFields :many
 SELECT node_id, field, value FROM asset_fields

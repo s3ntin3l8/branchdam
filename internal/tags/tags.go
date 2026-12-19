@@ -72,18 +72,26 @@ func KeywordTags(key, value string) []string {
 	return out
 }
 
-// RefreshTx re-derives the embedded rows of nodeIDs, then the lineage rows
-// of nodeIDs and every node below them, so a write on a node reaches its
-// descendants in the same transaction. A descendant's rows also depend on
-// its other parents, so the lineage walk starts from every ancestor of that
-// scope (refreshLineageBelowTx), never from the whole graph.
+// RefreshTx re-derives the catalog rows of nodeIDs from catalog_annotations,
+// then the embedded rows, then the lineage rows of nodeIDs and every node
+// below them, so a write on a node reaches its descendants in the same
+// transaction. A descendant's rows also depend on its other parents, so the
+// lineage walk starts from every ancestor of that scope
+// (refreshLineageBelowTx), never from the whole graph.
+//
+// The catalog step is what brings a pick or reject back when a higher row
+// that held its tag (an assistant's) is deleted: the annotation still stands.
 func RefreshTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
+	catalog, err := refreshCatalogTx(ctx, q, nodeIDs)
+	if err != nil {
+		return false, err
+	}
 	embedded, err := RefreshEmbeddedTx(ctx, q, nodeIDs)
 	if err != nil {
 		return false, err
 	}
 	lineage, err := refreshLineageBelowTx(ctx, q, nodeIDs)
-	return embedded || lineage, err
+	return catalog || embedded || lineage, err
 }
 
 // RefreshEmbeddedTx makes the embedded rows of nodeIDs match the keywords
@@ -152,20 +160,34 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 	return changed, nil
 }
 
-// SetCatalogTx makes the catalog rows of nodeIDs match want (node to its
-// catalog tags): a catalog row no longer wanted is deleted, a wanted tag is
+// refreshCatalogTx makes the catalog rows of nodeIDs match the pick and
+// reject flags catalog_annotations holds (the most recently changed catalog's
+// flag per node): a catalog row no longer wanted is deleted, a wanted tag is
 // written unless a person removed it (asset_tags_hidden) or a user or
-// assistant row holds it. Only catalog rows are deleted. It then re-derives
-// the embedded and lineage rows of nodeIDs and below, so a tag a catalog
-// row displaced comes back when the catalog row goes. Reports whether
+// assistant row holds it. Only catalog rows are deleted. Reports whether
 // anything changed.
-func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want map[int64][]string) (bool, error) {
+func refreshCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
 	if len(nodeIDs) == 0 {
 		return false, nil
 	}
 	ids, err := json.Marshal(nodeIDs)
 	if err != nil {
 		return false, err
+	}
+	picks, err := q.ListCatalogPicks(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	want := make(map[int64]string, len(picks))
+	for _, row := range picks {
+		if _, ok := want[row.NodeID]; ok {
+			continue // most recently changed first
+		}
+		tag := TagPick
+		if row.Pick.String == "reject" {
+			tag = TagReject
+		}
+		want[row.NodeID] = tag
 	}
 	have, err := q.ListCatalogTags(ctx, string(ids))
 	if err != nil {
@@ -174,7 +196,7 @@ func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want
 	held := make(map[lineageKey]bool, len(have))
 	changed := false
 	for _, row := range have {
-		if slices.Contains(want[row.NodeID], row.Tag) {
+		if want[row.NodeID] == row.Tag {
 			held[lineageKey{row.NodeID, row.Tag}] = true
 			continue
 		}
@@ -185,25 +207,23 @@ func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want
 	}
 	var system int64
 	for _, id := range nodeIDs {
-		for _, tag := range want[id] {
-			if held[lineageKey{id, tag}] {
-				continue
-			}
-			if system == 0 {
-				if system, err = systemUserID(ctx, q); err != nil {
-					return false, err
-				}
-			}
-			n, err := q.UpsertCatalogTag(ctx, sqlcgen.UpsertCatalogTagParams{NodeID: id, Tag: tag, CreatedByUserID: system})
-			if err != nil {
+		tag, ok := want[id]
+		if !ok || held[lineageKey{id, tag}] {
+			continue
+		}
+		if system == 0 {
+			if system, err = systemUserID(ctx, q); err != nil {
 				return false, err
 			}
-			// 0 when the tag is hidden on the node or a higher source holds it.
-			changed = changed || n > 0
 		}
+		n, err := q.UpsertCatalogTag(ctx, sqlcgen.UpsertCatalogTagParams{NodeID: id, Tag: tag, CreatedByUserID: system})
+		if err != nil {
+			return false, err
+		}
+		// 0 when the tag is hidden on the node or a higher source holds it.
+		changed = changed || n > 0
 	}
-	refreshed, err := RefreshTx(ctx, q, nodeIDs)
-	return changed || refreshed, err
+	return changed, nil
 }
 
 // lineageKey is one (node_id, tag) row identity.

@@ -38,6 +38,10 @@ CREATE TABLE catalog_annotations (
     -- A JSON array of tool names.
     edit_tools_json TEXT CHECK (edit_tools_json IS NULL OR json_valid(edit_tools_json)),
     updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    -- Strictly increasing across the table, bumped on every content change:
+    -- the recency order between catalogs (updated_at has one-second
+    -- granularity and does not advance under a fixed clock).
+    revision INTEGER NOT NULL DEFAULT 0,
     UNIQUE (app, catalog_key, node_id)
 );
 CREATE INDEX ix_catalog_annotations_node ON catalog_annotations (node_id);
