@@ -142,6 +142,21 @@ describe("TrackMap 3D terrain on the vector renderer", () => {
     expect(k().state.layers.map((l) => l.id)).toContain("bdam-track-3d");
   });
 
+  it("waits for the map to be idle before building the 3D path while the DEM tiles load", async () => {
+    renderMap();
+    await loaded();
+    k().map.loaded.mockReturnValue(false);
+    act(() => screen.getByRole("button", { name: "3D" }).click());
+    // Terrain tiles are still loading: no layer yet, and elevation is not read.
+    expect(k().state.layers.map((l) => l.id)).not.toContain("bdam-track-3d");
+    k().map.loaded.mockReturnValue(true);
+    act(() => k().state.handlers.idle?.());
+    expect(k().state.layers.map((l) => l.id)).toContain("bdam-track-3d");
+    // A second idle settles the build and stops listening.
+    act(() => k().state.handlers.idle?.());
+    expect(k().map.off).toHaveBeenCalledWith("idle", expect.any(Function));
+  });
+
   it("offers no 3D toggle and no terrain without a terrain URL", async () => {
     renderMap({ vectorTerrainUrl: undefined });
     await loaded();
