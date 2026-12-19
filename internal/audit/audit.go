@@ -117,11 +117,15 @@ const (
 	// A person setting or clearing an asset's manual location, and the
 	// named-place lifecycle (PUT/DELETE /api/v1/assets/{id}/location,
 	// /api/v1/places).
-	EventLocationSet     = "location.set"
-	EventLocationCleared = "location.cleared"
-	EventPlaceCreated    = "place.created"
-	EventPlaceUpdated    = "place.updated"
-	EventPlaceDeleted    = "place.deleted"
+	EventLocationSet = "location.set"
+	// A person setting or resetting one asset's capture time
+	// (PUT/DELETE /api/v1/assets/{id}/capture-time).
+	EventCaptureTimeSet   = "capture_time.set"
+	EventCaptureTimeReset = "capture_time.reset"
+	EventLocationCleared  = "location.cleared"
+	EventPlaceCreated     = "place.created"
+	EventPlaceUpdated     = "place.updated"
+	EventPlaceDeleted     = "place.deleted"
 	// Smart collections (saved asset-list searches, /api/v1/collections):
 	// created, updated (renamed, query replaced, shared toggled) and
 	// deleted, by the owner or, for a shared one, an admin.

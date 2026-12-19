@@ -21,6 +21,7 @@ type Querier interface {
 	AdvanceCameraClockOffset(ctx context.Context, arg AdvanceCameraClockOffsetParams) error
 	AdvanceCameraNameReapply(ctx context.Context, afterID int64) error
 	AgentCreatedVirtualNode(ctx context.Context, arg AgentCreatedVirtualNodeParams) (bool, error)
+	// A node whose capture time was set by hand keeps its offset (0).
 	ApplyNodeClockOffset(ctx context.Context, arg ApplyNodeClockOffsetParams) error
 	// Step 1 of a version collision (docs/schema.md fix #3): archive the OLD
 	// row FIRST, before inserting the new one. The partial unique index
@@ -2683,6 +2684,10 @@ type Querier interface {
 	// be true for every relationship_type, not just DERIVED_FROM -- the thing
 	// the spec's deleted trigger (docs/schema.md fix #4) never did.
 	ResolvedEdgeParentMissing(ctx context.Context, id int64) (bool, error)
+	// Puts back the capture time a hand-set one replaced. The clock offset comes
+	// from the camera again and the UTC offset is dropped for the resolver to
+	// derive afresh.
+	RestoreNodeCaptureTime(ctx context.Context, arg RestoreNodeCaptureTimeParams) (int64, error)
 	// Adoption (00043): revoke every still-active key of pairing ?1 older
 	// than the adopted key ?2, at ?3. Keys newer than it (a later rotation
 	// the device has not picked up yet) are left alone. Expired keys are
@@ -2776,6 +2781,10 @@ type Querier interface {
 	// The agent drainer calls this right after trashing a node for a device
 	// EVENT_NODE_DELETED, in the same transaction.
 	SetNodeTrashedByAgent(ctx context.Context, arg SetNodeTrashedByAgentParams) error
+	// A person's capture time for one asset. The camera clock offset is 0 (the
+	// typed time is the true time), and a naming marker already present follows the
+	// time, so the maintenance re-file renders the folder from the typed time.
+	SetNodeUserCaptureTime(ctx context.Context, arg SetNodeUserCaptureTimeParams) (int64, error)
 	// from_state guards against a concurrent reset of the row.
 	SetPreviewClipState(ctx context.Context, arg SetPreviewClipStateParams) (int64, error)
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error
@@ -2794,6 +2803,10 @@ type Querier interface {
 	// for the target generation version; see DelayReadyThumbRegeneration.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
+	// Records the capture time the upload engine rendered a legacy upload's folder
+	// from (an upload from before the naming marker existed), so a later move
+	// still recognises the file as engine-placed once its capture time changes.
+	StampNodeUploadMarker(ctx context.Context, arg StampNodeUploadMarkerParams) (int64, error)
 	// Stamp thumb_version on a READY node after background regeneration
 	// succeeded or used up its attempts, clearing the retry state so a later
 	// version starts fresh, and bumping updated_at so handleThumbnail's ETag

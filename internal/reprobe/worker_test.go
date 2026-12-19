@@ -281,3 +281,66 @@ func TestStartAndWaitRefreshInTheBackground(t *testing.T) {
 	e.worker.Start(ctx, time.Hour) // after shutdown: ignored
 	e.worker.Wait()
 }
+
+// A capture time a person typed in survives a re-probe and a rescan of the
+// file, whatever date the file itself carries.
+func TestHandSetCaptureTimeSurvivesReprobeAndRescan(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	n := e.index(t, "scan.jpg", "EXIF:Make=Epson\nEXIF:DateTimeOriginal=2001:02:03 04:05:06\nEXIF:OffsetTimeOriginal=+00:00\n")
+	handSet := time.Date(1987, 6, 5, 12, 0, 0, 0, time.UTC).Unix()
+	if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.SetNodeUserCaptureTime(ctx, sqlcgen.SetNodeUserCaptureTimeParams{
+			ID: n.ID, CapturedAtUnix: sql.NullInt64{Int64: handSet, Valid: true}, CaptureUtcOffsetMin: sql.NullInt64{Int64: 0, Valid: true},
+		}); err != nil {
+			return err
+		}
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: n.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: probe.CaptureSourceUser,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string) {
+		t.Helper()
+		got := e.node(t, n.FilePath)
+		if got.ID != n.ID || got.CapturedAtUnix.Int64 != handSet || got.CaptureClockOffsetSeconds != 0 {
+			t.Fatalf("%s: node %d time %d offset %d, want %d and 0", step, got.ID, got.CapturedAtUnix.Int64, got.CaptureClockOffsetSeconds, handSet)
+		}
+		src, err := e.db.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: n.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey})
+		if err != nil || src != probe.CaptureSourceUser {
+			t.Fatalf("%s: source = %q, %v; want user", step, src, err)
+		}
+	}
+
+	stats, err := e.worker.ProcessBatch(ctx)
+	if err != nil || stats.Refreshed != 1 {
+		t.Fatalf("reprobe = %+v, %v; want one refreshed", stats, err)
+	}
+	if e.node(t, n.FilePath).ProbeFingerprint == "" {
+		t.Fatal("the node was not re-read")
+	}
+	check("reprobe")
+
+	// A rescan: the same bytes with a newer mtime take the touched branch.
+	later := time.Unix(n.MtimeUnix, 0).Add(time.Hour)
+	if err := os.Chtimes(n.FilePath, later, later); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(n.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := pipeline.ScanDeps{DB: e.db, Guard: e.guard, Prober: e.prober}
+	res, err := pipeline.ProcessFile(ctx, deps, e.loc, indexer.Record{Path: n.FilePath, Size: fi.Size(), ModTime: fi.ModTime()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.CapturedAt == nil || res.CapturedAt.Unix() == handSet {
+		t.Fatalf("the scan read %v; the test needs a different file date", res.CapturedAt)
+	}
+	if _, err := pipeline.Commit(ctx, e.db, e.loc.ID, []pipeline.Result{*res}, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("rescan")
+}

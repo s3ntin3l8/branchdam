@@ -594,6 +594,9 @@ const (
 	CaptureSourceClient     = "client"
 	CaptureSourceFilename   = "filename"
 	CaptureSourceUploadTime = "upload_time"
+	// CaptureSourceUser marks a capture time a person typed in for one asset.
+	// Nothing that reads the file, a scan or a camera clock offset changes it.
+	CaptureSourceUser = "user"
 )
 
 // ExifResult holds the fields spec Pillar 4 inherits from parent to child

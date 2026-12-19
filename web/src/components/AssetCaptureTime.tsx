@@ -1,8 +1,11 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
-import type { Asset, AssetDetail } from "../api/types";
-import { useMe, useSetCaptureClockOffset } from "../hooks/queries";
-import { captureTimeTitle, formatCaptureTime, hasCaptureOffset } from "../lib/captureTime";
+import type { Asset, AssetDetail, CaptureTimeResult } from "../api/types";
+import { useMe, useResetCaptureTime, useSetCaptureClockOffset, useSetCaptureTime } from "../hooks/queries";
+import {
+  browserTimeZone, captureTimeTitle, formatCaptureTime, hasCaptureOffset, isValidTimeZone,
+  wallTimeInZone, wallTimeToRfc3339,
+} from "../lib/captureTime";
 import { captureTimeLabels } from "../lib/captureTimeLabels";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { isPreviewableVideo } from "../lib/videoMetadata";
@@ -36,8 +39,35 @@ function CaptureTime({ epoch, offsetMin }: { epoch: number; offsetMin?: number }
   );
 }
 
+// MOVE_NOTE_MS is how long the result of a save stays on screen.
+const MOVE_NOTE_MS = 8000;
+
+// movedTo shortens the new absolute path to its last folders, enough to read
+// the year and month the file now sits in.
+function movedTo(filePath: string): string {
+  const folders = filePath.split("/").slice(0, -1).filter(Boolean);
+  return `${folders.length > 3 ? "…/" : "/"}${folders.slice(-3).join("/")}`;
+}
+
+function saveNote(result: CaptureTimeResult): string | undefined {
+  if (result.moved && result.filePath) return `Moved to ${movedTo(result.filePath)}`;
+  return result.moveNote;
+}
+
 export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
-  if (asset.capturedAtUnix === undefined || !Number.isFinite(new Date(asset.capturedAtUnix * 1000).getTime())) return null;
+  const { data: me } = useMe();
+  const canEdit = me?.kind === "user" && me.authenticated;
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState<string>();
+  const reset = useResetCaptureTime(asset.id);
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(undefined), MOVE_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [note]);
+
+  const hasTime = asset.capturedAtUnix !== undefined && Number.isFinite(new Date(asset.capturedAtUnix * 1000).getTime());
+  if (!hasTime && !canEdit) return null;
   const rawTime = asset.capturedAtRawUnix;
   const { captureTimeSource, captureTz, captureTzSource } = asset;
   const zoneLabel = captureTzSource ? captureZoneLabels.get(captureTzSource) : undefined;
@@ -46,6 +76,7 @@ export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
     <section className="mt-4" aria-labelledby="asset-capture-time-heading">
       <h2 id="asset-capture-time-heading" className="mb-2 text-sm font-medium text-neutral-400">Capture time</h2>
       <div className="space-y-3 rounded border border-neutral-800 p-3">
+        {asset.capturedAtUnix !== undefined && hasTime ? (
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
           <div>
             <dt className="text-neutral-400">{rawTime === undefined ? "Recorded" : "Corrected"}</dt>
@@ -68,9 +99,96 @@ export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
             </div>
           )}
         </dl>
-        {(asset.cameraSerial || asset.cameraModel) && <CaptureClockEditor asset={asset} />}
+        ) : (
+          <p className="text-sm text-neutral-400">No capture time recorded.</p>
+        )}
+        {canEdit && !editing && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <button type="button" className={buttonClass} onClick={() => { setNote(undefined); reset.reset(); setEditing(true); }}>
+              Edit
+            </button>
+            {captureTimeSource === "user" && (
+              <button type="button" className={buttonClass} disabled={reset.isPending}
+                onClick={() => reset.mutate(undefined, { onSuccess: (result) => setNote(saveNote(result)) })}>
+                {reset.isPending ? "Resetting…" : "Reset to file time"}
+              </button>
+            )}
+          </div>
+        )}
+        {canEdit && editing && (
+          <CaptureTimeForm asset={asset} onClose={() => setEditing(false)} onSaved={(result) => setNote(saveNote(result))} />
+        )}
+        {note && <p role="status" className="text-sm text-neutral-300">{note}</p>}
+        {reset.isError && <p role="alert" className="text-sm text-red-400">{String(reset.error)}</p>}
+        {hasTime && (asset.cameraSerial || asset.cameraModel) && <CaptureClockEditor asset={asset} />}
       </div>
     </section>
+  );
+}
+
+function CaptureTimeForm({ asset, onClose, onSaved }: {
+  asset: AssetDetail;
+  onClose: () => void;
+  onSaved: (result: CaptureTimeResult) => void;
+}) {
+  const save = useSetCaptureTime(asset.id);
+  const dateId = useId();
+  const zoneId = useId();
+  const zonesId = useId();
+  // A hand-set time carries no zone name of its own, so the file's zone would
+  // be stale for it; the browser's is the better start there.
+  const fileZone = asset.captureTimeSource !== "user" && asset.captureTz && isValidTimeZone(asset.captureTz) ? asset.captureTz : undefined;
+  const [zone, setZone] = useState(fileZone ?? browserTimeZone());
+  const [wall, setWall] = useState(() => (
+    asset.capturedAtUnix === undefined ? "" : wallTimeInZone(asset.capturedAtUnix, fileZone ?? browserTimeZone())
+  ));
+  const [problem, setProblem] = useState("");
+  const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const capturedAt = wallTimeToRfc3339(wall, zone);
+    if (!capturedAt) {
+      setProblem(isValidTimeZone(zone) ? "Enter a date and time." : "Choose a time zone from the list.");
+      return;
+    }
+    setProblem("");
+    save.mutate(capturedAt, {
+      onSuccess: (result) => {
+        onSaved(result);
+        onClose();
+      },
+    });
+  }
+
+  return (
+    <form aria-label="Set capture time" className="space-y-3 border-t border-neutral-800 pt-3 text-sm text-neutral-300" onSubmit={submit}>
+      <p>Set the capture time of this asset only. Resetting brings back the time from the file.</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label htmlFor={dateId} className="grid gap-1">
+          Date and time
+          <input id={dateId} type="datetime-local" step="1" required className={inputClass} value={wall}
+            onChange={(event) => setWall(event.target.value)} />
+        </label>
+        <label htmlFor={zoneId} className="grid gap-1">
+          Time zone
+          <input id={zoneId} list={zonesId} required className={`${inputClass} w-56`} value={zone}
+            onChange={(event) => setZone(event.target.value)} />
+          <datalist id={zonesId}>
+            {zones.map((name) => <option key={name} value={name} />)}
+          </datalist>
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={save.isPending}
+          className="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
+          {save.isPending ? "Saving…" : "Save"}
+        </button>
+        <button type="button" className={buttonClass} disabled={save.isPending} onClick={onClose}>Cancel</button>
+        {problem && <p role="alert" className="text-red-400">{problem}</p>}
+        {save.isError && <p role="alert" className="text-red-400">{String(save.error)}</p>}
+      </div>
+    </form>
   );
 }
 

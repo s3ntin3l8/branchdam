@@ -183,6 +183,7 @@ SET captured_at_unix = ?2,
     upload_captured_at_unix = CASE WHEN captured_at_unix IS NOT ?2 THEN NULL ELSE upload_captured_at_unix END,
     updated_at = unixepoch()
 WHERE id = ?1
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')
 `
 
 type SetNodeCapturedAtParams struct {

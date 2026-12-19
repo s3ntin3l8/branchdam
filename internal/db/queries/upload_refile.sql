@@ -53,7 +53,8 @@ SET captured_at_unix = sqlc.arg(new_captured_at_unix),
     updated_at = unixepoch()
 WHERE id = sqlc.arg(id)
   AND captured_at_unix IS sqlc.arg(old_captured_at_unix)
-  AND lifecycle_state IN ('ACTIVE', 'HIDDEN');
+  AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user');
 
 -- name: UpdateNodePathAndNameForUploadRefile :execrows
 -- Moves a node and keeps its file name and stem in step with the path (a

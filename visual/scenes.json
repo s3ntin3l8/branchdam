@@ -355,6 +355,18 @@
       "padding": 24
     },
     {
+      "name": "asset-capture-edit",
+      "path": "/assets?q=DSC01101.ARW",
+      "tags": ["check"],
+      "steps": [
+        { "click": "table >> text=DSC01101.ARW" },
+        { "click": "section[aria-labelledby=\"asset-capture-time-heading\"] button:text-is(\"Edit\")" }
+      ],
+      "settle": "form[aria-label=\"Set capture time\"]",
+      "target": "section[aria-labelledby=\"asset-capture-time-heading\"]",
+      "padding": 24
+    },
+    {
       "name": "companion-pairings",
       "path": "/companion",
       "tags": ["check"],

@@ -35,7 +35,9 @@ JOIN v_node_clock_offsets o ON o.id = n.id
 ORDER BY n.id;
 
 -- name: ApplyNodeClockOffset :exec
-UPDATE media_nodes SET capture_clock_offset_seconds = ?2 WHERE id = ?1;
+-- A node whose capture time was set by hand keeps its offset (0).
+UPDATE media_nodes SET capture_clock_offset_seconds = ?2 WHERE id = ?1
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user');
 
 -- name: RefreshNodeClockOffset :exec
 -- A node whose camera_model differs from the file's own (internal:camera_model_raw)
@@ -43,7 +45,8 @@ UPDATE media_nodes SET capture_clock_offset_seconds = ?2 WHERE id = ?1;
 -- see only the stored model, so the pipeline calls this once the raw row is written.
 UPDATE media_nodes SET capture_clock_offset_seconds = (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
 WHERE media_nodes.id = ?1
-  AND capture_clock_offset_seconds IS NOT (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1);
+  AND capture_clock_offset_seconds IS NOT (SELECT v.offset_seconds FROM v_node_clock_offsets v WHERE v.id = ?1)
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user');
 
 -- name: AdvanceCameraClockOffset :exec
 UPDATE pending_camera_clock_offsets SET after_id = ?2 WHERE camera = ?1;

@@ -189,6 +189,8 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/tag-rules/suggestions", s.handleListTagRuleSuggestions)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/run", s.handleRunTagRuleSuggestions)
 	huma.Post(api, "/api/v1/assets/{id}/capture-clock-offset", s.handleSetCaptureClockOffset)
+	huma.Put(api, "/api/v1/assets/{id}/capture-time", s.handlePutCaptureTime)
+	huma.Delete(api, "/api/v1/assets/{id}/capture-time", s.handleDeleteCaptureTime)
 	huma.Post(api, "/api/v1/metadata/capture-timezone/backfill", s.handleRunCaptureTZBackfill)
 	huma.Post(api, "/api/v1/tag-rules/suggestions/{prompt}/accept", s.handleAcceptTagRuleSuggestion)
 

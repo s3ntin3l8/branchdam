@@ -244,3 +244,53 @@ func TestClockOffsetViewPrefersRawModelOverStoredName(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 60, got.CaptureClockOffsetSeconds)
 }
+
+// A camera clock offset saved in Settings never moves an asset whose capture
+// time a person typed in; its neighbours from the same camera still shift.
+func TestCaptureClockLeavesAHandSetTimeAlone(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "catalogue.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	store, err := settings.NewStore(ctx, database, config.Config{}, nil, nil)
+	require.NoError(t, err)
+
+	const capture = 1773482400
+	var handSet, other sqlcgen.MediaNode
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		location, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "Clips", RootPath: "/clips", Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		insert := func(name string) sqlcgen.MediaNode {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: name, FileName: name, FilePath: "/clips/" + name, FileExt: "mp4",
+				StorageLocationID: location.ID, IndexingStatus: "INDEXED_SHALLOW",
+				GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				CameraModel:    sql.NullString{String: "Cinema Camera", Valid: true},
+				CapturedAtUnix: sql.NullInt64{Int64: capture, Valid: true},
+			})
+			require.NoError(t, err)
+			return node
+		}
+		handSet, other = insert("typed.mp4"), insert("camera.mp4")
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: handSet.ID, Source: "internal", Key: "internal:capture_time_source", Value: "user",
+		})
+	}))
+
+	require.NoError(t, store.Apply(ctx, map[string]any{
+		"cameraClockOffsets": []config.CameraClockOffset{{Camera: "Cinema Camera", OffsetSeconds: 3600}},
+	}, nil, "test"))
+	require.NoError(t, Process(ctx, database, graph.NewEngine(database, nil), func() {}))
+
+	got, err := database.Reader.GetMediaNodeByID(ctx, handSet.ID)
+	require.NoError(t, err)
+	require.Zero(t, got.CaptureClockOffsetSeconds)
+	require.EqualValues(t, capture, got.CapturedAtCorrectedUnix.Int64)
+	got, err = database.Reader.GetMediaNodeByID(ctx, other.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 3600, got.CaptureClockOffsetSeconds)
+}

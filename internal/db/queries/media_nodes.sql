@@ -2976,11 +2976,13 @@ UPDATE media_nodes SET
     camera_model = ?6,
     camera_serial = ?7,
     lens_model = ?8,
-    captured_at_unix = ?9,
-    capture_clock_offset_seconds = COALESCE((SELECT offset_seconds FROM camera_clock_offsets
-        WHERE camera = COALESCE(NULLIF(?7, ''), ?6)), 0),
+    -- A hand-set capture time (source 'user') is never overwritten by a probe:
+    -- the time, its camera clock offset and the naming marker stay as they are.
+    captured_at_unix = CASE WHEN (EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')) THEN captured_at_unix ELSE ?9 END,
+    capture_clock_offset_seconds = CASE WHEN (EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')) THEN capture_clock_offset_seconds ELSE COALESCE((SELECT offset_seconds FROM camera_clock_offsets
+        WHERE camera = COALESCE(NULLIF(?7, ''), ?6)), 0) END,
     upload_camera_model = CASE WHEN camera_model IS NOT ?6 THEN NULL ELSE upload_camera_model END,
-    upload_captured_at_unix = CASE WHEN captured_at_unix IS NOT ?9 THEN NULL ELSE upload_captured_at_unix END,
+    upload_captured_at_unix = CASE WHEN (EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')) THEN upload_captured_at_unix WHEN captured_at_unix IS NOT ?9 THEN NULL ELSE upload_captured_at_unix END,
     updated_at = unixepoch()
 WHERE id = ?1;
 

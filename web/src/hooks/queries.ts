@@ -231,6 +231,25 @@ export function useSetCaptureClockOffset(assetId: number) {
   });
 }
 
+// useSetCaptureTime and useResetCaptureTime set or undo one asset's capture
+// time by hand. The server may also move the file to the folder of the new
+// time, so the lists, the detail panels and the graph all re-fetch.
+export function useSetCaptureTime(assetId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (capturedAt: string) => api.setCaptureTime(assetId, capturedAt),
+    onSuccess: () => invalidateAssetLifecycleQueries(queryClient, assetId),
+  });
+}
+
+export function useResetCaptureTime(assetId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.resetCaptureTime(assetId),
+    onSuccess: () => invalidateAssetLifecycleQueries(queryClient, assetId),
+  });
+}
+
 // useRestartServer backs both the Settings page's "Restart server" card and
 // the Storage Health page's conditional "Restart to apply" button -- same
 // mutation, same POST /api/v1/restart. The server is briefly unreachable

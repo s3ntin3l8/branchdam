@@ -1,6 +1,7 @@
 -- name: SetNodeCaptureUTCOffset :exec
 UPDATE media_nodes SET capture_utc_offset_min = sqlc.narg('capture_utc_offset_min')
-WHERE id = sqlc.arg('id') AND capture_utc_offset_min IS NOT sqlc.narg('capture_utc_offset_min');
+WHERE id = sqlc.arg('id') AND capture_utc_offset_min IS NOT sqlc.narg('capture_utc_offset_min')
+  AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = media_nodes.id AND hs.source = 'internal' AND hs.key = 'internal:capture_time_source' AND hs.value = 'user');
 
 -- name: QueueCaptureOffset :exec
 INSERT INTO pending_capture_offset (node_id) VALUES (?) ON CONFLICT DO NOTHING;
