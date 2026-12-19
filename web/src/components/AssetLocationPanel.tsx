@@ -2,14 +2,17 @@ import { lazy, Suspense, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
   useAssetLocation,
+  useAssetLocationSuggestion,
   useAssetTrack,
   useConfig,
+  useConfirmLocationSuggestion,
   useDeleteAssetLocation,
   usePutAssetLocation,
+  useRejectLocationSuggestion,
 } from "../hooks/queries";
 import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
 import { tileUrlForTheme } from "../lib/mapTilePresets";
-import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
+import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
 const LocationMap = lazy(() => import("./LocationMap"));
@@ -94,6 +97,118 @@ function LocationSourceLabel({ location }: { location: AssetLocation }) {
   }
 }
 
+function formatDelta(seconds: number): string {
+  return seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
+}
+
+// A pending location suggestion for an asset without a location: the
+// proposed point on the map, and the decision to take.
+function LocationSuggestionReview({
+  suggestion,
+  mapOn,
+  tileUrl,
+  attribution,
+}: {
+  suggestion: LocationSuggestion;
+  mapOn: boolean;
+  tileUrl: string;
+  attribution?: string;
+}) {
+  const confirm = useConfirmLocationSuggestion();
+  const reject = useRejectLocationSuggestion();
+  const [adjusting, setAdjusting] = useState(false);
+  const [pin, setPin] = useState<[number, number]>([suggestion.lat, suggestion.lon]);
+  const busy = confirm.isPending || reject.isPending;
+  const error = confirm.error ?? reject.error;
+  const moved = pin[0] !== suggestion.lat || pin[1] !== suggestion.lon;
+  const buttonClass =
+    "rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50";
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-neutral-300">
+        Suggested from{" "}
+        <Link to={`/assets/${suggestion.basisNodeId}`} className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200">
+          {suggestion.basisNode.fileName}
+        </Link>
+        {suggestion.captureDeltaSeconds != null && <>, shot {formatDelta(suggestion.captureDeltaSeconds)} apart</>}
+      </p>
+      <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
+        {suggestion.city && <span>{suggestion.city}{suggestion.country && !sameName(suggestion.country, suggestion.city) ? `, ${suggestion.country}` : ""}</span>}
+        <span className="font-mono text-neutral-300">
+          {(adjusting ? pin[0] : suggestion.lat).toFixed(4)}, {(adjusting ? pin[1] : suggestion.lon).toFixed(4)}
+        </span>
+      </div>
+      {mapOn && (
+        <div className="space-y-1">
+          <Suspense fallback={null}>
+            <LocationMap
+              key={adjusting ? "adjust" : "view"}
+              tileUrl={tileUrl}
+              attribution={attribution}
+              lat={adjusting ? pin[0] : suggestion.lat}
+              lon={adjusting ? pin[1] : suggestion.lon}
+              editable={adjusting}
+              onPick={(lat, lon) => setPin([lat, lon])}
+              variant="suggested"
+              label="Suggested location map"
+              className={MAP_CLASS}
+            />
+          </Suspense>
+          {adjusting && (
+            <p className="text-xs text-neutral-400">Click the map or drag the pin to move the suggestion.</p>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {adjusting ? (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => confirm.mutate({ id: suggestion.id, moved: { lat: pin[0], lon: pin[1] } })}
+              className={buttonClass}
+            >
+              {confirm.isPending ? "Saving…" : "Confirm here"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setAdjusting(false);
+                setPin([suggestion.lat, suggestion.lon]);
+              }}
+              className="rounded border border-neutral-800 px-2.5 py-1 text-xs text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            {!moved && <span className="text-xs text-neutral-500">Pin is at the suggested point.</span>}
+          </>
+        ) : (
+          <>
+            <button type="button" disabled={busy} onClick={() => confirm.mutate({ id: suggestion.id })} className={buttonClass}>
+              {confirm.isPending ? "Saving…" : "Confirm"}
+            </button>
+            {mapOn && (
+              <button type="button" disabled={busy} onClick={() => setAdjusting(true)} className={buttonClass}>
+                Adjust
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={() => reject.mutate(suggestion.id)} className={buttonClass}>
+              {reject.isPending ? "Rejecting…" : "Reject"}
+            </button>
+          </>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-red-400">
+          {error instanceof Error ? error.message : "Could not decide the suggestion."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface AssetLocationPanelProps {
   assetId: number;
   currentTimeMs?: number;
@@ -109,6 +224,8 @@ export default function AssetLocationPanel({
   // Both endpoints require an accessible asset. A null location still allows a track.
   const { data: track, isLoading: trackLoading } = useAssetTrack(data && !isError ? assetId : null);
   const { data: config } = useConfig();
+  // The pending suggestion matters only while the asset has no location.
+  const { data: suggestion } = useAssetLocationSuggestion(data && !data.location ? assetId : null);
   const putLocation = usePutAssetLocation(assetId);
   const deleteLocation = useDeleteAssetLocation(assetId);
 
@@ -128,6 +245,8 @@ export default function AssetLocationPanel({
 
   const loc = data?.location ?? null;
   const hasTrack = !!track?.features.length;
+  // A suggestion for an asset that has been located since is stale.
+  const showSuggestion = !!suggestion && suggestion.state === "NEEDS_REVIEW" && !suggestion.located && !loc;
 
   const openForm = () => {
     setLatInput(loc ? String(loc.lat) : "");
@@ -207,6 +326,14 @@ export default function AssetLocationPanel({
         <p className="text-sm text-neutral-500">Loading location…</p>
       ) : isError ? (
         <p className="text-sm text-red-400">Failed to load location.</p>
+      ) : !loc && showSuggestion && !formOpen ? (
+        <LocationSuggestionReview
+          key={suggestion.id}
+          suggestion={suggestion}
+          mapOn={mapOn}
+          tileUrl={themedTileUrl}
+          attribution={mapCfg?.attribution}
+        />
       ) : !loc ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">

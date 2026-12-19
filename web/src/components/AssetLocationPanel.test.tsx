@@ -7,7 +7,7 @@ import AssetLocationPanel from "./AssetLocationPanel";
 import { api } from "../api/client";
 import L from "leaflet";
 import { ThemeProvider } from "./theme/ThemeProvider";
-import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
+import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -16,6 +16,9 @@ vi.mock("../api/client", () => ({
     getAssetLocation: vi.fn(),
     putAssetLocation: vi.fn(),
     deleteAssetLocation: vi.fn(),
+    getAssetLocationSuggestion: vi.fn(),
+    confirmLocationSuggestion: vi.fn(),
+    rejectLocationSuggestion: vi.fn(),
   },
 }));
 
@@ -110,6 +113,7 @@ describe("AssetLocationPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.getAssetTrack).mockResolvedValue({ type: "FeatureCollection", features: [] });
+    vi.mocked(api.getAssetLocationSuggestion).mockResolvedValue(null);
   });
 
   it("renders a static flight path with endpoints and a summary", async () => {
@@ -364,5 +368,90 @@ describe("AssetLocationPanel", () => {
     await userEvent.click(clearBtn);
 
     await waitFor(() => expect(api.deleteAssetLocation).toHaveBeenCalledWith(7));
+  });
+
+  describe("pending location suggestion", () => {
+    const node = { id: 7, fileName: "camera.mp4", filePath: "/a/camera.mp4", thumbState: "READY" as const };
+    const suggestion: LocationSuggestion = {
+      id: 42,
+      nodeId: 7,
+      node,
+      lat: 38.7223,
+      lon: -9.1393,
+      city: "Lisbon",
+      country: "Portugal",
+      countryCode: "PT",
+      basisNodeId: 3,
+      basisNode: { ...node, id: 3, fileName: "phone.mov", filePath: "/a/phone.mov" },
+      captureDeltaSeconds: 300,
+      state: "NEEDS_REVIEW",
+      located: false,
+      evidenceJson: "{}",
+      createdAt: 1,
+    };
+
+    beforeEach(() => {
+      vi.mocked(api.getAssetLocation).mockResolvedValue({ location: null });
+      vi.mocked(api.getAssetLocationSuggestion).mockResolvedValue(suggestion);
+      vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });
+      vi.mocked(api.rejectLocationSuggestion).mockResolvedValue({ ok: true });
+      vi.mocked(api.config).mockResolvedValue({
+        version: "v1.0.0",
+        map: { enabled: true, tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png", attribution: "© Custom Tiles" },
+      });
+    });
+
+    it("shows the suggested pin and where it came from", async () => {
+      renderPanel(7);
+      const map = await screen.findByRole("region", { name: "Suggested location map" });
+      expect(map).toHaveAttribute("data-lat", "38.7223");
+      expect(map).toHaveAttribute("data-lon", "-9.1393");
+      expect(screen.getByRole("link", { name: "phone.mov" })).toHaveAttribute("href", "/assets/3");
+      expect(screen.getByText(/shot 5 min apart/)).toBeInTheDocument();
+      expect(screen.queryByText("No location.")).not.toBeInTheDocument();
+    });
+
+    it("confirms with no body", async () => {
+      const { queryClient } = renderPanel(7);
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      await userEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+      await waitFor(() => expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42));
+      await waitFor(() => {
+        const keys = invalidate.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0]);
+        expect(keys).toEqual(expect.arrayContaining(["asset-location", "asset-location-suggestion", "audit-queue"]));
+      });
+    });
+
+    it("rejects", async () => {
+      renderPanel(7);
+      await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
+      await waitFor(() => expect(api.rejectLocationSuggestion).toHaveBeenCalledWith(42));
+    });
+
+    it("adjusts the pin and confirms the moved point", async () => {
+      renderPanel(7);
+      await userEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+      await userEvent.click(screen.getByRole("button", { name: "pick" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirm here" }));
+      await waitFor(() =>
+        expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42, { lat: 48.8566, lon: 2.3522 }),
+      );
+    });
+
+    it("cancels an adjustment", async () => {
+      renderPanel(7);
+      await userEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
+      expect(api.confirmLocationSuggestion).not.toHaveBeenCalled();
+    });
+
+    it("ignores a stale suggestion for an asset that is located", async () => {
+      vi.mocked(api.getAssetLocationSuggestion).mockResolvedValue({ ...suggestion, located: true });
+      renderPanel(7);
+      expect(await screen.findByText("No location.")).toBeInTheDocument();
+      await waitFor(() => expect(api.getAssetLocationSuggestion).toHaveBeenCalled());
+      expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    });
   });
 });

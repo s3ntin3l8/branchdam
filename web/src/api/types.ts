@@ -700,6 +700,14 @@ export interface LocationSuggestionListResponse {
   total: number;
 }
 
+// POST /api/v1/location-suggestions/{id}/confirm takes this optional body: a
+// moved point is written instead of the proposed one, and the suggestion's
+// evidence records `adjusted`. No body confirms the proposed point.
+export interface LocationSuggestionConfirmRequest {
+  lat: number;
+  lon: number;
+}
+
 // POST /api/v1/location-suggestions/{id}/confirm and .../reject
 export interface LocationSuggestionActionResponse {
   ok: boolean;

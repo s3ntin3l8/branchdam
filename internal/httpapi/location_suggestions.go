@@ -63,6 +63,30 @@ type locationSuggestionDTO struct {
 	FrameSet *frameSetDTO `json:"frameSet,omitempty"`
 }
 
+// AssetLocationSuggestionOutput is an asset's pending proposal, or null.
+type AssetLocationSuggestionOutput struct {
+	Body *locationSuggestionDTO
+}
+
+// handleGetAssetLocationSuggestion returns the asset's proposal awaiting
+// review, or null. It uses the access check of GET /assets/{id}/location.
+func (s *Server) handleGetAssetLocationSuggestion(ctx context.Context, in *AssetPathInput) (*AssetLocationSuggestionOutput, error) {
+	if err := s.enrichmentNode(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	row, err := s.db.Reader.GetPendingLocationSuggestionForNode(ctx, in.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &AssetLocationSuggestionOutput{}, nil
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("get location suggestion", err)
+	}
+	// Same columns as a queue row; the conversion fails to compile if the
+	// two queries drift apart.
+	dto := toLocationSuggestionDTO(sqlcgen.ListLocationSuggestionsRow(row))
+	return &AssetLocationSuggestionOutput{Body: &dto}, nil
+}
+
 func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSuggestionDTO {
 	dto := locationSuggestionDTO{
 		ID: row.ID, NodeID: row.NodeID,
@@ -180,15 +204,32 @@ type LocationSuggestionIDInput struct {
 	ID int64 `path:"id"`
 }
 
+// ConfirmLocationSuggestionInput confirms one proposal, optionally at a
+// point the reviewer moved it to.
+type ConfirmLocationSuggestionInput struct {
+	ID   int64 `path:"id"`
+	Body *struct {
+		Lat float64 `json:"lat" minimum:"-90" maximum:"90"`
+		Lon float64 `json:"lon" minimum:"-180" maximum:"180"`
+	}
+}
+
 // handleConfirmLocationSuggestion accepts a proposal: the asset gets the
 // proposed location, a person's name on it, and the worker is kicked so
 // the lineage picks it up.
-func (s *Server) handleConfirmLocationSuggestion(ctx context.Context, in *LocationSuggestionIDInput) (*OKOutput, error) {
+func (s *Server) handleConfirmLocationSuggestion(ctx context.Context, in *ConfirmLocationSuggestionInput) (*OKOutput, error) {
+	var moved *[2]float64
+	if in.Body != nil {
+		if err := validCoordinate(in.Body.Lat, in.Body.Lon); err != nil {
+			return nil, err
+		}
+		moved = &[2]float64{in.Body.Lat, in.Body.Lon}
+	}
 	userID, err := s.locationEditor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.confirmLocationSuggestion(ctx, in.ID, userID); err != nil {
+	if err := s.confirmLocationSuggestion(ctx, in.ID, userID, moved); err != nil {
 		return nil, err
 	}
 	return okOutput(), nil
@@ -203,8 +244,8 @@ func (s *Server) handleConfirmLocationSuggestion(ctx context.Context, in *Locati
 // manual location does. A bulk confirm of a whole page is not one file:
 // handleBulkLocationSuggestions decides in the request and hands the files
 // to the worker instead.
-func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64) error {
-	nodeID, err := s.decideLocationSuggestion(ctx, id, userID)
+func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64, moved *[2]float64) error {
+	nodeID, err := s.decideLocationSuggestion(ctx, id, userID, moved)
 	if err != nil {
 		return err
 	}
@@ -228,8 +269,13 @@ func (s *Server) confirmLocationSuggestion(ctx context.Context, id, userID int64
 // decideLocationSuggestion writes the location and marks the proposal
 // confirmed, in one transaction, and returns the asset's node id. It does
 // not touch the file: the caller decides when the file is stamped.
-func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64) (int64, error) {
+//
+// moved, when set and different from the proposal, is the point written
+// instead; the proposal is still CONFIRMED and its evidence records the
+// adjustment.
+func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64, moved *[2]float64) (int64, error) {
 	var suggestion sqlcgen.NodeLocationSuggestion
+	adjusted := false
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := q.GetLocationSuggestion(ctx, id)
 		if err != nil {
@@ -246,7 +292,17 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64)
 		if err := assertUnlocated(ctx, q, row.NodeID); err != nil {
 			return err
 		}
-		if err := geotag.SetUserLocationTx(ctx, q, row.NodeID, row.Lat, row.Lon, userID); err != nil {
+		lat, lon := row.Lat, row.Lon
+		if moved != nil && (moved[0] != row.Lat || moved[1] != row.Lon) {
+			lat, lon = moved[0], moved[1]
+			adjusted = true
+			if err := q.MarkLocationSuggestionAdjusted(ctx, sqlcgen.MarkLocationSuggestionAdjustedParams{
+				ID: id, AdjustedLat: lat, AdjustedLon: lon,
+			}); err != nil {
+				return err
+			}
+		}
+		if err := geotag.SetUserLocationTx(ctx, q, row.NodeID, lat, lon, userID); err != nil {
 			return err
 		}
 		_, err = q.ConfirmLocationSuggestion(ctx, sqlcgen.ConfirmLocationSuggestionParams{
@@ -263,6 +319,9 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64)
 			return 0, humaErr
 		}
 		return 0, huma.Error500InternalServerError("confirm location suggestion", err)
+	}
+	if adjusted {
+		suggestion.Lat, suggestion.Lon = moved[0], moved[1]
 	}
 	if err := s.writeLocationSuggestionAudit(ctx, audit.EventLocationSuggestionConfirmed, suggestion); err != nil {
 		return 0, err
@@ -394,7 +453,7 @@ func (s *Server) handleBulkLocationSuggestions(ctx context.Context, in *BulkLoca
 		switch in.Body.Action {
 		case "confirm":
 			var nodeID int64
-			nodeID, err = s.decideLocationSuggestion(ctx, id, userID)
+			nodeID, err = s.decideLocationSuggestion(ctx, id, userID, nil)
 			if err == nil {
 				out.Body.Confirmed++
 				confirmed = append(confirmed, nodeID)

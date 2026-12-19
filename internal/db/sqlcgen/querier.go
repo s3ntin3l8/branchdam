@@ -806,6 +806,10 @@ type Querier interface {
 	GetPasswordResetTokenByHash(ctx context.Context, arg GetPasswordResetTokenByHashParams) (PasswordResetToken, error)
 	GetPendingCameraClockOffset(ctx context.Context, camera string) (int64, error)
 	GetPendingFaceNameSuggestion(ctx context.Context, id int64) (FaceNameSuggestion, error)
+	// The asset's own proposal awaiting review, with the same columns as
+	// ListLocationSuggestions. The partial unique index on (node_id) WHERE
+	// state = 'NEEDS_REVIEW' allows at most one; an expired one is not open.
+	GetPendingLocationSuggestionForNode(ctx context.Context, nodeID int64) (GetPendingLocationSuggestionForNodeRow, error)
 	GetPlace(ctx context.Context, id int64) (Place, error)
 	// The master of a proxy: the source of its active, accepted PROXY_OF edge.
 	// The transcript route and list hits read it when the proxy itself has no
@@ -2209,6 +2213,10 @@ type Querier interface {
 	// and stores its sealed plaintext ?2 (NULL on a keyless server) for
 	// delivery through the handshake.
 	MarkKeyAwaitingAdoption(ctx context.Context, arg MarkKeyAwaitingAdoptionParams) error
+	// Records in the evidence that a person confirmed the proposal at a moved
+	// point. lat and lon keep the proposed point: a rejected or confirmed row's
+	// point is what the worker remembers.
+	MarkLocationSuggestionAdjusted(ctx context.Context, arg MarkLocationSuggestionAdjustedParams) error
 	MarkLocationSuggestionStamped(ctx context.Context, nodeID int64) error
 	// Only live nodes go MISSING. A caller's earlier read (reader pool) can be
 	// stale by the time this write runs; without the guard a node that was

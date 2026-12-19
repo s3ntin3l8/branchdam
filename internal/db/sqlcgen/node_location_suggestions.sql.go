@@ -113,6 +113,75 @@ func (q *Queries) GetLocationSuggestion(ctx context.Context, id int64) (NodeLoca
 	return i, err
 }
 
+const getPendingLocationSuggestionForNode = `-- name: GetPendingLocationSuggestionForNode :one
+SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
+       s.reviewed_by_user_id, s.reviewed_at, s.created_at,
+       n.file_name, n.file_path, n.thumb_state, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       b.file_name AS basis_file_name, b.file_path AS basis_file_path,
+       b.thumb_state AS basis_thumb_state, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
+FROM node_location_suggestions s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN media_nodes b ON b.id = s.basis_node_id
+WHERE s.node_id = ?1
+  AND s.state = 'NEEDS_REVIEW'
+  AND s.expired_at IS NULL
+`
+
+type GetPendingLocationSuggestionForNodeRow struct {
+	ID                  int64
+	NodeID              int64
+	Lat                 float64
+	Lon                 float64
+	BasisNodeID         int64
+	State               string
+	EvidenceJson        string
+	ReviewedByUserID    sql.NullInt64
+	ReviewedAt          sql.NullInt64
+	CreatedAt           int64
+	FileName            string
+	FilePath            string
+	ThumbState          string
+	CapturedAtUnix      sql.NullInt64
+	CameraModel         sql.NullString
+	BasisFileName       string
+	BasisFilePath       string
+	BasisThumbState     string
+	BasisCapturedAtUnix sql.NullInt64
+	NodeLocated         bool
+}
+
+// The asset's own proposal awaiting review, with the same columns as
+// ListLocationSuggestions. The partial unique index on (node_id) WHERE
+// state = 'NEEDS_REVIEW' allows at most one; an expired one is not open.
+func (q *Queries) GetPendingLocationSuggestionForNode(ctx context.Context, nodeID int64) (GetPendingLocationSuggestionForNodeRow, error) {
+	row := q.db.QueryRowContext(ctx, getPendingLocationSuggestionForNode, nodeID)
+	var i GetPendingLocationSuggestionForNodeRow
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Lat,
+		&i.Lon,
+		&i.BasisNodeID,
+		&i.State,
+		&i.EvidenceJson,
+		&i.ReviewedByUserID,
+		&i.ReviewedAt,
+		&i.CreatedAt,
+		&i.FileName,
+		&i.FilePath,
+		&i.ThumbState,
+		&i.CapturedAtUnix,
+		&i.CameraModel,
+		&i.BasisFileName,
+		&i.BasisFilePath,
+		&i.BasisThumbState,
+		&i.BasisCapturedAtUnix,
+		&i.NodeLocated,
+	)
+	return i, err
+}
+
 const insertLocationSuggestion = `-- name: InsertLocationSuggestion :one
 INSERT INTO node_location_suggestions (node_id, lat, lon, basis_node_id, state, evidence_json)
 SELECT ?1, ?2, ?3, ?4, 'NEEDS_REVIEW', ?5
@@ -561,6 +630,32 @@ func (q *Queries) LocationSuggestionOffsetsCurrent(ctx context.Context, id int64
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const markLocationSuggestionAdjusted = `-- name: MarkLocationSuggestionAdjusted :exec
+UPDATE node_location_suggestions
+SET evidence_json = json_set(
+    CASE WHEN json_valid(evidence_json) THEN evidence_json ELSE '{}' END,
+    '$.adjusted', json('true'),
+    '$.originalLat', lat,
+    '$.originalLon', lon,
+    '$.adjustedLat', CAST(?1 AS REAL),
+    '$.adjustedLon', CAST(?2 AS REAL))
+WHERE id = ?3
+`
+
+type MarkLocationSuggestionAdjustedParams struct {
+	AdjustedLat float64
+	AdjustedLon float64
+	ID          int64
+}
+
+// Records in the evidence that a person confirmed the proposal at a moved
+// point. lat and lon keep the proposed point: a rejected or confirmed row's
+// point is what the worker remembers.
+func (q *Queries) MarkLocationSuggestionAdjusted(ctx context.Context, arg MarkLocationSuggestionAdjustedParams) error {
+	_, err := q.db.ExecContext(ctx, markLocationSuggestionAdjusted, arg.AdjustedLat, arg.AdjustedLon, arg.ID)
+	return err
 }
 
 const markLocationSuggestionStamped = `-- name: MarkLocationSuggestionStamped :exec

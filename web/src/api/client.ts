@@ -74,7 +74,9 @@ import type {
   LocationFacets,
   LocationPoint,
   LocationSuggestionActionResponse,
+  LocationSuggestion,
   LocationSuggestionBulkRequest,
+  LocationSuggestionConfirmRequest,
   LocationSuggestionBulkResponse,
   LocationSuggestionListParams,
   LocationSuggestionListResponse,
@@ -605,9 +607,14 @@ export const api = {
       `/api/v1/location-suggestions${query ? `?${query}` : ""}`
     );
   },
-  confirmLocationSuggestion: (id: number) =>
+  // The asset's own proposal awaiting review, or null.
+  getAssetLocationSuggestion: (id: number) =>
+    request<LocationSuggestion | null>(`/api/v1/assets/${id}/location-suggestion`),
+  // moved: confirm at this point instead of the proposed one.
+  confirmLocationSuggestion: (id: number, moved?: LocationSuggestionConfirmRequest) =>
     request<LocationSuggestionActionResponse>(`/api/v1/location-suggestions/${id}/confirm`, {
       method: "POST",
+      ...(moved ? { body: JSON.stringify(moved) } : {}),
     }),
   rejectLocationSuggestion: (id: number) =>
     request<LocationSuggestionActionResponse>(`/api/v1/location-suggestions/${id}/reject`, {

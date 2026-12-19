@@ -122,6 +122,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/tags", s.handleListTags)
 	huma.Post(api, "/api/v1/tags/revert", s.handleRevertAssistantTags)
 	huma.Get(api, "/api/v1/assets/{id}/location", s.handleGetAssetLocation)
+	huma.Get(api, "/api/v1/assets/{id}/location-suggestion", s.handleGetAssetLocationSuggestion)
 	huma.Put(api, "/api/v1/assets/{id}/location", s.handlePutAssetLocation)
 	huma.Delete(api, "/api/v1/assets/{id}/location", s.handleDeleteAssetLocation)
 	huma.Get(api, "/api/v1/assets/{id}/track", s.handleGetAssetTrack)
