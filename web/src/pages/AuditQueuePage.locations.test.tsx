@@ -24,13 +24,16 @@ vi.mock("../api/client", () => ({
   },
 }));
 
-function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
+function renderPage(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
+  path = "/audit",
+) {
   const router = createMemoryRouter(
     [
       { path: "/audit", element: <AuditQueuePage /> },
       { path: "/assets/:id", element: <div>asset page</div> },
     ],
-    { initialEntries: ["/audit"] },
+    { initialEntries: [path] },
   );
   render(
     <QueryClientProvider client={queryClient}>
@@ -326,5 +329,33 @@ describe("AuditQueuePage location suggestions", () => {
 
     const nextRow = await screen.findByTestId("location-suggestion-row-150");
     expect(nextRow.parentElement).not.toHaveClass("opacity-70");
+  });
+
+  it("jumps to a page number and keeps the page in the URL", async () => {
+    const mk = (offset: number) => ({
+      suggestions: [suggestion({ id: 100 + offset, nodeId: 1000 + offset })],
+      total: 230,
+    });
+    vi.mocked(api.listLocationSuggestions).mockImplementation(async (p) => mk(p?.offset ?? 0));
+    const user = await openLocationsTab();
+    await screen.findByTestId("location-suggestion-row-100");
+    expect(screen.getByText("Page 1 of 5")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Page 3" }));
+    await screen.findByTestId("location-suggestion-row-200");
+    expect(api.listLocationSuggestions).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 100 }));
+    expect(screen.getByRole("button", { name: "Page 3" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens the page named by ?page= and clamps it when the total shrinks", async () => {
+    vi.mocked(api.listLocationSuggestions).mockImplementation(async (p) =>
+      (p?.offset ?? 0) >= 100
+        ? { suggestions: [], total: 100 }
+        : { suggestions: [suggestion({ id: 500, nodeId: 1500 })], total: 100 },
+    );
+    const router = renderPage(undefined, "/audit?tab=locations&page=3");
+    await screen.findByTestId("location-suggestion-row-500");
+    expect(router.state.location.search).toContain("page=2");
+    expect(api.listLocationSuggestions).toHaveBeenCalledWith(expect.objectContaining({ offset: 100 }));
   });
 });

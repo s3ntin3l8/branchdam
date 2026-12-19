@@ -372,7 +372,7 @@ describe("AuditQueuePage", () => {
     expect(await screen.findByText(/Failed to reject edge: Error: Network disconnect/i)).toBeInTheDocument();
   });
 
-  it("uses keyset pagination: first page beforeId=0", async () => {
+  it("requests the first page with offset 0 and no cursor", async () => {
     vi.mocked(api.listAuditQueue).mockResolvedValue({
       entries: [
         {
@@ -396,13 +396,14 @@ describe("AuditQueuePage", () => {
     renderWithClient(<AuditQueuePage />);
     await screen.findByText("s.arw"); // wait for first page to render
 
-    // First page: no cursor, beforeId=0.
+    // First page: offset 0, no keyset cursor.
     expect(api.listAuditQueue).toHaveBeenLastCalledWith(
-      expect.objectContaining({ limit: 50, beforeId: 0 }),
+      expect.objectContaining({ limit: 50, offset: 0 }),
     );
+    expect(vi.mocked(api.listAuditQueue).mock.lastCall?.[0]).not.toHaveProperty("beforeId");
   });
 
-  it("Next button is disabled when entries.length < PAGE_SIZE (last page)", async () => {
+  it("shows no page numbers when everything fits on one page", async () => {
     vi.mocked(api.listAuditQueue).mockResolvedValue({
       entries: [
         {
@@ -417,27 +418,8 @@ describe("AuditQueuePage", () => {
     });
 
     renderWithClient(<AuditQueuePage />);
-    const nextBtn = await screen.findByRole("button", { name: "Next page" });
-    expect(nextBtn).toBeDisabled();
-  });
-
-  it("renders pagination buttons with aria-label attributes", async () => {
-    vi.mocked(api.listAuditQueue).mockResolvedValue({
-      entries: [
-        {
-          id: 200, sourceNodeId: 1, targetNodeId: 2, relationshipType: "DERIVED_FROM",
-          confidence: 0.9, tier: 2, resolver: "x", evidenceJson: "{}",
-          parentAlive: true, parentMissing: false,
-          sourceNode: { id: 1, nodeUuid: "u-1", fileName: "s.arw", filePath: "/s.arw", thumbState: "READY" },
-          targetNode: { id: 2, nodeUuid: "u-2", fileName: "t.jpg", filePath: "/t.jpg", thumbState: "READY" },
-        },
-      ],
-      total: 1,
-    });
-
-    renderWithClient(<AuditQueuePage />);
-    expect(await screen.findByRole("button", { name: "First page" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
+    await screen.findByText("s.arw");
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).not.toBeInTheDocument();
   });
 
   it("restores focus to trigger button after closing manual link modal", async () => {
@@ -792,10 +774,8 @@ describe("AuditQueuePage", () => {
     const page2File = await screen.findByText("RAW_50.ARW");
     expect(page2File.closest(".space-y-4")).not.toHaveClass("opacity-70");
 
-    // On page 2, First page and Previous page are enabled; verify they stay enabled on a background refetch.
-    const firstBtn = () => screen.getByRole("button", { name: "First page" });
+    // On page 2, Previous page is enabled; verify it stays enabled on a background refetch.
     const prevBtn = () => screen.getByRole("button", { name: "Previous page" });
-    expect(firstBtn()).toBeEnabled();
     expect(prevBtn()).toBeEnabled();
 
     vi.mocked(api.listAuditQueue).mockImplementationOnce(
@@ -805,22 +785,19 @@ describe("AuditQueuePage", () => {
       void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });
     });
     await waitFor(() => expect(pendingResolve).not.toBeNull());
-    expect(firstBtn()).toBeEnabled();
     expect(prevBtn()).toBeEnabled();
     pendingResolve!();
     pendingResolve = null;
 
-    // Pause a page change to page 3 and verify First page and Previous page are disabled until it resolves.
+    // Pause a page change to page 3 and verify Previous page is disabled until it resolves.
     vi.mocked(api.listAuditQueue).mockImplementationOnce(
       () => new Promise((r) => { pendingResolve = () => r(page2); }),
     );
     await user.click(screen.getByRole("button", { name: "Next page" }));
-    await waitFor(() => expect(firstBtn()).toBeDisabled());
-    expect(prevBtn()).toBeDisabled();
+    await waitFor(() => expect(prevBtn()).toBeDisabled());
     pendingResolve!();
 
     await screen.findByText("RAW_100.ARW");
-    expect(firstBtn()).toBeEnabled();
     expect(prevBtn()).toBeEnabled();
   });
 });

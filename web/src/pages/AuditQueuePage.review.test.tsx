@@ -152,18 +152,18 @@ describe("AuditQueuePage server-side filters and paging", () => {
     const user = userEvent.setup();
     vi.mocked(api.listAuditQueue).mockResolvedValue({
       entries: [entry(1)],
-      total: 1,
+      total: 120,
       resolvers: ["filename_stem", "phash_similarity"],
     });
-    renderPage("/audit?trail=99");
+    renderPage("/audit?page=3");
     await screen.findByText("src-1.arw");
-    expect(lastQueueParams()).toMatchObject({ beforeId: 99 });
+    expect(lastQueueParams()).toMatchObject({ offset: 100 });
 
     // Resolver options come from the whole queue, not the loaded page.
     expect(screen.getByRole("option", { name: "phash_similarity" })).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Tier"), "3");
-    await waitFor(() => expect(lastQueueParams()).toMatchObject({ tier: 3, beforeId: 0 }));
+    await waitFor(() => expect(lastQueueParams()).toMatchObject({ tier: 3, offset: 0 }));
     await user.selectOptions(screen.getByLabelText("Resolver"), "phash_similarity");
     await waitFor(() => expect(lastQueueParams()).toMatchObject({ tier: 3, resolver: "phash_similarity" }));
     await user.selectOptions(screen.getByLabelText("Relationship"), "DUPLICATE_OF");
@@ -174,9 +174,18 @@ describe("AuditQueuePage server-side filters and paging", () => {
         resolver: "phash_similarity",
         relationshipType: "DUPLICATE_OF",
         minConfidence: 0.8,
-        beforeId: 0,
+        offset: 0,
       })
     );
+  });
+
+  it("opens page 1 for an old ?trail= link and drops the param", async () => {
+    vi.mocked(api.listAuditQueue).mockResolvedValue({ entries: [entry(1)], total: 150 });
+    const router = renderPage("/audit?trail=99,150");
+    await screen.findByText("src-1.arw");
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(lastQueueParams()).toMatchObject({ offset: 0 });
+    expect(lastQueueParams().beforeId).toBeUndefined();
   });
 
   it("filters the queue to Frame of", async () => {
@@ -229,7 +238,7 @@ describe("AuditQueuePage server-side filters and paging", () => {
     const page1 = Array.from({ length: 50 }, (_, i) => entry(i + 1));
     let release: () => void = () => {};
     vi.mocked(api.listAuditQueue).mockImplementation(async (p: AuditQueueParams = {}) => {
-      if (!p.beforeId) return { entries: page1, total: 150 };
+      if (!p.offset) return { entries: page1, total: 150 };
       await new Promise<void>((r) => (release = r));
       return { entries: [entry(101)], total: 150 };
     });
@@ -241,42 +250,49 @@ describe("AuditQueuePage server-side filters and paging", () => {
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
     release();
     await screen.findByText("src-101.arw");
-    expect(vi.mocked(api.listAuditQueue).mock.calls.filter(([p]) => p?.beforeId === 50)).toHaveLength(1);
+    expect(vi.mocked(api.listAuditQueue).mock.calls.filter(([p]) => p?.offset === 50)).toHaveLength(1);
   });
 
-  it("pages forward and back with Previous, and scrolls the page to the top", async () => {
+  it("jumps to a page number, pages back with Previous, and scrolls the page to the top", async () => {
     const user = userEvent.setup();
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
-    const page1 = Array.from({ length: 50 }, (_, i) => entry(i + 1));
-    const page2 = Array.from({ length: 50 }, (_, i) => entry(i + 101));
-    vi.mocked(api.listAuditQueue).mockImplementation(async (p: AuditQueueParams = {}) => {
-      if (!p.beforeId) return { entries: page1, total: 150 };
-      if (p.beforeId === 50) return { entries: page2, total: 150 };
-      return { entries: [entry(201)], total: 150 };
-    });
-    renderPage();
+    vi.mocked(api.listAuditQueue).mockImplementation(async (p: AuditQueueParams = {}) => ({
+      entries: [entry((p.offset ?? 0) + 1)],
+      total: 150,
+    }));
+    const router = renderPage();
 
     await screen.findByText("src-1.arw");
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current", "page");
 
-    await user.click(screen.getByRole("button", { name: "Next page" }));
-    await screen.findByText("src-101.arw");
+    await user.click(screen.getByRole("button", { name: "Page 2" }));
+    await screen.findByText("src-51.arw");
+    expect(lastQueueParams()).toMatchObject({ offset: 50 });
+    expect(lastQueueParams().beforeId).toBeUndefined();
+    expect(router.state.location.search).toBe("?page=2");
     expect(scrollSpy).toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Next page" }));
-    await screen.findByText("src-201.arw");
-    expect(lastQueueParams()).toMatchObject({ beforeId: 150 });
-
-    // Previous goes back ONE page (to the page-2 cursor), not to the start.
-    await user.click(screen.getByRole("button", { name: "Previous page" }));
+    await user.click(screen.getByRole("button", { name: "Page 3" }));
     await screen.findByText("src-101.arw");
-    expect(lastQueueParams()).toMatchObject({ beforeId: 50 });
+    expect(lastQueueParams()).toMatchObject({ offset: 100 });
 
+    await user.click(screen.getByRole("button", { name: "Previous page" }));
+    await screen.findByText("src-51.arw");
     await user.click(screen.getByRole("button", { name: "Previous page" }));
     await screen.findByText("src-1.arw");
-    expect(lastQueueParams()).toMatchObject({ beforeId: 0 });
+    expect(router.state.location.search).toBe("");
   }, 20_000);
+
+  it("steps back to the last page when the page named by the URL is past the end", async () => {
+    vi.mocked(api.listAuditQueue).mockImplementation(async (p: AuditQueueParams = {}) =>
+      (p.offset ?? 0) >= 100 ? { entries: [], total: 100 } : { entries: [entry(51)], total: 100 },
+    );
+    const router = renderPage("/audit?page=9");
+    await screen.findByText("src-51.arw");
+    expect(router.state.location.search).toBe("?page=2");
+  });
 });
 
 describe("AuditQueuePage cards", () => {

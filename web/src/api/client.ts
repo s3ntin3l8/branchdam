@@ -574,6 +574,7 @@ export const api = {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.beforeId) qs.set("beforeId", String(params.beforeId));
+    if (params.offset) qs.set("offset", String(params.offset));
     if (params.tier) qs.set("tier", String(params.tier));
     if (params.resolver) qs.set("resolver", params.resolver);
     if (params.relationshipType) qs.set("relationshipType", params.relationshipType);

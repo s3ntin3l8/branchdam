@@ -614,7 +614,8 @@ export interface EdgeAuditEntry {
 }
 
 // GET /api/v1/edges/audit query. Every filter is applied server-side to
-// both the page and total; beforeId is the keyset cursor (0 = first page).
+// both the page and total; beforeId is the keyset cursor (0 = first page);
+// offset skips that many rows instead (used only when beforeId is 0).
 // Review queue order: "confidence" is the default; "delta" lists the pairs
 // captured closest in time first, undated pairs last.
 export type ReviewSort = "confidence" | "delta";
@@ -622,6 +623,7 @@ export type ReviewSort = "confidence" | "delta";
 export interface AuditQueueParams {
   limit?: number;
   beforeId?: number;
+  offset?: number;
   tier?: number;
   resolver?: string;
   relationshipType?: Edge["relationshipType"];

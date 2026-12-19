@@ -201,3 +201,36 @@ func TestLocationSuggestionsSortByCaptureGap(t *testing.T) {
 	rr := serve(srv, adminReq(http.MethodGet, "/api/v1/location-suggestions?sort=bogus", nil))
 	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
 }
+
+// TestAuditQueueOffsetPaging: offset returns the slice of the queue's own
+// order, a page past the end is empty but still reports the total, and
+// offset together with beforeId is a 422.
+func TestAuditQueueOffsetPaging(t *testing.T) {
+	srv, database, _ := newReviewTestServer(t)
+	locID := seedAuditLocation(t, database)
+	conf := []float64{0.95, 0.90, 0.85, 0.80, 0.75}
+	edgeIDs := make([]int64, len(conf))
+	for i, c := range conf {
+		_, _, edgeIDs[i] = seedAuditQueueEntry(t, database, locID, c, 2, "stem")
+	}
+
+	code, body := getQueue(t, srv, url.Values{"limit": {"2"}, "offset": {"2"}})
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, body.Entries, 2)
+	require.Equal(t, edgeIDs[2], body.Entries[0].ID)
+	require.Equal(t, edgeIDs[3], body.Entries[1].ID)
+	require.EqualValues(t, 5, body.Total)
+
+	code, body = getQueue(t, srv, url.Values{"limit": {"2"}, "offset": {"4"}})
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, body.Entries, 1)
+	require.Equal(t, edgeIDs[4], body.Entries[0].ID)
+
+	code, body = getQueue(t, srv, url.Values{"limit": {"2"}, "offset": {"10"}})
+	require.Equal(t, http.StatusOK, code)
+	require.Empty(t, body.Entries)
+	require.EqualValues(t, 5, body.Total)
+
+	code, _ = getQueue(t, srv, url.Values{"offset": {"2"}, "beforeId": {fmt.Sprint(edgeIDs[0])}})
+	require.Equal(t, http.StatusUnprocessableEntity, code)
+}

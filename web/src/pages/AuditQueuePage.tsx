@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   useAuditQueue,
@@ -19,6 +19,8 @@ import NodePickerModal from "../components/NodePickerModal";
 import Dialog from "../components/Dialog";
 import ConfirmDialog from "../components/ConfirmDialog";
 import FaceReviewPanel from "../components/FaceReviewPanel";
+import Pagination from "../components/Pagination";
+import { usePageParam } from "../hooks/usePageParam";
 import type {
   AuditNode,
   AuditQueueParams,
@@ -1003,14 +1005,6 @@ function BatchConfirmModal({
   );
 }
 
-function parseTrail(raw: string | null): number[] {
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((v) => Number(v))
-    .filter((v) => Number.isInteger(v) && v > 0);
-}
-
 // LocationSuggestionsPanel lists the backend's location proposals: a
 // GPS-less clip, the point proposed for it and the clip that point came
 // from. A person confirms (the location is written onto the clip) or
@@ -1050,14 +1044,15 @@ function ReviewSortSelect({
 function LocationSuggestionsPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sort = sortFromUrl(searchParams.get("sort"));
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = usePageParam();
+  const offset = (page - 1) * PAGE_SIZE;
   const changeSort = (next: ReviewSort) => {
     const params = new URLSearchParams(searchParams);
     if (next === "confidence") params.delete("sort");
     else params.set("sort", next);
-    setSearchParams(params, { replace: true });
     // A new order starts again from the first page.
-    setOffset(0);
+    params.delete("page");
+    setSearchParams(params, { replace: true });
   };
   const { data, isLoading, isError, isFetching, isPlaceholderData } = useLocationSuggestions({
     limit: PAGE_SIZE,
@@ -1071,6 +1066,13 @@ function LocationSuggestionsPanel() {
 
   const suggestions = useMemo(() => data?.suggestions ?? [], [data?.suggestions]);
   const total = data?.total ?? 0;
+  const pageCount = Math.ceil(total / PAGE_SIZE);
+  // Deciding the last items of the last page empties it: step back to the
+  // last page that still has suggestions instead of showing an empty page.
+  const pastEnd = !isFetching && suggestions.length === 0 && total > 0 && page > pageCount;
+  useEffect(() => {
+    if (pastEnd) setPage(pageCount, { replace: true });
+  }, [pastEnd, pageCount, setPage]);
   // Only a proposal that still awaits a decision can be decided, so only
   // those are selectable. The queue lists the decided ones too, and they
   // would be answered with a conflict. A proposal whose clip carries a
@@ -1205,26 +1207,12 @@ function LocationSuggestionsPanel() {
           {total} suggestion{total === 1 ? "" : "s"} in the queue
           {suggestions.length > 0 && ` · showing ${firstOnPage}–${lastOnPage}`}
         </div>
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            aria-label="Previous page"
-            disabled={offset === 0 || (isFetching && isPlaceholderData)}
-            onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            aria-label="Next page"
-            disabled={offset + PAGE_SIZE >= total || (isFetching && isPlaceholderData)}
-            onClick={() => setOffset((o) => o + PAGE_SIZE)}
-            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-          >
-            Next
-          </button>
-        </div>
+        <Pagination
+          page={page}
+          pageCount={pageCount}
+          onPage={setPage}
+          disabled={isFetching && isPlaceholderData}
+        />
       </div>
 
       {bulkRejectOpen && (
@@ -1278,6 +1266,8 @@ export default function AuditQueuePage() {
     const next = new URLSearchParams(searchParams);
     if (tab === "edges") next.delete("tab");
     else next.set("tab", tab);
+    // Each tab pages on its own: start the new one from page 1.
+    next.delete("page");
     setSearchParams(next, { replace: true });
   };
   const baseId = useId();
@@ -1335,18 +1325,27 @@ export default function AuditQueuePage() {
   const sortFilter = sortFromUrl(searchParams.get("sort"));
   const hasActiveFilters = Boolean(tierFilter || resolverFilter || relFilter || minConfFilter || reviewSourceFilter);
 
-  // Keyset paging: `trail` is the stack of cursors (the last id of each
-  // previous page) that led here, so Previous pops one instead of only
-  // being able to jump back to the first page. A legacy ?beforeId= link is
-  // a one-step trail.
-  const trail = useMemo(() => {
-    const t = parseTrail(searchParams.get("trail"));
-    if (t.length > 0) return t;
-    return parseTrail(searchParams.get("beforeId"));
-  }, [searchParams]);
-  const beforeId = trail.length > 0 ? trail[trail.length - 1] : 0;
+  // Offset paging by page number (?page=). An old ?trail= / ?beforeId=
+  // link (keyset cursors) is no longer a position: it opens page 1 and the
+  // param is dropped (see the effect below).
+  const [page, setPage] = usePageParam();
+  const offset = (page - 1) * PAGE_SIZE;
+  const hasLegacyCursor = searchParams.has("trail") || searchParams.has("beforeId");
+  useEffect(() => {
+    if (!hasLegacyCursor) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("trail");
+        next.delete("beforeId");
+        next.delete("page");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [hasLegacyCursor, setSearchParams]);
 
-  const filterParams = useMemo<Omit<AuditQueueParams, "limit" | "beforeId">>(
+  const filterParams = useMemo<Omit<AuditQueueParams, "limit" | "beforeId" | "offset">>(
     () => ({
       tier: tierFilter ? Number(tierFilter) : undefined,
       resolver: resolverFilter || undefined,
@@ -1357,13 +1356,13 @@ export default function AuditQueuePage() {
     }),
     [tierFilter, resolverFilter, relFilter, minConfFilter, reviewSourceFilter, sortFilter]
   );
-  const { data, isLoading, isError, isFetching, isPlaceholderData } = useAuditQueue({ limit: PAGE_SIZE, beforeId, ...filterParams });
+  const { data, isLoading, isError, isFetching, isPlaceholderData } = useAuditQueue({ limit: PAGE_SIZE, offset, ...filterParams });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [batchAction, setBatchAction] = useState<ReviewAction | null>(null);
 
   const entries = useMemo(() => data?.entries ?? [], [data?.entries]);
   const total = data?.total ?? 0;
-  const hasMore = entries.length === PAGE_SIZE;
+  const pageCount = Math.ceil(total / PAGE_SIZE);
 
   const resolvers = useMemo(() => {
     const fromServer = data?.resolvers ?? Array.from(new Set(entries.map((e) => e.resolver)));
@@ -1451,8 +1450,7 @@ export default function AuditQueuePage() {
   const updateFilters = (updates: Record<string, string>) => {
     const next = new URLSearchParams(searchParams);
     // A filter change starts again from the first page of the new set.
-    next.delete("trail");
-    next.delete("beforeId");
+    next.delete("page");
     Object.entries(updates).forEach(([k, v]) => {
       if (v) next.set(k, v);
       else next.delete(k);
@@ -1464,26 +1462,22 @@ export default function AuditQueuePage() {
   // window, so window.scrollTo was a no-op; scroll the page's own top into
   // view instead.
   const topRef = useRef<HTMLDivElement>(null);
-  const goToTrail = (nextTrail: number[]) => {
-    const next = new URLSearchParams(searchParams);
-    next.delete("beforeId");
-    if (nextTrail.length > 0) next.set("trail", nextTrail.join(","));
-    else next.delete("trail");
-    setSearchParams(next);
+  const goToPage = (n: number) => {
+    setPage(n);
     topRef.current?.scrollIntoView?.({ block: "start" });
   };
-  const handleFirst = () => goToTrail([]);
-  const handlePrev = () => goToTrail(trail.slice(0, -1));
-  const handleNext = () => {
-    if (entries.length === 0) return;
-    goToTrail([...trail, entries[entries.length - 1].id]);
-  };
+  // Deciding the last items of the last page empties it (or a shared link
+  // names a page past the end): step back to the last page that has rows.
+  // Only on this tab: the page param belongs to whichever tab is open.
+  const pastEnd = activeTab === "edges" && !isFetching && !isLoading && !isError && entries.length === 0 && page > 1;
+  useEffect(() => {
+    if (pastEnd) setPage(Math.max(1, pageCount), { replace: true });
+  }, [pastEnd, pageCount, setPage]);
 
   if (isLoading) return <div className="p-6 text-neutral-400">Loading…</div>;
   if (isError) return <div className="p-6 text-red-400">Failed to load the audit queue.</div>;
 
-  const pageNumber = trail.length + 1;
-  const firstOnPage = trail.length * PAGE_SIZE + 1;
+  const firstOnPage = offset + 1;
 
   return (
     <div ref={topRef} className="p-6 space-y-6">
@@ -1701,10 +1695,10 @@ export default function AuditQueuePage() {
             <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
               No edge candidates match the selected filters.
             </div>
-          ) : trail.length > 0 ? (
+          ) : page > 1 ? (
             <p className="text-neutral-500">
               No more edges past this point.{" "}
-              <button type="button" onClick={handleFirst} className="text-sky-400 hover:underline">
+              <button type="button" onClick={() => goToPage(1)} className="text-sky-400 hover:underline">
                 Back to the first page
               </button>
             </p>
@@ -1728,36 +1722,14 @@ export default function AuditQueuePage() {
             <div className="flex items-center justify-between pt-4 border-t border-neutral-800 text-xs text-neutral-400 mt-4">
               <div>
                 {total} item{total === 1 ? "" : "s"} awaiting review{hasActiveFilters ? " (filtered)" : ""}
-                {" · "}showing {firstOnPage}–{firstOnPage + entries.length - 1} (page {pageNumber})
+                {" · "}showing {firstOnPage}–{firstOnPage + entries.length - 1}
               </div>
-              <div className="flex items-center space-x-2">
-                <button
-                  aria-label="First page"
-                  disabled={trail.length === 0 || (isFetching && isPlaceholderData)}
-                  onClick={handleFirst}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-                >
-                  First
-                </button>
-                <button
-                  aria-label="Previous page"
-                  disabled={trail.length === 0 || (isFetching && isPlaceholderData)}
-                  onClick={handlePrev}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-                >
-                  Previous
-                </button>
-                <button
-                  aria-label="Next page"
-                  // Disabled while a page loads: the cursor comes from the
-                  // rows on screen, so a second click would repeat it.
-                  disabled={!hasMore || (isFetching && isPlaceholderData)}
-                  onClick={handleNext}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
-                >
-                  Next
-                </button>
-              </div>
+              <Pagination
+                page={page}
+                pageCount={pageCount}
+                onPage={goToPage}
+                disabled={isFetching && isPlaceholderData}
+              />
             </div>
           </>
         )}
