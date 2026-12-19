@@ -2263,8 +2263,8 @@ type Querier interface {
 	// delivery through the handshake.
 	MarkKeyAwaitingAdoption(ctx context.Context, arg MarkKeyAwaitingAdoptionParams) error
 	// Records in the evidence that a person confirmed the proposal at a moved
-	// point. lat and lon keep the proposed point: a rejected or confirmed row's
-	// point is what the worker remembers.
+	// point. lat and lon keep the proposed point, so the row records the proposal
+	// as made.
 	MarkLocationSuggestionAdjusted(ctx context.Context, arg MarkLocationSuggestionAdjustedParams) error
 	MarkLocationSuggestionStamped(ctx context.Context, nodeID int64) error
 	// Only live nodes go MISSING. A caller's earlier read (reader pool) can be
