@@ -402,6 +402,10 @@ func (m MCP) OAuthConfigured() bool {
 // Trash configures the soft-delete trash buffer and automated retention.
 type Trash struct {
 	RetentionDays int `yaml:"retentionDays"`
+	// RemoveFromDevicesDefault is what a server trash does about the copies
+	// on paired devices when the request does not say (removeFromDevices
+	// omitted): true queues a removal per device that holds a copy.
+	RemoveFromDevicesDefault bool `yaml:"removeFromDevicesDefault"`
 }
 
 // Ingest configures server-side ingest, folder naming templates and the

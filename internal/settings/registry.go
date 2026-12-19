@@ -703,6 +703,17 @@ var trashFields = []Field{
 		Editable: true,
 		Doc:      "Number of days deleted media files are retained in .trash/ buffer before automated purge (0 disables automatic purge).",
 	},
+	{
+		Key:      "trash.removeFromDevicesDefault",
+		Type:     KindBool,
+		Label:    "Remove From Devices By Default",
+		Group:    "Trash & Retention",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Trash.RemoveFromDevicesDefault },
+		Set:      func(cfg *config.Config, v any) error { cfg.Trash.RemoveFromDevicesDefault = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Whether a server trash also queues a removal on each paired device that holds a copy, when the trash request does not say. Restoring the asset cancels removals not yet carried out.",
+	},
 }
 
 var metadataFields = []Field{

@@ -184,6 +184,16 @@ type DevicePairingSeen struct {
 	LastSeenAt int64
 }
 
+type DeviceRemoval struct {
+	ID             int64
+	AgentID        string
+	NodeID         int64
+	DeviceNodeUuid string
+	CreatedAt      int64
+	State          string
+	ResolvedAt     sql.NullInt64
+}
+
 type DuplicateCopy struct {
 	ID                int64
 	StorageLocationID int64

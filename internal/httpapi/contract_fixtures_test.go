@@ -79,6 +79,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.ServerTimeUnix = 1760000000
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID
 	hsOut.Body.PendingEventsCount = 2
+	hsOut.Body.PendingRemovalsCount = 3
 	hsOut.Body.NamingTemplate = naming.DefaultPathTemplate
 	hsOut.Body.DeleteDefault = "ask"
 	hsOut.Body.CurrentKeyID = 7
@@ -256,6 +257,19 @@ func contractFixtures(t *testing.T) map[string]any {
 		}},
 		NextCursor: encodeAgentAssetsCursor(1760000000, 4242),
 	}
+
+	fx["removals_query"] = queryFixture(t, AgentListRemovalsInput{
+		Limit:  100,
+		Cursor: encodeAgentRemovalsCursor(41),
+	})
+	fx["removals_response"] = AgentListRemovalsResult{
+		Items:      []AgentRemovalItem{{ID: 42, NodeUUID: fxNodeUUID, FileName: "A001_C002.MOV", TrashedAt: 1760000000}},
+		NextCursor: encodeAgentRemovalsCursor(42),
+	}
+	var ackIn AgentAckRemovalsInput
+	ackIn.Body.Results = []AgentRemovalResult{{ID: 42, Result: "removed"}}
+	fx["removals_ack_request"] = ackIn.Body
+	fx["removals_ack_response"] = AgentAckRemovalsResult{Recorded: 1, Ignored: []int64{43}}
 
 	fx["asset_detail_response"] = AgentAssetDetail{
 		AgentAssetItem: AgentAssetItem{
@@ -694,6 +708,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		rs  ResolveSnapshotInput
 		te  AgentTelemetryInput
 		imp AgentImportPutInput
+		ack AgentAckRemovalsInput
 	)
 	targets := map[string]any{
 		"handshake_request":          &hs.Body,
@@ -703,6 +718,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		"resolve_snapshot_request":   &rs.Body,
 		"telemetry_request":          &te.Body,
 		"imports_request":            &imp.Body,
+		"removals_ack_request":       &ack.Body,
 		"event_node_created":         &agent.NodeCreatedPayload{},
 		"event_edge_attached":        &agent.EdgeAttachedPayload{},
 		"event_node_moved":           &agent.NodeMovedPayload{},
@@ -714,6 +730,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		"check_content_query": &AgentCheckContentInput{},
 		"source_status_query": &AgentSourceStatusInput{},
 		"assets_query":        &AgentListAssetsInput{},
+		"removals_query":      &AgentListRemovalsInput{},
 	}
 	// Every request, query and event fixture must be decoded here;
 	// a new one that isn't listed fails instead of silently skipping the

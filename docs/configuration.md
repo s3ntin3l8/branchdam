@@ -52,7 +52,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 `applyMode` per registered field (authoritative: `internal/settings/registry.go`):
 
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`, `immich.autoExport`,
-  `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`,
+  `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`, `trash.removeFromDevicesDefault`,
   `metadata.autoInherit`, `metadata.defaultTimezone`, `cameraClockOffsets`, `cameraTimezones`.
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
@@ -390,6 +390,7 @@ Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_U
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `retentionDays` | int | `30` | Number of days deleted files are safely preserved under `.trash/` in their storage location before permanent background prune. Counted from when the asset was trashed, as recorded in the database (`node_trash_times`); only a `.trash/` file that no trashed asset owns is aged by its mtime. `0` disables automated unlinking. Only writable locations are purged; a `readOnly` location is never touched. A Tier-3 master is trashed logically only (its file never moves to `.trash/`), so retention never deletes it; delete it from the trash view (**Delete permanently** / **Empty trash**, `POST /api/v1/trash/purge`), which only its uploader or an admin may do. After each pass, trashed assets whose files are gone are marked permanently deleted and drop out of the trash view. Editable live via web UI settings. |
+| `removeFromDevicesDefault` | bool | `false` | What a server trash does about the copies on paired devices when the request leaves `removeFromDevices` out (`POST /api/v1/assets/{id}/trash`, the MCP `trash_asset` tool). `true` queues a removal for every active pairing that created the node or holds an alias for it; the device fetches them with `GET /api/v1/agent/removals` ([agent API](agent-api.md#106-removals-get-apiv1agentremovals)). A restore on the server cancels removals not yet carried out. `DELETE /api/v1/assets/{id}` always follows this default. Editable live via web UI settings. |
 
 ## `immich`
 

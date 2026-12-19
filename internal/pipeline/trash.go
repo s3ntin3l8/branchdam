@@ -100,12 +100,34 @@ func TrashAsset(
 	nodeID int64,
 	keepExports bool,
 ) (sqlcgen.MediaNode, error) {
+	return TrashAssetQueueRemovals(ctx, database, guard, log, nodeID, keepExports, false)
+}
+
+// TrashAssetQueueRemovals is TrashAsset that, when removeFromDevices is true,
+// also queues a device removal for every node this call trashed (the master,
+// cascaded exports and companions), in the same writer transaction as the
+// trash. A node that was already TRASHED queues nothing.
+func TrashAssetQueueRemovals(
+	ctx context.Context,
+	database *db.DB,
+	guard *storage.Guard,
+	log *slog.Logger,
+	nodeID int64,
+	keepExports bool,
+	removeFromDevices bool,
+) (sqlcgen.MediaNode, error) {
 	var node sqlcgen.MediaNode
 	ml := &moveLog{}
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var innerErr error
 		node, innerErr = trashAssetTx(ctx, q, guard, log, nodeID, keepExports, ml)
-		return innerErr
+		if innerErr != nil {
+			return innerErr
+		}
+		if removeFromDevices {
+			return QueueDeviceRemovalsTx(ctx, q, ml.trashed)
+		}
+		return nil
 	})
 	if err != nil {
 		// The tx rolled back (a later step failed, or the commit itself
@@ -202,7 +224,7 @@ func trashAssetTx(
 		return sqlcgen.MediaNode{}, fmt.Errorf("trash linked companions: %w", err)
 	}
 
-	if err := markTrashedAt(ctx, q, loaded.ID, trashedAt); err != nil {
+	if err := markTrashedAt(ctx, q, loaded.ID, trashedAt, ml); err != nil {
 		return sqlcgen.MediaNode{}, err
 	}
 
@@ -317,6 +339,11 @@ func restoreTrashedAssetTx(
 	if err := markUntrashed(ctx, q, loaded.ID); err != nil {
 		return sqlcgen.MediaNode{}, err
 	}
+	// The device has not removed its copy yet (or never will): drop the
+	// removals still waiting for it.
+	if err := q.CancelPendingRemovalsForNode(ctx, loaded.ID); err != nil {
+		return sqlcgen.MediaNode{}, fmt.Errorf("cancel pending device removals: %w", err)
+	}
 	// If this node was itself cascade-trashed as some master's export, it
 	// is back now: close that cascade so the master's later restore cannot
 	// resurrect a subsequent, independent trash of this node.
@@ -339,7 +366,7 @@ func restoreTrashedAssetTx(
 // node_trash_times, in the caller's transaction. Passing the same trashedAt
 // for a parent and its cascaded companions/exports guarantees they expire in
 // the same retention purge pass.
-func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt int64) error {
+func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt int64, ml *moveLog) error {
 	if err := q.MarkNodeTrashed(ctx, nodeID); err != nil {
 		return fmt.Errorf("mark node trashed: %w", err)
 	}
@@ -349,6 +376,7 @@ func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt in
 	}); err != nil {
 		return fmt.Errorf("record trash time: %w", err)
 	}
+	ml.recordTrashed(nodeID)
 	return nil
 }
 
@@ -486,6 +514,15 @@ func moveLogFrom(ctx context.Context) (ml *moveLog, owned bool) {
 // .trash/ (later marked MISSING by the sweeper).
 type moveLog struct {
 	moves []trashMove
+	// trashed lists every node this call flipped to TRASHED (the master,
+	// cascaded exports and companions), for QueueDeviceRemovalsTx.
+	trashed []int64
+}
+
+func (m *moveLog) recordTrashed(nodeID int64) {
+	if m != nil {
+		m.trashed = append(m.trashed, nodeID)
+	}
 }
 
 type trashMove struct{ from, to string }
@@ -750,7 +787,7 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 				return fmt.Errorf("move export to trash: %w", err)
 			}
 		}
-		if err := markTrashedAt(ctx, q, exp.ID, trashedAt); err != nil {
+		if err := markTrashedAt(ctx, q, exp.ID, trashedAt, ml); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
 		if err := q.RecordTrashCascade(ctx, sqlcgen.RecordTrashCascadeParams{ParentNodeID: parent.ID, ExportNodeID: exp.ID}); err != nil {
@@ -809,7 +846,7 @@ func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *stora
 				}
 			}
 		}
-		if err := markTrashedAt(ctx, q, comp.ID, trashedAt); err != nil {
+		if err := markTrashedAt(ctx, q, comp.ID, trashedAt, ml); err != nil {
 			return fmt.Errorf("companion %d: %w", comp.ID, err)
 		}
 		if err := q.RecordTrashCascade(ctx, sqlcgen.RecordTrashCascadeParams{ParentNodeID: parentID, ExportNodeID: comp.ID}); err != nil {
@@ -908,6 +945,27 @@ func restoreLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storag
 		}
 		if err := markUntrashed(ctx, q, exp.ID); err != nil {
 			return fmt.Errorf("export: %w", err)
+		}
+		// The master's trash queued removals for this cascaded node too.
+		if err := q.CancelPendingRemovalsForNode(ctx, exp.ID); err != nil {
+			return fmt.Errorf("cancel pending device removals for export: %w", err)
+		}
+	}
+	return nil
+}
+
+// QueueDeviceRemovalsTx queues a pending removal, for each node, on every
+// active (non-revoked) pairing that created it or holds an alias for it,
+// except the device whose own event trashed it. It runs in the caller's
+// writer transaction, after the nodes are marked TRASHED.
+func QueueDeviceRemovalsTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) error {
+	for _, id := range nodeIDs {
+		// Creator first: a device that is both keeps the uuid it created.
+		if err := q.QueueCreatorRemovals(ctx, id); err != nil {
+			return fmt.Errorf("queue creator removals for node %d: %w", id, err)
+		}
+		if err := q.QueueAliasRemovals(ctx, id); err != nil {
+			return fmt.Errorf("queue alias removals for node %d: %w", id, err)
 		}
 	}
 	return nil

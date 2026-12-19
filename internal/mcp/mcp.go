@@ -226,7 +226,7 @@ type Backend interface {
 	RejectEdge(ctx context.Context, id int64) (any, error)
 	ResetEdgeReview(ctx context.Context, id int64) (any, error)
 	CreateEdge(ctx context.Context, sourceNodeID, targetNodeID int64, relationshipType string) (any, error)
-	TrashAsset(ctx context.Context, id int64) (any, error)
+	TrashAsset(ctx context.Context, id int64, removeFromDevices *bool) (any, error)
 	RestoreAsset(ctx context.Context, id int64) (any, error)
 	RetrySync(ctx context.Context, id int64) (any, error)
 	ListTags(ctx context.Context) (any, error)

@@ -10,6 +10,13 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
+// trashAssetIn is trash_asset's input. RemoveFromDevices omitted: the server's
+// trash.removeFromDevicesDefault setting decides.
+type trashAssetIn struct {
+	ID                int64 `json:"id" jsonschema:"asset id"`
+	RemoveFromDevices *bool `json:"removeFromDevices,omitempty" jsonschema:"also queue removal of the copy on each paired device that holds one; omit to use the server default"`
+}
+
 type idIn struct {
 	ID int64 `json:"id" jsonschema:"asset id"`
 }
@@ -328,12 +335,12 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(fmt.Sprintf("created edge %d to %d", in.SourceNodeID, in.TargetNodeID)), body, nil
 		})
 
-	sdkmcp.AddTool(s, writeTool("trash_asset", "Move one asset to the trash. Linked exports are trashed with it."),
-		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+	sdkmcp.AddTool(s, writeTool("trash_asset", "Move one asset to the trash. Linked exports are trashed with it. removeFromDevices also queues removal of the copy on each paired device."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in trashAssetIn) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireReview(ctx); err != nil {
 				return nil, nil, err
 			}
-			body, err := b.TrashAsset(ctx, in.ID)
+			body, err := b.TrashAsset(ctx, in.ID, in.RemoveFromDevices)
 			if err != nil {
 				return nil, nil, err
 			}
