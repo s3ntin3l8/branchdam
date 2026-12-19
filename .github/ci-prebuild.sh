@@ -21,7 +21,12 @@ set -euo pipefail
 # before vet/build/test, so GITHUB_ENV supplies the tag to all subsequent Go
 # commands (including gotestsum and govulncheck) without changing shared CI.
 if [[ -n "${GITHUB_ENV:-}" ]]; then
-  echo "GOFLAGS=${GOFLAGS:-} -tags=sqlite_fts5" >> "$GITHUB_ENV"
+  # -timeout: internal/httpapi alone takes ~7-8 min under -race on a runner,
+  # right at go test's 10m default; a slow runner then panics an unrelated test.
+  # Kept under the shared ci-go.yml job cap (timeout-minutes: 15) so a hang
+  # panics with a goroutine dump instead of being killed silently.
+  # Ignored by go commands that are not `go test`.
+  echo "GOFLAGS=${GOFLAGS:-} -tags=sqlite_fts5 -timeout=13m" >> "$GITHUB_ENV"
 fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
