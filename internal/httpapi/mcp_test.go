@@ -57,7 +57,7 @@ func TestMCPReadTools(t *testing.T) {
 			"confirm_edge", "reject_edge", "reset_edge_review", "create_edge",
 			"trash_asset", "restore_asset", "retry_sync",
 			"list_tags", "tag_assets", "untag_assets", "set_description", "set_note", "list_locations", "list_people",
-			"list_collections", "get_collection_assets", "suggest_face_name",
+			"list_collections", "get_collection_assets", "suggest_face_name", "group_assets",
 		}, got)
 
 		search := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
@@ -126,6 +126,9 @@ func TestMCPReadTools(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, listed.Tools, 29)
 		res := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
+		require.True(t, res.IsError)
+		assert.Contains(t, mcpText(res), "mcp:read")
+		res = callMCP(t, session, "group_assets", map[string]any{"groupBy": "day"})
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "mcp:read")
 		res = callMCP(t, session, "view_asset", map[string]any{"id": child.ID})
@@ -522,4 +525,52 @@ func TestMCPFindMoments(t *testing.T) {
 	res = callMCP(t, dialMCP(t, handler, reviewToken), "find_moments", map[string]any{"id": ids["clip"], "smart": "rice terraces"})
 	require.True(t, res.IsError)
 	assert.Contains(t, mcpText(res), "mcp:read")
+}
+
+// TestMCPGroupAssets drives group_assets through the real MCP entry point.
+func TestMCPGroupAssets(t *testing.T) {
+	f := newGroupsFixture(t, []groupAsset{
+		{name: "a1.jpg", captured: "2025-06-01T10:00:00Z", make: "Fuji", model: "X-T5", cc: "ID", ctry: "Indonesia", cty: "Ubud"},
+		{name: "a2.mp4", captured: "2025-06-01T12:00:00Z", make: "DJI", model: "Mini 4", cc: "ID", ctry: "Indonesia", cty: "Ubud"},
+		{name: "a3.mp4", captured: "2025-06-02T09:00:00Z", make: "DJI", model: "Mini 4", cc: "ID", ctry: "Indonesia", cty: "Ubud"},
+		{name: "a4.jpg", captured: "2025-06-09T09:00:00Z", make: "Fuji", model: "X-T5"},
+	})
+	f.seedPeople(map[string][]string{"a1.jpg": {"Anna"}, "a2.mp4": {"Anna", "Ben"}})
+	session := dialMCP(t, f.handler, f.mcpToken)
+
+	keys := func(res *sdkmcp.CallToolResult) map[string]int64 {
+		t.Helper()
+		require.False(t, res.IsError, "text: %s", mcpText(res))
+		out := map[string]int64{}
+		for _, g := range structuredSlice(t, res, "groups") {
+			assert.NotContains(t, g, "offset")
+			out[g["label"].(string)] = int64(g["count"].(float64))
+		}
+		return out
+	}
+
+	day := callMCP(t, session, "group_assets", map[string]any{
+		"groupBy": "day", "capturedFrom": "2025-06-01T00:00:00Z", "capturedTo": "2025-06-03T00:00:00Z",
+	})
+	assert.Equal(t, map[string]int64{"2025-06-01": 2, "2025-06-02": 1}, keys(day))
+	assert.Equal(t, "2 groups, 3 assets", mcpText(day))
+	assert.Equal(t, "Ubud, Indonesia", structuredSlice(t, day, "groups")[0]["place"])
+
+	// One UTC offset moves the day boundary for every asset.
+	shifted := callMCP(t, session, "group_assets", map[string]any{
+		"groupBy": "day", "tzOffsetMin": 13 * 60, "capturedFrom": "2025-06-01T00:00:00Z", "capturedTo": "2025-06-03T00:00:00Z",
+	})
+	assert.Equal(t, map[string]int64{"2025-06-01": 1, "2025-06-02": 2}, keys(shifted))
+
+	assert.Equal(t, map[string]int64{"Fuji X-T5": 2, "DJI Mini 4": 2}, keys(callMCP(t, session, "group_assets", map[string]any{"groupBy": "camera"})))
+	assert.Equal(t, map[string]int64{"Anna": 2, "Ben": 1, "none": 2}, keys(callMCP(t, session, "group_assets", map[string]any{"groupBy": "person"})))
+
+	// A shared filter narrows the counts.
+	assert.Equal(t, map[string]int64{"DJI Mini 4": 2}, keys(callMCP(t, session, "group_assets", map[string]any{"groupBy": "camera", "mediaType": "video"})))
+
+	bad := callMCP(t, session, "group_assets", map[string]any{"groupBy": "week"})
+	require.True(t, bad.IsError)
+	assert.Contains(t, mcpText(bad), "day, month, year, place, camera")
+	missing := callMCP(t, session, "group_assets", map[string]any{})
+	require.True(t, missing.IsError)
 }

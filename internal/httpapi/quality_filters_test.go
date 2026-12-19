@@ -124,7 +124,7 @@ func TestListAssetsQualitySortAndFilter(t *testing.T) {
 	}
 
 	// MCP search_assets takes the sort and the filter too.
-	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{Sort: "quality", MinQuality: 40})
+	body, err := mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{MinQuality: 40}, Sort: "quality"})
 	require.NoError(t, err)
 	got := body.(struct {
 		Assets []assetDTO `json:"assets"`
@@ -132,6 +132,6 @@ func TestListAssetsQualitySortAndFilter(t *testing.T) {
 	})
 	require.Len(t, got.Assets, 3)
 	assert.Equal(t, ids["sharp.jpg"], got.Assets[0].ID)
-	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{MinQuality: 500})
+	_, err = mcpBackend{s: srv}.SearchAssets(ctx, mcp.SearchAssetsInput{AssetFilterInput: mcp.AssetFilterInput{MinQuality: 500}})
 	assert.Error(t, err)
 }

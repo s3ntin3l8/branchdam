@@ -93,6 +93,18 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(countSummary(body, "assets", "asset", "assets", "search_assets")), body, nil
 		})
 
+	sdkmcp.AddTool(s, tool("group_assets", "Group the assets matching the search_assets filters (every filter except limit, offset and sort) and count each group; the cheap way to see when, where, with which cameras and with whom a period was shot before searching. groupBy is required: day (one group per calendar day, newest first, with place = the day's most common \"city, country\"), month or year (same buckets, coarser), place (one group per geocoded city), camera (one group per camera model) or person (one group per recognised person, key = person id; an asset showing several people counts in each, so counts add up to more than total; cannot be combined with smart). tzOffsetMin (-840 to 840, omitted means 0 = UTC) is the single UTC offset every asset's day, month or year bucket uses; there are no per-asset time zones. Each group is {key, label, count, place}; the group none holds assets with no value (no capture time, location, camera or named person) and comes last. At most 5000 groups; truncated is set beyond that. Pass a group's key back as capturedFrom/capturedTo, location, cameraModel or person to search_assets."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in GroupAssetsInput) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.GroupAssets(ctx, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(groupSummary(body)), body, nil
+		})
+
 	sdkmcp.AddTool(s, tool("list_facets", "List asset filter values, including camera makes and models."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
