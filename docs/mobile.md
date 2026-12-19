@@ -67,7 +67,7 @@ graph TD
 
 5. **Safe Space Reclaim**:
    - Once the server responds with `UPLOADED` and a matching BLAKE3 hash, or with `DEDUPLICATED`, the local file is marked `BACKED_UP`. A different or empty `blake3Hash` on a `DEDUPLICATED` answer is not a failed upload, and it is no evidence that the sent bytes are stored.
-   - A successful upload alone never frees space. The Safe Space reclaim asks `POST /api/v1/agent/node-status` first and deletes a local file only when the server reports its node found, live (`ACTIVE`/`HIDDEN`), on `TIER3_MASTER_ARCHIVE` and `verified: true` -- a server-computed `full_hash`, never one the device merely asserted (#505). `verified` describes the node's current bytes, so it also compares the returned `fullHash` with the local file's hash and keeps the file when they differ.
+   - A successful upload alone never frees space. The Safe Space reclaim asks `POST /api/v1/agent/node-status` first and deletes a local file only when the server reports its node found, live (`ACTIVE`/`HIDDEN`), on `TIER3_MASTER_ARCHIVE` and `verified: true` -- a server-computed `full_hash`, never one the device merely asserted (#505). `verified` describes the node's current bytes, so it also compares a hash with the local file's hash and keeps the file when they differ. After a server-side rewrite (metadata inheritance) `fullHash` describes the rewritten bytes, so the client compares the local hash with `ingestFullHash` when `node-status` returns one, and otherwise with `fullHash`.
 
 ### 2.1. Resumable Uploads for Large Files
 

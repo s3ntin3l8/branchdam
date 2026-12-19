@@ -605,8 +605,8 @@ treat that difference on a `DEDUPLICATED` answer as a failed upload, and it is n
 sent bytes are stored. The same match applies to `check-content` (§9) and to the content dedup of
 `EVENT_NODE_CREATED` and `EVENT_PATH_REBASED`. `POST /api/v1/agent/rebase` matches current hashes
 only. The old hash never makes a node `verified`; `node-status` `verified` and `fullHash` always
-describe the node's current bytes, so compare `fullHash` with the local hash before deleting a
-local copy.
+describe the node's current bytes. Before deleting a local copy, compare the local hash with
+`ingestFullHash` when `node-status` returns one (§6), otherwise with `fullHash`.
 
 `relativePath` is always relative to the node's storage location root, slash-separated -- on a
 `DEDUPLICATED` answer it is the existing node's path within its location, not the name the
@@ -845,6 +845,16 @@ When a requested UUID is the calling device's alias of an existing node (content
 entry keeps the requested `nodeUuid`, adds `canonicalNodeUuid` naming the existing node, and
 reports that node's `lifecycleState`/`tier`/`verified`.
 
+`ingestFullHash` is the BLAKE3-256 of the bytes as the node was ingested. The server keeps it
+once it rewrites the file in place (metadata inheritance, location stamping), because that
+rewrite clears `fullHash` and the hash backfill later stores the hash of the *rewritten* bytes.
+It is omitted when the node was never rewritten (or was rewritten before the server kept it and
+no later duplicate upload recovered it). A client that recorded the hash of the file at ingest
+(`prune`) compares its local hash with `ingestFullHash` when it is present, and with `fullHash`
+otherwise. It is only a comparison aid: it never feeds `verified`, and neither `node-status`
+`verified` nor the server's own Tier-1 prune eligibility ever accepts an ingest hash in place of
+a server-computed current `fullHash`.
+
 ---
 
 ## 7. Telemetry Endpoint (`POST /api/v1/agent/telemetry`)
@@ -972,9 +982,17 @@ proceed.
 ### Full-hash lookup (`fullHash` present)
 
 Unchanged from earlier servers apart from the added `possibleMatch` field, which mirrors `found`.
-A node also matches on the hash it had before the server rewrote its file in place (§4), so
-`found: true` does not mean the file on the server has these exact bytes. Before deleting a local
-copy, require `node-status` `verified` **and** a `fullHash` equal to the local hash.
+A live node also matches on the hash it had before the server rewrote its file in place (§4), and
+that match is answered exactly like a current-hash match: same response, no new node, no collision
+rename (an `ingest_full_hash` hit on a node whose current `full_hash` differs is still `found:
+true`; a current-hash match wins when both exist). So `found: true` does not mean the file on the
+server has these exact bytes. Before deleting a local copy, require `node-status` `verified`
+**and** a `fullHash` equal to the local hash (or, when present, `ingestFullHash`).
+
+Nodes rewritten before the server kept the ingest hash have none. Migration `00097` recovers it
+where a collision-renamed copy proves it: a live `<stem>_<N><ext>` (`N` of one or two digits) next
+to a live, rewritten `<stem><ext>` in the same directory and uploaded by the same device donates
+its `full_hash`. Nothing is trashed; the leftover copies stay for the owner to remove.
 
 **Response When Found (Status 200 OK):**
 ```json

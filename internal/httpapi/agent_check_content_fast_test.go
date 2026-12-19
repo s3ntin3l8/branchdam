@@ -305,3 +305,57 @@ func TestAgentNodeStatus_ReturnsFullHash(t *testing.T) {
 	_, present = byUUID[unknown]["fullHash"]
 	assert.False(t, present, "fullHash must be omitted for an unknown node: %v", byUUID[unknown])
 }
+
+// TestAgentNodeStatus_ReturnsIngestFullHash: a node the server rewrote in
+// place reports the hash it arrived with as ingestFullHash, while verified
+// and fullHash keep describing the (now cleared) current hash. A node that
+// was never rewritten omits the field.
+func TestAgentNodeStatus_ReturnsIngestFullHash(t *testing.T) {
+	srv, database, _, _, _, archive := serverWithGuard(t)
+
+	rewritten := "018f0000-0000-7000-8000-00000000f211"
+	pristine := "018f0000-0000-7000-8000-00000000f212"
+	original := strings.Repeat("a7", 32)
+	seedCheckContentNode(t, database, archive, rewritten, "1111222233334444", original, 10, "ACTIVE")
+	seedCheckContentNode(t, database, archive, pristine, "", strings.Repeat("b8", 32), 10, "ACTIVE")
+
+	ctx := context.Background()
+	rewrite := func(size int64) {
+		t.Helper()
+		node, err := database.Reader.GetMediaNodeByUUID(ctx, rewritten)
+		require.NoError(t, err)
+		newFast := "5555666677778888"
+		require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			return q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+				ID: node.ID, SizeBytes: size, MtimeUnix: 99, FastHash: &newFast,
+			})
+		}))
+	}
+	rewrite(20)
+	rewrite(30) // a second rewrite must keep the first hash
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/node-status", bytesOfJSON(t, map[string]any{
+		"nodeUuids": []string{rewritten, pristine},
+	}))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", routeTestAgentKey)
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	var res struct {
+		Statuses []map[string]any `json:"statuses"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
+	byUUID := map[string]map[string]any{}
+	for _, s := range res.Statuses {
+		byUUID[s["nodeUuid"].(string)] = s
+	}
+
+	assert.Equal(t, original, byUUID[rewritten]["ingestFullHash"])
+	assert.Equal(t, false, byUUID[rewritten]["verified"], "an ingest hash must never verify a node")
+	_, present := byUUID[rewritten]["fullHash"]
+	assert.False(t, present, "the rewritten node has no current full hash: %v", byUUID[rewritten])
+	_, present = byUUID[pristine]["ingestFullHash"]
+	assert.False(t, present, "ingestFullHash must be omitted for a node never rewritten: %v", byUUID[pristine])
+}

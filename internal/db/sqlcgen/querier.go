@@ -1629,7 +1629,9 @@ type Querier interface {
 	// Returns node_uuid, lifecycle_state, full_hash, storage location tier, and
 	// whether full_hash is server-computed (full_hash_provenance vouches for the
 	// current value with source = 'SERVER') -- the same predicate
-	// ListPrunableNodes applies to a Tier-3 ancestor (#505).
+	// ListPrunableNodes applies to a Tier-3 ancestor (#505). ingest_full_hash is
+	// reported as-is for a client to compare its own copy against; it is never
+	// part of the verified predicate.
 	ListMediaNodeStatusesByUUIDs(ctx context.Context, nodeUuids string) ([]ListMediaNodeStatusesByUUIDsRow, error)
 	// Backs GET /api/v1/assets. Excludes archived rows by default -- an
 	// archived node is reachable via its successor's superseded history, not
