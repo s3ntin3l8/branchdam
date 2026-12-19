@@ -92,12 +92,13 @@ type SearchAssetsInput struct {
 }
 
 // GroupAssetsInput is group_assets: the search filters plus the grouping.
-// GroupBy is validated by the backend; TzOffsetMin is the one UTC offset
-// (minutes) every asset's day, month or year bucket uses.
+// GroupBy is validated by the backend; TzOffsetMin is the UTC offset
+// (minutes) of the day, month or year bucket of an asset with no recorded
+// local capture offset (an asset with one is bucketed by it).
 type GroupAssetsInput struct {
 	AssetFilterInput
 	GroupBy     string `json:"groupBy" jsonschema:"day, month, year, place, camera or person"`
-	TzOffsetMin int64  `json:"tzOffsetMin,omitempty" jsonschema:"UTC offset in minutes from -840 to 840 for day, month and year buckets; omitted means 0 (UTC)"`
+	TzOffsetMin int64  `json:"tzOffsetMin,omitempty" jsonschema:"UTC offset in minutes from -840 to 840 for the day, month and year buckets of assets with no recorded local capture offset (those with one use it); omitted means 0 (UTC)"`
 }
 
 // FindSimilarInput is the find_similar tool. A nil MaxDistance means
