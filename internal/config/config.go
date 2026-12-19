@@ -334,6 +334,13 @@ type Map struct {
 	// instead of TileURL while it is in dark theme (default empty: TileURL
 	// in both themes). The host may contain {s} like TileURL.
 	TileURLDark string `yaml:"tileUrlDark"`
+	// Renderer is "raster" (Leaflet, the default) or "vector" (MapLibre GL
+	// with tilted 3D buildings, drawn from StyleURL; browsers without WebGL
+	// fall back to raster).
+	Renderer string `yaml:"renderer"`
+	// StyleURL is the HTTPS MapLibre style JSON the vector renderer loads
+	// (default OpenFreeMap "liberty", no token needed).
+	StyleURL string `yaml:"styleUrl"`
 	// Attribution is the attribution text shown on the map
 	// (default "© OpenStreetMap contributors").
 	Attribution string `yaml:"attribution"`
@@ -977,6 +984,8 @@ func defaultConfig() Config {
 			Enabled:     true,
 			TileURL:     "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
 			Attribution: "© OpenStreetMap contributors",
+			Renderer:    "raster",
+			StyleURL:    "https://tiles.openfreemap.org/styles/liberty",
 		},
 	}
 }

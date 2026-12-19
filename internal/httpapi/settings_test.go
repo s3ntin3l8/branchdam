@@ -870,3 +870,90 @@ func TestMapCSPSubdomainAndDarkTiles(t *testing.T) {
 		t.Fatalf("PUT http map.tileUrlDark status = %d, want 422", code)
 	}
 }
+
+func TestMapVectorRendererConfigAndCSP(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+
+	put := func(set map[string]any) int {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{"set": set})))
+		return rr.Code
+	}
+	getCSP := func() string {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		return rr.Header().Get("Content-Security-Policy")
+	}
+	getMap := func() MapConfigDTO {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/config", nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/config status = %d", rr.Code)
+		}
+		var body struct {
+			Map MapConfigDTO `json:"map"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Map
+	}
+
+	if code := put(map[string]any{"map.enabled": true, "map.tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png"}); code != http.StatusOK {
+		t.Fatalf("PUT map status = %d", code)
+	}
+
+	// raster (default): the policy is exactly what it was before the vector renderer existed.
+	const rasterCSP = "default-src 'self'; " +
+		"img-src 'self' data: blob: https://tile.openstreetmap.org; " +
+		"style-src 'self' 'unsafe-inline'; " +
+		"font-src 'self'; " +
+		"connect-src 'self'; " +
+		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+	if csp := getCSP(); csp != rasterCSP {
+		t.Fatalf("raster CSP = %q, want %q", csp, rasterCSP)
+	}
+	if m := getMap(); m.Renderer != "raster" {
+		t.Fatalf("default map config = %+v", m)
+	}
+
+	if code := put(map[string]any{
+		"map.renderer": "vector",
+		"map.styleUrl": "https://tiles.openfreemap.org/styles/liberty",
+	}); code != http.StatusOK {
+		t.Fatalf("PUT map.renderer=vector status = %d", code)
+	}
+	if m := getMap(); m.Renderer != "vector" || m.StyleURL != "https://tiles.openfreemap.org/styles/liberty" {
+		t.Fatalf("vector map config = %+v", m)
+	}
+	csp := getCSP()
+	for _, want := range []string{
+		"img-src 'self' data: blob: https://tile.openstreetmap.org https://tiles.openfreemap.org;",
+		"connect-src 'self' https://tiles.openfreemap.org;",
+		"worker-src 'self' blob:;",
+		"child-src blob:;",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("vector CSP = %q, missing %q", csp, want)
+		}
+	}
+	if strings.Contains(csp, "*") {
+		t.Errorf("vector CSP = %q contains a wildcard", csp)
+	}
+
+	// Disabling the map drops every vector addition.
+	if code := put(map[string]any{"map.enabled": false}); code != http.StatusOK {
+		t.Fatalf("PUT map.enabled=false status = %d", code)
+	}
+	if csp := getCSP(); strings.Contains(csp, "openfreemap") || strings.Contains(csp, "worker-src") {
+		t.Errorf("disabled-map CSP = %q still carries vector additions", csp)
+	}
+
+	if code := put(map[string]any{"map.renderer": "foo"}); code != http.StatusUnprocessableEntity {
+		t.Errorf("PUT map.renderer=foo status = %d, want 422", code)
+	}
+	if code := put(map[string]any{"map.styleUrl": "http://tiles.openfreemap.org/styles/liberty"}); code != http.StatusUnprocessableEntity {
+		t.Errorf("PUT http map.styleUrl status = %d, want 422", code)
+	}
+}

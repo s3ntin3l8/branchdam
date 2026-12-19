@@ -410,6 +410,8 @@ type MapConfigDTO struct {
 	Enabled     bool   `json:"enabled"`
 	TileURL     string `json:"tileUrl"`
 	TileURLDark string `json:"tileUrlDark"`
+	Renderer    string `json:"renderer"`
+	StyleURL    string `json:"styleUrl"`
 	Attribution string `json:"attribution"`
 }
 
@@ -448,10 +450,16 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 				To:   rw.To,
 			})
 		}
+		renderer := cfg.Map.Renderer
+		if renderer == "" {
+			renderer = "raster"
+		}
 		out.Body.Map = MapConfigDTO{
 			Enabled:     cfg.Map.Enabled,
 			TileURL:     cfg.Map.TileURL,
 			TileURLDark: cfg.Map.TileURLDark,
+			Renderer:    renderer,
+			StyleURL:    cfg.Map.StyleURL,
 			Attribution: cfg.Map.Attribution,
 		}
 		out.Body.AssetList = AssetListConfigDTO{

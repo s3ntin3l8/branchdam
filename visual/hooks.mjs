@@ -241,6 +241,33 @@ export async function beforeScene({ context, page, scene }) {
       if (!/closed|disposed/i.test(String(err?.message))) throw err;
     }
   });
+  // The vector Map page is opt-in (map.renderer), and the demo shares one config across every scene, so only this
+  // scene sees it switched on: /api/v1/config says `vector` with a style served from the demo's own origin, and the
+  // page's Content-Security-Policy gets the blob worker the server adds for the same setting. The style is a
+  // background layer only, so nothing leaves the machine, as with the raster tiles below.
+  if (scene.name === "map-vector") {
+    const STYLE_PATH = "/__visual/map-style.json";
+    await context.route(/\/api\/v1\/config$/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...body, map: { ...body.map, renderer: "vector", styleUrl: new URL(STYLE_PATH, route.request().url()).href } },
+      });
+    });
+    await context.route((url) => url.pathname === STYLE_PATH, (route) =>
+      route.fulfill({
+        json: { version: 8, name: "visual-stub", sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#d6dde5" } }] },
+      }),
+    );
+    await context.route((url) => url.pathname === "/map", async (route) => {
+      if (route.request().resourceType() !== "document") return route.fallback();
+      const response = await route.fetch();
+      const headers = { ...response.headers() };
+      headers["content-security-policy"] = `${headers["content-security-policy"]}; worker-src 'self' blob:; child-src blob:`;
+      await route.fulfill({ response, headers });
+    });
+  }
   await context.setExtraHTTPHeaders(DEMO_HEADERS);
   await context.route(
     (url) =>
@@ -277,6 +304,11 @@ async function holdScroll(page, scene, where) {
 }
 
 export async function settle({ page, scene }) {
+  if (scene.name === "map-vector") {
+    // The 3D button enables once the style has loaded; give the canvas a few frames to draw its layers.
+    await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+  }
   if (scene.name === "asset-capture-clock") {
     const disclosure = page.getByText("Set offset from a reference", { exact: true });
     if (await disclosure.isVisible()) await disclosure.click();
