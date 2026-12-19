@@ -78,11 +78,11 @@ var (
 
 	// ErrCascadeRestoreFailed marks a failure while restoring a master's
 	// linked exports, which happens AFTER the master itself was restored in
-	// the same transaction. It deliberately does not wrap the pre-check
-	// sentinels (ErrAssetAlreadyExists, ...) of the nested restores, so a
-	// caller that maps those to an acknowledged "ignored" outcome cannot
-	// mistake a partially applied restore for a refused one: the
-	// transaction must roll back.
+	// the same transaction. The error also wraps the nested cause (so the web
+	// route still maps a collision to 409), which means a caller that treats
+	// the pre-check sentinels (ErrAssetAlreadyExists, ...) as an
+	// acknowledged "ignored" outcome must test this sentinel FIRST: the
+	// restore is partially applied and the transaction must roll back.
 	ErrCascadeRestoreFailed = errors.New("pipeline: restoring linked exports failed")
 )
 
@@ -361,9 +361,10 @@ func restoreTrashedAssetTx(
 	}
 
 	if err := restoreLinkedExports(ctx, q, guard, log, loaded.ID, ml); err != nil {
-		// %v for the cause: keep the nested sentinels out of the chain
-		// (see ErrCascadeRestoreFailed).
-		return sqlcgen.MediaNode{}, fmt.Errorf("%w: %v", ErrCascadeRestoreFailed, err)
+		// Both sentinels stay addressable: callers that map the cause
+		// (the web route's 409) and callers that must tell a late
+		// cascade failure from a pre-check one (the agent drainer).
+		return sqlcgen.MediaNode{}, fmt.Errorf("%w: %w", ErrCascadeRestoreFailed, err)
 	}
 
 	updated, err := q.GetMediaNodeByID(ctx, loaded.ID)

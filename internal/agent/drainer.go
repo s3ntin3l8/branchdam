@@ -1102,6 +1102,10 @@ func (d *Drainer) applyNodeRestored(ctx context.Context, q *sqlcgen.Queries, ev 
 	if _, err := pipeline.RestoreTrashedAssetTx(ctx, q, d.guard, d.log, node.ID); err != nil {
 		var reason string
 		switch {
+		case errors.Is(err, pipeline.ErrCascadeRestoreFailed):
+			// Fails after the master was already restored, so the event's
+			// transaction must roll back instead of auditing an ignore.
+			return fmt.Errorf("restore asset (agent EVENT_NODE_RESTORED): %w", err)
 		case errors.Is(err, pipeline.ErrAssetPurged):
 			reason = "purged"
 		case errors.Is(err, pipeline.ErrAssetTrashFileMissing):
