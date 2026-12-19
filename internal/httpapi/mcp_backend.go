@@ -124,11 +124,17 @@ func (b mcpBackend) GroupAssets(ctx context.Context, in mcp.GroupAssetsInput) (a
 	if out.Body.Total != nil {
 		total = *out.Body.Total
 	}
+	// A truncated list sums only the groups returned, so no total is
+	// reported unless the route supplied the true asset count.
+	var totalOut *int64
+	if out.Body.Total != nil || !out.Body.Truncated {
+		totalOut = &total
+	}
 	return struct {
 		Groups    []group `json:"groups"`
 		Truncated bool    `json:"truncated,omitempty"`
-		Total     int64   `json:"total"`
-	}{groups, out.Body.Truncated, total}, nil
+		Total     *int64  `json:"total,omitempty"`
+	}{groups, out.Body.Truncated, totalOut}, nil
 }
 
 func (b mcpBackend) ListFacets(ctx context.Context) (any, error) {

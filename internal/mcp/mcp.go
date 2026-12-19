@@ -348,7 +348,7 @@ func groupSummary(body any) string {
 		return "group_assets"
 	}
 	var total struct {
-		Total int64 `json:"total"`
+		Total *int64 `json:"total"`
 	}
 	raw, err := json.Marshal(body)
 	if err == nil {
@@ -357,5 +357,8 @@ func groupSummary(body any) string {
 	if err != nil {
 		return counted(n, "group", "groups")
 	}
-	return counted(n, "group", "groups") + ", " + counted(int(total.Total), "asset", "assets")
+	if total.Total == nil {
+		return counted(n, "group", "groups") + " (truncated)"
+	}
+	return counted(n, "group", "groups") + ", " + counted(int(*total.Total), "asset", "assets")
 }
