@@ -162,8 +162,8 @@ describe("AuditQueuePage location suggestions", () => {
         suggestion({
           mode: "interpolated",
           basisNodeId: 12,
-          basisNode: { ...node, id: 12, fileName: "BEFORE.MOV", filePath: "/p/BEFORE.MOV", capturedAtUnix: 1750000000 - 720 },
-          basisAfterNode: { ...node, id: 13, fileName: "AFTER.MOV", filePath: "/p/AFTER.MOV", capturedAtUnix: 1750000000 + 480 },
+          basisNode: { ...node, id: 12, fileName: "BEFORE.MOV", filePath: "/p/BEFORE.MOV", capturedAtUnix: 1750000000 - 720, captureUtcOffsetMin: 480 },
+          basisAfterNode: { ...node, id: 13, fileName: "AFTER.MOV", filePath: "/p/AFTER.MOV", capturedAtUnix: 1750000000 + 480, captureUtcOffsetMin: 60 },
         }),
       ],
       total: 1,
@@ -176,6 +176,8 @@ describe("AuditQueuePage location suggestions", () => {
     expect(within(row).getByRole("link", { name: "AFTER.MOV" })).toHaveAttribute("href", "/assets/13");
     expect(within(row).getByText("12 min before")).toBeInTheDocument();
     expect(within(row).getByText("8 min after")).toBeInTheDocument();
+    expect(within(row).getAllByText(/\(UTC\+8\)/)).toHaveLength(1);
+    expect(within(row).getAllByText(/\(UTC\+1\)/)).toHaveLength(1);
   });
 
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {

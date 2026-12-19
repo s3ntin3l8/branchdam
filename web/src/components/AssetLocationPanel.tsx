@@ -14,7 +14,7 @@ import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
 import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { useMapRenderer } from "../hooks/useMapRenderer";
 import Thumbnail from "./Thumbnail";
-import { formatCaptureTime } from "../lib/captureTime";
+import { captureTimeTitle, formatCaptureTime } from "../lib/captureTime";
 import { formatRelativeCapture, suggestionContextPoints } from "../lib/locationSuggestion";
 import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
 
@@ -193,7 +193,15 @@ function LocationSuggestionReview({
                   </Link>
                   <span className="text-neutral-500">
                     {" "}
-                    &middot; {node.capturedAtUnix ? `${formatCaptureTime(node.capturedAtUnix, node.captureUtcOffsetMin)} \u00b7 ` : ""}
+                    &middot;{" "}
+                    {node.capturedAtUnix ? (
+                      <>
+                        <span title={captureTimeTitle(node.captureUtcOffsetMin)}>
+                          {formatCaptureTime(node.capturedAtUnix, node.captureUtcOffsetMin)}
+                        </span>
+                        {" \u00b7 "}
+                      </>
+                    ) : null}
                     {formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}
                   </span>
                 </span>
