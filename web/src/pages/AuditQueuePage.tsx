@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { formatCaptureTime } from "../lib/captureTime";
+import { formatRelativeCapture } from "../lib/locationSuggestion";
 import { Link, useSearchParams } from "react-router";
 import {
   useAuditQueue,
@@ -581,24 +582,52 @@ function LocationSuggestionRow({
           <EvidencePanel evidenceJson={suggestion.evidenceJson} />
         </div>
 
-        <SuggestionNodePanel
-          heading="Basis clip"
-          headingClass="text-emerald-400"
-          nodeId={suggestion.basisNodeId}
-          node={suggestion.basisNode}
-          footer={
-            <>
-              <div>
-                <span className="text-neutral-500">Captured:</span>{" "}
-                {formatTimestamp(suggestion.basisNode.capturedAtUnix)}
-              </div>
-              <div>
-                <span className="text-neutral-500">Time apart:</span>{" "}
-                {formatCaptureDelta(suggestion.captureDeltaSeconds)}
-              </div>
-            </>
-          }
-        />
+        {suggestion.mode === "interpolated" && suggestion.basisAfterNode ? (
+          <div className="space-y-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">Estimated between</div>
+            {(
+              [
+                { heading: "Shot before", node: suggestion.basisNode, side: "before" },
+                { heading: "Shot after", node: suggestion.basisAfterNode, side: "after" },
+              ] as const
+            ).map(({ heading, node, side }) => (
+              <SuggestionNodePanel
+                key={side}
+                heading={heading}
+                headingClass="text-emerald-400"
+                nodeId={node.id}
+                node={node}
+                footer={
+                  <>
+                    <div>
+                      <span className="text-neutral-500">Captured:</span> {formatTimestamp(node.capturedAtUnix)}
+                    </div>
+                    <div>{formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}</div>
+                  </>
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <SuggestionNodePanel
+            heading="Basis clip"
+            headingClass="text-emerald-400"
+            nodeId={suggestion.basisNodeId}
+            node={suggestion.basisNode}
+            footer={
+              <>
+                <div>
+                  <span className="text-neutral-500">Captured:</span>{" "}
+                  {formatTimestamp(suggestion.basisNode.capturedAtUnix)}
+                </div>
+                <div>
+                  <span className="text-neutral-500">Time apart:</span>{" "}
+                  {formatCaptureDelta(suggestion.captureDeltaSeconds)}
+                </div>
+              </>
+            }
+          />
+        )}
       </div>
 
       {rejectOpen && (

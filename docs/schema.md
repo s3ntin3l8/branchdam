@@ -274,6 +274,7 @@ Every migration after `00001_init.sql`, in order:
 | `00104_node_trash_times_trashed_by_agent.sql` | `node_trash_times.trashed_by_agent_id` (`TEXT`, nullable) | The device whose `EVENT_NODE_DELETED` trashed the node. `NULL` for web, MCP and API trashes; cleared by a new trash and by a restore. |
 | `00105_device_removals.sql` | `device_removals(id, agent_id, node_id -> media_nodes, device_node_uuid, created_at, state, resolved_at)`, FK `RESTRICT`; partial unique index on `(agent_id, node_id) WHERE state = 'pending'` | Removals queued to devices when a server trash applies everywhere (#1261). One `pending` row per active pairing that created the node or holds an alias for it, written in the trash's own transaction; `device_node_uuid` is the uuid that device knows the node by. `state` is `pending`, then one of `removed`, `declined`, `not_found`, `kept_modified` (the device's report) or `cancelled` (a server restore). Rows are never deleted. |
 | `00106_event_queue_node_restored.sql` | `event_queue.event_type` CHECK expanded (+`EVENT_NODE_RESTORED`) | A device restore event; the table is rebuilt as in 00024. Down drops queued restore events. |
+| `00107_node_location_suggestions_basis_after.sql` | `node_location_suggestions.basis_after_node_id INTEGER REFERENCES media_nodes(id)` | The clip shot after the asset, for a proposal interpolated between two clips (`basis_node_id` stays the clip before it); NULL for a nearest-clip proposal. Down drops the column |
 
 ### Camera names
 
@@ -1137,12 +1138,25 @@ targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
 2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
    those neighbours count: two shoots on the same afternoon by different
    people must not cross-match.
-3. All remaining neighbours must agree on a place: within **2 km** of each
-   other, pairwise (`geo.DistanceKm`). The proposed point is the closest
-   one in time, ties going to the lowest id. If they disagree, or none
-   remain, there is no suggestion.
-4. A `(node, point)` a person rejected is never proposed again. The
-   rejected row is that memory.
+3. With t N's corrected capture time, the *before* clip is the remaining
+   neighbour with the latest corrected capture time `<= t` and the *after*
+   clip the one with the earliest `>= t` (ties: lowest id). If both exist
+   and differ and the speed between them (`geo.DistanceKm` over the time
+   gap) is at most `MaxInterpolationSpeedKmh` (**200 km/h**), the proposal
+   is the point interpolated linearly by time between the two (the shorter
+   way round the antimeridian). The 2 km agreement is not checked and the
+   other neighbours are ignored. `evidence_json` records `mode:
+   "interpolated"`, the `fraction`, the `speedKmh` and both clips' points;
+   `basis_node_id` is the before clip and `basis_after_node_id` the after
+   clip.
+4. Otherwise (one side only, or too fast), all remaining neighbours must
+   agree on a place: within **2 km** of each other, pairwise
+   (`geo.DistanceKm`). The proposed point is the closest one in time, ties
+   going to the lowest id (`mode: "nearest"`, `basis_after_node_id` NULL).
+   If they disagree, or none remain, there is no suggestion.
+5. A `(node, point)` a person rejected is never proposed again. The
+   rejected row is that memory; interpolation is deterministic, so the same
+   inputs give the same point.
 
 `state` is `NEEDS_REVIEW` until a person decides, then `CONFIRMED` or
 `REJECTED`; a partial unique index on `(node_id)` keeps one pending
@@ -1166,7 +1180,8 @@ over at the first id once it reaches the end of the candidate set.
 
 Suggestion matching uses the corrected capture time index and waits while clock
 offset batches are pending. Its `evidence_json` records the applied `offsetSeconds`
-and `basisOffsetSeconds` when non-zero. A clock change expires affected pending
+and `basisOffsetSeconds` (and `basisAfterOffsetSeconds` for an interpolated
+proposal) when non-zero. A clock change expires affected pending
 proposals and allows new suggestions. At the start of each suggestion pass,
 pending (`NEEDS_REVIEW`, non-expired) proposals whose node now has a
 `node_locations` row are also expired (`expired_at` set). Reviewed proposals

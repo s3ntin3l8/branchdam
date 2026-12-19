@@ -3,7 +3,16 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { addTileLayer } from "../lib/mapTiles";
 import { useVectorChoice } from "../hooks/useMapRenderer";
-import { hasPosition, normalizePick as normalize, pinSvg, pinTitle, type PinVariant } from "../lib/locationPin";
+import {
+  contextDotSvg,
+  contextPointsKey,
+  hasPosition,
+  normalizePick as normalize,
+  pinSvg,
+  pinTitle,
+  type ContextPoint,
+  type PinVariant,
+} from "../lib/locationPin";
 import type { VectorLocationCanvasProps } from "./VectorLocationCanvas";
 
 // maplibre-gl is large, so the vector canvas is a separate chunk that only the
@@ -31,6 +40,8 @@ interface LocationMapProps {
   onPick?: (lat: number, lon: number) => void;
   /** "suggested" draws a dashed blue pin, apart from a set location's solid orange one. */
   variant?: PinVariant;
+  /** Extra points drawn as dots, with the map fitted to them and the pin (not clickable or draggable). */
+  contextPoints?: ContextPoint[];
   /** Accessible name of the map region. */
   label: string;
   className: string;
@@ -54,6 +65,7 @@ export default function LocationMap({
   editable = false,
   onPick,
   variant = "set",
+  contextPoints,
   label,
   className,
 }: LocationMapProps) {
@@ -138,6 +150,26 @@ export default function LocationMap({
     if (!map.getBounds().contains(latLng)) map.panTo(latLng);
   }, [useVector, hasPin, lat, lon, editable, variant, tileUrl, attribution]);
 
+  // The context dots: drawn once the map exists, with the view fitted to them and the pin.
+  const contextKey = contextPointsKey(contextPoints);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (useVector || !map || !contextKey || !hasPin) return;
+    const points = contextKey.split(";").map((s) => s.split(",").map(Number) as L.LatLngTuple);
+    const dots = points.map((p) =>
+      L.marker(p, {
+        icon: L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7], html: contextDotSvg() }),
+        interactive: false,
+        keyboard: false,
+        alt: "",
+      }).addTo(map),
+    );
+    map.fitBounds(L.latLngBounds([[lat as number, lon as number], ...points]), { padding: [30, 30], maxZoom: PIN_ZOOM });
+    return () => dots.forEach((d) => d.remove());
+    // The pin position is deliberately not a dependency: dragging it must not refit the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useVector, contextKey, hasPin, tileUrl, attribution, editable]);
+
   // Removing the pin (cleared coordinates) drops the marker.
   useEffect(() => {
     if (hasPin) return;
@@ -160,6 +192,7 @@ export default function LocationMap({
             editable={editable}
             onPick={onPick}
             variant={variant}
+            contextPoints={contextPoints}
             label={label}
             onUnavailable={onUnavailable}
           />

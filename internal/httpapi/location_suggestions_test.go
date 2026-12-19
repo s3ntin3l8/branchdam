@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -103,6 +104,8 @@ func TestLocationSuggestionsReviewQueue(t *testing.T) {
 	assert.Equal(t, "PT", row.CountryCode)
 	assert.Equal(t, "camera.mp4", row.Node.FileName)
 	assert.Equal(t, "phone.mov", row.BasisNode.FileName)
+	assert.Equal(t, "nearest", row.Mode)
+	assert.Nil(t, row.BasisAfterNode)
 	// The clip has no location of its own, so the proposal is not stale.
 	assert.False(t, row.Located)
 
@@ -1055,4 +1058,59 @@ func TestLocationSuggestionConfirmWithoutBodyOrAtTheProposedPointIsNotAdjusted(t
 		assert.Equal(t, "CONFIRMED", row.State)
 		assert.NotContains(t, row.EvidenceJson, "adjusted")
 	}
+}
+
+// An interpolated proposal reports both clips it lies between.
+func TestLocationSuggestionsReportAnInterpolatedProposal(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	ids := map[string]int64{}
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"before.mov", "after.mov", "camera.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198ffff-0000-7000-8000-00000000010%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "mov", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[name] = node.ID
+		}
+		_, err = q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID: ids["camera.mp4"], Lat: 38.7223, Lon: -9.1393, BasisNodeID: ids["before.mov"],
+			BasisAfterNodeID: sql.NullInt64{Int64: ids["after.mov"], Valid: true},
+			EvidenceJson:     `{"windowMinutes":30,"neighbourCount":2,"spreadKm":11,"mode":"interpolated","fraction":0.25}`,
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	type listOut struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+	}
+	got := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	require.Len(t, got.Suggestions, 1)
+	row := got.Suggestions[0]
+	assert.Equal(t, "interpolated", row.Mode)
+	assert.Equal(t, ids["before.mov"], row.BasisNodeID)
+	require.NotNil(t, row.BasisAfterNode)
+	assert.Equal(t, ids["after.mov"], row.BasisAfterNode.ID)
+	assert.Equal(t, "after.mov", row.BasisAfterNode.FileName)
+
+	one := getJSON[*locationSuggestionDTO](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location-suggestion", ids["camera.mp4"]), adminCookie, nil))
+	require.NotNil(t, one)
+	assert.Equal(t, "interpolated", one.Mode)
+	require.NotNil(t, one.BasisAfterNode)
+	assert.Equal(t, "after.mov", one.BasisAfterNode.FileName)
 }

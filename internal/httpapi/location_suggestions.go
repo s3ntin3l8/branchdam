@@ -43,6 +43,10 @@ type locationSuggestionDTO struct {
 	CountryCode string  `json:"countryCode"`
 	// BasisNodeID is the clip the point was taken from.
 	BasisNodeID int64 `json:"basisNodeId"`
+	// Mode is "nearest" (the point of the clip closest in time) or
+	// "interpolated" (a point between BasisNode, shot before, and
+	// BasisAfterNode, shot after).
+	Mode string `json:"mode"`
 	// CaptureDeltaSeconds is how far apart the two clips were shot.
 	CaptureDeltaSeconds *int64 `json:"captureDeltaSeconds,omitempty"`
 	// State is NEEDS_REVIEW, CONFIRMED or REJECTED.
@@ -59,6 +63,9 @@ type locationSuggestionDTO struct {
 	// clip it came from.
 	Node      locationSuggestionNodeDTO `json:"node"`
 	BasisNode locationSuggestionNodeDTO `json:"basisNode"`
+	// BasisAfterNode is the clip shot after the asset, for an interpolated
+	// proposal.
+	BasisAfterNode *locationSuggestionNodeDTO `json:"basisAfterNode,omitempty"`
 	// FrameSet is set when the asset is a timelapse or panorama set's first
 	// frame: one confirm locates every frame of the set.
 	FrameSet *frameSetDTO `json:"frameSet,omitempty"`
@@ -104,6 +111,19 @@ func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSug
 			ID: row.BasisNodeID, FileName: row.BasisFileName, FilePath: row.BasisFilePath,
 			ThumbState: row.BasisThumbState, ThumbUpdatedAt: thumbStamp(row.BasisThumbVersion, row.BasisUpdatedAt),
 		},
+	}
+	dto.Mode = "nearest"
+	if row.BasisAfterNodeID.Valid {
+		dto.Mode = "interpolated"
+		after := locationSuggestionNodeDTO{
+			ID: row.BasisAfterNodeID.Int64, FileName: row.BasisAfterFileName.String, FilePath: row.BasisAfterFilePath.String,
+			ThumbState: row.BasisAfterThumbState.String, ThumbUpdatedAt: thumbStamp(row.BasisAfterThumbVersion.String, row.BasisAfterUpdatedAt.Int64),
+		}
+		if row.BasisAfterCapturedAtUnix.Valid {
+			v := row.BasisAfterCapturedAtUnix.Int64
+			after.CapturedAtUnix = &v
+		}
+		dto.BasisAfterNode = &after
 	}
 	if row.CapturedAtUnix.Valid {
 		v := row.CapturedAtUnix.Int64

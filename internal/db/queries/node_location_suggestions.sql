@@ -141,8 +141,8 @@ ORDER BY c.id, n.id;
 -- the statement rather than in the caller, so it is evaluated on the
 -- writer inside the transaction: a rejection that lands between the
 -- candidate read and the write cannot slip a duplicate through.
-INSERT INTO node_location_suggestions (node_id, lat, lon, basis_node_id, state, evidence_json)
-SELECT ?1, ?2, ?3, ?4, 'NEEDS_REVIEW', ?5
+INSERT INTO node_location_suggestions (node_id, lat, lon, basis_node_id, state, evidence_json, basis_after_node_id)
+SELECT ?1, ?2, ?3, ?4, 'NEEDS_REVIEW', ?5, ?6
 WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
 AND EXISTS (
     SELECT 1 FROM v_node_clock_offsets c
@@ -151,6 +151,11 @@ AND EXISTS (
       AND c.offset_seconds = COALESCE(json_extract(?5, '$.offsetSeconds'), 0)
       AND b.offset_seconds = COALESCE(json_extract(?5, '$.basisOffsetSeconds'), 0)
 )
+AND (?6 IS NULL OR EXISTS (
+    SELECT 1 FROM v_node_clock_offsets a
+    WHERE a.id = ?6
+      AND a.offset_seconds = COALESCE(json_extract(?5, '$.basisAfterOffsetSeconds'), 0)
+))
 AND NOT EXISTS (
     SELECT 1 FROM node_location_suggestions r
     WHERE r.node_id = ?1 AND r.state = 'REJECTED'
@@ -182,15 +187,18 @@ LIMIT sqlc.arg('lim');
 -- whose asset was located since it was made is stale: the confirm would
 -- be refused, so the row offers only a rejection.
 WITH f(sort) AS (SELECT CAST(sqlc.arg('sort') AS TEXT) AS sort)
-SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
+SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
        n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
        b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       a.file_name AS basis_after_file_name, a.file_path AS basis_after_file_path,
+       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
 JOIN media_nodes b ON b.id = s.basis_node_id
+LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 CROSS JOIN f
 WHERE s.expired_at IS NULL
 ORDER BY (s.state = 'NEEDS_REVIEW') DESC,
@@ -209,7 +217,7 @@ SELECT COUNT(*) FROM node_location_suggestions WHERE expired_at IS NULL;
 
 -- name: GetLocationSuggestion :one
 SELECT id, node_id, lat, lon, basis_node_id, state, evidence_json,
-       reviewed_by_user_id, reviewed_at, created_at, stamped_at, expired_at
+       reviewed_by_user_id, reviewed_at, created_at, stamped_at, expired_at, basis_after_node_id
 FROM node_location_suggestions
 WHERE id = ?1;
 
@@ -254,7 +262,9 @@ WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
   AND ((node_id = sqlc.arg(affected_node_id)
         AND COALESCE(json_extract(evidence_json, '$.offsetSeconds'), 0) <> CAST(sqlc.arg(applied_offset) AS INTEGER))
     OR (basis_node_id = sqlc.arg(affected_node_id)
-        AND COALESCE(json_extract(evidence_json, '$.basisOffsetSeconds'), 0) <> CAST(sqlc.arg(applied_offset) AS INTEGER)));
+        AND COALESCE(json_extract(evidence_json, '$.basisOffsetSeconds'), 0) <> CAST(sqlc.arg(applied_offset) AS INTEGER))
+    OR (basis_after_node_id = sqlc.arg(affected_node_id)
+        AND COALESCE(json_extract(evidence_json, '$.basisAfterOffsetSeconds'), 0) <> CAST(sqlc.arg(applied_offset) AS INTEGER)));
 
 -- name: LocationSuggestionOffsetsCurrent :one
 SELECT EXISTS (
@@ -264,21 +274,28 @@ SELECT EXISTS (
     WHERE s.id = ?
       AND c.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.offsetSeconds'), 0)
       AND b.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisOffsetSeconds'), 0)
+      AND (s.basis_after_node_id IS NULL OR EXISTS (
+          SELECT 1 FROM v_node_clock_offsets a
+          WHERE a.id = s.basis_after_node_id
+            AND a.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisAfterOffsetSeconds'), 0)))
 );
 
 -- name: GetPendingLocationSuggestionForNode :one
 -- The asset's own proposal awaiting review, with the same columns as
 -- ListLocationSuggestions. The partial unique index on (node_id) WHERE
 -- state = 'NEEDS_REVIEW' allows at most one; an expired one is not open.
-SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.state, s.evidence_json,
+SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
        n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
        b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       a.file_name AS basis_after_file_name, a.file_path AS basis_after_file_path,
+       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
 JOIN media_nodes b ON b.id = s.basis_node_id
+LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 WHERE s.node_id = ?1
   AND s.state = 'NEEDS_REVIEW'
   AND s.expired_at IS NULL;

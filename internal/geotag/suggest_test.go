@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"path/filepath"
 	"testing"
 
@@ -86,7 +87,7 @@ func (e *env) suggestions(nodeID int64) []sqlcgen.NodeLocationSuggestion {
 		}
 		out = append(out, sqlcgen.NodeLocationSuggestion{
 			ID: row.ID, NodeID: row.NodeID, Lat: row.Lat, Lon: row.Lon,
-			BasisNodeID: row.BasisNodeID, State: row.State, EvidenceJson: row.EvidenceJson,
+			BasisNodeID: row.BasisNodeID, BasisAfterNodeID: row.BasisAfterNodeID, State: row.State, EvidenceJson: row.EvidenceJson,
 			ReviewedByUserID: row.ReviewedByUserID, ReviewedAt: row.ReviewedAt, CreatedAt: row.CreatedAt,
 		})
 	}
@@ -932,4 +933,171 @@ func TestConfirmingFrameSetAnchorLocatesFrames(t *testing.T) {
 		t.Errorf("frame source = %v, want the anchor", l.SourceNodeID)
 	}
 	e.mustLoc(own, "exif", "Berlin")
+}
+
+// onlySuggestion fails unless the node has exactly one proposal.
+func (e *env) onlySuggestion(nodeID int64) (sqlcgen.NodeLocationSuggestion, suggestionEvidence) {
+	e.t.Helper()
+	sug := e.suggestions(nodeID)
+	if len(sug) != 1 {
+		e.t.Fatalf("suggestions = %d, want 1", len(sug))
+	}
+	var ev suggestionEvidence
+	if err := json.Unmarshal([]byte(sug[0].EvidenceJson), &ev); err != nil {
+		e.t.Fatalf("unmarshal evidence: %v", err)
+	}
+	return sug[0], ev
+}
+
+// A clip shot between a located clip before and one after, further apart
+// than the agreement allows, gets the point between them.
+func TestSuggestionInterpolatesBetweenClipsBeforeAndAfter(t *testing.T) {
+	e := newEnv(t)
+	before := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(before, 10, 20)
+	after := e.capturedNode("phone", ".MOV", 1200, 0)
+	e.gps(after, 10, 20.1)
+	camera := e.capturedNode("camera", ".MP4", 300, 0)
+
+	if s := e.run(); s.Suggested != 1 {
+		t.Fatalf("suggested = %d, want 1", s.Suggested)
+	}
+	sug, ev := e.onlySuggestion(camera)
+	if math.Abs(sug.Lon-20.025) > 1e-6 || math.Abs(sug.Lat-10) > 1e-6 {
+		t.Fatalf("point = %v,%v want 10,20.025", sug.Lat, sug.Lon)
+	}
+	if sug.BasisNodeID != before || !sug.BasisAfterNodeID.Valid || sug.BasisAfterNodeID.Int64 != after {
+		t.Fatalf("basis = %d/%v, want %d/%d", sug.BasisNodeID, sug.BasisAfterNodeID, before, after)
+	}
+	if ev.Before == nil || ev.After == nil || ev.Before.Lon != 20 || ev.After.Lon != 20.1 {
+		t.Fatalf("evidence points = %+v / %+v", ev.Before, ev.After)
+	}
+	if ev.Mode != "interpolated" || math.Abs(ev.Fraction-0.25) > 1e-9 || ev.SpeedKmh <= 0 {
+		t.Fatalf("evidence = %+v", ev)
+	}
+	// The proposal never writes a location.
+	if _, ok := e.loc(camera); ok {
+		t.Fatal("suggestion wrote a location")
+	}
+}
+
+// Clips too far apart for the time between them are not interpolated; the
+// nearest-clip rule then finds that they disagree.
+func TestSuggestionTooFastToInterpolateFallsBack(t *testing.T) {
+	e := newEnv(t)
+	before := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(before, 10, 20)
+	after := e.capturedNode("phone", ".MOV", 1200, 0)
+	// About 500 km in 20 minutes: over 1000 km/h.
+	e.gps(after, 10, 24.5)
+	camera := e.capturedNode("camera", ".MP4", 300, 0)
+
+	if s := e.run(); s.Suggested != 0 {
+		t.Fatalf("suggested = %d, want 0", s.Suggested)
+	}
+	if got := len(e.suggestions(camera)); got != 0 {
+		t.Fatalf("suggestions = %d, want 0", got)
+	}
+}
+
+// With clips on one side only, the nearest clip is proposed as before.
+func TestSuggestionOneSidedIsNearest(t *testing.T) {
+	e := newEnv(t)
+	a := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(a, lisbonLat, lisbonLon)
+	b := e.capturedNode("phone", ".MOV", 300, 0)
+	e.gps(b, lisbonLat, lisbonLon)
+	camera := e.capturedNode("camera", ".MP4", 600, 0)
+
+	if s := e.run(); s.Suggested != 1 {
+		t.Fatalf("suggested = %d, want 1", s.Suggested)
+	}
+	sug, ev := e.onlySuggestion(camera)
+	if sug.BasisNodeID != b || sug.BasisAfterNodeID.Valid {
+		t.Fatalf("basis = %d/%v, want %d/NULL", sug.BasisNodeID, sug.BasisAfterNodeID, b)
+	}
+	if ev.Mode != "nearest" {
+		t.Fatalf("mode = %q, want nearest", ev.Mode)
+	}
+}
+
+// A rejected interpolated point is not proposed again.
+func TestRejectedInterpolatedSuggestionIsNotProposedAgain(t *testing.T) {
+	e := newEnv(t)
+	before := e.capturedNode("phone", ".MOV", 0, 0)
+	e.gps(before, 10, 20)
+	after := e.capturedNode("phone", ".MOV", 1200, 0)
+	e.gps(after, 10, 20.1)
+	camera := e.capturedNode("camera", ".MP4", 300, 0)
+
+	if s := e.run(); s.Suggested != 1 {
+		t.Fatalf("suggested = %d, want 1", s.Suggested)
+	}
+	sug, _ := e.onlySuggestion(camera)
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.RejectLocationSuggestion(context.Background(), sqlcgen.RejectLocationSuggestionParams{
+			ID: sug.ID, ReviewedByUserID: sql.NullInt64{Int64: e.userID, Valid: true},
+		})
+		return err
+	})
+	if s := e.run(); s.Suggested != 0 {
+		t.Fatalf("suggested after reject = %d, want 0", s.Suggested)
+	}
+	if got := e.suggestions(camera); len(got) != 1 || got[0].State != "REJECTED" {
+		t.Fatalf("suggestions = %+v, want the rejected one only", got)
+	}
+}
+
+// The clock offsets of both clips and the candidate are applied before the
+// fraction is computed. Raw times put the candidate after both clips, so
+// only the corrected times interpolate.
+func TestSuggestionInterpolationAppliesClockOffsets(t *testing.T) {
+	e := newEnv(t)
+	before := e.capturedCameraNode("a", ".MOV", 0, 0, "SN-A", "A")
+	e.tx(func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, before, 10, 20, e.userID)
+	})
+	after := e.capturedCameraNode("b", ".MOV", 1800, 0, "SN-B", "B")
+	e.tx(func(q *sqlcgen.Queries) error {
+		return SetUserLocationTx(context.Background(), q, after, 10, 20.1, e.userID)
+	})
+	cand := e.capturedCameraNode("c", ".MP4", 3300, 0, "SN-C", "C")
+
+	e.applyCameraClockOffsets([]config.CameraClockOffset{
+		{Camera: "SN-A", OffsetSeconds: 3600},
+		{Camera: "SN-B", OffsetSeconds: 3000},
+		{Camera: "SN-C", OffsetSeconds: 600},
+	})
+	// Corrected: before 3600, after 4800, candidate 3900 -> fraction 0.25.
+	w := NewWorker(e.db, nil, nil)
+	if _, err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	sug, ev := e.onlySuggestion(cand)
+	if math.Abs(sug.Lon-20.025) > 1e-6 {
+		t.Fatalf("lon = %v, want 20.025", sug.Lon)
+	}
+	if ev.OffsetSeconds != 600 || ev.BasisOffsetSeconds != 3600 || ev.BasisAfterOffsetSeconds != 3000 {
+		t.Fatalf("evidence = %+v", ev)
+	}
+	if sug.BasisNodeID != before || sug.BasisAfterNodeID.Int64 != after {
+		t.Fatalf("basis = %d/%v", sug.BasisNodeID, sug.BasisAfterNodeID)
+	}
+}
+
+// Interpolation takes the shorter way round the antimeridian.
+func TestInterpolateSuggestionAntimeridian(t *testing.T) {
+	cand := sqlcgen.ListLocationSuggestionCandidatesRow{
+		NodeID: 3, CapturedAtCorrectedUnix: sql.NullInt64{Int64: 300, Valid: true},
+	}
+	p, ok := interpolateSuggestion(cand, []suggestionNeighbour{
+		{nodeID: 1, lat: 0, lon: 179.95, capturedAt: 0},
+		{nodeID: 2, lat: 0, lon: -179.95, capturedAt: 600},
+	})
+	if !ok {
+		t.Fatal("not interpolated")
+	}
+	if math.Abs(math.Abs(p.lon)-180) > 1e-6 {
+		t.Fatalf("lon = %v, want 180", p.lon)
+	}
 }
