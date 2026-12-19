@@ -395,6 +395,6 @@ its memory; no API response carries one.
   more.
 - **Memory.** The index costs about 520 bytes per frame (512 int8 values plus overhead):
   100,000 clips at 120 frames (a 10-minute clip at the default 5 s interval) is roughly 6 GB
-  (about 7.5 GB with a 640-dimension model). A clip costs at most `maxFramesPerClip` frames (about 190 KB at 360), which bounds the growth.
+  (about 7.8 GB with a 640-dimension model). A clip costs at most `maxFramesPerClip` frames (about 190 KB at 360), which bounds the growth.
 - **Model.** Changing `smartSearch.model` re-embeds the whole library; until a node is
   re-embedded it does not match. Stored vectors of the old model are replaced node by node.

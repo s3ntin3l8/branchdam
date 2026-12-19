@@ -716,7 +716,7 @@ ORDER BY media_nodes.id;
 -- edge (a proxy is searched through its master's vectors). Rescanned when
 -- the file changed (stamp is mtime_unix:size_bytes), the model changed, or
 -- the embed version changed; a FAILED scan is retried until it has failed 3
--- times for the same stamp, model, and version. A video is also rescanned
+-- times for the same stamp, model, version, and sampling. A video is also rescanned
 -- when the sampling it was embedded with (s.sampling, "<interval>:<cap>")
 -- differs from the current one (sampling); a still image never is. Until the
 -- rescan replaces them, its old vectors keep answering searches. .lrf is a DJI low-res proxy
