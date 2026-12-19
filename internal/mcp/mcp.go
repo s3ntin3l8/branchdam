@@ -98,7 +98,7 @@ type SearchAssetsInput struct {
 type GroupAssetsInput struct {
 	AssetFilterInput
 	GroupBy     string `json:"groupBy" jsonschema:"day, month, year, place, camera or person"`
-	TzOffsetMin int64  `json:"tzOffsetMin,omitempty" jsonschema:"UTC offset in minutes from -840 to 840 for the day, month and year buckets of assets with no recorded local capture offset (those with one use it); omitted means 0 (UTC)"`
+	TzOffsetMin int64  `json:"tzOffsetMin,omitempty" jsonschema:"UTC offset in minutes from -840 to 840 for the day, month and year buckets of assets with no recorded local capture offset (an asset with one is bucketed by its own offset); omitted means 0 (UTC)"`
 }
 
 // FindSimilarInput is the find_similar tool. A nil MaxDistance means
