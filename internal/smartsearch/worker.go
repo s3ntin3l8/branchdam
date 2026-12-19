@@ -45,6 +45,17 @@ const FrameMaxPx = 448
 // older code are replaced.
 const EmbedVersion = "1"
 
+// Sampling is the frame-sampling signature recorded with a scan
+// (clip_scan_state.sampling): the interval and the cap a video was embedded
+// with. A video whose recorded signature differs from the current settings is
+// re-embedded; a still image ignores it.
+func Sampling(intervalSec, maxFrames int) string {
+	return strconv.Itoa(intervalSec) + ":" + strconv.Itoa(maxFrames)
+}
+
+// Sampling is c's frame-sampling signature.
+func (c Config) Sampling() string { return Sampling(c.FrameIntervalSec, c.MaxFramesPerClip) }
+
 // ErrUnavailable is immichml.ErrUnavailable: the service is down.
 var ErrUnavailable = immichml.ErrUnavailable
 
@@ -342,7 +353,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListClipScanCandidates(ctx, sqlcgen.ListClipScanCandidatesParams{
-			AfterID: after, Model: cfg.Model, Version: EmbedVersion, QualityVersion: quality.Version, Lim: int64(w.batchSize),
+			AfterID: after, Model: cfg.Model, Version: EmbedVersion, Sampling: cfg.Sampling(), QualityVersion: quality.Version, Lim: int64(w.batchSize),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list smart search candidates: %w", err)
@@ -492,7 +503,7 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 		}
 		return q.UpsertClipScanState(ctx, sqlcgen.UpsertClipScanStateParams{
 			NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
-			Model: model, Stamp: row.Stamp, Version: EmbedVersion, Frames: int64(len(res.frames)),
+			Model: model, Stamp: row.Stamp, Version: EmbedVersion, Sampling: cfg.Sampling(), Frames: int64(len(res.frames)),
 		})
 	})
 	if err != nil {

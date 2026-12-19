@@ -716,7 +716,10 @@ ORDER BY media_nodes.id;
 -- edge (a proxy is searched through its master's vectors). Rescanned when
 -- the file changed (stamp is mtime_unix:size_bytes), the model changed, or
 -- the embed version changed; a FAILED scan is retried until it has failed 3
--- times for the same stamp, model, and version. .lrf is a DJI low-res proxy
+-- times for the same stamp, model, and version. A video is also rescanned
+-- when the sampling it was embedded with (s.sampling, "<interval>:<cap>")
+-- differs from the current one (sampling); a still image never is. Until the
+-- rescan replaces them, its old vectors keep answering searches. .lrf is a DJI low-res proxy
 -- and is left out.
 -- A node is also listed when its quality:version row (internal/quality)
 -- is not quality_version. clip_current says its CLIP scan is already
@@ -730,10 +733,16 @@ SELECT n.id, n.file_path, n.file_ext,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
                       AND s.version = sqlc.arg('version')
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                      AND NOT COALESCE((lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> sqlc.arg('sampling')), 0)
                  THEN s.attempts ELSE 0 END AS INTEGER) AS attempts,
        CAST(CASE WHEN s.model <> sqlc.arg('model')
                       OR s.version <> sqlc.arg('version')
-                      OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) THEN 0
+                      OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                      OR COALESCE((lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> sqlc.arg('sampling')), 0) THEN 0
                  WHEN s.state = 'DONE' THEN 1
                  WHEN s.state = 'SKIPPED' OR (s.state = 'FAILED' AND s.attempts >= 3) THEN 2
                  ELSE 0 END AS INTEGER) AS clip_current
@@ -761,6 +770,9 @@ WHERE n.id > sqlc.arg('after_id')
        OR s.model <> sqlc.arg('model')
        OR s.version <> sqlc.arg('version')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> sqlc.arg('sampling'))
        OR (s.state = 'FAILED' AND s.attempts < 3)
        OR NOT EXISTS (
            SELECT 1 FROM node_metadata qv
@@ -795,6 +807,9 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
        OR s.model <> sqlc.arg('model')
        OR s.version <> sqlc.arg('version')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+       AND s.sampling <> sqlc.arg('sampling'))
        OR (s.state = 'FAILED' AND s.attempts < 3)
        OR NOT EXISTS (
            SELECT 1 FROM node_metadata qv
@@ -802,12 +817,12 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
              AND qv.key = 'quality:version' AND qv.value = sqlc.arg('quality_version')));
 
 -- name: UpsertClipScanState :exec
-INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, frames, scanned_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
+INSERT INTO clip_scan_state (node_id, state, reason, attempts, model, stamp, version, sampling, frames, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
     model = excluded.model, stamp = excluded.stamp, version = excluded.version,
-    frames = excluded.frames, scanned_at = unixepoch();
+    sampling = excluded.sampling, frames = excluded.frames, scanned_at = unixepoch();
 
 -- name: CountClipScanStates :many
 -- Scan outcomes for one model (status: indexed and failed counts).
@@ -837,7 +852,7 @@ ORDER BY e.target_node_id, e.source_node_id;
 
 -- name: ListClipScanStatesForTest :many
 -- Every scan state row (tests and diagnostics).
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, version, sampling
 FROM clip_scan_state ORDER BY node_id;
 
 -- name: ListQualityFaceRefresh :many

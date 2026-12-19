@@ -1279,10 +1279,10 @@ func smartSearchConfig(c *config.Config) smartsearch.Config {
 	}
 	frameInterval, maxFrames := c.SmartSearch.FrameIntervalSec, c.SmartSearch.MaxFramesPerClip
 	if frameInterval < 1 {
-		frameInterval = 10 // config.go default
+		frameInterval = 5 // config.go default
 	}
 	if maxFrames < 1 {
-		maxFrames = 8 // config.go default
+		maxFrames = 360 // config.go default
 	}
 	return smartsearch.Config{
 		Enabled: c.SmartSearch.Enabled, MLURL: c.Faces.MLURL, Model: c.SmartSearch.Model,

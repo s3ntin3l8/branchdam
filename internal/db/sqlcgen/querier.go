@@ -698,7 +698,7 @@ type Querier interface {
 	// metadata: its mtime is when it was rendered, never before its master was
 	// shot). duration_seconds is ffprobe's, 0 when unknown (a still).
 	GetClipLineageChild(ctx context.Context, id int64) (GetClipLineageChildRow, error)
-	GetClipScanState(ctx context.Context, nodeID int64) (ClipScanState, error)
+	GetClipScanState(ctx context.Context, nodeID int64) (GetClipScanStateRow, error)
 	// Used by the handshake's pendingRotation hint to load the pairing by
 	// the agent_id attached to the request's Principal.
 	GetDevicePairingByAgentID(ctx context.Context, agentID string) (DevicePairing, error)
@@ -1222,7 +1222,10 @@ type Querier interface {
 	// edge (a proxy is searched through its master's vectors). Rescanned when
 	// the file changed (stamp is mtime_unix:size_bytes), the model changed, or
 	// the embed version changed; a FAILED scan is retried until it has failed 3
-	// times for the same stamp, model, and version. .lrf is a DJI low-res proxy
+	// times for the same stamp, model, and version. A video is also rescanned
+	// when the sampling it was embedded with (s.sampling, "<interval>:<cap>")
+	// differs from the current one (sampling); a still image never is. Until the
+	// rescan replaces them, its old vectors keep answering searches. .lrf is a DJI low-res proxy
 	// and is left out.
 	// A node is also listed when its quality:version row (internal/quality)
 	// is not quality_version. clip_current says its CLIP scan is already
