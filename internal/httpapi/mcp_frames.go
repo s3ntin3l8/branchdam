@@ -24,10 +24,13 @@ const (
 	// viewFramesConcurrency is how many contact sheets are built at once
 	// across the server; each one runs a single ffmpeg at a time.
 	viewFramesConcurrency = 2
-	// viewFramesEndMarginMs is how far before the last millisecond of a clip
-	// ffmpeg is asked to seek when a frame is wanted at the very end, where
-	// no frame exists.
-	viewFramesEndMarginMs = 100
+	// viewFramesDefaultIntervalMs is the frame interval assumed when ffprobe
+	// reports no frame rate; viewFramesMaxIntervalMs caps a very slow one.
+	viewFramesDefaultIntervalMs = 100
+	viewFramesMaxIntervalMs     = 1000
+	// viewFramesSeekRetries is how many times a seek that yields no frame is
+	// retried one frame interval earlier.
+	viewFramesSeekRetries = 3
 )
 
 // viewFramesSlots is the server-wide semaphore of contact sheets in flight.
@@ -148,21 +151,37 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 		return mcp.FramesResult{}, err
 	}
 
+	// One frame interval, from the stream's frame rate: a seek into the last
+	// interval of a clip can land past the last decodable frame, where ffmpeg
+	// writes nothing.
+	intervalMs := int64(viewFramesDefaultIntervalMs)
+	if info.FPS != nil && *info.FPS > 0 {
+		intervalMs = min(max(int64(1000 / *info.FPS), 1), viewFramesMaxIntervalMs)
+	}
+	lastSeekMs := max(0, durMs-intervalMs)
+
 	var frames []thumbs.SheetFrame
 	for _, ms := range times {
-		seekMs := ms
-		if ms >= durMs {
-			seekMs = max(0, durMs-viewFramesEndMarginMs)
+		seekMs := min(ms, lastSeekMs)
+		var img image.Image
+		for attempt := 0; attempt <= viewFramesSeekRetries && img == nil; attempt++ {
+			data, err := b.s.prober.ExtractVideoFrameWithTransform(ctx, node.FilePath, float64(seekMs)/1000, vf)
+			if err != nil {
+				return mcp.FramesResult{}, fmt.Errorf("view_frames: extracting frames: %w", err)
+			}
+			if len(data) > 0 {
+				if decoded, _, derr := image.Decode(bytes.NewReader(data)); derr == nil {
+					// Keep only the small cell, not the full-resolution frame.
+					img = thumbs.ScaleToMaxEdge(decoded, thumbs.SheetCellMaxEdge)
+					break
+				}
+			}
+			if seekMs == 0 {
+				break
+			}
+			seekMs = max(0, seekMs-intervalMs)
 		}
-		data, err := b.s.prober.ExtractVideoFrameWithTransform(ctx, node.FilePath, float64(seekMs)/1000, vf)
-		if err != nil {
-			return mcp.FramesResult{}, fmt.Errorf("view_frames: extracting frames: %w", err)
-		}
-		if len(data) == 0 {
-			continue
-		}
-		img, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
+		if img == nil {
 			continue
 		}
 		frames = append(frames, thumbs.SheetFrame{Image: img, Ms: ms})
