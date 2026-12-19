@@ -15,25 +15,16 @@ import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { useMapRenderer } from "../hooks/useMapRenderer";
 import Thumbnail from "./Thumbnail";
 import { formatCaptureTime } from "../lib/captureTime";
-import {
-  formatRelativeCapture,
-  suggestionContextPoints,
-} from "../lib/locationSuggestion";
-import type {
-  AssetLocation,
-  AssetTrackGeoJSON,
-  LocationSuggestion,
-} from "../api/types";
+import { formatRelativeCapture, suggestionContextPoints } from "../lib/locationSuggestion";
+import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
 const LocationMap = lazy(() => import("./LocationMap"));
 
 const MAP_CLASS = "isolate h-48 rounded-lg border border-neutral-800";
-const COMPACT_MAP_CLASS =
-  "isolate h-56 sm:h-72 rounded-lg border border-neutral-800";
+const COMPACT_MAP_CLASS = "isolate h-56 sm:h-72 rounded-lg border border-neutral-800";
 // Pickers get more room: the point is found by panning and zooming, so a thin strip is tedious.
-const PICK_MAP_CLASS =
-  "isolate h-72 sm:h-96 max-h-[60vh] rounded-lg border border-neutral-800";
+const PICK_MAP_CLASS = "isolate h-72 sm:h-96 max-h-[60vh] rounded-lg border border-neutral-800";
 
 function parseCoord(input: string, min: number, max: number): number | null {
   if (input.trim() === "") return null;
@@ -96,9 +87,7 @@ function sameName(a?: string | null, b?: string | null): boolean {
 // Whole metres in the user's locale, with a true minus sign below sea level.
 function formatMetres(m: number): string {
   const rounded = Math.round(m);
-  const text = Math.abs(rounded).toLocaleString(undefined, {
-    maximumFractionDigits: 0,
-  });
+  const text = Math.abs(rounded).toLocaleString(undefined, { maximumFractionDigits: 0 });
   return `${rounded < 0 ? "\u2212" : ""}${text} m`;
 }
 
@@ -128,10 +117,7 @@ function LocationSourceLabel({ location }: { location: AssetLocation }) {
       return location.sourceNodeId != null ? (
         <span>
           Inherited from{" "}
-          <Link
-            to={`/assets/${location.sourceNodeId}`}
-            className="text-brand hover:underline"
-          >
+          <Link to={`/assets/${location.sourceNodeId}`} className="text-brand hover:underline">
             asset #{location.sourceNodeId}
           </Link>
         </span>
@@ -167,10 +153,7 @@ function LocationSuggestionReview({
   const confirm = useConfirmLocationSuggestion();
   const reject = useRejectLocationSuggestion();
   const [adjusting, setAdjusting] = useState(false);
-  const [pin, setPin] = useState<[number, number]>([
-    suggestion.lat,
-    suggestion.lon,
-  ]);
+  const [pin, setPin] = useState<[number, number]>([suggestion.lat, suggestion.lon]);
   // Set once a decision succeeded: the buttons stay off while the invalidated
   // queries refetch, so a second click cannot send a conflicting decision.
   const [decided, setDecided] = useState(false);
@@ -210,15 +193,8 @@ function LocationSuggestionReview({
                   </Link>
                   <span className="text-neutral-500">
                     {" "}
-                    &middot;{" "}
-                    {node.capturedAtUnix
-                      ? `${formatCaptureTime(node.capturedAtUnix, node.captureUtcOffsetMin)} \u00b7 `
-                      : ""}
-                    {formatRelativeCapture(
-                      suggestion.node.capturedAtUnix,
-                      node.capturedAtUnix,
-                      side,
-                    )}
+                    &middot; {node.capturedAtUnix ? `${formatCaptureTime(node.capturedAtUnix, node.captureUtcOffsetMin)} \u00b7 ` : ""}
+                    {formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}
                   </span>
                 </span>
               </li>
@@ -228,30 +204,16 @@ function LocationSuggestionReview({
       ) : (
         <p className="text-sm text-neutral-300">
           Suggested from{" "}
-          <Link
-            to={`/assets/${suggestion.basisNodeId}`}
-            className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200"
-          >
+          <Link to={`/assets/${suggestion.basisNodeId}`} className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200">
             {suggestion.basisNode.fileName}
           </Link>
-          {suggestion.captureDeltaSeconds != null && (
-            <>, shot {formatDelta(suggestion.captureDeltaSeconds)} apart</>
-          )}
+          {suggestion.captureDeltaSeconds != null && <>, shot {formatDelta(suggestion.captureDeltaSeconds)} apart</>}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
-        {suggestion.city && (
-          <span>
-            {suggestion.city}
-            {suggestion.country &&
-            !sameName(suggestion.country, suggestion.city)
-              ? `, ${suggestion.country}`
-              : ""}
-          </span>
-        )}
+        {suggestion.city && <span>{suggestion.city}{suggestion.country && !sameName(suggestion.country, suggestion.city) ? `, ${suggestion.country}` : ""}</span>}
         <span className="font-mono text-neutral-300">
-          {(adjusting ? pin[0] : suggestion.lat).toFixed(4)},{" "}
-          {(adjusting ? pin[1] : suggestion.lon).toFixed(4)}
+          {(adjusting ? pin[0] : suggestion.lat).toFixed(4)}, {(adjusting ? pin[1] : suggestion.lon).toFixed(4)}
         </span>
       </div>
       {mapOn && (
@@ -274,9 +236,7 @@ function LocationSuggestionReview({
             />
           </Suspense>
           {adjusting && (
-            <p className="text-xs text-neutral-400">
-              Click the map or drag the pin to move the suggestion.
-            </p>
+            <p className="text-xs text-neutral-400">Click the map or drag the pin to move the suggestion.</p>
           )}
         </div>
       )}
@@ -286,12 +246,7 @@ function LocationSuggestionReview({
             <button
               type="button"
               disabled={busy}
-              onClick={() =>
-                confirm.mutate(
-                  { id: suggestion.id, moved: { lat: pin[0], lon: pin[1] } },
-                  { onSuccess: () => setDecided(true) },
-                )
-              }
+              onClick={() => confirm.mutate({ id: suggestion.id, moved: { lat: pin[0], lon: pin[1] } }, { onSuccess: () => setDecided(true) })}
               className={buttonClass}
             >
               {confirm.isPending ? "Saving…" : "Confirm here"}
@@ -307,47 +262,19 @@ function LocationSuggestionReview({
             >
               Cancel
             </button>
-            {!moved && (
-              <span className="text-xs text-neutral-500">
-                Pin is at the suggested point.
-              </span>
-            )}
+            {!moved && <span className="text-xs text-neutral-500">Pin is at the suggested point.</span>}
           </>
         ) : (
           <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                confirm.mutate(
-                  { id: suggestion.id },
-                  { onSuccess: () => setDecided(true) },
-                )
-              }
-              className={buttonClass}
-            >
+            <button type="button" disabled={busy} onClick={() => confirm.mutate({ id: suggestion.id }, { onSuccess: () => setDecided(true) })} className={buttonClass}>
               {confirm.isPending ? "Saving…" : "Confirm"}
             </button>
             {mapOn && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setAdjusting(true)}
-                className={buttonClass}
-              >
+              <button type="button" disabled={busy} onClick={() => setAdjusting(true)} className={buttonClass}>
                 Adjust
               </button>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                reject.mutate(suggestion.id, {
-                  onSuccess: () => setDecided(true),
-                })
-              }
-              className={buttonClass}
-            >
+            <button type="button" disabled={busy} onClick={() => reject.mutate(suggestion.id, { onSuccess: () => setDecided(true) })} className={buttonClass}>
               {reject.isPending ? "Rejecting…" : "Reject"}
             </button>
           </>
@@ -355,9 +282,7 @@ function LocationSuggestionReview({
       </div>
       {error && (
         <p role="alert" className="text-xs text-red-400">
-          {error instanceof Error
-            ? error.message
-            : "Could not decide the suggestion."}
+          {error instanceof Error ? error.message : "Could not decide the suggestion."}
         </p>
       )}
     </div>
@@ -377,14 +302,10 @@ export default function AssetLocationPanel({
 }: AssetLocationPanelProps) {
   const { data, isLoading, isError } = useAssetLocation(assetId);
   // Both endpoints require an accessible asset. A null location still allows a track.
-  const { data: track, isLoading: trackLoading } = useAssetTrack(
-    data && !isError ? assetId : null,
-  );
+  const { data: track, isLoading: trackLoading } = useAssetTrack(data && !isError ? assetId : null);
   const { data: config } = useConfig();
   // The pending suggestion matters only while the asset has no location.
-  const { data: suggestion } = useAssetLocationSuggestion(
-    data && !data.location ? assetId : null,
-  );
+  const { data: suggestion } = useAssetLocationSuggestion(data && !data.location ? assetId : null);
   const putLocation = usePutAssetLocation(assetId);
   const deleteLocation = useDeleteAssetLocation(assetId);
 
@@ -406,11 +327,7 @@ export default function AssetLocationPanel({
   const loc = data?.location ?? null;
   const hasTrack = !!track?.features.length;
   // A suggestion for an asset that has been located since is stale.
-  const showSuggestion =
-    !!suggestion &&
-    suggestion.state === "NEEDS_REVIEW" &&
-    !suggestion.located &&
-    !loc;
+  const showSuggestion = !!suggestion && suggestion.state === "NEEDS_REVIEW" && !suggestion.located && !loc;
 
   const openForm = () => {
     setLatInput(loc ? String(loc.lat) : "");
@@ -529,9 +446,7 @@ export default function AssetLocationPanel({
                   className={COMPACT_MAP_CLASS}
                 />
               </Suspense>
-              <p className="text-xs text-neutral-400">
-                Click the map to set a location
-              </p>
+              <p className="text-xs text-neutral-400">Click the map to set a location</p>
             </div>
           )}
         </div>
@@ -546,9 +461,7 @@ export default function AssetLocationPanel({
                 {loc.city}
               </Link>
             )}
-            {loc.admin1 && (
-              <span className="text-xs text-neutral-400">{loc.admin1}</span>
-            )}
+            {loc.admin1 && <span className="text-xs text-neutral-400">{loc.admin1}</span>}
             {loc.country && !sameName(loc.country, loc.city) && (
               <Link
                 to={`/assets?location=${encodeURIComponent(loc.country)}`}
@@ -558,26 +471,19 @@ export default function AssetLocationPanel({
               </Link>
             )}
             {loc.places
-              .filter(
-                (place) =>
-                  !sameName(place.name, loc.city) &&
-                  !sameName(place.name, loc.country),
-              )
+              .filter((place) => !sameName(place.name, loc.city) && !sameName(place.name, loc.country))
               .map((place) => (
-                <Link
-                  key={place.id}
-                  to={`/assets?location=${encodeURIComponent(place.name)}`}
-                  className="rounded-full border border-emerald-800/60 bg-emerald-950/60 px-2.5 py-0.5 text-xs text-emerald-300 hover:border-emerald-600"
-                >
-                  {place.name}
-                </Link>
-              ))}
+              <Link
+                key={place.id}
+                to={`/assets?location=${encodeURIComponent(place.name)}`}
+                className="rounded-full border border-emerald-800/60 bg-emerald-950/60 px-2.5 py-0.5 text-xs text-emerald-300 hover:border-emerald-600"
+              >
+                {place.name}
+              </Link>
+            ))}
           </div>
           {!hasTrack && altitudeText(loc) && (
-            <p
-              className="text-xs text-neutral-300"
-              data-testid="asset-altitude"
-            >
+            <p className="text-xs text-neutral-300" data-testid="asset-altitude">
               {altitudeText(loc)}
             </p>
           )}
@@ -607,26 +513,17 @@ export default function AssetLocationPanel({
       )}
 
       {hasTrack && track ? (
-        <AssetFlightTrack
-          track={track}
-          currentTimeMs={currentTimeMs}
-          onSeek={onSeek}
-        />
+        <AssetFlightTrack track={track} currentTimeMs={currentTimeMs} onSeek={onSeek} />
       ) : null}
 
       {deleteLocation.isError && (
         <p role="alert" className="mt-2 text-xs text-red-400">
-          {deleteLocation.error instanceof Error
-            ? deleteLocation.error.message
-            : "Could not clear manual location."}
+          {deleteLocation.error instanceof Error ? deleteLocation.error.message : "Could not clear manual location."}
         </p>
       )}
 
       {formOpen && (
-        <form
-          onSubmit={handleSubmit}
-          className="mt-3 flex flex-wrap items-end gap-2 rounded border border-neutral-800 bg-neutral-900/60 p-3"
-        >
+        <form onSubmit={handleSubmit} className="mt-3 flex flex-wrap items-end gap-2 rounded border border-neutral-800 bg-neutral-900/60 p-3">
           {mapOn && (
             <div className="w-full space-y-1">
               <Suspense fallback={null}>
@@ -644,16 +541,13 @@ export default function AssetLocationPanel({
                 />
               </Suspense>
               <p className="text-xs text-neutral-400">
-                Click the map to place the pin, then drag it to adjust. Or enter
-                coordinates:
+                Click the map to place the pin, then drag it to adjust.
+                {" "}Or enter coordinates:
               </p>
             </div>
           )}
           <div>
-            <label
-              htmlFor="asset-location-lat"
-              className="mb-1 block text-xs text-neutral-400"
-            >
+            <label htmlFor="asset-location-lat" className="mb-1 block text-xs text-neutral-400">
               Latitude
             </label>
             <input
@@ -667,10 +561,7 @@ export default function AssetLocationPanel({
             />
           </div>
           <div>
-            <label
-              htmlFor="asset-location-lon"
-              className="mb-1 block text-xs text-neutral-400"
-            >
+            <label htmlFor="asset-location-lon" className="mb-1 block text-xs text-neutral-400">
               Longitude
             </label>
             <input
@@ -703,9 +594,7 @@ export default function AssetLocationPanel({
           {(validationError || putLocation.isError) && (
             <p role="alert" className="w-full text-xs text-red-400">
               {validationError ??
-                (putLocation.error instanceof Error
-                  ? putLocation.error.message
-                  : "Could not save location.")}
+                (putLocation.error instanceof Error ? putLocation.error.message : "Could not save location.")}
             </p>
           )}
         </form>
