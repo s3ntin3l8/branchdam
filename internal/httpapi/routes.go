@@ -2019,6 +2019,9 @@ type GetAssetOutput struct {
 		ColorProfile      string                `json:"colorProfile,omitempty"`
 		DuplicateCopies   []duplicateCopyDTO    `json:"duplicateCopies"`
 		MetadataConflicts []metadataConflictDTO `json:"metadataConflicts"`
+		// LocationSuggestion is the pending, unconfirmed place of an asset
+		// with no location; omitted otherwise.
+		LocationSuggestion *locationSuggestionHintDTO `json:"locationSuggestion,omitempty"`
 	}
 }
 
@@ -2071,6 +2074,11 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			*field.value = value
 		}
 		camera = node.CameraModel.String
+		hint, err := pendingLocationSuggestion(ctx, q, node.ID)
+		if err != nil {
+			return huma.Error500InternalServerError("get location suggestion", err)
+		}
+		out.Body.LocationSuggestion = hint
 		scores, err := qualityScores(ctx, q, []int64{node.ID})
 		if err != nil {
 			return huma.Error500InternalServerError("get quality score", err)

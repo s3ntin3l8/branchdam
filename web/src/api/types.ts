@@ -241,6 +241,9 @@ export interface Asset {
   tags?: string[];
   // "city, country", empty when unlocated.
   place?: string;
+  // Pending, unconfirmed "city, country" of an asset with no location,
+  // inferred from files shot nearby in time. `place` stays confirmed-only.
+  suggestedPlace?: string;
   width?: number;
   height?: number;
   fps?: number;
@@ -311,6 +314,13 @@ export interface AssetDetail extends Asset {
   captureTz?: string;
   captureTzSource?: string;
   colorProfile?: string;
+  // Pending suggested location of an asset with no location; unconfirmed.
+  locationSuggestion?: {
+    id: number;
+    lat: number;
+    lon: number;
+    place: string;
+  };
   metadataConflicts: MetadataConflict[];
   duplicateCopies: {
     storageLocation: string;

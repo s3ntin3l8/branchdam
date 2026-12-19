@@ -203,25 +203,28 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
 		noteRows = notes.Body.Annotations
 	}
 	return struct {
-		Asset       assetDTO              `json:"asset"`
-		Metadata    []nodeMetadatumDTO    `json:"metadata"`
-		Sync        []syncStateDTO        `json:"sync"`
-		Tags        []tagDTO              `json:"tags"`
-		Annotations []annotationDTO       `json:"annotations"`
-		Location    *locationDTO          `json:"location"`
-		Faces       []assetFaceDTO        `json:"faces"`
-		Fields      []assetFieldDTO       `json:"fields"`
-		Transcript  *transcriptExcerptDTO `json:"transcript"`
+		Asset       assetDTO           `json:"asset"`
+		Metadata    []nodeMetadatumDTO `json:"metadata"`
+		Sync        []syncStateDTO     `json:"sync"`
+		Tags        []tagDTO           `json:"tags"`
+		Annotations []annotationDTO    `json:"annotations"`
+		Location    *locationDTO       `json:"location"`
+		// LocationSuggestion: see GetAssetOutput.
+		LocationSuggestion *locationSuggestionHintDTO `json:"locationSuggestion,omitempty"`
+		Faces              []assetFaceDTO             `json:"faces"`
+		Fields             []assetFieldDTO            `json:"fields"`
+		Transcript         *transcriptExcerptDTO      `json:"transcript"`
 	}{
-		Asset:       asset.Body.AssetDTO,
-		Metadata:    meta.Body.Metadata,
-		Sync:        syncStatus.Body.Sync,
-		Tags:        tagRows,
-		Annotations: noteRows,
-		Location:    loc,
-		Faces:       faceRows,
-		Fields:      fieldRows,
-		Transcript:  excerpt,
+		Asset:              asset.Body.AssetDTO,
+		Metadata:           meta.Body.Metadata,
+		Sync:               syncStatus.Body.Sync,
+		Tags:               tagRows,
+		Annotations:        noteRows,
+		Location:           loc,
+		LocationSuggestion: asset.Body.LocationSuggestion,
+		Faces:              faceRows,
+		Fields:             fieldRows,
+		Transcript:         excerpt,
 	}, nil
 }
 

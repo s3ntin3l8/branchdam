@@ -296,3 +296,14 @@ SET evidence_json = json_set(
     '$.adjustedLat', CAST(sqlc.arg('adjusted_lat') AS REAL),
     '$.adjustedLon', CAST(sqlc.arg('adjusted_lon') AS REAL))
 WHERE id = sqlc.arg('id');
+
+-- name: ListAssetSuggestedPlaces :many
+-- One page's pending proposals for unlocated assets, next to
+-- ListAssetPlaceNames. The partial unique index allows one pending row per
+-- node.
+SELECT s.node_id, s.lat, s.lon
+FROM node_location_suggestions s
+WHERE s.state = 'NEEDS_REVIEW'
+  AND s.expired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id)
+  AND s.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));

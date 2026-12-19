@@ -230,6 +230,47 @@ func (q *Queries) InsertLocationSuggestion(ctx context.Context, arg InsertLocati
 	return id, err
 }
 
+const listAssetSuggestedPlaces = `-- name: ListAssetSuggestedPlaces :many
+SELECT s.node_id, s.lat, s.lon
+FROM node_location_suggestions s
+WHERE s.state = 'NEEDS_REVIEW'
+  AND s.expired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id)
+  AND s.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+type ListAssetSuggestedPlacesRow struct {
+	NodeID int64
+	Lat    float64
+	Lon    float64
+}
+
+// One page's pending proposals for unlocated assets, next to
+// ListAssetPlaceNames. The partial unique index allows one pending row per
+// node.
+func (q *Queries) ListAssetSuggestedPlaces(ctx context.Context, nodeIds string) ([]ListAssetSuggestedPlacesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAssetSuggestedPlaces, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAssetSuggestedPlacesRow{}
+	for rows.Next() {
+		var i ListAssetSuggestedPlacesRow
+		if err := rows.Scan(&i.NodeID, &i.Lat, &i.Lon); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLocationSuggestionCandidates = `-- name: ListLocationSuggestionCandidates :many
 SELECT n.id AS node_id,
        n.captured_at_corrected_unix,

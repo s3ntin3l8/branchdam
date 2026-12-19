@@ -9,6 +9,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 )
 
 // AssetListFields are the assetDTO fields only the asset list fills (the
@@ -29,6 +30,10 @@ type AssetListFields struct {
 	// Place is "city, country" of the asset's location, empty when
 	// unlocated.
 	Place string `json:"place"`
+	// SuggestedPlace is "city, country" of the pending location suggestion
+	// of an asset with no location: an unconfirmed inference from files shot
+	// nearby in time. Omitted when there is none; Place stays confirmed-only.
+	SuggestedPlace string `json:"suggestedPlace,omitempty"`
 	// Width and Height repeat displayWidth and displayHeight; FPS is
 	// ffprobe's frame rate. Omitted when unknown.
 	Width  int     `json:"width,omitempty"`
@@ -102,6 +107,14 @@ func fillAssetListFields(ctx context.Context, q *sqlcgen.Queries, dtos []assetDT
 		byID[p.NodeID].Place = shortPlace(p.City, p.Country, p.CountryCode)
 	}
 
+	suggested, err := q.ListAssetSuggestedPlaces(ctx, page)
+	if err != nil {
+		return err
+	}
+	for _, sg := range suggested {
+		byID[sg.NodeID].SuggestedPlace = suggestedPlaceName(sg.Lat, sg.Lon)
+	}
+
 	rates, err := q.ListAssetFrameRates(ctx, page)
 	if err != nil {
 		return err
@@ -112,6 +125,16 @@ func fillAssetListFields(ctx context.Context, q *sqlcgen.Queries, dtos []assetDT
 		}
 	}
 	return nil
+}
+
+// suggestedPlaceName names a suggested point with the offline geocoder, in
+// shortPlace's form; empty when nothing is near enough.
+func suggestedPlaceName(lat, lon float64) string {
+	p, ok := geo.Lookup(lat, lon)
+	if !ok {
+		return ""
+	}
+	return shortPlace(p.City, p.Country, p.CountryCode)
 }
 
 // shortPlace is "city, country", leaving out a part the location lacks. A
