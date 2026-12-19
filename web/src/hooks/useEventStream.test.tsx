@@ -138,6 +138,7 @@ describe("useEventStream", () => {
       ["tag-rules"],
       ["tag-rule-count"],
       ["tag-rule-suggestions"],
+      ["tag-rule-preview"],
       ["collection-count", 1],
       ["collection-count", 3],
       ["collection-count", 4],
@@ -186,7 +187,7 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges.
-    expect(spy).toHaveBeenCalledTimes(57);
+    expect(spy).toHaveBeenCalledTimes(58);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

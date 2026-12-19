@@ -1927,7 +1927,7 @@ type Querier interface {
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
 	ListPendingCaptureOffsets(ctx context.Context, limit int64) ([]int64, error)
 	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
-	// One keyset page (newest first by id) of the caller's pending removals.
+	// One keyset page (oldest first by id) of the caller's pending removals.
 	ListPendingDeviceRemovals(ctx context.Context, arg ListPendingDeviceRemovalsParams) ([]ListPendingDeviceRemovalsRow, error)
 	ListPendingFaceNameSuggestions(ctx context.Context, arg ListPendingFaceNameSuggestionsParams) ([]ListPendingFaceNameSuggestionsRow, error)
 	ListPendingPreviewClips(ctx context.Context, arg ListPendingPreviewClipsParams) ([]ListPendingPreviewClipsRow, error)

@@ -91,6 +91,7 @@ function TagRulePreviewGrid({ prompt, threshold }: { prompt: string; threshold: 
               <Thumbnail
                 assetId={m.assetId}
                 thumbState="READY"
+                version={m.thumbUpdatedAt?.toString()}
                 alt={m.fileName}
                 className="aspect-square w-full rounded object-cover"
               />

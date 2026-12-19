@@ -53,6 +53,8 @@ type similarAssetDTO struct {
 	FilePath   string `json:"filePath"`
 	FileName   string `json:"fileName"`
 	ThumbState string `json:"thumbState"`
+	// ThumbUpdatedAt moves when the thumbnail is regenerated (cache-buster).
+	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
 	// Distance is the perceptual-hash Hamming distance (perceptual mode
 	// only; 0 is a real value, hence the pointer).
 	Distance *int `json:"distance,omitempty"`
@@ -109,12 +111,13 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 			return nil
 		}
 		considerSimilar(best, similarAssetDTO{
-			ID:         row.ID,
-			NodeUUID:   row.NodeUUID,
-			FilePath:   row.FilePath,
-			FileName:   row.FileName,
-			ThumbState: row.ThumbState,
-			Distance:   &dist,
+			ID:             row.ID,
+			NodeUUID:       row.NodeUUID,
+			FilePath:       row.FilePath,
+			FileName:       row.FileName,
+			ThumbState:     row.ThumbState,
+			ThumbUpdatedAt: thumbStamp(row.ThumbVersion, row.UpdatedAt),
+			Distance:       &dist,
 		}, int(in.Limit))
 		return nil
 	})
@@ -255,12 +258,13 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 			return nil, huma.Error500InternalServerError("get asset", err)
 		}
 		out.Body.Assets = append(out.Body.Assets, similarAssetDTO{
-			ID:         n.ID,
-			NodeUUID:   n.NodeUuid,
-			FilePath:   n.FilePath,
-			FileName:   n.FileName,
-			ThumbState: n.ThumbState,
-			SmartMatch: &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs},
+			ID:             n.ID,
+			NodeUUID:       n.NodeUuid,
+			FilePath:       n.FilePath,
+			FileName:       n.FileName,
+			ThumbState:     n.ThumbState,
+			ThumbUpdatedAt: thumbUpdatedAt(n),
+			SmartMatch:     &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs},
 		})
 	}
 	return out, nil

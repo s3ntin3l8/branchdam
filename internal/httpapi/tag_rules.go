@@ -277,6 +277,8 @@ type tagRuleMatchDTO struct {
 	Score          float64 `json:"score"`
 	// FrameMs is the offset of the best-scoring frame (0 for a still).
 	FrameMs int64 `json:"frameMs"`
+	// ThumbUpdatedAt moves when the thumbnail is regenerated (cache-buster).
+	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
 }
 
 type TagRulePreviewOutput struct {
@@ -360,7 +362,7 @@ func (s *Server) previewTagRule(ctx context.Context, prompt string, threshold fl
 		}
 		out.Body.Matches = append(out.Body.Matches, tagRuleMatchDTO{
 			AssetID: node.ID, NodeUUID: node.NodeUuid, FileName: node.FileName, LifecycleState: node.LifecycleState,
-			Score: m.Score, FrameMs: m.FrameMs,
+			Score: m.Score, FrameMs: m.FrameMs, ThumbUpdatedAt: thumbUpdatedAt(node),
 		})
 	}
 	return out, nil
