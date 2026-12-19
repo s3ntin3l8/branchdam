@@ -37,10 +37,23 @@ CREATE TABLE device_pairing_seen (
     last_seen_at INTEGER NOT NULL
 );
 
+-- What a pairing's telemetry says it is. Written on every telemetry post
+-- (PHONE with a `mobile` block, WORKSTATION without), and not touched by the
+-- Storage health "dismiss" of a workstation's scratch row, so a dismissed
+-- workstation cannot be mistaken for a phone that never reported. Pairings
+-- with no row are of unknown kind. Existing scratch rows seed WORKSTATION.
+CREATE TABLE device_pairing_kind (
+    agent_id TEXT PRIMARY KEY,
+    kind     TEXT NOT NULL CHECK (kind IN ('PHONE', 'WORKSTATION'))
+);
+INSERT INTO device_pairing_kind (agent_id, kind)
+SELECT agent_id, 'WORKSTATION' FROM agent_scratch_telemetry;
+
 -- The Phones card counts and dates each pairing's uploads by agent_id.
 CREATE INDEX node_creators_agent_created_idx ON node_creators (agent_id, created_at);
 
 -- +goose Down
 DROP INDEX node_creators_agent_created_idx;
+DROP TABLE device_pairing_kind;
 DROP TABLE device_pairing_seen;
 DROP TABLE agent_mobile_telemetry;

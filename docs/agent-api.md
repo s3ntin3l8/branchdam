@@ -933,8 +933,10 @@ workstation-only fields.
 ```
 - `pendingQueueCount`, `failedQueueCount`: upload queue entries waiting and failed.
 - `backedUpBytes`/`backedUpCount`: local items the server holds.
-- `safeToFreeBytes`/`safeToFreeCount`: the backed-up items the server has verified (a
-  server-computed hash), so the local copy can go. A subset of the backed-up figures.
+- `safeToFreeBytes`/`safeToFreeCount`: what the device believes can go from its local storage. The
+  server does not take this as is: Storage health shows the smaller of this figure, the backed-up
+  figure and what the server itself holds from the device with a server-computed hash (live nodes
+  the device created whose `full_hash_provenance` source is `SERVER`).
 - `batteryLevel` is `0`-`100`; `networkType` is `wifi`, `cellular` or `none`. Counts and bytes are
   `>= 0`. A value out of range is a `422` validation error.
 
@@ -959,7 +961,9 @@ breakdown, prune run metrics, and low space / critical space / stale status aler
 dismissed via `DELETE /api/v1/storage-health/agents/{agentId}`.
 
 *Phones:* `GET /api/v1/storage-health` also returns `phones`, one entry per active pairing that
-sent a `mobile` block or has not sent workstation scratch telemetry: `agentId`, `label` (the
+sent a `mobile` block, or of unknown kind that has not sent workstation scratch telemetry (a
+telemetry post without `mobile` marks the pairing a workstation for good, even after its scratch
+card is dismissed): `agentId`, `label` (the
 pairing's friendly label), `pairedAtUnix`, `lastSeenUnix`, `lastUploadUnix` and `uploadCount`
 (from the nodes the device created; `0` means never), `isStale` (no report for 24 h) and, once it
 has reported, `telemetry` with the latest figures.

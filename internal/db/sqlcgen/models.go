@@ -172,6 +172,11 @@ type DevicePairingKey struct {
 	AdoptedAt         sql.NullInt64
 }
 
+type DevicePairingKind struct {
+	AgentID string
+	Kind    string
+}
+
 type DevicePairingSeen struct {
 	AgentID    string
 	LastSeenAt int64

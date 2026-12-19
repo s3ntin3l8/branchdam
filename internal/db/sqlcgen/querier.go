@@ -1898,10 +1898,13 @@ type Querier interface {
 	// server-readable.
 	ListPendingThumbnails(ctx context.Context, arg ListPendingThumbnailsParams) ([]ListPendingThumbnailsRow, error)
 	ListPeople(ctx context.Context) ([]ListPeopleRow, error)
-	// The pairings the Phones card shows: active ones that sent a `mobile`
-	// telemetry block, plus active ones that never sent workstation scratch
-	// telemetry (a phone that has paired but not reported yet). Upload figures
-	// come from node_creators (indexed by agent_id).
+	// The pairings the Phones card shows: active ones whose telemetry marked
+	// them a PHONE, plus active ones of unknown kind that never sent workstation
+	// scratch telemetry (a phone that has paired but not reported yet). A
+	// WORKSTATION marker excludes a pairing even after its scratch row was
+	// dismissed. Upload figures come from node_creators (indexed by agent_id);
+	// verified_* is what the server itself holds from this device: live nodes
+	// the device created whose full_hash is server-computed.
 	ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	// Upload naming: paths of live frames under a timelapse or panorama set folder
@@ -2667,6 +2670,11 @@ type Querier interface {
 	// hash or saw new bytes, the node was trashed), and the newer state
 	// stands. The caller records SERVER provenance in the same transaction.
 	SetBackfilledFullHash(ctx context.Context, arg SetBackfilledFullHashParams) (int64, error)
+	// Records what kind of device a pairing is, from its latest telemetry: PHONE
+	// when the post carried a `mobile` block, WORKSTATION otherwise. Unlike the
+	// scratch row this survives a dismiss, so a dismissed workstation never
+	// turns into a phone card.
+	SetDevicePairingKind(ctx context.Context, arg SetDevicePairingKindParams) error
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error

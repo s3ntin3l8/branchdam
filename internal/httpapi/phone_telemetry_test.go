@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
@@ -80,6 +82,11 @@ func mobileBlock() map[string]any {
 func TestAgentTelemetry_MobileBlockStoredAndReturnedOnStorageHealth(t *testing.T) {
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	pairTestPhone(t, database, "test-device", "Anna's Pixel")
+	// The server holds 500 of the phone's items itself (as 5 nodes here),
+	// which caps what the phone's 6 GB / 500 claim can show.
+	for i := range 5 {
+		addPhoneUpload(t, database, "test-device", fmt.Sprintf("018f0000-0000-7000-8000-0000000000a%d", i), 1000000000, db.HashSourceServer)
+	}
 
 	rec := postTelemetry(t, srv, map[string]any{
 		"agentId":        "test-device",
@@ -118,7 +125,7 @@ func TestAgentTelemetry_MobileBlockStoredAndReturnedOnStorageHealth(t *testing.T
 	if tel.PendingQueueCount != 12 || tel.FailedQueueCount != 2 {
 		t.Errorf("queue = %d/%d", tel.PendingQueueCount, tel.FailedQueueCount)
 	}
-	if tel.BackedUpBytes != 8000000000 || tel.BackedUpCount != 640 || tel.SafeToFreeBytes != 6000000000 || tel.SafeToFreeCount != 500 {
+	if tel.BackedUpBytes != 8000000000 || tel.BackedUpCount != 640 || tel.SafeToFreeBytes != 5000000000 || tel.SafeToFreeCount != 5 {
 		t.Errorf("backed up / safe to free = %+v", tel)
 	}
 	if tel.BatteryLevel != 35 || tel.IsCharging || tel.NetworkType != "cellular" {
@@ -233,5 +240,91 @@ func TestAgentHandshake_RecordsPairingLastSeen(t *testing.T) {
 	body := getStorageHealthPhones(t, srv)
 	if len(body.Phones) != 1 || body.Phones[0].LastSeenUnix == 0 {
 		t.Fatalf("phones after handshake = %+v", body.Phones)
+	}
+}
+
+// addPhoneUpload records a node the device created, with the given size and
+// hash provenance.
+func addPhoneUpload(t *testing.T, database *db.DB, agentID, nodeUUID string, size int64, source string) {
+	t.Helper()
+	ctx := context.Background()
+	// full_hash is unique, so derive a distinct 64-character one per node.
+	hash := strings.Repeat(nodeUUID[len(nodeUUID)-2:], 32)
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: nodeUUID, StorageLocationID: 1, FilePath: "/x/" + nodeUUID + ".jpg", FileName: nodeUUID + ".jpg",
+			SizeBytes: size, FullHash: &hash,
+			LifecycleState: "ACTIVE", GraphStatus: "UNLINKED", IndexingStatus: "INDEXED_SHALLOW",
+		})
+		if err != nil {
+			return err
+		}
+		if err := db.RecordFullHashSource(ctx, q, n.ID, &hash, source); err != nil {
+			return err
+		}
+		return q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: nodeUUID, AgentID: agentID})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStorageHealth_PhoneSafeToFreeIsServerVerified(t *testing.T) {
+	srv, database, _, _, _, _ := serverWithGuard(t)
+	pairTestPhone(t, database, "test-device", "Anna's Pixel")
+	// Two uploads the server hashed itself, one it only has a device-asserted hash for.
+	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d1", 1000, db.HashSourceServer)
+	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d2", 2000, db.HashSourceServer)
+	addPhoneUpload(t, database, "test-device", "018f0000-0000-7000-8000-0000000000d3", 4000, db.HashSourceAgent)
+
+	// The phone claims far more is safe to free than the server verified,
+	// and more than it says is backed up.
+	m := mobileBlock()
+	m["backedUpBytes"] = 8000
+	m["backedUpCount"] = 10
+	m["safeToFreeBytes"] = 60000000000
+	m["safeToFreeCount"] = 5000
+	rec := postTelemetry(t, srv, map[string]any{
+		"agentId": "test-device", "timestampUnix": clock.Now().Unix(),
+		"scratchStorage": scratchBlock(1, 1, 0), "mobile": m,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	tel := getStorageHealthPhones(t, srv).Phones[0].Telemetry
+	if tel == nil {
+		t.Fatal("telemetry missing")
+	}
+	if tel.SafeToFreeBytes != 3000 || tel.SafeToFreeCount != 2 {
+		t.Errorf("safe to free = %d bytes in %d items, want 3000 in 2 (server-verified only)", tel.SafeToFreeBytes, tel.SafeToFreeCount)
+	}
+	if tel.BackedUpBytes != 8000 || tel.BackedUpCount != 10 {
+		t.Errorf("backed up = %d in %d, want as reported", tel.BackedUpBytes, tel.BackedUpCount)
+	}
+}
+
+func TestStorageHealth_DismissedWorkstationStaysOutOfPhones(t *testing.T) {
+	srv, database, _, _, _, _ := serverWithGuard(t)
+	pairTestPhone(t, database, "test-device", "Studio Mac")
+	rec := postTelemetry(t, srv, map[string]any{
+		"agentId": "test-device", "timestampUnix": clock.Now().Unix(), "scratchStorage": scratchBlock(1000, 500, 500),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	del := httptest.NewRecorder()
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/storage-health/agents/test-device", nil)
+	delReq.Header.Set("X-Authentik-Username", "admin")
+	srv.Handler().ServeHTTP(del, delReq)
+	if del.Code != http.StatusOK {
+		t.Fatalf("dismiss status = %d, body = %s", del.Code, del.Body.String())
+	}
+
+	body := getStorageHealthPhones(t, srv)
+	if len(body.Agents) != 0 {
+		t.Errorf("dismissed card still listed: %+v", body.Agents)
+	}
+	if len(body.Phones) != 0 {
+		t.Errorf("a dismissed workstation must not become a phone, got %+v", body.Phones)
 	}
 }

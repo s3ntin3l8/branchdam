@@ -5250,8 +5250,9 @@ type AgentPruneStatsDTO struct {
 
 // AgentMobileTelemetryDTO is the optional `mobile` block a paired phone adds
 // to its telemetry. Free/total/used space comes from the request's
-// scratchStorage block. SafeToFree* is the subset of BackedUp* the server
-// holds with a server-computed hash, so the local copy can go.
+// scratchStorage block. SafeToFree* is what the device believes it can free;
+// Storage health never shows it as is: it caps it by what the server itself
+// holds from the device with a server-computed hash (and by BackedUp*).
 type AgentMobileTelemetryDTO struct {
 	PendingQueueCount int64  `json:"pendingQueueCount" minimum:"0"`
 	FailedQueueCount  int64  `json:"failedQueueCount" minimum:"0"`
@@ -5313,6 +5314,13 @@ func (s *Server) handleAgentTelemetry(ctx context.Context, in *AgentTelemetryInp
 
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		if err := q.TouchDevicePairingSeen(ctx, in.Body.AgentID); err != nil {
+			return err
+		}
+		kind := "WORKSTATION"
+		if in.Body.Mobile != nil {
+			kind = "PHONE"
+		}
+		if err := q.SetDevicePairingKind(ctx, sqlcgen.SetDevicePairingKindParams{AgentID: in.Body.AgentID, Kind: kind}); err != nil {
 			return err
 		}
 		// A phone's report goes to its own table, so it never shows up as a
@@ -5632,11 +5640,13 @@ func toPhoneHealthDTOs(pairings []sqlcgen.ListPhonePairingsRow, reports []sqlcge
 				FailedQueueCount:  r.FailedQueueCount,
 				BackedUpBytes:     r.BackedUpBytes,
 				BackedUpCount:     r.BackedUpCount,
-				SafeToFreeBytes:   r.SafeToFreeBytes,
-				SafeToFreeCount:   r.SafeToFreeCount,
-				BatteryLevel:      r.BatteryLevel,
-				IsCharging:        r.IsCharging != 0,
-				NetworkType:       r.NetworkType,
+				// The device's figure is a claim: cap it by what it says is
+				// backed up and by what the server verified itself.
+				SafeToFreeBytes: min(r.SafeToFreeBytes, r.BackedUpBytes, p.VerifiedBytes),
+				SafeToFreeCount: min(r.SafeToFreeCount, r.BackedUpCount, p.VerifiedCount),
+				BatteryLevel:    r.BatteryLevel,
+				IsCharging:      r.IsCharging != 0,
+				NetworkType:     r.NetworkType,
 			}
 		}
 		out[i] = d

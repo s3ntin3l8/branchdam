@@ -104,22 +104,52 @@ WHERE p.agent_id = ?1
   AND p.revoked_at IS NULL
 ON CONFLICT (agent_id) DO UPDATE SET last_seen_at = excluded.last_seen_at;
 
+-- name: SetDevicePairingKind :exec
+-- Records what kind of device a pairing is, from its latest telemetry: PHONE
+-- when the post carried a `mobile` block, WORKSTATION otherwise. Unlike the
+-- scratch row this survives a dismiss, so a dismissed workstation never
+-- turns into a phone card.
+INSERT INTO device_pairing_kind (agent_id, kind)
+VALUES (?1, ?2)
+ON CONFLICT (agent_id) DO UPDATE SET kind = excluded.kind;
+
 -- name: ListPhonePairings :many
--- The pairings the Phones card shows: active ones that sent a `mobile`
--- telemetry block, plus active ones that never sent workstation scratch
--- telemetry (a phone that has paired but not reported yet). Upload figures
--- come from node_creators (indexed by agent_id).
+-- The pairings the Phones card shows: active ones whose telemetry marked
+-- them a PHONE, plus active ones of unknown kind that never sent workstation
+-- scratch telemetry (a phone that has paired but not reported yet). A
+-- WORKSTATION marker excludes a pairing even after its scratch row was
+-- dismissed. Upload figures come from node_creators (indexed by agent_id);
+-- verified_* is what the server itself holds from this device: live nodes
+-- the device created whose full_hash is server-computed.
 SELECT
     p.agent_id,
     p.friendly_label,
     p.created_at AS paired_at,
     CAST(COALESCE((SELECT sn.last_seen_at FROM device_pairing_seen sn WHERE sn.agent_id = p.agent_id), 0) AS INTEGER) AS last_seen_at,
     CAST((SELECT COUNT(*) FROM node_creators nc WHERE nc.agent_id = p.agent_id) AS INTEGER) AS upload_count,
-    CAST(COALESCE((SELECT MAX(nc.created_at) FROM node_creators nc WHERE nc.agent_id = p.agent_id), 0) AS INTEGER) AS last_upload_at
+    CAST(COALESCE((SELECT MAX(nc.created_at) FROM node_creators nc WHERE nc.agent_id = p.agent_id), 0) AS INTEGER) AS last_upload_at,
+    CAST((SELECT COUNT(*)
+          FROM node_creators nc
+          JOIN media_nodes n ON n.node_uuid = nc.node_uuid
+          JOIN full_hash_provenance fp ON fp.node_id = n.id
+          WHERE nc.agent_id = p.agent_id
+            AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+            AND fp.source = 'SERVER') AS INTEGER) AS verified_count,
+    CAST(COALESCE((SELECT SUM(n.size_bytes)
+          FROM node_creators nc
+          JOIN media_nodes n ON n.node_uuid = nc.node_uuid
+          JOIN full_hash_provenance fp ON fp.node_id = n.id
+          WHERE nc.agent_id = p.agent_id
+            AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+            AND fp.source = 'SERVER'), 0) AS INTEGER) AS verified_bytes
 FROM device_pairings p
 WHERE p.revoked_at IS NULL
   AND (
-    p.agent_id IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
-    OR p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
+    p.agent_id IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'PHONE')
+    OR p.agent_id IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
+    OR (
+      p.agent_id NOT IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'WORKSTATION')
+      AND p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
+    )
   )
 ORDER BY p.friendly_label ASC, p.id ASC;
