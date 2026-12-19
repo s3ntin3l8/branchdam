@@ -434,6 +434,10 @@ type MapConfigDTO struct {
 	TerrainURL  string `json:"terrainUrl"`
 	ThreeD      bool   `json:"threeD"`
 	Attribution string `json:"attribution"`
+	// MapboxToken is a public pk. token (validated at write time), meant for
+	// every browser; MapboxStyleURL is a mapbox://styles/USER/ID URL.
+	MapboxToken    string `json:"mapboxToken"`
+	MapboxStyleURL string `json:"mapboxStyleUrl"`
 }
 
 // AssetListConfigDTO is the asset list's server defaults.
@@ -491,6 +495,9 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 			TerrainURL:  cfg.Map.TerrainURL,
 			ThreeD:      cfg.Map.ThreeD,
 			Attribution: cfg.Map.Attribution,
+
+			MapboxToken:    cfg.Map.MapboxToken,
+			MapboxStyleURL: cfg.Map.MapboxStyleURL,
 		}
 		out.Body.AssetList = AssetListConfigDTO{
 			DefaultView:        cfg.AssetList.DefaultView,

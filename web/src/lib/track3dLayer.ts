@@ -2,6 +2,7 @@ import type { CustomLayerInterface, Map as MapLibreMap } from "maplibre-gl";
 import {
   CURTAIN_FLOATS_PER_VERTEX,
   RIBBON_FLOATS_PER_VERTEX,
+  mapboxCameraMatrix,
   toMercator,
   translateMatrix,
   type Track3DGeometry,
@@ -145,7 +146,7 @@ export interface Track3DLayer extends CustomLayerInterface {
 }
 
 /**
- * A MapLibre custom layer, plain WebGL2, that draws the flight path as a
+ * A MapLibre (or Mapbox GL) custom layer, plain WebGL2, that draws the flight path as a
  * 3D line at its real height, a faint curtain down to the ground, a shadow line
  * on the ground and the playback position. Everything is positioned relative to
  * the path's first point, so float32 keeps its precision at street zoom.
@@ -207,7 +208,8 @@ export function createTrack3DLayer(): Track3DLayer {
       ribbonProg = curtainProg = dotProg = null;
       map = null;
     },
-    render(gl, args) {
+    // MapLibre calls render(gl, { modelViewProjectionMatrix, ... }); Mapbox GL calls render(gl, matrix, ...).
+    render(gl, args: { modelViewProjectionMatrix: ArrayLike<number> } | ArrayLike<number>) {
       if (!ribbonProg || !curtainProg || !dotProg || !geometry) return;
       const origin = geometry.origin;
       if (dirty) {
@@ -236,7 +238,8 @@ export function createTrack3DLayer(): Track3DLayer {
       // The camera matrix takes world pixels (the mercator square scaled by 512 * 2^zoom); the vertices are
       // mercator x/y relative to the origin (heights stay in metres, as the matrix expects), scaled in the shader and moved by the origin here in double precision.
       const scale = 512 * Math.pow(2, map?.getZoom() ?? 0);
-      const matrix = new Float32Array(translateMatrix(args.modelViewProjectionMatrix, origin[0] * scale, origin[1] * scale));
+      const camera = "modelViewProjectionMatrix" in args ? args.modelViewProjectionMatrix : mapboxCameraMatrix(args, scale, origin[1]);
+      const matrix = new Float32Array(translateMatrix(camera, origin[0] * scale, origin[1] * scale));
       const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
 
       // MapLibre leaves state set for its own layers (terrain tiles cull and stencil-clip): set what we need.

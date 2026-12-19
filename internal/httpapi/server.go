@@ -587,6 +587,14 @@ func (s *Server) contentSecurityPolicy() string {
 		}
 		// The vector renderer fetches the style, tiles, glyphs and sprites
 		// from the style's origin and starts its bundled same-origin worker (or a blob worker).
+		if cfg.Map.Renderer == "mapbox" {
+			// Mapbox GL fetches styles, tiles, glyphs and sprites from
+			// api.mapbox.com, sends telemetry to events.mapbox.com and runs
+			// a blob worker. The MapLibre style and terrain origins stay out.
+			connectSrc += " https://api.mapbox.com https://events.mapbox.com"
+			imgSrc += " https://api.mapbox.com"
+			vectorTail = "worker-src 'self' blob:; child-src 'self' blob:; "
+		}
 		if cfg.Map.Renderer == "vector" {
 			if origin := styleOrigin(cfg.Map.StyleURL); origin != "" {
 				connectSrc += " " + origin

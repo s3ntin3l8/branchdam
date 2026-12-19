@@ -120,13 +120,18 @@ export interface MapConfig {
   // Used instead of tileUrl in dark theme; empty or absent means tileUrl.
   tileUrlDark?: string;
   // "vector" draws the Map page, the flight path and the location maps with
-  // MapLibre GL from styleUrl; "raster" (or absent) is Leaflet with tileUrl.
-  renderer?: "raster" | "vector";
+  // MapLibre GL from styleUrl; "mapbox" does the same with Mapbox GL from
+  // mapboxStyleUrl and the public mapboxToken (no token: Leaflet instead);
+  // "raster" (or absent) is Leaflet with tileUrl.
+  renderer?: "raster" | "vector" | "mapbox";
   styleUrl?: string;
   // Raster-DEM (Terrarium) tile template for 3D terrain on the vector maps; empty or absent: no terrain.
   terrainUrl?: string;
   // False hides the "3D" button on the vector maps and keeps them flat; absent (an older server) means on.
   threeD?: boolean;
+  // Public Mapbox token (pk.…) and mapbox://styles/USER/ID style for the "mapbox" renderer; absent on an older server.
+  mapboxToken?: string;
+  mapboxStyleUrl?: string;
   attribution: string;
 }
 

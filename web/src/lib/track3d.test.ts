@@ -7,6 +7,7 @@ import {
   CURTAIN_FLOATS_PER_VERTEX,
   RIBBON_FLOATS_PER_VERTEX,
   sampleIndices,
+  mapboxCameraMatrix,
   toMercator,
   translateMatrix,
 } from "./track3d";
@@ -60,5 +61,22 @@ describe("geometry", () => {
   it("translates a matrix in double precision", () => {
     const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     expect(translateMatrix(identity, 0.25, 0.5).slice(12)).toEqual([0.25, 0.5, 0, 1]);
+  });
+});
+
+describe("mapboxCameraMatrix", () => {
+  it("turns Mapbox's mercator-unit matrix into the world-pixel one", () => {
+    // Identity in Mapbox's units: x, y and z (mercator units) pass through to clip space.
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const scale = 512 * 2 ** 10;
+    const equator = mapboxCameraMatrix(identity, scale, 0.5);
+    expect(equator[0]).toBeCloseTo(1 / scale, 15);
+    expect(equator[5]).toBeCloseTo(1 / scale, 15);
+    // One metre at the equator is 1 / 40075016.69 of the mercator square.
+    expect(equator[10]).toBeCloseTo(1 / 40075016.68557849, 15);
+    expect(equator[15]).toBe(1);
+    // At 60 degrees north a metre is twice as many mercator units.
+    const y60 = 0.5 - Math.log(Math.tan(Math.PI / 4 + (60 * Math.PI) / 360)) / (2 * Math.PI);
+    expect(mapboxCameraMatrix(identity, scale, y60)[10]).toBeCloseTo(2 / 40075016.68557849, 14);
   });
 });

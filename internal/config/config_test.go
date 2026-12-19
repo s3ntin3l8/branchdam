@@ -677,3 +677,10 @@ func TestDefaultMapThreeDOn(t *testing.T) {
 		t.Fatal("default map.threeD = false, want true")
 	}
 }
+
+func TestDefaultMapboxStyle(t *testing.T) {
+	m := defaultConfig().Map
+	if m.MapboxStyleURL != "mapbox://styles/mapbox/standard" || m.MapboxToken != "" {
+		t.Fatalf("default mapbox = %q / %q", m.MapboxStyleURL, m.MapboxToken)
+	}
+}

@@ -3,8 +3,9 @@ import type { SettingsField } from "../../api/types";
 import { useConfig } from "../../hooks/queries";
 import { useEffectiveTheme } from "../../hooks/useEffectiveTheme";
 import { useMapRenderer } from "../../hooks/useMapRenderer";
+import { MAPBOX_DEFAULT_STYLE, MAPBOX_STYLE_PRESETS } from "../../lib/mapbox";
 import { CUSTOM_PRESET_ID, MAP_TILE_PRESETS, presetForUrl, tileUrlForTheme } from "../../lib/mapTilePresets";
-import { SELECT_CLASS } from "../form/inputStyles";
+import { ACTION_BUTTON_SIZE_CLASS, INPUT_CLASS, SELECT_CLASS } from "../form/inputStyles";
 import { FieldIdsContext } from "../form/fieldContext";
 import { ToggleField } from "../form/ToggleField";
 import LocationMap from "../LocationMap";
@@ -26,12 +27,17 @@ export const VECTOR_STYLE_PRESETS: readonly VectorPreset[] = [
   { id: "positron", label: "Positron", url: "https://tiles.openfreemap.org/styles/positron", tag: "Minimal" },
 ];
 
-type Provider = "raster" | "vector";
+type Provider = "raster" | "vector" | "mapbox";
 
 const PROVIDERS: ReadonlyArray<{ id: Provider; name: string; blurb: string }> = [
   { id: "raster", name: "Leaflet", blurb: "Classic 2D, any raster tiles" },
   { id: "vector", name: "MapLibre GL", blurb: "OpenFreeMap vector tiles, 3D buildings, no token" },
+  { id: "mapbox", name: "Mapbox GL", blurb: "Vector tiles, 3D buildings & terrain, needs a token" },
 ];
+
+// Mapbox's public tokens are pk.…; a secret sk.… token would reach every browser.
+const MAPBOX_STYLE_RE = /^mapbox:\/\/styles\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
+const MAPBOX_ADVANCED_KEYS = ["map.tileUrl", "map.tileUrlDark", "map.attribution"] as const;
 
 // The fields the Advanced section lists, in order.
 const ADVANCED_KEYS = ["map.tileUrl", "map.tileUrlDark", "map.styleUrl", "map.terrainUrl", "map.attribution"] as const;
@@ -87,11 +93,22 @@ export function MapSettings({
   const str = (key: string) => String(value(key) ?? "");
   const field = (key: string) => fields.find((f) => f.key === key);
 
-  const provider: Provider = str("map.renderer") === "vector" ? "vector" : "raster";
+  const renderer = str("map.renderer");
+  const provider: Provider = renderer === "vector" || renderer === "mapbox" ? renderer : "raster";
   const enabled = value("map.enabled") === true;
   const threeD = value("map.threeD") !== false;
   const tileUrl = str("map.tileUrl");
   const styleUrl = str("map.styleUrl");
+  const mapboxToken = str("map.mapboxToken");
+  const mapboxStyle = str("map.mapboxStyleUrl") || MAPBOX_DEFAULT_STYLE;
+
+  // Unsaved edits of the Mapbox token and style URL; null shows the saved value.
+  const [tokenDraft, setTokenDraft] = useState<string | null>(null);
+  const [styleDraft, setStyleDraft] = useState<string | null>(null);
+  const [tokenStatus, setTokenStatus] = useState<Status>(null);
+  const tokenText = tokenDraft ?? mapboxToken;
+  const mapboxStyleText = styleDraft ?? mapboxStyle;
+  const mapboxPreset = MAPBOX_STYLE_PRESETS.find((p) => p.url === mapboxStyleText) ?? null;
 
   // The saved URL at which Custom was picked. Custom stays selected only while
   // the URL is unchanged, so a preset URL saved through the raw field reads
@@ -123,6 +140,7 @@ export function MapSettings({
     const set: Record<string, unknown> = { "map.renderer": next };
     // MapLibre needs a style; fill the default when none is saved.
     if (next === "vector" && styleUrl === "") set["map.styleUrl"] = DEFAULT_VECTOR_STYLE_URL;
+    if (next === "mapbox" && str("map.mapboxStyleUrl") === "") set["map.mapboxStyleUrl"] = MAPBOX_DEFAULT_STYLE;
     save(set, setProviderStatus);
   };
 
@@ -167,10 +185,22 @@ export function MapSettings({
     save({ "map.styleUrl": preset.url }, setStyleStatus, () => setVectorCustomAt(null));
   };
 
+  const chooseMapboxStyle = (url: string) => {
+    setStyleStatus(null);
+    // Custom keeps the text as it is and lets the user type their own style URL.
+    if (url === CUSTOM_PRESET_ID) {
+      if (mapboxPreset) setStyleDraft("mapbox://styles/");
+      return;
+    }
+    save({ "map.mapboxStyleUrl": url }, setStyleStatus, () => setStyleDraft(null));
+  };
+  const saveMapboxStyle = () => save({ "map.mapboxStyleUrl": mapboxStyleText.trim() }, setStyleStatus, () => setStyleDraft(null));
+  const saveMapboxToken = () => save({ "map.mapboxToken": tokenText.trim() }, setTokenStatus, () => setTokenDraft(null));
+
   // A field shown inline is left out of Advanced, so no field has two editors.
   const inlineKeys: readonly string[] =
     provider === "raster" ? (rasterPreset ? [] : CUSTOM_RASTER_KEYS) : vectorPreset ? [] : ["map.styleUrl"];
-  const advancedFields = ADVANCED_KEYS.filter((k) => !inlineKeys.includes(k))
+  const advancedFields = (provider === "mapbox" ? MAPBOX_ADVANCED_KEYS : ADVANCED_KEYS).filter((k) => !inlineKeys.includes(k))
     .map((k) => field(k))
     .filter((f): f is SettingsField => !!f);
   const inlineFields = (keys: readonly string[]) =>
@@ -229,12 +259,93 @@ export function MapSettings({
               </button>
             );
           })}
-          {/* The third column is kept free for a further provider (Mapbox GL). */}
         </div>
         <StatusText status={providerStatus} />
       </div>
 
-      {provider === "raster" ? (
+      {provider === "mapbox" ? (
+        <div className="space-y-4">
+          <div>
+            <label htmlFor={`${ids}-token`} className="block text-sm font-medium text-neutral-200">
+              Mapbox access token
+            </label>
+            <div className="mt-1 flex gap-2">
+              <input
+                id={`${ids}-token`}
+                type="text"
+                value={tokenText}
+                disabled={saving}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="pk.…"
+                onChange={(e) => setTokenDraft(e.target.value)}
+                className={`${INPUT_CLASS} flex-1`}
+              />
+              <button
+                type="button"
+                disabled={saving || tokenText.trim() === mapboxToken}
+                onClick={saveMapboxToken}
+                className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
+              >
+                Save token
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-neutral-400">
+              Public token (pk.…) from mapbox.com → Access tokens. Limit it to this site&apos;s URL in your Mapbox account.
+            </p>
+            {mapboxToken === "" && (
+              <p role="status" className="mt-1 text-xs text-amber-300">
+                Add a Mapbox token to use Mapbox GL
+              </p>
+            )}
+            <StatusText status={tokenStatus} />
+          </div>
+          <div>
+            <label htmlFor={`${ids}-style`} className="block text-sm font-medium text-neutral-200">
+              Map style
+            </label>
+            <select
+              id={`${ids}-style`}
+              value={mapboxPreset?.url ?? CUSTOM_PRESET_ID}
+              disabled={saving}
+              onChange={(e) => chooseMapboxStyle(e.target.value)}
+              className={`${SELECT_CLASS} mt-1`}
+            >
+              {MAPBOX_STYLE_PRESETS.map((p) => (
+                <option key={p.url} value={p.url}>
+                  {p.label}
+                  {p.tag ? ` (${p.tag})` : ""}
+                </option>
+              ))}
+              <option value={CUSTOM_PRESET_ID}>Custom</option>
+            </select>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="text"
+                aria-label="Mapbox style URL"
+                value={mapboxStyleText}
+                disabled={saving}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => setStyleDraft(e.target.value)}
+                className={`${INPUT_CLASS} flex-1`}
+              />
+              <button
+                type="button"
+                disabled={saving || mapboxStyleText.trim() === mapboxStyle || !MAPBOX_STYLE_RE.test(mapboxStyleText.trim())}
+                onClick={saveMapboxStyle}
+                className={`${ACTION_BUTTON_SIZE_CLASS} border-transparent bg-indigo-600 font-medium text-white hover:bg-indigo-500 disabled:opacity-50`}
+              >
+                Save style
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-neutral-400">
+              A style as mapbox://styles/USER/ID. Mapbox bills per map load beyond its free monthly allowance.
+            </p>
+            <StatusText status={styleStatus} />
+          </div>
+        </div>
+      ) : provider === "raster" ? (
         <div>
           <label htmlFor={`${ids}-style`} className="block text-sm font-medium text-neutral-200">
             Map style
@@ -309,7 +420,7 @@ export function MapSettings({
         </div>
       )}
 
-      {provider === "vector" && (
+      {provider !== "raster" && (
         <div className="flex items-center justify-between gap-3">
           <div>
             <span id={`${ids}-threed`} className="text-sm font-medium text-neutral-200">
@@ -327,7 +438,7 @@ export function MapSettings({
           />
         </div>
       )}
-      {provider === "vector" && <StatusText status={threeDStatus} />}
+      {provider !== "raster" && <StatusText status={threeDStatus} />}
 
       <details data-testid="map-advanced" className="rounded border border-neutral-800">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-neutral-300">Advanced</summary>

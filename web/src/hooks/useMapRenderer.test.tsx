@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useMapRenderer } from "./useMapRenderer";
+import { getMapboxToken } from "../lib/mapbox";
 
 vi.mock("../api/client", () => ({ api: { config: vi.fn() } }));
 import { api } from "../api/client";
@@ -37,6 +38,25 @@ describe("useMapRenderer", () => {
     const absent = setup({ enabled: true, renderer: "vector", styleUrl: "https://s/s.json" }, true);
     await waitFor(() => expect(absent.result.current.vectorStyleUrl).toBe("https://s/s.json"));
     expect(absent.result.current.vectorThreeD).toBe(true);
+  });
+
+  it("returns the Mapbox style and its DEM for the mapbox renderer with a token", async () => {
+    const { result } = setup(
+      { enabled: true, renderer: "mapbox", mapboxToken: "pk.abc", mapboxStyleUrl: "mapbox://styles/mapbox/outdoors-v12", terrainUrl: "https://dem/{z}/{x}/{y}.png" },
+      true,
+    );
+    await waitFor(() => expect(result.current.vectorStyleUrl).toBe("mapbox://styles/mapbox/outdoors-v12"));
+    expect(result.current.vectorTerrainUrl).toBe("mapbox://mapbox.mapbox-terrain-dem-v1");
+    expect(getMapboxToken()).toBe("pk.abc");
+  });
+
+  it("falls back to Leaflet for the mapbox renderer without a token", async () => {
+    const { result } = setup({ enabled: true, renderer: "mapbox", mapboxToken: "", mapboxStyleUrl: "mapbox://styles/mapbox/standard" }, true);
+    await waitFor(() => expect(api.config).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(result.current.vectorStyleUrl).toBeUndefined();
   });
 
   it("returns nothing for the raster renderer", async () => {

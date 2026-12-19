@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-// Vite bundles the worker (with the shared code it imports) into the build
-// and gives its URL; maplibre-gl's default URL is a sibling file Vite never
-// emits.
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import type { MapLibreModule } from "../lib/mapEngine";
 import type { AssetTrackGeoJSON, LocationPoint } from "../api/types";
 import { trackToGeoJSON } from "../lib/vectorTrack";
 import { addExtrudedBuildings } from "../lib/vectorBuildings";
 import { setTerrainEnabled } from "../lib/vectorTerrain";
+import { createMap, labelFont, loadMapLib } from "../lib/mapEngine";
 import { webglAvailable } from "../lib/webgl";
 import { useTerrainTrack } from "./useTerrainTrack";
 import { formatBoundsBBox, type Viewport } from "../lib/mapViewport";
@@ -100,11 +97,9 @@ export default function VectorMap({
     let resizeObserver: ResizeObserver | null = null;
 
     void (async () => {
-      let MapCtor: typeof MapLibreMap;
+      let maplibre: MapLibreModule;
       try {
-        const maplibre = await import("maplibre-gl");
-        maplibre.setWorkerUrl(workerUrl);
-        MapCtor = maplibre.Map;
+        maplibre = await loadMapLib(styleUrl);
       } catch {
         if (!cancelled) callbacks.current.onUnavailable();
         return;
@@ -113,7 +108,7 @@ export default function VectorMap({
 
       let loaded = false;
       try {
-        map = new MapCtor({ container, style: styleUrl, center: [0, 20], zoom: 1 });
+        map = createMap(maplibre, styleUrl, { container, center: [0, 20], zoom: 1 });
       } catch {
         callbacks.current.onUnavailable();
         return;
@@ -185,7 +180,7 @@ export default function VectorMap({
           filter: ["==", ["get", "cluster"], true],
           layout: {
             "text-field": ["to-string", ["get", "count"]],
-            "text-font": ["Noto Sans Regular"],
+            "text-font": labelFont(styleUrl),
             "text-size": 12,
             "text-allow-overlap": true,
           },
@@ -292,7 +287,7 @@ export default function VectorMap({
 
   return (
     <div className={`relative ${className}`}>
-      {/* maplibre-gl.css makes the map container position: relative, so it sits inside the absolute box. */}
+      {/* maplibre-gl.css (and mapbox-gl.css) make the map container position: relative, so it sits inside the absolute box. */}
       <div role="region" aria-label={label} className="absolute inset-0 overflow-hidden rounded-lg">
         <div ref={containerRef} className="h-full w-full" />
       </div>

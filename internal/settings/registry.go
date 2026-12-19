@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
@@ -1486,9 +1487,9 @@ var mapFields = []Field{
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.Map.Renderer },
 		Set:      func(cfg *config.Config, v any) error { cfg.Map.Renderer = v.(string); return nil },
-		Validate: oneOf("raster", "vector"),
+		Validate: oneOf("raster", "vector", "mapbox"),
 		Editable: true,
-		Doc:      "`vector` draws the Map page, the flight path and the location maps with MapLibre GL (tilted 3D buildings) from the style below; browsers without WebGL fall back to raster.",
+		Doc:      "`vector` draws the Map page, the flight path and the location maps with MapLibre GL (tilted 3D buildings) from the style below; `mapbox` does the same with Mapbox GL, a public access token and a mapbox:// style. Browsers without WebGL, and `mapbox` without a token, fall back to raster.",
 	},
 	{
 		Key:      "map.styleUrl",
@@ -1515,6 +1516,30 @@ var mapFields = []Field{
 		Doc:      "HTTPS raster-DEM tile URL template in Terrarium encoding, with {z}, {x} and {y} placeholders, e.g. https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png (free, no key). With the vector renderer, the 3D toggle draws hills and mountains as relief and a drone flight path at its real height. Leave empty to turn terrain off. Its origin is allowed in Content-Security-Policy connect-src and img-src.",
 	},
 	{
+		Key:      "map.mapboxToken",
+		Type:     KindString,
+		Label:    "Mapbox access token",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.MapboxToken },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.MapboxToken = v.(string); return nil },
+		Validate: validateMapboxToken,
+		Editable: true,
+		Doc:      "Public Mapbox access token (pk.…) for the `mapbox` renderer, from mapbox.com → Access tokens; limit it to this site's URL in your Mapbox account. It is sent to every browser, so a secret token (sk.…) is refused. Empty: the `mapbox` renderer falls back to the raster map.",
+	},
+	{
+		Key:      "map.mapboxStyleUrl",
+		Type:     KindString,
+		Label:    "Mapbox style URL",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.MapboxStyleURL },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.MapboxStyleURL = v.(string); return nil },
+		Validate: validateMapboxStyleURL,
+		Editable: true,
+		Doc:      "Mapbox style for the `mapbox` renderer as mapbox://styles/USER/ID, e.g. mapbox://styles/mapbox/standard (3D landmark buildings) or mapbox://styles/mapbox/outdoors-v12.",
+	},
+	{
 		Key:      "map.threeD",
 		Type:     KindBool,
 		Label:    "3D buildings & terrain",
@@ -1536,6 +1561,42 @@ var mapFields = []Field{
 		Editable: true,
 		Doc:      "Attribution text displayed on the map.",
 	},
+}
+
+var (
+	mapboxTokenRE    = regexp.MustCompile(`^pk\.[A-Za-z0-9_.-]+$`)
+	mapboxStyleURLRE = regexp.MustCompile(`^mapbox://styles/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$`)
+)
+
+// validateMapboxToken accepts "" (unset) or a public pk. token. The token is
+// sent to every browser, so a secret sk. token is refused by name.
+func validateMapboxToken(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "sk.") {
+		return errors.New("Use a public token (pk.…); a secret token would be exposed to every browser.") //nolint:staticcheck // the message is the user-facing copy
+	}
+	if !mapboxTokenRE.MatchString(s) {
+		return fmt.Errorf("must be a public Mapbox token starting with pk. and containing no whitespace")
+	}
+	return nil
+}
+
+// validateMapboxStyleURL accepts only mapbox://styles/USER/ID.
+func validateMapboxStyleURL(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if !mapboxStyleURLRE.MatchString(s) {
+		return fmt.Errorf("must look like mapbox://styles/USER/ID")
+	}
+	return nil
 }
 
 func validateMapTileURL(v any) error { return validateTileTemplate(v, false) }
