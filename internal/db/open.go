@@ -297,8 +297,11 @@ const ingestHashBackfillVersion = 97
 // returns how many nodes that migration gave an ingest hash, counted as the
 // change in nodes carrying one around that single step (the migration only
 // fills NULL ingest hashes, and nothing else runs concurrently on a database
-// being opened). It returns -1 when 00097 was not applied by this call, so the
-// count is reported once, on the startup that ran it, with no done-flag.
+// being opened). It returns -1 when 00097 was not applied by this call or the
+// database is brand new (goose version 0: nothing to recover, so a fresh
+// install stays quiet), so the count is reported once, on the startup that
+// ran it on an existing database, with no done-flag. A database already at
+// 00097 or later has no recoverable "before" and reports nothing.
 func migrate(writerDB *sql.DB) (recovered int64, err error) {
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
@@ -312,7 +315,7 @@ func migrate(writerDB *sql.DB) (recovered int64, err error) {
 		return -1, fmt.Errorf("read goose version: %w", err)
 	}
 	recovered = -1
-	if current < ingestHashBackfillVersion {
+	if current > 0 && current < ingestHashBackfillVersion {
 		if err := goose.UpTo(writerDB, migrationsDir, ingestHashBackfillVersion-1); err != nil {
 			return -1, fmt.Errorf("goose up: %w", err)
 		}

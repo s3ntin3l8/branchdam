@@ -1,7 +1,10 @@
 package db
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,5 +154,71 @@ func TestMigrateReportsIngestHashBackfillCount(t *testing.T) {
 	// A second start applies nothing and reports nothing.
 	if got, err := migrate(database); err != nil || got != -1 {
 		t.Errorf("second migrate = %d, %v; want -1, nil", got, err)
+	}
+}
+
+// Open logs the recovered count once, on the startup that applied 00097 to an
+// existing database, and stays quiet on the next start and on a fresh install.
+func TestOpenLogsIngestHashBackfillCount(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
+
+	// Fresh database: nothing to recover, nothing logged.
+	fresh := filepath.Join(t.TempDir(), "fresh.db")
+	d, err := Open(context.Background(), fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+	if strings.Contains(buf.String(), "nodes_recovered") {
+		t.Errorf("fresh install logged a recovered count: %s", buf.String())
+	}
+
+	// Existing database at version 96 with one recoverable pair.
+	path := filepath.Join(t.TempDir(), "upgrade.db")
+	raw := openRawWriter(t, path)
+	goose.SetBaseFS(migrationsFS)
+	if err := goose.SetDialect("sqlite3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.UpTo(raw, migrationsDir, 96); err != nil {
+		t.Fatal(err)
+	}
+	goose.SetBaseFS(nil)
+	for _, q := range []string{
+		`INSERT INTO storage_locations(id,name,root_path,tier) VALUES(1,'a','/a','TIER3_MASTER_ARCHIVE')`,
+		`INSERT INTO media_nodes(id,node_uuid,storage_location_id,file_path,file_name,file_ext,full_hash,lifecycle_state,created_at,mtime_unix)
+		 VALUES(1,'u1',1,'/a/d/a.jpg','a.jpg','jpg',NULL,'ACTIVE',100,200)`,
+		`INSERT INTO media_nodes(id,node_uuid,storage_location_id,file_path,file_name,file_ext,full_hash,lifecycle_state,created_at,mtime_unix)
+		 VALUES(2,'u2',1,'/a/d/a_1.jpg','a_1.jpg','jpg','` + strings.Repeat("a", 64) + `','ACTIVE',300,300)`,
+		`INSERT INTO node_creators(node_uuid,agent_id) VALUES('u1','pc')`,
+		`INSERT INTO node_creators(node_uuid,agent_id) VALUES('u2','pc')`,
+	} {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = raw.Close()
+
+	buf.Reset()
+	d, err = Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+	if !strings.Contains(buf.String(), "nodes_recovered=1") {
+		t.Errorf("upgrade log = %q, want nodes_recovered=1", buf.String())
+	}
+
+	buf.Reset()
+	d, err = Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+	if strings.Contains(buf.String(), "nodes_recovered") {
+		t.Errorf("second Open logged a recovered count: %s", buf.String())
 	}
 }
