@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetMediaPreview from "./AssetMediaPreview";
 import { api } from "../api/client";
 import type { Asset, AssetTranscript, Edge, AssetOcr, LineageResponse, OcrStatus, TranscribeStatus } from "../api/types";
@@ -10,6 +10,7 @@ vi.mock("../api/client", () => ({
   api: {
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     streamUrl: vi.fn((id: number) => `/api/v1/assets/${id}/stream`),
+    lutUrl: vi.fn((l: { profile: string; etag: string }) => `/api/v1/luts/${l.profile}?v=${l.etag}`),
     getTranscribeStatus: vi.fn(),
     getAssetTranscript: vi.fn(),
     getOcrStatus: vi.fn(),
@@ -257,5 +258,71 @@ describe("AssetMediaPreview", () => {
 
     expect(await screen.findByRole("region", { name: "Transcript" })).toHaveTextContent("Links ist die Gondel.");
     expect(api.getAssetTranscript).toHaveBeenCalledWith(sidecar.id);
+  });
+
+  describe("display LUT", () => {
+    const lut = { profile: "dlog_m", camera: "Osmo Pocket 3", etag: "preview-test" };
+    const cube = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+
+    beforeEach(() => {
+      localStorage.clear();
+      const gl = new Proxy({} as Record<string, unknown>, {
+        get: (_, prop: string) => (/^[A-Z0-9_]+$/.test(prop) ? prop : vi.fn(() => ({}))),
+      });
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => gl) as never);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(cube)));
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("grades a log video by default and toggles back to log", async () => {
+      renderPreview({ asset: asset({ fileName: "clip.mp4", fileExt: "mp4", displayLut: lut }) });
+      await waitFor(() => expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "true"));
+      expect(screen.getByTestId("asset-video-player").querySelector("source")).toHaveAttribute("src", "/api/v1/assets/7/stream");
+
+      await userEvent.click(screen.getByRole("button", { name: "Log" }));
+      expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "false");
+    });
+
+    it("grades a DJI LRF proxy with its own LUT hint", async () => {
+      const master = asset({ id: 1, fileName: "clip.mp4", fileExt: "mp4", displayLut: lut });
+      const proxy = asset({ id: 2, fileName: "clip.lrf", fileExt: "lrf", displayLut: lut });
+      const lineage: LineageResponse = {
+        rootId: 1,
+        nodes: [master, proxy],
+        edges: [{
+          id: 9, sourceNodeId: 1, targetNodeId: 2, relationshipType: "PROXY_OF", confidence: 1,
+          reviewState: "CONFIRMED", resolver: "test",
+        }],
+      };
+      renderPreview({ asset: master, lineage });
+      await userEvent.click(screen.getByRole("button", { name: /proxy \(lrf\)/i }));
+      await waitFor(() => expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "true"));
+      expect(screen.getByTestId("asset-video-player").querySelector("source")).toHaveAttribute("src", "/api/v1/assets/2/stream");
+    });
+
+    it("keeps a proxy without its own LUT hint plain under a log master", async () => {
+      const master = asset({ id: 1, fileName: "clip.mp4", fileExt: "mp4", displayLut: lut });
+      const proxy = asset({ id: 2, fileName: "clip.lrf", fileExt: "lrf" });
+      const lineage: LineageResponse = {
+        rootId: 1,
+        nodes: [master, proxy],
+        edges: [{
+          id: 9, sourceNodeId: 1, targetNodeId: 2, relationshipType: "PROXY_OF", confidence: 1,
+          reviewState: "CONFIRMED", resolver: "test",
+        }],
+      };
+      renderPreview({ asset: master, lineage });
+      await userEvent.click(screen.getByRole("button", { name: /proxy \(lrf\)/i }));
+      expect(screen.queryByTestId("graded-video")).not.toBeInTheDocument();
+      expect(screen.getByTestId("asset-video-player")).toBeInTheDocument();
+    });
+
+    it("plays a video with no LUT as the plain video", () => {
+      renderPreview({ asset: asset({ fileName: "clip.mp4", fileExt: "mp4" }) });
+      expect(screen.queryByTestId("graded-video")).not.toBeInTheDocument();
+      expect(screen.getByTestId("asset-video-player")).toBeInTheDocument();
+    });
   });
 });

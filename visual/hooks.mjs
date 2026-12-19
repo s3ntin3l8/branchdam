@@ -183,6 +183,37 @@ export async function beforeScene({ context, page, scene }) {
       await route.fulfill({ response, json: { ...body, luts, footage } });
     });
   }
+  // Graded playback needs a log clip with a LUT. The demo has no footage with a colour profile or LUT, and seeding
+  // them would put a D-Log M badge on a shared asset (DJI_0001.mp4) in other scenes, so only this scene sees it:
+  // that asset's detail read gains the LUT hint and the LUT request is answered with a small cube.
+  if (scene.name === "asset-detail-graded-playback") {
+    const cube = [
+      'TITLE "demo dlog_m"',
+      "LUT_3D_SIZE 2",
+      "0.00 0.00 0.00",
+      "0.90 0.05 0.00",
+      "0.05 0.90 0.05",
+      "1.00 0.95 0.05",
+      "0.00 0.05 0.90",
+      "0.95 0.05 1.00",
+      "0.05 0.95 0.95",
+      "1.00 1.00 1.00",
+      "",
+    ].join("\n");
+    await context.route(/\/api\/v1\/assets\/\d+$/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.fileName !== "DJI_0001.mp4") return route.fulfill({ response, json: body });
+      await route.fulfill({
+        response,
+        json: { ...body, colorProfile: "dlog_m", displayLut: { profile: "dlog_m", etag: "demo" } },
+      });
+    });
+    await context.route(/\/api\/v1\/luts\/dlog_m/, (route) =>
+      route.fulfill({ status: 200, contentType: "text/plain", body: cube }),
+    );
+  }
   // People are fetched from Immich in production; keep this UI fixture offline and deterministic.
   if (scene.name === "asset-people") {
     await context.route("**/api/v1/assets/*/people", (route) => route.fulfill({
@@ -249,6 +280,36 @@ export async function settle({ page, scene }) {
   if (scene.name === "asset-capture-clock") {
     const disclosure = page.getByText("Set offset from a reference", { exact: true });
     if (await disclosure.isVisible()) await disclosure.click();
+  }
+
+  // visual-kit settles once right after goto, before the scene's click step, and again after the steps: on the first
+  // call the asset list is showing and there is no player yet.
+  if (
+    scene.name === "asset-detail-graded-playback" &&
+    (await page.locator("[data-testid=asset-video-player]").count()) > 0
+  ) {
+    // Play to a fixed frame and pause once the canvas has drawn it: the shot must show the graded canvas, not the
+    // poster or the plain fallback video.
+    const graded = page.locator("[data-testid=graded-video][data-graded=true]");
+    await graded.waitFor();
+    await page.evaluate(async () => {
+      const video = document.querySelector("[data-testid=asset-video-player]");
+      video.muted = true;
+      await new Promise((resolve) => {
+        if (video.readyState >= 2) return resolve();
+        video.addEventListener("loadeddata", resolve, { once: true });
+        video.load();
+      });
+      await new Promise((resolve) => {
+        video.addEventListener("seeked", resolve, { once: true });
+        video.currentTime = 0.5;
+      });
+      video.pause();
+    });
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector("[data-testid=graded-video-canvas]");
+      return canvas && canvas.style.visibility === "visible" && canvas.dataset.drawn === "true";
+    });
   }
 
   if (scene.name === "asset-metadata-conflicts") {

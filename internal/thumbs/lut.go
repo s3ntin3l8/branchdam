@@ -445,6 +445,7 @@ type StagedLUTChange struct {
 	hasBackup  bool
 	isRemove   bool
 	done       bool
+	cache      *Cache
 }
 
 // Commit finalizes the staged LUT change by removing any temporary backup file.
@@ -467,6 +468,9 @@ func (s *StagedLUTChange) Rollback() {
 		return
 	}
 	s.done = true
+	// The file changes back, possibly to the same size and mtime as a memoised
+	// version.
+	defer s.cache.forgetLUTHash(s.dest)
 	if s.isRemove {
 		if s.backupPath != "" {
 			if err := os.Rename(s.backupPath, s.dest); err != nil {
@@ -626,7 +630,9 @@ func (c *Cache) stageSave(profile, camera, uploadName string, data []byte) (*Sta
 		}
 		return nil, fmt.Errorf("thumbs: stat saved LUT: %w", err)
 	}
+	c.forgetLUTHash(dest)
 	return &StagedLUTChange{
+		cache: c,
 		Status: LUTStatus{
 			Profile:    profile,
 			Label:      label,
@@ -697,7 +703,9 @@ func (c *Cache) stageRemove(profile, camera string) (*StagedLUTChange, bool, err
 		}
 		return nil, false, fmt.Errorf("thumbs: remove LUT: %w", err)
 	}
+	c.forgetLUTHash(dest)
 	return &StagedLUTChange{
+		cache:      c,
 		dest:       dest,
 		backupPath: backupPath,
 		hasBackup:  true,
@@ -714,4 +722,68 @@ func (c *Cache) RemoveLUT(profile string) (bool, error) {
 	}
 	staged.Commit()
 	return true, nil
+}
+
+// lutHashKey identifies one version of a LUT file for the etag memo.
+type lutHashKey struct {
+	path  string
+	mtime int64
+	size  int64
+}
+
+// forgetLUTHash drops the memoised etag of path. A replacement by rename can
+// keep the size and, on a coarse-mtime filesystem, the mtime, so the memo key
+// alone cannot tell it from the file it replaced.
+func (c *Cache) forgetLUTHash(path string) {
+	if c == nil {
+		return
+	}
+	c.lutHashMu.Lock()
+	defer c.lutHashMu.Unlock()
+	for k := range c.lutHashes {
+		if k.path == path {
+			delete(c.lutHashes, k)
+		}
+	}
+}
+
+// ResolveLUT returns the LUT file a node of profile recorded by camera is
+// graded with, and the SHA-256 of its content (hex) as a cache validator. The
+// camera's own LUT wins over the profile default, the rule thumbnails and
+// preview clips use (lutPath). ok is false when no LUT applies.
+func (c *Cache) ResolveLUT(profile, camera string) (path, etag string, ok bool) {
+	p := c.lutPath(profile, camera)
+	if p == "" {
+		return "", "", false
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", "", false
+	}
+	key := lutHashKey{path: p, mtime: fi.ModTime().UnixNano(), size: fi.Size()}
+	c.lutHashMu.Lock()
+	cached, hit := c.lutHashes[key]
+	c.lutHashMu.Unlock()
+	if hit {
+		return p, cached, true
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return "", "", false
+	}
+	sum := sha256.Sum256(data)
+	etag = hex.EncodeToString(sum[:])
+	c.lutHashMu.Lock()
+	// Keep only the current version of each file.
+	for k := range c.lutHashes {
+		if k.path == p {
+			delete(c.lutHashes, k)
+		}
+	}
+	if c.lutHashes == nil {
+		c.lutHashes = map[lutHashKey]string{}
+	}
+	c.lutHashes[key] = etag
+	c.lutHashMu.Unlock()
+	return p, etag, true
 }

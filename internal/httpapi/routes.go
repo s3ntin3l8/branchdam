@@ -583,6 +583,10 @@ type assetDTO struct {
 	// probe.ColorProfileMetadataKey metadata row: normal, hlg, dlog_m), set
 	// by the asset list; omitted when absent.
 	ColorProfile string `json:"colorProfile,omitempty"`
+	// DisplayLut says which display LUT the browser grades this node's video
+	// with (GET /api/v1/luts/{profile}); null when none applies. Set by the
+	// asset list, GET /api/v1/assets/{id} and the lineage nodes.
+	DisplayLut *displayLutDTO `json:"displayLut,omitempty"`
 	// TranscriptMatch is set on a list result the spoken-word search found:
 	// the earliest matching segment's offset in milliseconds and its text
 	// (docs/transcription.md).
@@ -1170,6 +1174,17 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 	}
 
 	assets := make([]assetDTO, len(rows))
+	// One LUT resolution (file stats) per distinct profile and camera.
+	lutHints := map[[2]string]*displayLutDTO{}
+	lutHint := func(profile, camera string) *displayLutDTO {
+		key := [2]string{profile, camera}
+		hint, seen := lutHints[key]
+		if !seen {
+			hint = s.displayLutFor(profile, camera)
+			lutHints[key] = hint
+		}
+		return hint
+	}
 	for i, r := range rows {
 		assets[i] = toAssetDTO(r)
 		setDisplayMetadata(&assets[i], columns[r.ID].display)
@@ -1178,6 +1193,7 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		assets[i].OrphanedCompanion = orphans[r.ID]
 		assets[i].CaptureTimeSource = captureSources[r.ID]
 		assets[i].ColorProfile = colorProfiles[r.ID]
+		assets[i].DisplayLut = lutHint(colorProfiles[r.ID], r.CameraModel.String)
 		assets[i].HasMetadataConflicts = conflicts[r.ID]
 		assets[i].CompanionCount = companions[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
@@ -1937,6 +1953,7 @@ type GetAssetOutput struct {
 
 func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAssetOutput, error) {
 	out := &GetAssetOutput{}
+	var camera string
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		node, err := q.GetMediaNodeByID(ctx, in.ID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1982,6 +1999,7 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			}
 			*field.value = value
 		}
+		camera = node.CameraModel.String
 		scores, err := qualityScores(ctx, q, []int64{node.ID})
 		if err != nil {
 			return huma.Error500InternalServerError("get quality score", err)
@@ -2015,6 +2033,8 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 	if err != nil {
 		return nil, err
 	}
+	// File stats, so outside the read transaction.
+	out.Body.DisplayLut = s.displayLutFor(out.Body.ColorProfile, camera)
 	return out, nil
 }
 
@@ -2416,6 +2436,10 @@ func (s *Server) handleAssetLineage(ctx context.Context, in *AssetLineageInput) 
 		return nil, huma.Error500InternalServerError("list lineage nodes", err)
 	}
 
+	lineageProfiles, err := internalMetadataByKey(ctx, s.db.Reader, idList, probe.ColorProfileMetadataKey)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list lineage color profiles", err)
+	}
 	validNodes := make(map[int64]bool, len(nodes))
 	outNodes := make([]assetDTO, 0, len(nodes))
 	for _, n := range nodes {
@@ -2423,7 +2447,9 @@ func (s *Server) handleAssetLineage(ctx context.Context, in *AssetLineageInput) 
 			continue
 		}
 		validNodes[n.ID] = true
-		outNodes = append(outNodes, toAssetDTO(n))
+		dto := toAssetDTO(n)
+		dto.DisplayLut = s.displayLutFor(lineageProfiles[n.ID], n.CameraModel.String)
+		outNodes = append(outNodes, dto)
 	}
 	if len(outNodes) > 0 {
 		nodePtrs := make([]*assetDTO, len(outNodes))

@@ -185,6 +185,10 @@ export interface Asset {
   // colorProfile: the camera-recorded colour profile (internal:color_profile:
   // normal, hlg, dlog_m). Set by the asset list; omitted when absent.
   colorProfile?: string;
+  // displayLut: the display LUT the browser grades this node's video with
+  // (GET /api/v1/luts/{profile}); absent when none applies. Set by the asset
+  // list, the single asset read and the lineage nodes.
+  displayLut?: DisplayLut | null;
   indexedAtUnix?: number;
   thumbState: ThumbState;
   // thumbVersion: generation version of the cached thumbnail; changes when it
@@ -282,6 +286,15 @@ export interface MetadataConflict {
   key: string;
   embedded: string;
   sidecar: string;
+}
+
+export interface DisplayLut {
+  profile: string;
+  // camera: the node's camera name; the LUT request carries it so the
+  // camera's own LUT wins over the profile default.
+  camera?: string;
+  // etag: the LUT's content hash.
+  etag: string;
 }
 
 export interface AssetDetail extends Asset {

@@ -1,23 +1,25 @@
 // The asset peek's preview source, size and placement (docs/asset-list.md,
 // "Peek").
 import { api } from "../api/client";
-import type { Asset } from "../api/types";
+import type { Asset, DisplayLut } from "../api/types";
 import { isVideo } from "./assetView";
 import { thumbnailVersion } from "./thumbnailVersion";
 import { isPreviewableVideo } from "./videoMetadata";
 
-// clip marks the server's preview clip, which has its own timeline.
-export type PreviewSource = { kind: "video"; url: string; clip?: boolean } | { kind: "thumbnail" };
+// clip marks the server's preview clip, which has its own timeline (and is
+// already graded). lut is the display LUT the browser grades a log proxy or
+// original with.
+export type PreviewSource = { kind: "video"; url: string; clip?: boolean; lut?: DisplayLut } | { kind: "thumbnail" };
 
 // previewSource is what the peek shows: the video proxy, else the server's
 // preview clip, else an original the browser can play, else the thumbnail.
 export function previewSource(a: Asset): PreviewSource {
-  if (a.previewNodeId) return { kind: "video", url: api.streamUrl(a.previewNodeId) };
+  if (a.previewNodeId) return { kind: "video", url: api.streamUrl(a.previewNodeId), lut: a.displayLut ?? undefined };
   if (a.previewClip) return { kind: "video", url: api.previewClipUrl(a.id), clip: true };
   // /stream refuses these two.
   const served = a.lifecycleState !== "MISSING" && a.lifecycleState !== "ARCHIVED";
   if (served && isPreviewableVideo(a.fileExt.replace(/^\./, ""))) {
-    return { kind: "video", url: api.streamUrl(a.id, thumbnailVersion(a)) };
+    return { kind: "video", url: api.streamUrl(a.id, thumbnailVersion(a)), lut: a.displayLut ?? undefined };
   }
   return { kind: "thumbnail" };
 }

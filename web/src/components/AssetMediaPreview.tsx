@@ -8,6 +8,7 @@ import { formatMediaTime, isPreviewableVideo } from "../lib/videoMetadata";
 import type { Asset, AssetFrame, LineageResponse } from "../api/types";
 import AssetTranscriptPanel from "./AssetTranscriptPanel";
 import AssetOcrPanel from "./AssetOcrPanel";
+import GradedVideo from "./GradedVideo";
 
 interface AssetMediaPreviewProps {
   asset: Asset;
@@ -47,6 +48,7 @@ function getVideoMimeType(ext: string): string {
   switch (ext.toLowerCase()) {
     case "mp4":
     case "m4v":
+    case "lrf":
       return "video/mp4";
     case "webm":
       return "video/webm";
@@ -139,6 +141,24 @@ export default function AssetMediaPreview({
   const handleLoadedMetadata = () => setFailedSource((failed) => failed === mediaKey ? undefined : failed);
 
   const hasProxyPair = Boolean(originalNode && proxyNode && originalNode.id !== proxyNode.id);
+  // The server's per-node hint decides: a proxy that needs no grading
+  // (normal, HLG, no LUT) stays plain even under a log master.
+  const displayLut = isVideo ? activeAsset.displayLut ?? undefined : undefined;
+  const videoProps = {
+    onErrorCapture: () => setFailedSource(mediaKey),
+    onLoadedMetadata: handleLoadedMetadata,
+    onTimeUpdate: (e: React.SyntheticEvent<HTMLVideoElement>) => onTimeUpdate?.(e.currentTarget.currentTime * 1000),
+    controls: true,
+    preload: "metadata" as const,
+    poster: api.thumbnailUrl(activeAsset.id, thumbnailVersion(activeAsset)),
+    "data-testid": "asset-video-player",
+  };
+  const videoSource = (
+    <>
+      <source src={api.streamUrl(activeAsset.id, version) + initialTime} type={getVideoMimeType(ext)} />
+      Your browser does not support HTML5 video playback.
+    </>
+  );
 
   return (
     <div className="space-y-3">
@@ -192,21 +212,22 @@ export default function AssetMediaPreview({
         </div>
       ) : isVideo ? (
         <div className="relative flex items-center justify-center overflow-hidden rounded-lg border border-neutral-800 bg-black">
-          <video
-            key={mediaKey}
-            ref={videoRef}
-            onErrorCapture={() => setFailedSource(mediaKey)}
-            onLoadedMetadata={handleLoadedMetadata}
-            onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime * 1000)}
-            controls
-            preload="metadata"
-            poster={api.thumbnailUrl(activeAsset.id, thumbnailVersion(activeAsset))}
-            className="max-h-[500px] w-full object-contain"
-            data-testid="asset-video-player"
-          >
-            <source src={api.streamUrl(activeAsset.id, version) + initialTime} type={getVideoMimeType(ext)} />
-            Your browser does not support HTML5 video playback.
-          </video>
+          {displayLut ? (
+            <GradedVideo
+              key={mediaKey}
+              lut={displayLut}
+              videoRef={videoRef}
+              className="w-full"
+              videoClassName="max-h-[500px] w-full object-contain"
+              {...videoProps}
+            >
+              {videoSource}
+            </GradedVideo>
+          ) : (
+            <video key={mediaKey} ref={videoRef} {...videoProps} className="max-h-[500px] w-full object-contain">
+              {videoSource}
+            </video>
+          )}
         </div>
       ) : isImage ? (
         // The inline preview is the generated thumbnail, not the master:
