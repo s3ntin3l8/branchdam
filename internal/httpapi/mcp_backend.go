@@ -242,7 +242,7 @@ const excerptChars = 500
 // transcriptExcerpt returns nil when the asset has no transcript (not
 // transcribed yet, or transcription off).
 func (s *Server) transcriptExcerpt(ctx context.Context, id int64) (*transcriptExcerptDTO, error) {
-	out, err := s.handleAssetTranscript(ctx, &AssetPathInput{ID: id})
+	out, err := s.assetTranscript(ctx, id, nil, nil, false)
 	if err != nil {
 		if humaNotFound(err) {
 			return nil, nil
@@ -269,8 +269,8 @@ func (s *Server) transcriptExcerpt(ctx context.Context, id int64) (*transcriptEx
 	}, nil
 }
 
-func (b mcpBackend) GetTranscript(ctx context.Context, id int64) (any, error) {
-	out, err := b.s.handleAssetTranscript(ctx, &AssetPathInput{ID: id})
+func (b mcpBackend) GetTranscript(ctx context.Context, in mcp.GetTranscriptInput) (any, error) {
+	out, err := b.s.assetTranscript(ctx, in.ID, in.FromMs, in.ToMs, in.Words)
 	if err != nil {
 		return nil, err
 	}

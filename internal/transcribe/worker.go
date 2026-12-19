@@ -76,6 +76,10 @@ type Config struct {
 	Language string
 	// MaxDurationMin skips longer clips; 0 means DefaultMaxDurationMin.
 	MaxDurationMin int
+	// WordTimestamps asks the engine for word-level timestamps and stores
+	// them (transcribe.wordTimestamps). Turning it on re-runs DONE
+	// transcripts that never asked, once; turning it off keeps stored words.
+	WordTimestamps bool
 }
 
 // Usable reports whether transcription is on and has an engine URL.
@@ -106,7 +110,7 @@ func (c Config) maxDuration() time.Duration {
 // Transcriber is the engine as the worker uses it.
 type Transcriber interface {
 	Ping(ctx context.Context) error
-	Transcribe(ctx context.Context, audio io.Reader, filename, model, language string) (Result, error)
+	Transcribe(ctx context.Context, audio io.Reader, filename, model, language string, words bool) (Result, error)
 }
 
 // MediaInfo is what a probe learns about one file before transcription.
@@ -317,7 +321,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		rows, err := w.db.Reader.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
 			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
 			Exts: CandidateExtensionsJSON(), MaxAttempts: MaxAttempts,
-			MaxDuration: int64(cfg.MaxDurationMinutes()),
+			MaxDuration: int64(cfg.MaxDurationMinutes()), Words: boolInt(cfg.WordTimestamps),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list transcription candidates: %w", err)
@@ -388,11 +392,22 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	}
 }
 
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 type scanResult struct {
 	state    string
 	reason   string
 	language string
 	segments []Segment
+	words    []Word
+	// wordsRequested is whether the engine was asked for words in this run
+	// (recorded even when none came back, so the run is not repeated).
+	wordsRequested bool
 	// maxDurationMin is the cap that skipped the clip for length (0 when the
 	// outcome was not a length skip), so raising the live setting can
 	// re-queue it.
@@ -421,6 +436,19 @@ func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row s
 			if err := q.DeleteTranscriptSegments(ctx, row.ID); err != nil {
 				return err
 			}
+			// Words belong to the segments of the same run: replace them in
+			// this transaction (an older run's words never outlive its
+			// segments), and write none unless this run asked.
+			if err := q.DeleteTranscriptWords(ctx, row.ID); err != nil {
+				return err
+			}
+			for _, wd := range res.words {
+				if err := q.InsertTranscriptWord(ctx, sqlcgen.InsertTranscriptWordParams{
+					NodeID: row.ID, StartMs: wd.StartMs, EndMs: wd.EndMs, Word: wd.Word,
+				}); err != nil {
+					return err
+				}
+			}
 			for _, seg := range res.segments {
 				if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
 					NodeID: row.ID, StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text,
@@ -435,6 +463,8 @@ func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row s
 			NodeID: row.ID, Language: res.language, Model: cfg.Model, Stamp: row.Stamp,
 			State: res.state, Error: res.reason, Attempts: attempts,
 			MaxDurationMin: res.maxDurationMin,
+			WordsRequested: boolInt(res.state == "DONE" && res.wordsRequested),
+			WordsReturned:  boolInt(res.state == "DONE" && len(res.words) > 0),
 		})
 	})
 	if err != nil {
@@ -504,7 +534,15 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	clip := time.Duration(info.DurationSeconds * float64(time.Second))
 	tctx, cancel := context.WithTimeout(ctx, transcribeTimeout(clip))
 	defer cancel()
-	res, err := eng.Transcribe(tctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint())
+	res, err := eng.Transcribe(tctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint(), cfg.WordTimestamps)
+	if err != nil && cfg.WordTimestamps && !errors.Is(err, ErrUnavailable) && ctx.Err() == nil {
+		// An engine that refuses the word granularities (4xx) must not turn
+		// an already DONE transcript into FAILED: ask once more without
+		// them. The run still counts as having asked, so it is not repeated.
+		if _, serr := f.Seek(0, io.SeekStart); serr == nil {
+			res, err = eng.Transcribe(tctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint(), false)
+		}
+	}
 	if err != nil {
 		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
 			return scanResult{}, err
@@ -515,10 +553,17 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	if language == "" {
 		language = cfg.languageHint()
 	}
+	var words []Word
+	if cfg.WordTimestamps {
+		words = res.Words
+	}
 	if len(res.Segments) == 0 {
 		return scanResult{state: "SKIPPED", reason: "no speech detected", language: language}, nil
 	}
-	return scanResult{state: "DONE", language: language, segments: res.Segments}, nil
+	return scanResult{
+		state: "DONE", language: language, segments: res.Segments,
+		words: words, wordsRequested: cfg.WordTimestamps,
+	}, nil
 }
 
 // probeMedia is the production MediaProbe.

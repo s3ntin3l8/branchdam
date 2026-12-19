@@ -1189,6 +1189,17 @@ var transcribeFields = []Field{
 		Editable: true,
 		Doc:      "Assets decoded and transcribed at once. Applies on restart.",
 	},
+	{
+		Key:      "transcribe.wordTimestamps",
+		Type:     KindBool,
+		Label:    "Word Timestamps",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.WordTimestamps },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.WordTimestamps = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Ask the engine for the time of every spoken word, so an agent can cut on a sentence (get_transcript with words=true). The engine must support timestamp_granularities; one without it still works, just without words. Turning it on re-transcribes finished transcripts once; turning it off keeps the stored words. The same audio is sent as before.",
+	},
 }
 
 // llmFields is the opt-in server-side LLM (docs/llm.md). Every field is

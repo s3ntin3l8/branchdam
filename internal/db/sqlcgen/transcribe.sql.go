@@ -27,7 +27,9 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
        OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (t.state = 'FAILED' AND t.attempts < ?3)
        OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
-           AND t.max_duration_min < ?4))
+           AND t.max_duration_min < ?4)
+       OR (CAST(?5 AS INTEGER) = 1 AND t.state = 'DONE'
+           AND t.words_requested = 0))
 `
 
 type CountTranscribeScanBacklogParams struct {
@@ -35,6 +37,7 @@ type CountTranscribeScanBacklogParams struct {
 	Model       string
 	MaxAttempts int64
 	MaxDuration int64
+	Words       int64
 }
 
 // How many nodes ListTranscribeScanCandidates would still return (status).
@@ -44,6 +47,7 @@ func (q *Queries) CountTranscribeScanBacklog(ctx context.Context, arg CountTrans
 		arg.Model,
 		arg.MaxAttempts,
 		arg.MaxDuration,
+		arg.Words,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -56,6 +60,15 @@ DELETE FROM transcript_segments WHERE node_id = ?1
 
 func (q *Queries) DeleteTranscriptSegments(ctx context.Context, nodeID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteTranscriptSegments, nodeID)
+	return err
+}
+
+const deleteTranscriptWords = `-- name: DeleteTranscriptWords :exec
+DELETE FROM transcript_words WHERE node_id = ?1
+`
+
+func (q *Queries) DeleteTranscriptWords(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteTranscriptWords, nodeID)
 	return err
 }
 
@@ -105,7 +118,8 @@ func (q *Queries) GetProxyMasterNodeID(ctx context.Context, proxyID int64) (int6
 }
 
 const getTranscript = `-- name: GetTranscript :one
-SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at
+SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at,
+       words_requested, words_returned
 FROM transcripts WHERE node_id = ?1
 `
 
@@ -122,6 +136,8 @@ func (q *Queries) GetTranscript(ctx context.Context, nodeID int64) (Transcript, 
 		&i.Attempts,
 		&i.MaxDurationMin,
 		&i.UpdatedAt,
+		&i.WordsRequested,
+		&i.WordsReturned,
 	)
 	return i, err
 }
@@ -144,6 +160,28 @@ func (q *Queries) InsertTranscriptSegment(ctx context.Context, arg InsertTranscr
 		arg.StartMs,
 		arg.EndMs,
 		arg.Text,
+	)
+	return err
+}
+
+const insertTranscriptWord = `-- name: InsertTranscriptWord :exec
+INSERT INTO transcript_words (node_id, start_ms, end_ms, word)
+VALUES (?1, ?2, ?3, ?4)
+`
+
+type InsertTranscriptWordParams struct {
+	NodeID  int64
+	StartMs int64
+	EndMs   int64
+	Word    string
+}
+
+func (q *Queries) InsertTranscriptWord(ctx context.Context, arg InsertTranscriptWordParams) error {
+	_, err := q.db.ExecContext(ctx, insertTranscriptWord,
+		arg.NodeID,
+		arg.StartMs,
+		arg.EndMs,
+		arg.Word,
 	)
 	return err
 }
@@ -215,9 +253,11 @@ WHERE n.id > ?2
        OR t.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
        OR (t.state = 'FAILED' AND t.attempts < ?4)
        OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
-           AND t.max_duration_min < ?5))
+           AND t.max_duration_min < ?5)
+       OR (CAST(?6 AS INTEGER) = 1 AND t.state = 'DONE'
+           AND t.words_requested = 0))
 ORDER BY n.id
-LIMIT ?6
+LIMIT ?7
 `
 
 type ListTranscribeScanCandidatesParams struct {
@@ -226,6 +266,7 @@ type ListTranscribeScanCandidatesParams struct {
 	Exts        string
 	MaxAttempts int64
 	MaxDuration int64
+	Words       int64
 	Lim         int64
 }
 
@@ -248,7 +289,9 @@ type ListTranscribeScanCandidatesRow struct {
 // the registry stays the single source of truth.
 // Rescanned when the file changed (stamp is mtime_unix:size_bytes), the
 // model changed, or a clip skipped for the duration cap became eligible
-// after that cap was raised; a FAILED scan is retried until it has failed
+// after that cap was raised; a DONE transcript that never asked for word
+// timestamps is rescanned once when words is 1 (the rescan records
+// words_requested = 1, so it cannot repeat); a FAILED scan is retried until it has failed
 // max_attempts times for the same stamp and model.
 func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscribeScanCandidates,
@@ -257,6 +300,7 @@ func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTran
 		arg.Exts,
 		arg.MaxAttempts,
 		arg.MaxDuration,
+		arg.Words,
 		arg.Lim,
 	)
 	if err != nil {
@@ -443,8 +487,49 @@ func (q *Queries) ListTranscriptStates(ctx context.Context, model string) ([]Lis
 	return items, nil
 }
 
+const listTranscriptWords = `-- name: ListTranscriptWords :many
+SELECT node_id, start_ms, end_ms, word FROM transcript_words
+WHERE node_id = ?1 ORDER BY start_ms, id
+`
+
+type ListTranscriptWordsRow struct {
+	NodeID  int64
+	StartMs int64
+	EndMs   int64
+	Word    string
+}
+
+func (q *Queries) ListTranscriptWords(ctx context.Context, nodeID int64) ([]ListTranscriptWordsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptWords, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptWordsRow{}
+	for rows.Next() {
+		var i ListTranscriptWordsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.StartMs,
+			&i.EndMs,
+			&i.Word,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptsForTest = `-- name: ListTranscriptsForTest :many
-SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at
+SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at,
+       words_requested, words_returned
 FROM transcripts ORDER BY node_id
 `
 
@@ -468,6 +553,8 @@ func (q *Queries) ListTranscriptsForTest(ctx context.Context) ([]Transcript, err
 			&i.Attempts,
 			&i.MaxDurationMin,
 			&i.UpdatedAt,
+			&i.WordsRequested,
+			&i.WordsReturned,
 		); err != nil {
 			return nil, err
 		}
@@ -483,12 +570,14 @@ func (q *Queries) ListTranscriptsForTest(ctx context.Context) ([]Transcript, err
 }
 
 const upsertTranscript = `-- name: UpsertTranscript :exec
-INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
+INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min,
+                         words_requested, words_returned, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     language = excluded.language, model = excluded.model, stamp = excluded.stamp,
     state = excluded.state, error = excluded.error, attempts = excluded.attempts,
     max_duration_min = excluded.max_duration_min,
+    words_requested = excluded.words_requested, words_returned = excluded.words_returned,
     updated_at = unixepoch()
 `
 
@@ -501,6 +590,8 @@ type UpsertTranscriptParams struct {
 	Error          string
 	Attempts       int64
 	MaxDurationMin int64
+	WordsRequested int64
+	WordsReturned  int64
 }
 
 func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptParams) error {
@@ -513,6 +604,8 @@ func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptPara
 		arg.Error,
 		arg.Attempts,
 		arg.MaxDurationMin,
+		arg.WordsRequested,
+		arg.WordsReturned,
 	)
 	return err
 }

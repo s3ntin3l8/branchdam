@@ -1255,6 +1255,7 @@ func transcribeConfig(c *config.Config) transcribe.Config {
 	return transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
 		Language: c.Transcribe.Language, MaxDurationMin: maxDuration,
+		WordTimestamps: c.Transcribe.WordTimestamps,
 	}
 }
 

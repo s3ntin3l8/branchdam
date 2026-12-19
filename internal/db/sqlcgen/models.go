@@ -712,6 +712,8 @@ type Transcript struct {
 	Attempts       int64
 	MaxDurationMin int64
 	UpdatedAt      int64
+	WordsRequested int64
+	WordsReturned  int64
 }
 
 type TranscriptFt struct {
@@ -736,6 +738,14 @@ type TranscriptSummary struct {
 	Error     string
 	Attempts  int64
 	CreatedAt int64
+}
+
+type TranscriptWord struct {
+	ID      int64
+	NodeID  int64
+	StartMs int64
+	EndMs   int64
+	Word    string
 }
 
 type TrashCascade struct {

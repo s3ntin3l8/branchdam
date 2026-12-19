@@ -97,33 +97,56 @@ type Segment struct {
 	Text    string
 }
 
+// Word is one spoken word with its own time span, in milliseconds from the
+// start of the audio. The engine returns words only when asked for them
+// (timestamp_granularities[]=word) and supports them.
+type Word struct {
+	StartMs int64
+	EndMs   int64
+	Word    string
+}
+
 // Result is one verbose_json answer: the detected (or forced) language, the
-// whole text and its segments.
+// whole text, its segments and, when requested and supported, its words.
 type Result struct {
 	Language string
 	Text     string
 	Segments []Segment
+	Words    []Word
+}
+
+// verboseWord is one entry of the OpenAI `words` list.
+type verboseWord struct {
+	Word  string  `json:"word"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
 }
 
 // verboseResponse is the documented OpenAI verbose_json answer. Unknown
-// fields (words, tokens, logprobs) are ignored.
+// fields (tokens, logprobs) are ignored. Words are the top-level list OpenAI
+// returns for timestamp_granularities[]=word; some engines (faster-whisper
+// servers) nest them in each segment instead, which is read as a fallback.
 type verboseResponse struct {
 	Task     string  `json:"task"`
 	Language string  `json:"language"`
 	Duration float64 `json:"duration"`
 	Text     string  `json:"text"`
 	Segments []struct {
-		Start float64 `json:"start"`
-		End   float64 `json:"end"`
-		Text  string  `json:"text"`
+		Start float64       `json:"start"`
+		End   float64       `json:"end"`
+		Text  string        `json:"text"`
+		Words []verboseWord `json:"words"`
 	} `json:"segments"`
+	Words []verboseWord `json:"words"`
 }
 
 // Transcribe uploads audio as a multipart file part and asks for a
 // verbose_json transcript, hinting at language when it is set (empty lets
-// the engine auto-detect). A transport error or 5xx wraps ErrUnavailable; a
+// the engine auto-detect). With words set it also asks for word timestamps
+// (timestamp_granularities[]=word next to segment); an engine without
+// support simply answers without words. A transport error or 5xx wraps ErrUnavailable; a
 // 4xx is a plain error (the request or the audio is at fault).
-func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, model, language string) (Result, error) {
+func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, model, language string, words bool) (Result, error) {
 	if filename == "" {
 		filename = "audio.wav"
 	}
@@ -132,7 +155,7 @@ func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, mode
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
 	go func() {
-		_ = pw.CloseWithError(writeMultipart(mw, audio, filename, model, language))
+		_ = pw.CloseWithError(writeMultipart(mw, audio, filename, model, language, words))
 	}()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/audio/transcriptions", pr)
@@ -161,8 +184,10 @@ func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, mode
 }
 
 // writeMultipart writes the request body: model, response_format and the
-// optional language hint, then the audio file part.
-func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, language string) error {
+// optional language hint, the word-timestamp granularities when asked for,
+// then the audio file part. Without words the body is exactly what it was
+// before the setting existed.
+func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, language string, words bool) error {
 	if err := mw.WriteField("model", model); err != nil {
 		return err
 	}
@@ -172,6 +197,13 @@ func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, lang
 	if language = strings.TrimSpace(language); language != "" {
 		if err := mw.WriteField("language", language); err != nil {
 			return err
+		}
+	}
+	if words {
+		for _, g := range []string{"word", "segment"} {
+			if err := mw.WriteField("timestamp_granularities[]", g); err != nil {
+				return err
+			}
 		}
 	}
 	part, err := mw.CreateFormFile("file", filename)
@@ -185,7 +217,7 @@ func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, lang
 }
 
 // ParseVerbose decodes a verbose_json body into a Result: segments in
-// milliseconds, empty segments dropped. An answer with text but no segments
+// milliseconds, empty segments and words dropped. An answer with text but no segments
 // (some engines omit them for very short audio) becomes one segment over the
 // reported duration, so the text is still searchable.
 func ParseVerbose(raw []byte) (Result, error) {
@@ -194,7 +226,9 @@ func ParseVerbose(raw []byte) (Result, error) {
 		return Result{}, fmt.Errorf("decode verbose_json: %w", err)
 	}
 	res := Result{Language: strings.ToLower(strings.TrimSpace(v.Language)), Text: strings.TrimSpace(v.Text)}
+	var nested []verboseWord
 	for _, s := range v.Segments {
+		nested = append(nested, s.Words...)
 		text := strings.TrimSpace(s.Text)
 		if text == "" {
 			continue
@@ -205,6 +239,22 @@ func ParseVerbose(raw []byte) (Result, error) {
 			end = start
 		}
 		res.Segments = append(res.Segments, Segment{StartMs: start, EndMs: end, Text: text})
+	}
+	wl := v.Words
+	if len(wl) == 0 {
+		wl = nested
+	}
+	for _, w := range wl {
+		word := strings.TrimSpace(w.Word)
+		if word == "" {
+			continue
+		}
+		start := ms(w.Start)
+		end := ms(w.End)
+		if end < start {
+			end = start
+		}
+		res.Words = append(res.Words, Word{StartMs: start, EndMs: end, Word: word})
 	}
 	if len(res.Segments) == 0 && res.Text != "" {
 		res.Segments = []Segment{{StartMs: 0, EndMs: ms(v.Duration), Text: res.Text}}
