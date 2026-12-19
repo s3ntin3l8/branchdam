@@ -932,7 +932,7 @@ func TestMapVectorRendererConfigAndCSP(t *testing.T) {
 		"img-src 'self' data: blob: https://tile.openstreetmap.org https://tiles.openfreemap.org;",
 		"connect-src 'self' https://tiles.openfreemap.org;",
 		"worker-src 'self' blob:;",
-		"child-src blob:;",
+		"child-src 'self' blob:;",
 	} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("vector CSP = %q, missing %q", csp, want)

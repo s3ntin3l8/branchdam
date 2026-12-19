@@ -581,12 +581,12 @@ func (s *Server) contentSecurityPolicy() string {
 			}
 		}
 		// The vector renderer fetches the style, tiles, glyphs and sprites
-		// from the style's origin and starts its worker from a blob.
+		// from the style's origin and starts its bundled same-origin worker (or a blob worker).
 		if cfg.Map.Renderer == "vector" {
 			if origin := styleOrigin(cfg.Map.StyleURL); origin != "" {
 				connectSrc += " " + origin
 				imgSrc += " " + origin
-				vectorTail = "worker-src 'self' blob:; child-src blob:; "
+				vectorTail = "worker-src 'self' blob:; child-src 'self' blob:; "
 			}
 		}
 	}
