@@ -242,7 +242,8 @@ export interface Asset {
   // "city, country", empty when unlocated.
   place?: string;
   // Pending, unconfirmed "city, country" of an asset with no location,
-  // inferred from files shot nearby in time. `place` stays confirmed-only.
+  // inferred from files shot nearby in time. Present (possibly empty) whenever
+  // a suggestion is pending. `place` stays confirmed-only.
   suggestedPlace?: string;
   width?: number;
   height?: number;

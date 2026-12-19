@@ -32,8 +32,10 @@ type AssetListFields struct {
 	Place string `json:"place"`
 	// SuggestedPlace is "city, country" of the pending location suggestion
 	// of an asset with no location: an unconfirmed inference from files shot
-	// nearby in time. Omitted when there is none; Place stays confirmed-only.
-	SuggestedPlace string `json:"suggestedPlace,omitempty"`
+	// nearby in time. Omitted when there is no pending suggestion; present
+	// but empty when one exists whose point the offline geocoder cannot name
+	// (as locationSuggestion.place on the detail). Place stays confirmed-only.
+	SuggestedPlace *string `json:"suggestedPlace,omitempty"`
 	// Width and Height repeat displayWidth and displayHeight; FPS is
 	// ffprobe's frame rate. Omitted when unknown.
 	Width  int     `json:"width,omitempty"`
@@ -112,7 +114,8 @@ func fillAssetListFields(ctx context.Context, q *sqlcgen.Queries, dtos []assetDT
 		return err
 	}
 	for _, sg := range suggested {
-		byID[sg.NodeID].SuggestedPlace = suggestedPlaceName(sg.Lat, sg.Lon)
+		name := suggestedPlaceName(sg.Lat, sg.Lon)
+		byID[sg.NodeID].SuggestedPlace = &name
 	}
 
 	rates, err := q.ListAssetFrameRates(ctx, page)
