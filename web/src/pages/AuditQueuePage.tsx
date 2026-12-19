@@ -86,9 +86,9 @@ function edgeSummary(entry: EdgeAuditEntry): string {
 
 // The audit and suggestion node DTOs carry no captureUtcOffsetMin, so these
 // stay in the browser zone until they do.
-function formatTimestamp(unix?: number, offsetMin?: number): string {
+function formatTimestamp(unix?: number): string {
   if (!unix) return "—";
-  return formatCaptureTime(unix, offsetMin);
+  return formatCaptureTime(unix);
 }
 
 // formatCaptureDelta renders the capture-time gap between a GPS-less clip

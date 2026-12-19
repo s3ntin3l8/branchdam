@@ -685,7 +685,11 @@ export function Tile({
             a.fileName,
             ...(expanded
               ? [stripDetails(a).join(" · "), "Open details"]
-              : [capturedAt]),
+              : [
+                  capturedAt !== undefined && captureTimeTitle(a.captureUtcOffsetMin)
+                    ? `${capturedAt}, ${captureTimeTitle(a.captureUtcOffsetMin)}`
+                    : capturedAt,
+                ]),
             isVersion ? versionLabel : undefined,
             selected ? "selected" : "not selected",
           ]
