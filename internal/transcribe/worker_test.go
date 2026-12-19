@@ -36,6 +36,13 @@ type fakeEngine struct {
 	wordless bool
 	// refuseWords makes the engine answer 4xx to a request asking for words.
 	refuseWords bool
+	// lingerRefused makes the refusal return while a goroutine still holds
+	// the reader, as a real client does after a 4xx answered mid-upload; the
+	// goroutine drains it when the next request starts, before that request
+	// reads its own audio.
+	lingerRefused bool
+	release       chan struct{}
+	lingerDone    chan struct{}
 }
 
 func (f *fakeEngine) Ping(context.Context) error {
@@ -59,6 +66,26 @@ func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, mo
 	}
 	if transcribeErr != nil {
 		return Result{}, transcribeErr
+	}
+	if words && f.refuseWords && f.lingerRefused {
+		release, done := make(chan struct{}), make(chan struct{})
+		f.mu.Lock()
+		f.release, f.lingerDone = release, done
+		f.mu.Unlock()
+		go func() {
+			defer close(done)
+			<-release
+			_, _ = io.Copy(io.Discard, audio)
+		}()
+		return Result{}, fmt.Errorf("transcribe status 422: unsupported timestamp_granularities")
+	}
+	f.mu.Lock()
+	release, done := f.release, f.lingerDone
+	f.release, f.lingerDone = nil, nil
+	f.mu.Unlock()
+	if release != nil {
+		close(release)
+		<-done
 	}
 	n, err := io.Copy(io.Discard, audio)
 	if err != nil {
@@ -842,6 +869,32 @@ func TestWorkerWordTimestampsRefusedFallsBackToPlainRequest(t *testing.T) {
 	defer e.engine.mu.Unlock()
 	n := len(e.engine.bytesRead)
 	if n < 3 || e.engine.bytesRead[n-1] != e.engine.bytesRead[n-2] || e.engine.bytesRead[n-1] == 0 {
+		t.Fatalf("bytes read per call = %v, retry must read the full audio", e.engine.bytesRead)
+	}
+}
+
+func TestWorkerWordTimestampsRetryIgnoresLingeringReader(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+	if _, err := e.worker().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.engine.refuseWords = true
+	e.engine.lingerRefused = true
+	e.setConfig(func(c *Config) { c.WordTimestamps = true })
+	if _, err := e.worker().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tr := e.transcripts()[id]; tr.State != "DONE" {
+		t.Fatalf("transcript %+v, want DONE", tr)
+	}
+	// The refused request's goroutine still reads its descriptor while the
+	// retry starts; the retry must have its own and see every byte.
+	e.engine.mu.Lock()
+	defer e.engine.mu.Unlock()
+	n := len(e.engine.bytesRead)
+	if n < 2 || e.engine.bytesRead[n-1] != e.engine.bytesRead[0] || e.engine.bytesRead[n-1] == 0 {
 		t.Fatalf("bytes read per call = %v, retry must read the full audio", e.engine.bytesRead)
 	}
 }
