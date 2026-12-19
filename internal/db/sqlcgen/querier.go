@@ -1089,6 +1089,10 @@ type Querier interface {
 	ListAssetFields(ctx context.Context, nodeID int64) ([]AssetField, error)
 	ListAssetFrameRates(ctx context.Context, nodeIds string) ([]ListAssetFrameRatesRow, error)
 	ListAssetPlaceNames(ctx context.Context, nodeIds string) ([]ListAssetPlaceNamesRow, error)
+	// One page's pending proposals for unlocated assets, next to
+	// ListAssetPlaceNames. The partial unique index allows one pending row per
+	// node.
+	ListAssetSuggestedPlaces(ctx context.Context, nodeIds string) ([]ListAssetSuggestedPlacesRow, error)
 	ListAssetTagNames(ctx context.Context, nodeIds string) ([]ListAssetTagNamesRow, error)
 	ListAssetTags(ctx context.Context, nodeID int64) ([]AssetTag, error)
 	// Backs GET /api/v1/users (admin-only). Used by the pairing UI's
@@ -2259,8 +2263,8 @@ type Querier interface {
 	// delivery through the handshake.
 	MarkKeyAwaitingAdoption(ctx context.Context, arg MarkKeyAwaitingAdoptionParams) error
 	// Records in the evidence that a person confirmed the proposal at a moved
-	// point. lat and lon keep the proposed point: a rejected or confirmed row's
-	// point is what the worker remembers.
+	// point. lat and lon keep the proposed point, so the row records the proposal
+	// as made.
 	MarkLocationSuggestionAdjusted(ctx context.Context, arg MarkLocationSuggestionAdjustedParams) error
 	MarkLocationSuggestionStamped(ctx context.Context, nodeID int64) error
 	// Only live nodes go MISSING. A caller's earlier read (reader pool) can be

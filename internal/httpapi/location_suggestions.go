@@ -499,3 +499,32 @@ func (s *Server) writeLocationSuggestionAudit(ctx context.Context, event string,
 	}
 	return nil
 }
+
+// locationSuggestionHintDTO is the pending suggestion of an asset with no
+// location, as get_asset and the detail route show it. Place is "city,
+// country" like a confirmed place, but it is an inference from files shot
+// nearby in time that nobody has confirmed.
+type locationSuggestionHintDTO struct {
+	ID    int64   `json:"id"`
+	Lat   float64 `json:"lat"`
+	Lon   float64 `json:"lon"`
+	Place string  `json:"place"`
+}
+
+// pendingLocationSuggestion returns the asset's pending suggestion, nil when
+// it has a location or no pending, unexpired proposal.
+func pendingLocationSuggestion(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (*locationSuggestionHintDTO, error) {
+	row, err := q.GetPendingLocationSuggestionForNode(ctx, nodeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if row.NodeLocated {
+		return nil, nil
+	}
+	return &locationSuggestionHintDTO{
+		ID: row.ID, Lat: row.Lat, Lon: row.Lon, Place: suggestedPlaceName(row.Lat, row.Lon),
+	}, nil
+}
