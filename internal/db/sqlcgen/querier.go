@@ -38,6 +38,8 @@ type Querier interface {
 	// write-once intent documented at pipeline.Commit's rescan path (which
 	// never has an uploader identity to offer in the first place).
 	BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) error
+	// A restore cancels removals the device has not carried out yet.
+	CancelPendingRemovalsForNode(ctx context.Context, nodeID int64) error
 	// Phase 1 (#32): a WATCH job torn down by a clean shutdown ends CANCELLED,
 	// not FAILED -- only a watcher that died on its own is a failure.
 	CancelScanJob(ctx context.Context, id int64) error
@@ -279,6 +281,7 @@ type Querier interface {
 	CountOtherActiveLocalAdmins(ctx context.Context, id int64) (int64, error)
 	CountPairingAudit(ctx context.Context, pairingID int64) (int64, error)
 	CountPendingAgentEvents(ctx context.Context) (int64, error)
+	CountPendingDeviceRemovals(ctx context.Context, agentID string) (int64, error)
 	CountPreviewClipStates(ctx context.Context) ([]CountPreviewClipStatesRow, error)
 	// Used by tests to assert mfa_recovery_codes rows are gone after
 	// password reset (Issue 10). Returns 0 when the user has no rows.
@@ -1331,6 +1334,8 @@ type Querier interface {
 	// are permanent or none). Used by the SPA's list view to render the
 	// grace-window countdown for in-progress rotations.
 	ListDevicePairings(ctx context.Context, arg ListDevicePairingsParams) ([]ListDevicePairingsRow, error)
+	// Read-back for tests and diagnostics.
+	ListDeviceRemovalsForNode(ctx context.Context, nodeID int64) ([]DeviceRemoval, error)
 	// See ListEdgesByMultipleTargets above; this is the symmetric query for
 	// children edges at depth d+1.
 	ListEdgesByMultipleSources(ctx context.Context, dollar_1 string) ([]MediaEdge, error)
@@ -1922,6 +1927,8 @@ type Querier interface {
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
 	ListPendingCaptureOffsets(ctx context.Context, limit int64) ([]int64, error)
 	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
+	// One keyset page (newest first by id) of the caller's pending removals.
+	ListPendingDeviceRemovals(ctx context.Context, arg ListPendingDeviceRemovalsParams) ([]ListPendingDeviceRemovalsRow, error)
 	ListPendingFaceNameSuggestions(ctx context.Context, arg ListPendingFaceNameSuggestionsParams) ([]ListPendingFaceNameSuggestionsRow, error)
 	ListPendingPreviewClips(ctx context.Context, arg ListPendingPreviewClipsParams) ([]ListPendingPreviewClipsRow, error)
 	// Claim eligible PENDING thumbnails oldest-first by id, using 00007's
@@ -2395,6 +2402,10 @@ type Querier interface {
 	// are older than the cutoff timestamp, preventing unbounded table accumulation
 	// across server restarts while preserving active or eventful jobs.
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
+	// Same for each active pairing holding an alias of the node. Run after
+	// QueueCreatorRemovals: a device that is both creator and alias holder keeps
+	// the creator's uuid (the unique index drops the second row).
+	QueueAliasRemovals(ctx context.Context, id int64) error
 	QueueCameraClockOffset(ctx context.Context, camera string) error
 	// Restart the re-apply of the camera name table from the first node.
 	QueueCameraNameReapply(ctx context.Context) error
@@ -2405,6 +2416,12 @@ type Querier interface {
 	// takes a neighbour's offset).
 	QueueCaptureOffsetNeighbours(ctx context.Context, arg QueueCaptureOffsetNeighboursParams) error
 	QueueCaptureTimeResolution(ctx context.Context, nodeID int64) error
+	// device_removals: removals queued to devices by a server trash that applies
+	// everywhere (migration 00105).
+	// One pending removal for the active pairing that created the node, unless it
+	// is the device whose own event trashed the node. The partial unique index
+	// turns a repeat into a no-op.
+	QueueCreatorRemovals(ctx context.Context, id int64) error
 	QueuePreviewClips(ctx context.Context, batchSize int64) (int64, error)
 	// Dated nodes with no offset yet: the startup pass. A node whose offset stays
 	// NULL is queued once per boot, not per tick.
@@ -2647,6 +2664,9 @@ type Querier interface {
 	// to PENDING_CLOUD_PUSH so the next worker pass re-claims them. Scoped to a
 	// single remote so an IMMICH recovery can never touch GOOGLE_PHOTOS rows.
 	ResetRemoteSyncStateStale(ctx context.Context, arg ResetRemoteSyncStateStaleParams) (int64, error)
+	// Moves one of the caller's pending removals to a final state. Zero rows
+	// means the id is not the caller's, or is not pending.
+	ResolveDeviceRemoval(ctx context.Context, arg ResolveDeviceRemovalParams) (int64, error)
 	ResolveTimelineScopeOwner(ctx context.Context, arg ResolveTimelineScopeOwnerParams) (bool, error)
 	// Backs T7's regression guard: v_media_edges_resolved.parent_missing must
 	// be true for every relationship_type, not just DERIVED_FROM -- the thing

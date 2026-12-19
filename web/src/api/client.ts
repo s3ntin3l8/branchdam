@@ -83,6 +83,7 @@ import type {
   SimilarAssetsResponse,
   SimilarMode,
   PurgeTrashRequest,
+  TrashAssetRequest,
   PurgeTrashResponse,
   LoginInput,
   LoginResponse,
@@ -538,7 +539,7 @@ export const api = {
   getSimilarAssets: (id: number, mode?: SimilarMode) =>
     request<SimilarAssetsResponse>(`/api/v1/assets/${id}/similar${mode ? `?mode=${mode}` : ""}`),
   deleteAsset: (id: number) => request<{ ok: boolean }>(`/api/v1/assets/${id}`, { method: "DELETE" }),
-  trashAsset: (id: number, body: { keepExports: boolean }) =>
+  trashAsset: (id: number, body: TrashAssetRequest) =>
     request<{ ok: boolean }>(`/api/v1/assets/${id}/trash`, { method: "POST", body: JSON.stringify(body) }),
   restoreAsset: (id: number) => request<{ ok: boolean }>(`/api/v1/assets/${id}/restore`, { method: "POST" }),
   purgeTrash: (body: PurgeTrashRequest) =>

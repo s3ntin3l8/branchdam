@@ -473,8 +473,8 @@ func (b mcpBackend) CreateEdge(ctx context.Context, sourceNodeID, targetNodeID i
 	return out.Body, nil
 }
 
-func (b mcpBackend) TrashAsset(ctx context.Context, id int64) (any, error) {
-	out, err := b.s.doTrashAsset(ctx, id, false)
+func (b mcpBackend) TrashAsset(ctx context.Context, id int64, removeFromDevices *bool) (any, error) {
+	out, err := b.s.doTrashAsset(ctx, id, false, removeFromDevices)
 	if err != nil {
 		return nil, err
 	}

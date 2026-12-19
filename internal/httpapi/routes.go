@@ -279,6 +279,20 @@ func (s *Server) registerRoutes(api huma.API) {
 	}, s.handleAgentListAssets)
 	huma.Register(api, huma.Operation{
 		Method:        http.MethodGet,
+		Path:          "/api/v1/agent/removals",
+		OperationID:   "agentListRemovals",
+		Summary:       "List the caller's pending removals (a server trash that applies everywhere)",
+		DefaultStatus: http.StatusOK,
+	}, s.handleAgentListRemovals)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodPost,
+		Path:          "/api/v1/agent/removals/ack",
+		OperationID:   "agentAckRemovals",
+		Summary:       "Report what the device did with pending removals",
+		DefaultStatus: http.StatusOK,
+	}, s.handleAgentAckRemovals)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodGet,
 		Path:          "/api/v1/agent/assets/{nodeUuid}",
 		OperationID:   "agentGetAsset",
 		Summary:       "Details of one live asset",
@@ -2133,7 +2147,7 @@ type DeleteAssetOutput struct {
 // CASCADE, rows are never deleted) -- the row remains, restorable via
 // POST /api/v1/assets/{id}/restore for 30 days.
 func (s *Server) handleDeleteAsset(ctx context.Context, in *AssetPathInput) (*DeleteAssetOutput, error) {
-	return s.doTrashAsset(ctx, in.ID, false)
+	return s.doTrashAsset(ctx, in.ID, false, nil)
 }
 
 // TrashAssetInput is POST /api/v1/assets/{id}/trash's body.
@@ -2145,6 +2159,10 @@ type TrashAssetInput struct {
 		// to .trash/, leaving Tier-2 exports live on disk -- the cloud
 		// gallery stays intact ("Free Up Space" semantics).
 		KeepExports bool `json:"keepExports"`
+		// RemoveFromDevices=true queues a removal on every paired device
+		// that holds a copy of each node this call trashes; false queues
+		// none. Omitted: the trash.removeFromDevicesDefault setting decides.
+		RemoveFromDevices *bool `json:"removeFromDevices,omitempty"`
 	}
 }
 
@@ -2157,14 +2175,16 @@ type TrashAssetOutput struct {
 // handleTrashAsset is the explicit trash endpoint with keepExports control.
 // DELETE /api/v1/assets/{id} is the shorthand for {keepExports: false}.
 func (s *Server) handleTrashAsset(ctx context.Context, in *TrashAssetInput) (*TrashAssetOutput, error) {
-	out, err := s.doTrashAsset(ctx, in.ID, in.Body.KeepExports)
+	out, err := s.doTrashAsset(ctx, in.ID, in.Body.KeepExports, in.Body.RemoveFromDevices)
 	if err != nil {
 		return nil, err
 	}
 	return &TrashAssetOutput{Body: out.Body}, nil
 }
 
-func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bool) (*DeleteAssetOutput, error) {
+// removeFromDevices nil means "not said": the trash.removeFromDevicesDefault
+// setting decides.
+func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bool, removeFromDevices *bool) (*DeleteAssetOutput, error) {
 	// Pre-flight load: needed only to (a) translate ErrNoRows into 404 before
 	// opening a tx, and (b) populate the audit-event details with file
 	// metadata. Idempotency for already-TRASHED nodes is handled inside
@@ -2177,7 +2197,16 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 		return nil, huma.Error500InternalServerError("get asset", err)
 	}
 
-	trashed, trashErr := pipeline.TrashAsset(ctx, s.db, s.guard, s.log, assetID, keepExports)
+	removeDefault := false
+	if cfg := s.cfg(); cfg != nil {
+		removeDefault = cfg.Trash.RemoveFromDevicesDefault
+	}
+	removeFromDevicesNow := removeDefault
+	if removeFromDevices != nil {
+		removeFromDevicesNow = *removeFromDevices
+	}
+	// The removals are queued inside the trash's own writer transaction.
+	trashed, trashErr := pipeline.TrashAssetQueueRemovals(ctx, s.db, s.guard, s.log, assetID, keepExports, removeFromDevicesNow)
 	if trashErr != nil {
 		if errors.Is(trashErr, pipeline.ErrAssetNotTrashed) {
 			return nil, huma.Error409Conflict(trashErr.Error())
@@ -2189,10 +2218,11 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 	// actor_audit log with one row per repeat click.
 	if trashed.LifecycleState == "TRASHED" && prior.LifecycleState != "TRASHED" && s.audit != nil {
 		details := map[string]any{
-			"assetId":     assetID,
-			"filePath":    prior.FilePath,
-			"fileName":    prior.FileName,
-			"keepExports": keepExports,
+			"assetId":           assetID,
+			"filePath":          prior.FilePath,
+			"fileName":          prior.FileName,
+			"keepExports":       keepExports,
+			"removeFromDevices": removeFromDevicesNow,
 		}
 		// Read after the trash, so the list is what its cascade recorded.
 		if frameIDs, err := s.frameSetIDs(ctx, assetID); err != nil {
@@ -4132,7 +4162,10 @@ type AgentHandshakeOutput struct {
 		ServerTimeUnix        int64  `json:"serverTimeUnix"`
 		AcknowledgedEventUUID string `json:"acknowledgedEventUuid,omitempty"`
 		PendingEventsCount    int64  `json:"pendingEventsCount"`
-		NamingTemplate        string `json:"namingTemplate,omitempty"`
+		// PendingRemovalsCount is how many removals the server has queued for
+		// this device (GET /api/v1/agent/removals lists them).
+		PendingRemovalsCount int64  `json:"pendingRemovalsCount"`
+		NamingTemplate       string `json:"namingTemplate,omitempty"`
 		// DeleteDefault is the calling pairing's default for a device delete:
 		// "ignore", "trash" or "ask". The device shows it read-only and, on
 		// "ask", queues deletes it could not ask about and asks the user
@@ -4266,12 +4299,15 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		return nil, apierr.New(http.StatusForbidden, apierr.CodeAgentIDMismatch, "agent id mismatch")
 	}
 
-	var pendingCount int64
+	var pendingCount, pendingRemovals int64
 	var ackUUID string
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
 		pendingCount, err = q.CountPendingAgentEvents(ctx)
 		if err != nil {
+			return err
+		}
+		if pendingRemovals, err = q.CountPendingDeviceRemovals(ctx, p.Name); err != nil {
 			return err
 		}
 		if in.Body.AgentID != "" {
@@ -4306,6 +4342,7 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	out.Body.ServerTimeUnix = clock.Now().Unix()
 	out.Body.AcknowledgedEventUUID = ackUUID
 	out.Body.PendingEventsCount = pendingCount
+	out.Body.PendingRemovalsCount = pendingRemovals
 	out.Body.NamingTemplate = namingTpl
 	// A caller with no pairing row, or one the startup fill has not reached,
 	// reads as "ask": the safe value that keeps the server copy.

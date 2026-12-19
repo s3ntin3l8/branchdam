@@ -129,6 +129,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
   "pendingEventsCount": 0,
+  "pendingRemovalsCount": 0,
   "namingTemplate": "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}",
   "deleteDefault": "ask",
   "currentKeyId": 3,
@@ -147,6 +148,10 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 }
 ```
 
+`pendingRemovalsCount` is the number of removals the server has queued for the calling device and
+that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller
+with none). When it is above zero the device fetches them from
+[`GET /api/v1/agent/removals`](#106-removals-get-apiv1agentremovals).
 `namingTemplate` is the effective `ingest.namingTemplate`. `deleteDefault` is the calling
 pairing's default for a device delete (`ignore`, `trash` or `ask`; always present, `ask` for a
 caller with no pairing row). The device shows it read-only: an admin changes it on the server's
@@ -1336,6 +1341,67 @@ Serves the cached JPEG thumbnail of an asset from the asset list, so a device ca
 **Response (Status 200 OK):** the JPEG bytes with `Content-Type: image/jpeg`, an `ETag` (it changes when the thumbnail is regenerated) and `Cache-Control: private, no-cache`. Send `If-None-Match` to revalidate; an unchanged thumbnail answers `304 Not Modified`.
 
 **Not found (`404 NOT_FOUND`):** an unknown UUID, a node the asset list would not list (`TRASHED`, `ARCHIVED`, superseded, or a companion folded under a live parent), or a node without a `READY` thumbnail (not generated yet, failed or unsupported). The server never generates a thumbnail on request. If a `READY` thumbnail's cache file has gone missing, the request answers 404 and the server queues the thumbnail for regeneration, the same as the browser route; ask again later.
+
+---
+
+## 10.6. Removals (`GET /api/v1/agent/removals`, `POST /api/v1/agent/removals/ack`)
+
+When an asset is trashed on the server with `removeFromDevices` (`POST /api/v1/assets/{id}/trash`, the MCP `trash_asset` tool, or the `trash.removeFromDevicesDefault` setting when the request leaves it out), the server queues one removal for every node that trash moved to the trash (the master and any linked exports or frames the trash cascaded over) on each active, non-revoked pairing that created the node or holds a content-dedup alias for it. A device that never held the node gets nothing, and neither does the device whose own `EVENT_NODE_DELETED` caused the trash. Restoring the asset on the server cancels the removals that are still `pending`.
+
+Both routes need an Agent Machine Principal, are signed like the other agent routes, and are scoped to the caller: a device can neither list nor acknowledge another device's removals.
+
+A removal is a request, not an order. A phone must ask the user before deleting (Android `createDeleteRequest` and iOS `deleteAssets` both need a system confirmation); the desktop agent removes only its own local edit copy (`ingest.localEditRoot`), never a file in the user's own folders.
+
+### List (`GET /api/v1/agent/removals`)
+
+**Query Parameters:**
+- `limit`: page size, 1-500 (default 100). Outside that range is `400 VALIDATION_FAILED`.
+- `cursor`: the opaque `nextCursor` of the previous page; omit it for the first page. An invalid cursor is `400 VALIDATION_FAILED`.
+
+**Response (Status 200 OK):** the caller's `pending` removals, oldest first.
+```json
+{
+  "items": [
+    {
+      "id": 42,
+      "nodeUuid": "018f2345-6789-7abc-def0-123456789abc",
+      "fileName": "PXL_20260829_120000.jpg",
+      "trashedAt": 1788005000
+    }
+  ],
+  "nextCursor": ""
+}
+```
+
+- `id` is the removal id to acknowledge.
+- `nodeUuid` is the uuid the device knows the node by: the one it created the node with, or the alias uuid the server recorded when it deduplicated the device's upload.
+- `fileName` is the node's file name; `trashedAt` is when it was trashed (Unix seconds).
+- `nextCursor` is `""` on the last page.
+
+### Acknowledge (`POST /api/v1/agent/removals/ack`)
+
+**Request Body:**
+```json
+{"results": [{"id": 42, "result": "removed"}]}
+```
+
+`results` holds at most 500 entries. `result` is one of:
+
+| `result` | Meaning |
+|---|---|
+| `removed` | The device removed its copy. |
+| `declined` | The user said no (a phone's system confirmation was refused). |
+| `not_found` | The device no longer has the file. |
+| `kept_modified` | The device kept its copy because it changed since the server last saw it. |
+
+Any other value is `400 VALIDATION_FAILED`; nothing is recorded then. The server stamps the removal's `resolved_at`.
+
+**Response (Status 200 OK):**
+```json
+{"recorded": 1, "ignored": [43]}
+```
+
+`recorded` counts the removals moved to the reported state. `ignored` lists the ids that were not one of the caller's `pending` removals (another device's, unknown, already acknowledged or cancelled by a restore); they are left unchanged.
 
 ---
 
