@@ -232,7 +232,7 @@ func (w *Worker) process(ctx context.Context, jobID int64, p *progress) error {
 		zs := w.zones()
 		plan := make([]change, 0, len(rows))
 		for _, row := range rows {
-			plan = append(plan, w.plan(zs, row))
+			plan = append(plan, w.plan(ctx, zs, row))
 		}
 		moved, skipped, err := w.apply(ctx, plan)
 		if err != nil {
@@ -262,7 +262,7 @@ func (w *Worker) process(ctx context.Context, jobID int64, p *progress) error {
 
 // plan decides one node's zone and corrected time. No transaction is open, so
 // reading the DJI .srt sidecar is fine here.
-func (w *Worker) plan(zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfillCandidatesRow) change {
+func (w *Worker) plan(ctx context.Context, zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfillCandidatesRow) change {
 	stored := time.Unix(row.CapturedAtUnix.Int64, 0).UTC()
 	// The stored value is the raw wall time read as UTC until a zone was
 	// applied; once internal:capture_tz exists it is the true instant, so go
@@ -288,6 +288,19 @@ func (w *Worker) plan(zs pipeline.ZoneSettings, row sqlcgen.ListCaptureTZBackfil
 		// A stored or sidecar (0, 0) position is not evidence of unreadability:
 		// it is a read "no fix", so it falls through to camera/default.
 		return change{row: row, keep: true}
+	}
+	// Geotagged neighbours only matter when no own position settles the zone.
+	// A failed read keeps the row as it is: falling through to the default
+	// would overwrite a good zone with a worse one.
+	in.Wall = wall
+	in.Uploader = row.UploadedByUserID.Int64
+	if in.Lat == nil {
+		ns, err := pipeline.LoadZoneNeighbours(ctx, w.db.Reader, wall, row.ID)
+		if err != nil {
+			w.log.Debug("tzbackfill: neighbours", "node", row.ID, "err", err)
+			return change{row: row, keep: true}
+		}
+		in.Neighbours = ns
 	}
 	zone, source := pipeline.ChooseCaptureZone(zs, in)
 	return change{row: row, newUnix: pipeline.WallToInstant(wall, zone).Unix(), zone: zone, source: source}

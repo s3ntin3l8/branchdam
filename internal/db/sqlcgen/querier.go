@@ -1175,6 +1175,15 @@ type Querier interface {
 	// recorded for that node itself ('' when none), so a caller can show each
 	// frame's instant on its own wall clock.
 	ListCaptureWallInputs(ctx context.Context, nodeIds string) ([]ListCaptureWallInputsRow, error)
+	// Zone inference from geotagged neighbours: live nodes with a first-hand
+	// point (node_locations source exif, dji_srt or user, never lineage) whose
+	// capture instant is itself trustworthy, i.e. not resolved from the default
+	// zone or from neighbours, not a client, filename or upload time, and not a
+	// zone-less EXIF time without a recorded gps or camera zone. The instant
+	// window is coarse (the caller narrows it by wall-clock time in each node's
+	// own zone). exclude_id is the candidate itself (0 for none).
+	// Plain comparisons, not BETWEEN (sqlc drops later BETWEEN parameters).
+	ListCaptureZoneNeighbours(ctx context.Context, arg ListCaptureZoneNeighboursParams) ([]ListCaptureZoneNeighboursRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.

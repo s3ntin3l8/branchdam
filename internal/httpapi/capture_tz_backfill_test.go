@@ -364,3 +364,76 @@ func TestCaptureTZBackfill_ZeroZeroSidecarMovesToDefault(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Europe/Berlin", zone)
 }
+
+// A zone-less file ingested under the default zone before its geotagged
+// neighbours existed is corrected by the next backfill run, once two
+// neighbours with first-hand points and a shared offset have arrived. A file
+// whose zone came from neighbours is never itself used as one.
+func TestCaptureTZBackfillInfersZoneFromNeighbours(t *testing.T) {
+	_, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	var locID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "tzn", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS"})
+		locID = loc.ID
+		return err
+	}))
+	zs := pipeline.ZoneSettings{Default: "Europe/Berlin"}
+	wall := time.Date(2026, 8, 8, 7, 55, 51, 0, time.UTC)
+	commit := func(r pipeline.Result) int64 {
+		_, err := pipeline.Commit(ctx, database, locID, []pipeline.Result{r}, 0)
+		require.NoError(t, err)
+		n, err := database.Reader.GetLiveNodeByPath(ctx, r.Path)
+		require.NoError(t, err)
+		return n.ID
+	}
+	// The Fuji clip arrives first: no neighbours yet, so the default applies.
+	fw := wall
+	fuji := pipeline.Result{Path: "/fuji.mov", FileName: "fuji.mov", FileExt: "mov", Size: 1, ModTime: wall, FastHash: "cccccccccccccc01", CapturedAt: &fw, CapturedAtSource: probe.CaptureSourceExifLocal}
+	pipeline.ResolveCaptureZone(&fuji, zs, pipeline.ZoneInput{})
+	require.Equal(t, pipeline.CaptureTZDefault, fuji.CaptureTZSource)
+	fujiID := commit(fuji)
+
+	// Then two geotagged phone clips (explicit instants) in East Java.
+	for i, p := range []string{"/phone1.mov", "/phone2.mov"} {
+		at := time.Date(2026, 8, 8, 1, 10+i*30, 0, 0, time.UTC) // 08:10 and 08:40 in UTC+7
+		id := commit(pipeline.Result{Path: p, FileName: p[1:], FileExt: "mov", Size: 1, ModTime: at, FastHash: "cccccccccccccc1" + string(rune('0'+i)), CapturedAt: &at, CapturedAtSource: probe.CaptureSourceQuickTimeUTC})
+		require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			_, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{NodeID: id, Lat: -7.25, Lon: 112.75, Source: "exif", GeocoderVersion: 1})
+			return err
+		}))
+	}
+
+	worker := tzbackfill.New(database, nil, func() pipeline.ZoneSettings { return zs }, nil)
+	worker.Start(ctx)
+	t.Cleanup(worker.Wait)
+	jobID, err := worker.StartBackfill(ctx, 0)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		job, err := database.Reader.GetScanJob(ctx, jobID)
+		require.NoError(t, err)
+		return job.State == "COMPLETED"
+	}, 10*time.Second, 20*time.Millisecond)
+
+	node, err := database.Reader.GetLiveNodeByPath(ctx, "/fuji.mov")
+	require.NoError(t, err)
+	require.Equal(t, fujiID, node.ID)
+	require.Equal(t, wall.Unix()-7*3600, node.CapturedAtUnix.Int64)
+	for key, want := range map[string]string{pipeline.CaptureTZMetadataKey: "Asia/Jakarta", pipeline.CaptureTZSourceMetadataKey: pipeline.CaptureTZNeighbours} {
+		got, err := database.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: node.ID, Source: "internal", Key: key})
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+
+	// A second run changes nothing (idempotent).
+	jobID, err = worker.StartBackfill(ctx, 0)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		job, err := database.Reader.GetScanJob(ctx, jobID)
+		require.NoError(t, err)
+		return job.State == "COMPLETED"
+	}, 10*time.Second, 20*time.Millisecond)
+	job, err := database.Reader.GetScanJob(ctx, jobID)
+	require.NoError(t, err)
+	require.EqualValues(t, 0, job.FilesHashed)
+}

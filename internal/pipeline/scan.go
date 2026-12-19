@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
@@ -1453,7 +1454,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.MetadataConflicts = exif.MetadataConflicts
 			result.ExifProbed = true
 			phashOrientation = max(1, exif.Orientation)
-			deps.resolveCaptureZone(result)
+			deps.resolveCaptureZone(ctx, result)
 		}
 	}
 
@@ -1581,7 +1582,7 @@ func (d ScanDeps) probeFingerprint() string {
 // ResolveCaptureZone). The node's own GPS is its EXIF position, or for a DJI
 // clip the position in its own .srt sidecar (read here, outside any
 // transaction, through the Guard). Nothing inherited or suggested is used.
-func (d ScanDeps) resolveCaptureZone(result *Result) {
+func (d ScanDeps) resolveCaptureZone(ctx context.Context, result *Result) {
 	if result.CapturedAtSource != probe.CaptureSourceExifLocal {
 		return
 	}
@@ -1593,6 +1594,16 @@ func (d ScanDeps) resolveCaptureZone(result *Result) {
 	if result.GPSLatitude == nil || result.GPSLongitude == nil {
 		if lat, lon, ok := SidecarGPS(d.Guard, result.Path); ok {
 			in.Lat, in.Lon = &lat, &lon
+		}
+	}
+	// Neighbours are only worth a read when the zone is not already settled
+	// by the file's own position; a failed read leaves the step out (the
+	// default zone, as before).
+	if d.DB != nil && in.Lat == nil && !(result.GPSLatitude != nil && result.GPSLongitude != nil && geo.Valid(*result.GPSLatitude, *result.GPSLongitude)) && result.CapturedAt != nil && !result.CapturedAt.IsZero() {
+		in.Wall = result.CapturedAt.UTC()
+		in.Uploader = d.StartedByUserID
+		if ns, err := LoadZoneNeighbours(ctx, d.DB.Reader, in.Wall, 0); err == nil {
+			in.Neighbours = ns
 		}
 	}
 	ResolveCaptureZone(result, zs, in)

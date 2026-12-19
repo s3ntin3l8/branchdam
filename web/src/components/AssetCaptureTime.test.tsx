@@ -41,6 +41,7 @@ describe("AssetCaptureTime", () => {
   it.each([
     ["gps", "from GPS"],
     ["camera", "from camera setting"],
+    ["neighbours", "from nearby geotagged files"],
     ["default", "default time zone"],
   ])("shows the zone chosen by %s for local camera time", (captureTzSource, label) => {
     render(<AssetCaptureTime asset={{
