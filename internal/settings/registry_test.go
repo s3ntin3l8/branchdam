@@ -343,3 +343,32 @@ func TestOcrURLAndRangesValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateMapTileURL(t *testing.T) {
+	for _, tc := range []struct {
+		name, url string
+		dark      bool // validate as map.tileUrlDark
+		ok        bool
+	}{
+		{"plain", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", false, true},
+		{"subdomain host", "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", false, true},
+		{"subdomain in host label", "https://tiles-{s}.example.com:8443/{z}/{x}/{y}.png", false, true},
+		{"subdomain in path", "https://tile.example.com/{s}/{z}/{x}/{y}.png", false, false},
+		{"retina placeholder", "https://tile.example.com/{z}/{x}/{y}{r}.png", false, false},
+		{"other host placeholder", "https://{z}.example.com/{z}/{x}/{y}.png", false, false},
+		{"http", "http://{s}.example.com/{z}/{x}/{y}.png", false, false},
+		{"missing y", "https://{s}.example.com/{z}/{x}.png", false, false},
+		{"empty tile url", "", false, false},
+		{"empty dark url", "", true, true},
+		{"dark subdomain", "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png", true, true},
+		{"bad dark", "http://x.example.com/{z}/{x}/{y}.png", true, false},
+	} {
+		validate := validateMapTileURL
+		if tc.dark {
+			validate = validateMapTileURLDark
+		}
+		if err := validate(tc.url); (err == nil) != tc.ok {
+			t.Errorf("%s: validate(%q) = %v, want ok=%v", tc.name, tc.url, err, tc.ok)
+		}
+	}
+}

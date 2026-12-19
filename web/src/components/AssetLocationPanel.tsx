@@ -7,6 +7,8 @@ import {
   useDeleteAssetLocation,
   usePutAssetLocation,
 } from "../hooks/queries";
+import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
+import { tileUrlForTheme } from "../lib/mapTilePresets";
 import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
 
 const TrackMap = lazy(() => import("./TrackMap"));
@@ -33,14 +35,16 @@ function AssetFlightTrack({
   // Only need map configuration once the asset has a track.
   const { data: config } = useConfig();
   const map = config?.map;
+  const effectiveTheme = useEffectiveTheme();
+  const tileUrl = tileUrlForTheme(map, effectiveTheme);
   const { distanceM, maxAltRel, maxAltAbs } = track.features[0].properties;
 
   return (
     <div className="mt-3 space-y-2">
-      {map?.enabled && map.tileUrl && (
+      {map?.enabled && tileUrl && (
         <Suspense fallback={null}>
           <TrackMap
-            tileUrl={map.tileUrl}
+            tileUrl={tileUrl}
             attribution={map.attribution}
             track={track}
             label="Flight path map"
@@ -115,7 +119,9 @@ export default function AssetLocationPanel({
   const [mapShown, setMapShown] = useState(false);
 
   const mapCfg = config?.map;
-  const mapOn = !!(mapCfg?.enabled && mapCfg.tileUrl);
+  const effectiveTheme = useEffectiveTheme();
+  const themedTileUrl = tileUrlForTheme(mapCfg, effectiveTheme);
+  const mapOn = !!(mapCfg?.enabled && themedTileUrl);
   const pinLat = parseCoord(latInput, -90, 90);
   const pinLon = parseCoord(lonInput, -180, 180);
   const hasPin = pinLat != null && pinLon != null;
@@ -220,7 +226,7 @@ export default function AssetLocationPanel({
             <div className="space-y-1">
               <Suspense fallback={null}>
                 <LocationMap
-                  tileUrl={mapCfg!.tileUrl}
+                  tileUrl={themedTileUrl}
                   attribution={mapCfg!.attribution}
                   editable
                   onPick={pickFromPreview}
@@ -275,7 +281,7 @@ export default function AssetLocationPanel({
           {mapOn && !trackLoading && !hasTrack && !formOpen && (
             <Suspense fallback={null}>
               <LocationMap
-                tileUrl={mapCfg!.tileUrl}
+                tileUrl={themedTileUrl}
                 attribution={mapCfg!.attribution}
                 lat={loc.lat}
                 lon={loc.lon}
@@ -303,7 +309,7 @@ export default function AssetLocationPanel({
             <div className="w-full space-y-1">
               <Suspense fallback={null}>
                 <LocationMap
-                  tileUrl={mapCfg!.tileUrl}
+                  tileUrl={themedTileUrl}
                   attribution={mapCfg!.attribution}
                   lat={hasPin ? pinLat : null}
                   lon={hasPin ? pinLon : null}

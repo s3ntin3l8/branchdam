@@ -557,8 +557,14 @@ func New(d Deps) *Server {
 func (s *Server) contentSecurityPolicy() string {
 	imgSrc := "'self' data: blob:"
 	if cfg := s.cfg(); cfg != nil && cfg.Map.Enabled {
-		if origin := tileOrigin(cfg.Map.TileURL); origin != "" {
-			imgSrc += " " + origin
+		seen := map[string]bool{}
+		for _, tileURL := range []string{cfg.Map.TileURL, cfg.Map.TileURLDark} {
+			for _, origin := range tileOrigins(tileURL) {
+				if !seen[origin] {
+					seen[origin] = true
+					imgSrc += " " + origin
+				}
+			}
 		}
 	}
 	return "default-src 'self'; " +
@@ -569,16 +575,47 @@ func (s *Server) contentSecurityPolicy() string {
 		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 }
 
-func tileOrigin(tileURL string) string {
+// tileSubdomains are the subdomains a "{s}" in a tile URL host expands to.
+// Leaflet's default is "abc"; "d" covers providers that run four (CARTO).
+// The CSP names each expanded origin rather than a "*." wildcard, so a
+// provider's other subdomains stay blocked.
+var tileSubdomains = []string{"a", "b", "c", "d"}
+
+// tileOrigins returns the img-src origins a tile URL template needs: one,
+// or one per tileSubdomains entry when the host contains "{s}". It returns
+// nil for an empty or unusable template.
+func tileOrigins(tileURL string) []string {
 	s := strings.TrimSpace(tileURL)
 	if strings.ContainsAny(s, " \t\r\n;") {
-		return ""
+		return nil
 	}
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(u.Host, "{}") {
-		return ""
+	// net/url rejects "{" in a host, so parse with "{s}" filled in and
+	// expand the original host afterwards.
+	u, err := url.Parse(strings.ReplaceAll(s, "{s}", "a"))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil
 	}
-	return u.Scheme + "://" + u.Host
+	host := strings.TrimPrefix(s, "https://")
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:] // userinfo is not part of an origin
+	}
+	if !strings.Contains(host, "{s}") {
+		if strings.ContainsAny(host, "{}") {
+			return nil
+		}
+		return []string{u.Scheme + "://" + u.Host}
+	}
+	if strings.ContainsAny(strings.ReplaceAll(host, "{s}", ""), "{}") {
+		return nil
+	}
+	out := make([]string, 0, len(tileSubdomains))
+	for _, sub := range tileSubdomains {
+		out = append(out, u.Scheme+"://"+strings.ReplaceAll(host, "{s}", sub))
+	}
+	return out
 }
 
 // Handler returns the root mux wrapped in the middleware chain: recover ->

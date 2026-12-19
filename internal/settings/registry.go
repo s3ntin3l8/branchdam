@@ -1456,7 +1456,19 @@ var mapFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Map.TileURL = v.(string); return nil },
 		Validate: validateMapTileURL,
 		Editable: true,
-		Doc:      "HTTPS raster tile URL template containing {z}, {x}, and {y} placeholders.",
+		Doc:      "HTTPS raster tile URL template containing {z}, {x}, and {y} placeholders. The host may contain {s} for a tile subdomain (a to d), e.g. https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png.",
+	},
+	{
+		Key:      "map.tileUrlDark",
+		Type:     KindString,
+		Label:    "Dark theme tile URL",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.TileURLDark },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.TileURLDark = v.(string); return nil },
+		Validate: validateMapTileURLDark,
+		Editable: true,
+		Doc:      "Optional tile URL template used instead of the Tile URL while the web UI is in dark theme. Same format as the Tile URL; leave empty to use the Tile URL in both themes.",
 	},
 	{
 		Key:      "map.attribution",
@@ -1471,10 +1483,18 @@ var mapFields = []Field{
 	},
 }
 
-func validateMapTileURL(v any) error {
+func validateMapTileURL(v any) error { return validateTileTemplate(v, false) }
+
+// validateMapTileURLDark is validateMapTileURL that also accepts "" (unset).
+func validateMapTileURLDark(v any) error { return validateTileTemplate(v, true) }
+
+func validateTileTemplate(v any, allowEmpty bool) error {
 	s, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("must be a string")
+	}
+	if allowEmpty && s == "" {
+		return nil
 	}
 	if strings.ContainsAny(s, " \t\r\n;") {
 		return fmt.Errorf("must not contain whitespace or semicolons")
@@ -1482,20 +1502,29 @@ func validateMapTileURL(v any) error {
 	if !strings.HasPrefix(s, "https://") {
 		return fmt.Errorf("must start with https://")
 	}
-	u, err := url.Parse(s)
+	// The authority of the template, up to the path, query or fragment.
+	hostEnd := len(s)
+	if i := strings.IndexAny(s[len("https://"):], "/?#"); i >= 0 {
+		hostEnd = len("https://") + i
+	}
+	host := s[len("https://"):hostEnd]
+	// The host may carry {s} (tile subdomain) and nothing else templated:
+	// the CSP expands {s} to a fixed set of origins.
+	if strings.ContainsAny(strings.ReplaceAll(host, "{s}", ""), "{}") {
+		return fmt.Errorf("host may only contain the {s} placeholder")
+	}
+	// net/url rejects "{" in a host, so parse with {s} filled in.
+	u, err := url.Parse(strings.ReplaceAll(s, "{s}", "a"))
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return fmt.Errorf("must be a valid https:// URL with a host")
-	}
-	if strings.ContainsAny(u.Host, "{}") {
-		return fmt.Errorf("host must not contain template placeholders")
 	}
 	for _, ph := range []string{"{z}", "{x}", "{y}"} {
 		if !strings.Contains(s, ph) {
 			return fmt.Errorf("must contain %s placeholder", ph)
 		}
 	}
-	// Reject any {...} placeholder other than {z}, {x}, {y} (e.g. {s} would emit
-	// an invalid CSP host-source).
+	// Reject any {...} placeholder other than {z}, {x}, {y} and a host {s}
+	// ({r} and a path {s} have no CSP host to expand to).
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '{':
@@ -1504,10 +1533,11 @@ func validateMapTileURL(v any) error {
 				return fmt.Errorf("unclosed placeholder")
 			}
 			ph := s[i : i+end+1]
-			switch ph {
-			case "{z}", "{x}", "{y}":
+			switch {
+			case ph == "{z}", ph == "{x}", ph == "{y}":
+			case ph == "{s}" && i < hostEnd:
 			default:
-				return fmt.Errorf("unsupported placeholder %s (only {z}, {x}, {y} are allowed)", ph)
+				return fmt.Errorf("unsupported placeholder %s (only {z}, {x}, {y} and {s} in the host are allowed)", ph)
 			}
 			i += end
 		case '}':

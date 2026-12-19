@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import L from "leaflet";
 import { api } from "../api/client";
 import TrackMap from "../components/TrackMap";
+import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
+import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { collectionSearchParams } from "../lib/collectionParams";
 import { useAssetTrack, useCollections, useConfig } from "../hooks/queries";
 import {
@@ -79,7 +81,8 @@ export default function MapPage() {
     setSearchParams(next);
   };
 
-  const tileUrl = mapConfig?.tileUrl ?? "";
+  const effectiveTheme = useEffectiveTheme();
+  const tileUrl = tileUrlForTheme(mapConfig, effectiveTheme);
   const attribution = mapConfig?.attribution;
   const mapLayersRef = useRef<{ map: L.Map; pointsLayer: L.LayerGroup } | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);

@@ -409,6 +409,7 @@ type PathRewriteDTO struct {
 type MapConfigDTO struct {
 	Enabled     bool   `json:"enabled"`
 	TileURL     string `json:"tileUrl"`
+	TileURLDark string `json:"tileUrlDark"`
 	Attribution string `json:"attribution"`
 }
 
@@ -450,6 +451,7 @@ func (s *Server) handleConfig(_ context.Context, _ *struct{}) (*ConfigOutput, er
 		out.Body.Map = MapConfigDTO{
 			Enabled:     cfg.Map.Enabled,
 			TileURL:     cfg.Map.TileURL,
+			TileURLDark: cfg.Map.TileURLDark,
 			Attribution: cfg.Map.Attribution,
 		}
 		out.Body.AssetList = AssetListConfigDTO{

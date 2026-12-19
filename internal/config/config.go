@@ -330,6 +330,10 @@ type Map struct {
 	Enabled bool `yaml:"enabled"`
 	// TileURL is the raster tile URL template (default OpenStreetMap).
 	TileURL string `yaml:"tileUrl"`
+	// TileURLDark is an optional raster tile URL template the SPA uses
+	// instead of TileURL while it is in dark theme (default empty: TileURL
+	// in both themes). The host may contain {s} like TileURL.
+	TileURLDark string `yaml:"tileUrlDark"`
 	// Attribution is the attribution text shown on the map
 	// (default "© OpenStreetMap contributors").
 	Attribution string `yaml:"attribution"`

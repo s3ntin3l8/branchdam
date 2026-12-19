@@ -765,6 +765,14 @@
       "padding": 24
     },
     {
+      "name": "settings-map",
+      "path": "/settings#appearance",
+      "tags": ["check"],
+      "settle": "[data-testid=\"map-preset-picker\"]",
+      "target": "div:has(> [data-testid=\"map-preset-picker\"])",
+      "padding": 24
+    },
+    {
       "name": "tag-rules",
       "path": "/settings#tag-rules",
       "tags": ["check", "audit"],

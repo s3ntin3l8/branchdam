@@ -801,8 +801,9 @@ func TestMapCSPDynamicHeader(t *testing.T) {
 	for _, badURL := range []string{
 		"http://tile.openstreetmap.org/{z}/{x}/{y}.png",
 		"https://tile.openstreetmap.org/{z}/{x}.png",
-		"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
 		"https://tile.openstreetmap.org/{z}/{x}/{y}/{r}.png",
+		"https://tile.openstreetmap.org/{s}/{z}/{x}/{y}.png",
+		"https://{z}.tile.openstreetmap.org/{z}/{x}/{y}.png",
 	} {
 		rrBad := httptest.NewRecorder()
 		handler.ServeHTTP(rrBad, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
@@ -811,5 +812,61 @@ func TestMapCSPDynamicHeader(t *testing.T) {
 		if rrBad.Code != http.StatusUnprocessableEntity {
 			t.Errorf("PUT invalid map.tileUrl %q status = %d, want 422", badURL, rrBad.Code)
 		}
+	}
+}
+
+func TestMapCSPSubdomainAndDarkTiles(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+
+	put := func(set map[string]any) int {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{"set": set})))
+		return rr.Code
+	}
+	getCSP := func() string {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		return rr.Header().Get("Content-Security-Policy")
+	}
+
+	if code := put(map[string]any{
+		"map.enabled": true,
+		"map.tileUrl": "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+	}); code != http.StatusOK {
+		t.Fatalf("PUT {s} map.tileUrl status = %d, want 200", code)
+	}
+	want := "img-src 'self' data: blob: https://a.basemaps.cartocdn.com https://b.basemaps.cartocdn.com " +
+		"https://c.basemaps.cartocdn.com https://d.basemaps.cartocdn.com;"
+	if csp := getCSP(); !strings.Contains(csp, want) {
+		t.Fatalf("CSP = %q, want %q", csp, want)
+	}
+
+	// The dark URL's origins are added; an origin both share appears once.
+	if code := put(map[string]any{
+		"map.tileUrlDark": "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+	}); code != http.StatusOK {
+		t.Fatalf("PUT map.tileUrlDark status = %d, want 200", code)
+	}
+	if csp := getCSP(); !strings.Contains(csp, want) {
+		t.Fatalf("CSP with shared dark origin = %q, want %q", csp, want)
+	}
+
+	if code := put(map[string]any{"map.tileUrlDark": "https://tiles.example.com/dark/{z}/{x}/{y}.png"}); code != http.StatusOK {
+		t.Fatalf("PUT map.tileUrlDark status = %d, want 200", code)
+	}
+	if csp := getCSP(); !strings.Contains(csp, "https://d.basemaps.cartocdn.com https://tiles.example.com;") {
+		t.Fatalf("CSP = %q, want both tile hosts", csp)
+	}
+
+	// Clearing the dark URL drops its origin; an invalid one is rejected.
+	if code := put(map[string]any{"map.tileUrlDark": ""}); code != http.StatusOK {
+		t.Fatalf("PUT empty map.tileUrlDark status = %d, want 200", code)
+	}
+	if csp := getCSP(); strings.Contains(csp, "tiles.example.com") {
+		t.Fatalf("CSP = %q, still names the cleared dark origin", csp)
+	}
+	if code := put(map[string]any{"map.tileUrlDark": "http://tiles.example.com/{z}/{x}/{y}.png"}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("PUT http map.tileUrlDark status = %d, want 422", code)
 	}
 }

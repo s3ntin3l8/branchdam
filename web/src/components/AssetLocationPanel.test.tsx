@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetLocationPanel from "./AssetLocationPanel";
 import { api } from "../api/client";
 import L from "leaflet";
+import { ThemeProvider } from "./theme/ThemeProvider";
 import type { AssetLocation, AssetTrackGeoJSON } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -24,9 +25,10 @@ vi.mock("./LocationMap", () => ({
     lon?: number | null;
     editable?: boolean;
     label: string;
+    tileUrl?: string;
     onPick?: (lat: number, lon: number) => void;
   }) => (
-    <div role="region" aria-label={props.label} data-lat={props.lat ?? ""} data-lon={props.lon ?? ""}>
+    <div role="region" aria-label={props.label} data-lat={props.lat ?? ""} data-lon={props.lon ?? ""} data-tile-url={props.tileUrl ?? ""}>
       {props.editable && (
         <button type="button" onClick={() => props.onPick?.(48.8566, 2.3522)}>
           pick
@@ -79,9 +81,11 @@ function renderPanel(assetId = 7) {
     queryClient,
     ...render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <AssetLocationPanel assetId={assetId} />
-        </MemoryRouter>
+        <ThemeProvider>
+          <MemoryRouter>
+            <AssetLocationPanel assetId={assetId} />
+          </MemoryRouter>
+        </ThemeProvider>
       </QueryClientProvider>,
     ),
   };
@@ -151,6 +155,22 @@ describe("AssetLocationPanel", () => {
     version: "v1.0.0",
     map: { enabled: true, tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png", attribution: "© Tiles" },
   };
+
+  it.each([
+    ["dark", "https://tiles.example.com/dark/{z}/{x}/{y}.png"],
+    ["light", "https://tiles.example.com/{z}/{x}/{y}.png"],
+  ])("gives the location map the %s theme's tile URL when tileUrlDark is set", async (theme, expected) => {
+    window.localStorage.setItem("branchdam.theme", JSON.stringify(theme));
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
+    vi.mocked(api.config).mockResolvedValue({
+      version: "v1.0.0",
+      map: { ...mapConfig.map, tileUrlDark: "https://tiles.example.com/dark/{z}/{x}/{y}.png" },
+    });
+    renderPanel();
+    const map = await screen.findByRole("region", { name: "Location map" });
+    expect(map).toHaveAttribute("data-tile-url", expected);
+    window.localStorage.removeItem("branchdam.theme");
+  });
 
   it("shows the location map with the pin when there is no track", async () => {
     vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
