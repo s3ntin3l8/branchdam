@@ -131,7 +131,7 @@ func TestMCPReadTools(t *testing.T) {
 		session := dialMCP(t, handler, reviewToken)
 		listed, err := session.ListTools(context.Background(), nil)
 		require.NoError(t, err)
-		assert.Len(t, listed.Tools, 30)
+		assert.Len(t, listed.Tools, 31)
 		res := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "mcp:read")
@@ -538,7 +538,6 @@ func TestMCPFindMoments(t *testing.T) {
 	assert.Contains(t, mcpText(res), "mcp:read")
 }
 
-<<<<<<< HEAD
 // TestMCPGroupAssets drives group_assets through the real MCP entry point.
 func TestMCPGroupAssets(t *testing.T) {
 	f := newGroupsFixture(t, []groupAsset{
@@ -585,7 +584,8 @@ func TestMCPGroupAssets(t *testing.T) {
 	assert.Contains(t, mcpText(bad), "day, month, year, place, camera")
 	missing := callMCP(t, session, "group_assets", map[string]any{})
 	require.True(t, missing.IsError)
-=======
+}
+
 // seedMCPFramesMedia writes a 3 s test-pattern video and a photo into a
 // fresh storage location, registers the location with guard and returns the
 // two node rows.
@@ -788,5 +788,4 @@ func TestMCPViewFramesWithoutFFmpeg(t *testing.T) {
 	res := callMCP(t, dialMCP(t, srv.Handler(), readToken), "view_frames", map[string]any{"id": videoID})
 	require.True(t, res.IsError)
 	assert.Contains(t, mcpText(res), "unavailable")
->>>>>>> fd484ac4 (feat(mcp): view video frames at chosen times)
 }
