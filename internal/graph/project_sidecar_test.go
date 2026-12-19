@@ -57,6 +57,10 @@ func (m *mockLookup) ByFileName(_ context.Context, fileName string) ([]graph.Nod
 	return nil, nil
 }
 
+func (m *mockLookup) DerivedParents(_ context.Context, _ int64) ([]graph.Node, error) {
+	return nil, nil
+}
+
 func TestProjectSidecarResolver_Resolve(t *testing.T) {
 	tmpDir := t.TempDir()
 	damJsonPath := filepath.Join(tmpDir, "project.dam.json")

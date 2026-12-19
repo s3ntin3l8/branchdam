@@ -68,6 +68,9 @@ type Lookup interface {
 	ByPreviousPath(ctx context.Context, filePath string) ([]Node, error)
 	// ByFileName returns live nodes sharing exact file_name.
 	ByFileName(ctx context.Context, fileName string) ([]Node, error)
+	// DerivedParents returns the live parents of childID's active DERIVED_FROM
+	// edges whose review state is not REJECTED, whichever resolver made them.
+	DerivedParents(ctx context.Context, childID int64) ([]Node, error)
 }
 
 // Resolver proposes lineage edges for one child node. Resolve must not

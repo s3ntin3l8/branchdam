@@ -56,6 +56,8 @@ type querier interface {
 	ListLiveNodesByFileName(ctx context.Context, arg sqlcgen.ListLiveNodesByFileNameParams) ([]sqlcgen.MediaNode, error)
 	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
 	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
+	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]sqlcgen.MediaEdge, error)
+	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
 }
 
 // dbLookup implements Lookup against a real *sqlcgen.Queries (i.e.
@@ -198,6 +200,31 @@ func (l *dbLookup) ByFileName(ctx context.Context, fileName string) ([]Node, err
 		)
 	}
 	return toNodes(rows), nil
+}
+
+func (l *dbLookup) DerivedParents(ctx context.Context, childID int64) ([]Node, error) {
+	edges, err := l.q.ListEdgesByTarget(ctx, childID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Node
+	for _, e := range edges {
+		if e.RelationshipType != "DERIVED_FROM" || e.ReviewState == "REJECTED" {
+			continue
+		}
+		row, err := l.q.GetMediaNodeByID(ctx, e.SourceNodeID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return nil, err
+		}
+		if row.LifecycleState == "ARCHIVED" || row.LifecycleState == "TRASHED" {
+			continue
+		}
+		out = append(out, ToNode(row))
+	}
+	return out, nil
 }
 
 func (l *dbLookup) GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error) {
