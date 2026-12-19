@@ -32,10 +32,13 @@ and smart search):
 4. The temp file is uploaded as `POST /v1/audio/transcriptions` with
    `response_format=verbose_json`. The engine returns the detected language
    and segments with start/end times. The temp file is removed whether the
-   call succeeded or failed.
+   call succeeded or failed. With `transcribe.wordTimestamps` on, the request
+   also carries `timestamp_granularities[]=word` and `=segment` and the reply's
+   `words` are kept (see [Word timestamps](#word-timestamps)); with it off the
+   request is unchanged.
 5. One short writer transaction per node stores the transcript and its
-   segments. Only a `DONE` scan replaces earlier segments; `FAILED` and
-   `SKIPPED` keep them. A `FAILED` scan is retried three times for the same
+   segments (and words, in the same transaction). Only a `DONE` scan replaces
+   earlier segments and words; `FAILED` and `SKIPPED` keep them. A `FAILED` scan is retried three times for the same
    `mtime:size` stamp and model, then left alone until either changes.
 6. After each completed transcript the worker kicks the SSE hub: search
    results and transcript consumers re-fetch.
@@ -47,11 +50,46 @@ Changing the engine URL (`transcribe.url`), or installing `ffmpeg`/`ffprobe`
 and restarting, resets `FAILED` items' `attempts` to `0` at the start of the
 next usable pass (via `worker_fingerprints`) so configuration failures recover
 automatically.
-`transcribe.enabled`, `url`, `model`, `language` and `maxDurationMin` are
-live; `concurrency` applies on restart. The HTTP call's deadline scales with
+`transcribe.enabled`, `url`, `model`, `language`, `maxDurationMin` and
+`wordTimestamps` are live; `concurrency` applies on restart. The HTTP call's deadline scales with
 the clip (plus upload slack), so a long clip the cap allows is not cut off by
 a fixed timeout. When the engine is unreachable or answers 5xx, the pass
 records nothing and waits; the node is retried on the next pass.
+
+## Word timestamps
+
+Segments often run 10 to 12 seconds, too coarse to start or end a sound bite on
+a sentence. With `transcribe.wordTimestamps: true` (default `false`, live) the
+worker asks the engine for the time of every word and stores them in
+`transcript_words` (`node_id`, `start_ms`, `end_ms`, `word`; migration 00101).
+Only the audio already sent today is sent. The words are not in the FTS index,
+and the web UI does not show them.
+
+- The engine must support `timestamp_granularities[]` (OpenAI-compatible
+  servers return a top-level `words: [{word, start, end}]`; a list nested in
+  each segment is read too). One that ignores it answers without words and the
+  transcript stays `DONE` without them. One that refuses the parameter with a
+  4xx is asked again without it, so a finished transcript is never turned into
+  a failure by this setting.
+- `transcripts.words_requested` records that the last `DONE` run asked,
+  `words_returned` that any word came back. Turning the setting on makes every
+  `DONE` transcript with `words_requested = 0` a candidate again **once**: the
+  re-run sets `words_requested`, whether or not words came back, so an engine
+  without word support is not retried. This re-transcribes the library, so
+  expect the engine to be busy for as long as the first pass took. A rerun
+  rewrites the transcript row, so its generated summary is regenerated too
+  ([llm.md](llm.md)).
+- Segments and words are replaced in one writer transaction, and read in one
+  snapshot, so a reader never sees words from an older run. A re-transcription
+  with the setting off removes the old words with the old segments.
+- Turning the setting off keeps stored words and re-runs nothing.
+
+Read them with `GET /api/v1/assets/{id}/transcript?words=true` or the MCP tool
+`get_transcript` with `words: true`: each segment then carries
+`words: [{startMs, endMs, word}]` (omitted when the transcript has none).
+`fromMs` and `toMs` (milliseconds, both optional) keep only the segments that
+overlap the window (`endMs > fromMs` and `startMs < toMs`); a segment's words
+are never trimmed to the window. Without these inputs the output is unchanged.
 
 ## Search
 
@@ -172,6 +210,7 @@ transcribe:
   language: auto        # or "de" / "en"
   maxDurationMin: 120
   concurrency: 1
+  wordTimestamps: false # true: also store per-word times (re-transcribes once)
 ```
 
 or under **Settings → Transcription** in the web UI (all but `concurrency`

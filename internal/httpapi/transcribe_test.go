@@ -306,6 +306,17 @@ func TestTranscribeStatusRoute(t *testing.T) {
 	// and the silent clip carry a matching stamp/model (DONE and SKIPPED),
 	// and only nothing.mp4 has no transcript: one.
 	assert.EqualValues(t, 1, st.Backlog)
+
+	// With word timestamps on, the master's DONE transcript (which never
+	// asked) is a candidate again: it joins the backlog.
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{Transcribe: config.Transcribe{
+		Enabled: true, URL: "http://127.0.0.1:1", Model: model, Language: "auto", MaxDurationMin: 120,
+		WordTimestamps: true,
+	}}}
+	st2 := getJSON[struct {
+		Backlog int64 `json:"backlog"`
+	}](t, srv.Handler(), withSessionCookie(http.MethodGet, "/api/v1/transcribe/status", cookie, nil))
+	assert.EqualValues(t, 2, st2.Backlog)
 }
 
 func TestMCPTranscriptTools(t *testing.T) {
@@ -341,4 +352,120 @@ func TestMCPTranscriptTools(t *testing.T) {
 	noTranscript := callMCP(t, session, "get_asset", map[string]any{"id": seed.none.ID})
 	require.False(t, noTranscript.IsError, "get_asset: %s", mcpText(noTranscript))
 	assert.Nil(t, structuredMap(t, noTranscript)["transcript"])
+}
+
+// seedTranscriptWords adds word timestamps to the seeded master's two
+// segments (0..3200 and 3400..6100) and marks the transcript as having asked.
+func seedTranscriptWords(t *testing.T, database *db.DB, nodeID int64) {
+	t.Helper()
+	ctx := context.Background()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, w := range []sqlcgen.InsertTranscriptWordParams{
+			{NodeID: nodeID, StartMs: 0, EndMs: 900, Word: "Guten"},
+			{NodeID: nodeID, StartMs: 1000, EndMs: 2000, Word: "Tag,"},
+			{NodeID: nodeID, StartMs: 3400, EndMs: 4400, Word: "Morgen"},
+			{NodeID: nodeID, StartMs: 4500, EndMs: 6100, Word: "regnet"},
+		} {
+			if err := q.InsertTranscriptWord(ctx, w); err != nil {
+				return err
+			}
+		}
+		tr, err := q.GetTranscript(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: nodeID, Language: tr.Language, Model: tr.Model, Stamp: tr.Stamp, State: tr.State,
+			WordsRequested: 1, WordsReturned: 1,
+		})
+	}))
+}
+
+func TestMCPTranscriptWordsAndWindow(t *testing.T) {
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	seed := seedTranscript(t, database)
+	seedTranscriptWords(t, database, seed.node.ID)
+	_, bobID := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+	token, _, err := patSvc.Mint(context.Background(), bobID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	handler := srv.Handler()
+	session := dialMCP(t, handler, token)
+
+	// Default output carries no words, even though some are stored.
+	plain := callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID})
+	require.False(t, plain.IsError, mcpText(plain))
+	explicitOff := callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, "words": false})
+	require.False(t, explicitOff.IsError, mcpText(explicitOff))
+	plainJSON, err := json.Marshal(structuredMap(t, plain))
+	require.NoError(t, err)
+	offJSON, err := json.Marshal(structuredMap(t, explicitOff))
+	require.NoError(t, err)
+	assert.JSONEq(t, string(plainJSON), string(offJSON))
+	assert.NotContains(t, string(plainJSON), `"words"`)
+
+	// words=true nests each word in its segment.
+	res := callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, "words": true})
+	require.False(t, res.IsError, mcpText(res))
+	segs, _ := structuredMap(t, res)["segments"].([]any)
+	require.Len(t, segs, 2)
+	first := segs[0].(map[string]any)
+	second := segs[1].(map[string]any)
+	assert.Equal(t, []any{
+		map[string]any{"startMs": float64(0), "endMs": float64(900), "word": "Guten"},
+		map[string]any{"startMs": float64(1000), "endMs": float64(2000), "word": "Tag,"},
+	}, first["words"])
+	secondWords, _ := second["words"].([]any)
+	require.Len(t, secondWords, 2)
+	assert.Equal(t, "Morgen", secondWords[0].(map[string]any)["word"])
+
+	// fromMs/toMs bound the segments: a window inside the second segment.
+	res = callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, "fromMs": 4000, "words": true})
+	require.False(t, res.IsError, mcpText(res))
+	segs, _ = structuredMap(t, res)["segments"].([]any)
+	require.Len(t, segs, 1)
+	assert.EqualValues(t, 3400, segs[0].(map[string]any)["startMs"])
+	assert.Len(t, segs[0].(map[string]any)["words"], 2, "words stay with their segment, not trimmed to the window")
+
+	res = callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, "toMs": 3400})
+	require.False(t, res.IsError, mcpText(res))
+	segs, _ = structuredMap(t, res)["segments"].([]any)
+	require.Len(t, segs, 1, "a segment starting at toMs is outside the window")
+	assert.EqualValues(t, 0, segs[0].(map[string]any)["startMs"])
+
+	res = callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, "fromMs": 3200, "toMs": 3400})
+	require.False(t, res.IsError, mcpText(res))
+	segs, _ = structuredMap(t, res)["segments"].([]any)
+	assert.Empty(t, segs, "the gap between segments holds none")
+
+	for _, arg := range []string{"fromMs", "toMs"} {
+		res = callMCP(t, session, "get_transcript", map[string]any{"id": seed.node.ID, arg: -1})
+		assert.True(t, res.IsError, "negative %s is rejected like the route does", arg)
+	}
+}
+
+func TestTranscriptRouteWordsQuery(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	seed := seedTranscript(t, database)
+	seedTranscriptWords(t, database, seed.node.ID)
+	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "tr-route", false, "local")
+	path := "/api/v1/assets/" + strconv.FormatInt(seed.node.ID, 10) + "/transcript"
+	type out struct {
+		Segments []transcriptSegmentDTO `json:"segments"`
+	}
+	read := func(query string) (out, string) {
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, withSessionCookie(http.MethodGet, path+query, cookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var o out
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &o))
+		return o, rr.Body.String()
+	}
+	plain, raw := read("")
+	require.Len(t, plain.Segments, 2)
+	assert.NotContains(t, raw, "words")
+	withWords, _ := read("?words=true")
+	assert.Len(t, withWords.Segments[0].Words, 2)
+	windowed, _ := read("?fromMs=3300&toMs=9000&words=true")
+	require.Len(t, windowed.Segments, 1)
+	assert.Equal(t, "Morgen", windowed.Segments[0].Words[0].Word)
 }

@@ -14,6 +14,15 @@ type idIn struct {
 	ID int64 `json:"id" jsonschema:"asset id"`
 }
 
+// GetTranscriptInput is get_transcript's input: the asset and an optional
+// window and word detail.
+type GetTranscriptInput struct {
+	ID     int64  `json:"id" jsonschema:"asset id"`
+	FromMs *int64 `json:"fromMs,omitempty" jsonschema:"only segments that end after this many milliseconds from the start; omitted means from the start"`
+	ToMs   *int64 `json:"toMs,omitempty" jsonschema:"only segments that start before this many milliseconds from the start; omitted means to the end"`
+	Words  bool   `json:"words,omitempty" jsonschema:"when true, each segment carries words: [{startMs, endMs, word}] when the transcript has word timestamps (transcribe.wordTimestamps)"`
+}
+
 type lineageIn struct {
 	ID    int64 `json:"id" jsonschema:"asset id"`
 	Depth int   `json:"depth,omitempty" jsonschema:"traversal depth from 1 to 5; omitted means 2"`
@@ -135,12 +144,12 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(fmt.Sprintf("asset %d", in.ID)), body, nil
 		})
 
-	sdkmcp.AddTool(s, tool("get_transcript", "Fetch one asset's spoken-word transcript: language, model, state (DONE, FAILED or SKIPPED) and time-coded segments (startMs, endMs, text). A proxy can return its master's transcript, and a silent video can return its audio companion's transcript. sourceNodeId identifies the asset supplying the transcript. The tool returns an error when the transcript is unavailable. See search_assets' q, which also matches spoken words, and the transcriptMatch on its results."),
-		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+	sdkmcp.AddTool(s, tool("get_transcript", "Fetch one asset's spoken-word transcript: language, model, state (DONE, FAILED or SKIPPED) and time-coded segments (startMs, endMs, text). fromMs and toMs limit the segments returned to those overlapping that window (milliseconds from the start). words=true adds words: [{startMs, endMs, word}] to each segment, so a cut can start and end on a spoken word; the field is omitted when the transcript was made without word timestamps. A proxy can return its master's transcript, and a silent video can return its audio companion's transcript. sourceNodeId identifies the asset supplying the transcript. The tool returns an error when the transcript is unavailable. See search_assets' q, which also matches spoken words, and the transcriptMatch on its results."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in GetTranscriptInput) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
 			}
-			body, err := b.GetTranscript(ctx, in.ID)
+			body, err := b.GetTranscript(ctx, in)
 			if err != nil {
 				return nil, nil, err
 			}

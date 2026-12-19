@@ -30,6 +30,19 @@ type fakeEngine struct {
 	models        []string
 	languages     []string
 	filenames     []string
+	wordsAsked    []bool
+	bytesRead     []int64
+	// wordless makes the engine answer without words even when asked.
+	wordless bool
+	// refuseWords makes the engine answer 4xx to a request asking for words.
+	refuseWords bool
+	// lingerRefused makes the refusal return while a goroutine still holds
+	// the reader, as a real client does after a 4xx answered mid-upload; the
+	// goroutine drains it when the next request starts, before that request
+	// reads its own audio.
+	lingerRefused bool
+	release       chan struct{}
+	lingerDone    chan struct{}
 }
 
 func (f *fakeEngine) Ping(context.Context) error {
@@ -39,9 +52,10 @@ func (f *fakeEngine) Ping(context.Context) error {
 	return nil
 }
 
-func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, model, language string) (Result, error) {
+func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, model, language string, words bool) (Result, error) {
 	f.mu.Lock()
 	f.calls++
+	f.wordsAsked = append(f.wordsAsked, words)
 	f.models = append(f.models, model)
 	f.languages = append(f.languages, language)
 	f.filenames = append(f.filenames, filename)
@@ -53,17 +67,52 @@ func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, mo
 	if transcribeErr != nil {
 		return Result{}, transcribeErr
 	}
-	if _, err := io.Copy(io.Discard, audio); err != nil {
+	if words && f.refuseWords && f.lingerRefused {
+		release, done := make(chan struct{}), make(chan struct{})
+		f.mu.Lock()
+		f.release, f.lingerDone = release, done
+		f.mu.Unlock()
+		go func() {
+			defer close(done)
+			<-release
+			_, _ = io.Copy(io.Discard, audio)
+		}()
+		return Result{}, fmt.Errorf("transcribe status 422: unsupported timestamp_granularities")
+	}
+	f.mu.Lock()
+	release, done := f.release, f.lingerDone
+	f.release, f.lingerDone = nil, nil
+	f.mu.Unlock()
+	if release != nil {
+		close(release)
+		<-done
+	}
+	n, err := io.Copy(io.Discard, audio)
+	if err != nil {
 		return Result{}, err
 	}
-	return Result{
+	f.mu.Lock()
+	f.bytesRead = append(f.bytesRead, n)
+	f.mu.Unlock()
+	if words && f.refuseWords {
+		return Result{}, fmt.Errorf("transcribe status 400: unsupported timestamp_granularities")
+	}
+	res := Result{
 		Language: "german",
 		Text:     "Guten Tag. Morgen regnet es.",
 		Segments: []Segment{
 			{StartMs: 0, EndMs: 3200, Text: "Guten Tag."},
 			{StartMs: 3400, EndMs: 6100, Text: "Morgen regnet es."},
 		},
-	}, nil
+	}
+	if words && !f.wordless {
+		res.Words = []Word{
+			{StartMs: 0, EndMs: 1500, Word: "Guten"}, {StartMs: 1600, EndMs: 3200, Word: "Tag."},
+			{StartMs: 3400, EndMs: 4400, Word: "Morgen"}, {StartMs: 4500, EndMs: 5200, Word: "regnet"},
+			{StartMs: 5300, EndMs: 6100, Word: "es."},
+		}
+	}
+	return res, nil
 }
 
 func (f *fakeEngine) callCount() int {
@@ -684,5 +733,168 @@ func TestFingerprintRequeuesOnURLChangeAndRestart(t *testing.T) {
 	}
 	if tr.State != "DONE" {
 		t.Fatalf("state = %q, want DONE", tr.State)
+	}
+}
+
+// wordsClip registers a transcribable clip and returns its node id.
+func wordsClip(t *testing.T, e *env) int64 {
+	t.Helper()
+	clip := filepath.Join(e.root, "archive", "talk.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return e.node(clip, MediaInfo{DurationSeconds: 8, HasAudio: true})
+}
+
+func (e *env) words(id int64) []sqlcgen.ListTranscriptWordsRow {
+	e.t.Helper()
+	rows, err := e.db.Reader.ListTranscriptWords(context.Background(), id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return rows
+}
+
+func TestWorkerWordTimestampsRerunDoneTranscriptOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+
+	// Setting off: a DONE transcript without words, and the request does not
+	// ask for words.
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 1 {
+		t.Fatalf("first pass %+v %v", s, err)
+	}
+	if tr := e.transcripts()[id]; tr.WordsRequested != 0 || tr.WordsReturned != 0 || len(e.words(id)) != 0 {
+		t.Fatalf("off: transcript %+v words %v", tr, e.words(id))
+	}
+	if e.engine.wordsAsked[0] {
+		t.Fatal("asked for words with the setting off")
+	}
+	// Still nothing to do while off.
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 0 || e.engine.callCount() != 1 {
+		t.Fatalf("idle pass %+v %v calls %d", s, err, e.engine.callCount())
+	}
+
+	// On: the DONE transcript is re-run once and gets its words.
+	e.setConfig(func(c *Config) { c.WordTimestamps = true })
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 1 {
+		t.Fatalf("words pass %+v %v", s, err)
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "DONE" || tr.WordsRequested != 1 || tr.WordsReturned != 1 {
+		t.Fatalf("transcript %+v", tr)
+	}
+	if got := e.words(id); len(got) != 5 || got[0].Word != "Guten" || got[4].EndMs != 6100 {
+		t.Fatalf("words %+v", got)
+	}
+	if !e.engine.wordsAsked[1] {
+		t.Fatal("did not ask for words with the setting on")
+	}
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 0 || e.engine.callCount() != 2 {
+		t.Fatalf("third pass %+v %v calls %d", s, err, e.engine.callCount())
+	}
+
+	// Off again: the stored words stay, and nothing is re-run.
+	e.setConfig(func(c *Config) { c.WordTimestamps = false })
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 0 || len(e.words(id)) != 5 {
+		t.Fatalf("off again %+v %v words %d", s, err, len(e.words(id)))
+	}
+
+	// A later re-transcription with the setting off replaces the segments, so
+	// it drops the words that belonged to the old ones.
+	e.setConfig(func(c *Config) { c.Model = "Systran/faster-whisper-small" })
+	if s, err := e.worker().Run(ctx); err != nil || s.Done != 1 {
+		t.Fatalf("model change %+v %v", s, err)
+	}
+	if tr := e.transcripts()[id]; tr.WordsRequested != 0 || len(e.words(id)) != 0 {
+		t.Fatalf("after model change: transcript %+v words %d", tr, len(e.words(id)))
+	}
+}
+
+func TestWorkerWordTimestampsEngineWithoutWordsDoesNotLoop(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+	e.engine.wordless = true
+	if _, err := e.worker().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.setConfig(func(c *Config) { c.WordTimestamps = true })
+	for pass := 0; pass < 3; pass++ {
+		if _, err := e.worker().Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One run without the setting, one asking for words, then nothing.
+	if e.engine.callCount() != 2 {
+		t.Fatalf("engine calls = %d, want 2", e.engine.callCount())
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "DONE" || tr.WordsRequested != 1 || tr.WordsReturned != 0 || len(e.words(id)) != 0 {
+		t.Fatalf("transcript %+v words %v", tr, e.words(id))
+	}
+	if len(e.segments(id)) != 2 {
+		t.Fatalf("segments lost: %+v", e.segments(id))
+	}
+}
+
+func TestWorkerWordTimestampsRefusedFallsBackToPlainRequest(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+	if _, err := e.worker().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.engine.refuseWords = true
+	e.setConfig(func(c *Config) { c.WordTimestamps = true })
+	for pass := 0; pass < 3; pass++ {
+		if _, err := e.worker().Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// first run, the refused words request, its plain retry; no more.
+	if e.engine.callCount() != 3 {
+		t.Fatalf("engine calls = %d, want 3", e.engine.callCount())
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "DONE" || tr.WordsRequested != 1 || tr.WordsReturned != 0 {
+		t.Fatalf("transcript %+v, want DONE without words", tr)
+	}
+	// The retry reads the whole audio from its own descriptor.
+	e.engine.mu.Lock()
+	defer e.engine.mu.Unlock()
+	n := len(e.engine.bytesRead)
+	if n < 3 || e.engine.bytesRead[n-1] != e.engine.bytesRead[n-2] || e.engine.bytesRead[n-1] == 0 {
+		t.Fatalf("bytes read per call = %v, retry must read the full audio", e.engine.bytesRead)
+	}
+}
+
+func TestWorkerWordTimestampsRetryIgnoresLingeringReader(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+	if _, err := e.worker().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.engine.refuseWords = true
+	e.engine.lingerRefused = true
+	e.setConfig(func(c *Config) { c.WordTimestamps = true })
+	if _, err := e.worker().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tr := e.transcripts()[id]; tr.State != "DONE" {
+		t.Fatalf("transcript %+v, want DONE", tr)
+	}
+	// The refused request's goroutine still reads its descriptor while the
+	// retry starts; the retry must have its own and see every byte.
+	e.engine.mu.Lock()
+	defer e.engine.mu.Unlock()
+	n := len(e.engine.bytesRead)
+	if n < 2 || e.engine.bytesRead[n-1] != e.engine.bytesRead[0] || e.engine.bytesRead[n-1] == 0 {
+		t.Fatalf("bytes read per call = %v, retry must read the full audio", e.engine.bytesRead)
 	}
 }

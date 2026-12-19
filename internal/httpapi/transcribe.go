@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -36,6 +37,27 @@ type transcriptSegmentDTO struct {
 	StartMs int64  `json:"startMs"`
 	EndMs   int64  `json:"endMs"`
 	Text    string `json:"text"`
+	// Words is set only when the request asked for words=true and the
+	// transcript has word timestamps; absent otherwise, so the default
+	// output is unchanged.
+	Words []transcriptWordDTO `json:"words,omitempty"`
+}
+
+// transcriptWordDTO is one spoken word with its own time span.
+type transcriptWordDTO struct {
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	Word    string `json:"word"`
+}
+
+// AssetTranscriptInput is GET /assets/{id}/transcript. FromMs and ToMs
+// limit the segments to those overlapping the window; Words adds each
+// segment's words.
+type AssetTranscriptInput struct {
+	ID     int64  `path:"id"`
+	FromMs string `query:"fromMs" maxLength:"20" doc:"Only segments ending after this many milliseconds (whole number >= 0)"`
+	ToMs   string `query:"toMs" maxLength:"20" doc:"Only segments starting before this many milliseconds (whole number >= 0)"`
+	Words  bool   `query:"words" doc:"Include each segment's word timestamps (when the transcript has them)"`
 }
 
 // transcriptMatchDTO is a list result's first matching spoken segment.
@@ -114,30 +136,101 @@ func (s *Server) readTranscriptSource(ctx context.Context, id int64, reason stri
 
 // handleAssetTranscript serves GET /api/v1/assets/{id}/transcript.
 // sourceNodeId names the proxy master or audio companion supplying the text.
-func (s *Server) handleAssetTranscript(ctx context.Context, in *AssetPathInput) (*AssetTranscriptOutput, error) {
-	if err := s.enrichmentNode(ctx, in.ID); err != nil {
-		return nil, err
-	}
-	sourceID, tr, err := s.transcriptSource(ctx, in.ID)
+func (s *Server) handleAssetTranscript(ctx context.Context, in *AssetTranscriptInput) (*AssetTranscriptOutput, error) {
+	from, err := parseTranscriptMs("fromMs", in.FromMs)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Reader.ListTranscriptSegments(ctx, sourceID)
+	to, err := parseTranscriptMs("toMs", in.ToMs)
+	if err != nil {
+		return nil, err
+	}
+	return s.assetTranscript(ctx, in.ID, from, to, in.Words)
+}
+
+// parseTranscriptMs reads an optional millisecond bound; empty means unset.
+func parseTranscriptMs(name, v string) (*int64, error) {
+	if strings.TrimSpace(v) == "" {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n < 0 {
+		return nil, huma.Error422UnprocessableEntity(name + " must be a whole number of milliseconds, 0 or more")
+	}
+	return &n, nil
+}
+
+// assetTranscript is the transcript read behind the route and the MCP tool.
+// from and to (nil = unbounded) keep the segments overlapping that window;
+// words attaches each segment's word timestamps.
+func (s *Server) assetTranscript(ctx context.Context, id int64, from, to *int64, withWords bool) (*AssetTranscriptOutput, error) {
+	for name, v := range map[string]*int64{"fromMs": from, "toMs": to} {
+		if v != nil && *v < 0 {
+			return nil, huma.Error422UnprocessableEntity(name + " must be a whole number of milliseconds, 0 or more")
+		}
+	}
+	if err := s.enrichmentNode(ctx, id); err != nil {
+		return nil, err
+	}
+	sourceID, tr, err := s.transcriptSource(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	// Segments and words come from one read snapshot, so a re-transcription
+	// committing in between cannot pair new segments with old words.
+	var (
+		rows  []sqlcgen.ListTranscriptSegmentsRow
+		words []sqlcgen.ListTranscriptWordsRow
+	)
+	err = s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		if rows, err = q.ListTranscriptSegments(ctx, sourceID); err != nil {
+			return err
+		}
+		if withWords {
+			words, err = q.ListTranscriptWords(ctx, sourceID)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("get transcript segments", err)
 	}
 	out := &AssetTranscriptOutput{}
-	out.Body.NodeID = in.ID
+	out.Body.NodeID = id
 	out.Body.Language = tr.Language
 	out.Body.Model = tr.Model
 	out.Body.State = tr.State
 	out.Body.Error = tr.Error
-	if sourceID != in.ID {
+	if sourceID != id {
 		out.Body.SourceNodeID = sourceID
 	}
-	out.Body.Segments = make([]transcriptSegmentDTO, len(rows))
+	out.Body.Segments = make([]transcriptSegmentDTO, 0, len(rows))
+	// wordFrom is the first word not yet placed: segments and words are both
+	// ordered by start, and a word belongs to the last segment that starts
+	// at or before it (the first segment for a word before every segment).
+	wordFrom := 0
 	for i, r := range rows {
-		out.Body.Segments[i] = transcriptSegmentDTO{StartMs: r.StartMs, EndMs: r.EndMs, Text: r.Text}
+		var segWords []transcriptWordDTO
+		if withWords {
+			next := int64(-1)
+			if i+1 < len(rows) {
+				next = rows[i+1].StartMs
+			}
+			for wordFrom < len(words) && (next < 0 || words[wordFrom].StartMs < next) {
+				w := words[wordFrom]
+				segWords = append(segWords, transcriptWordDTO{StartMs: w.StartMs, EndMs: w.EndMs, Word: w.Word})
+				wordFrom++
+			}
+		}
+		if from != nil && r.EndMs <= *from {
+			continue
+		}
+		if to != nil && r.StartMs >= *to {
+			continue
+		}
+		out.Body.Segments = append(out.Body.Segments, transcriptSegmentDTO{
+			StartMs: r.StartMs, EndMs: r.EndMs, Text: r.Text, Words: segWords,
+		})
 	}
 	if out.Body.Summary, err = s.transcriptSummary(ctx, sourceID, tr); err != nil {
 		return nil, err
@@ -167,6 +260,13 @@ type TranscribeStatusOutput struct {
 	}
 }
 
+func boolInt64(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*TranscribeStatusOutput, error) {
 	out := &TranscribeStatusOutput{}
 	c := s.cfg()
@@ -176,6 +276,7 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 	cfg := transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
 		Language: c.Transcribe.Language, MaxDurationMin: c.Transcribe.MaxDurationMin,
+		WordTimestamps: c.Transcribe.WordTimestamps,
 	}
 	out.Body.Enabled = cfg.Enabled
 	out.Body.Model = cfg.Model
@@ -206,6 +307,7 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 	if out.Body.Backlog, err = s.db.Reader.CountTranscribeScanBacklog(ctx, sqlcgen.CountTranscribeScanBacklogParams{
 		Model: cfg.Model, Exts: transcribe.CandidateExtensionsJSON(),
 		MaxAttempts: transcribe.MaxAttempts, MaxDuration: int64(cfg.MaxDurationMinutes()),
+		Words: boolInt64(cfg.WordTimestamps),
 	}); err != nil {
 		return nil, huma.Error500InternalServerError("transcribe status", err)
 	}

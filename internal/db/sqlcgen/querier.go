@@ -581,6 +581,7 @@ type Querier interface {
 	// Re-queues a node's summary (POST /transcript/summary): with no row, the
 	// worker's candidate query picks it up again.
 	DeleteTranscriptSummary(ctx context.Context, nodeID int64) error
+	DeleteTranscriptWords(ctx context.Context, nodeID int64) error
 	// Clears the user override; a lower source becomes effective again.
 	DeleteUserAssetField(ctx context.Context, arg DeleteUserAssetFieldParams) (int64, error)
 	DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int64, error)
@@ -1013,6 +1014,7 @@ type Querier interface {
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
 	InsertTranscriptSegment(ctx context.Context, arg InsertTranscriptSegmentParams) error
+	InsertTranscriptWord(ctx context.Context, arg InsertTranscriptWordParams) error
 	InvalidateChangedDuplicateCopy(ctx context.Context, arg InvalidateChangedDuplicateCopyParams) error
 	// A READY row whose file is gone from the cache is generated again.
 	InvalidatePreviewClip(ctx context.Context, id int64) error
@@ -2156,7 +2158,9 @@ type Querier interface {
 	// the registry stays the single source of truth.
 	// Rescanned when the file changed (stamp is mtime_unix:size_bytes), the
 	// model changed, or a clip skipped for the duration cap became eligible
-	// after that cap was raised; a FAILED scan is retried until it has failed
+	// after that cap was raised; a DONE transcript that never asked for word
+	// timestamps is rescanned once when words is 1 (the rescan records
+	// words_requested = 1, so it cannot repeat); a FAILED scan is retried until it has failed
 	// max_attempts times for the same stamp and model.
 	ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error)
 	// Nodes whose spoken words match an FTS query (the asset list's q=), with
@@ -2173,6 +2177,7 @@ type Querier interface {
 	ListTranscriptStates(ctx context.Context, model string) ([]ListTranscriptStatesRow, error)
 	// Summary outcomes for one LLM model (status: summarized and failed counts).
 	ListTranscriptSummaryStates(ctx context.Context, model string) ([]ListTranscriptSummaryStatesRow, error)
+	ListTranscriptWords(ctx context.Context, nodeID int64) ([]ListTranscriptWordsRow, error)
 	// Every transcript row (tests and diagnostics).
 	ListTranscriptsForTest(ctx context.Context) ([]Transcript, error)
 	// Reverse lookup when a master with document_id arrives: find live UNLINKED

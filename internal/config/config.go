@@ -228,6 +228,11 @@ type Transcribe struct {
 	// Concurrency is how many assets are decoded and transcribed at once
 	// (default 1).
 	Concurrency int `yaml:"concurrency"`
+	// WordTimestamps asks the engine for word-level timestamps
+	// (timestamp_granularities[]=word) and stores them next to the segments
+	// (default false). Turning it on re-transcribes finished transcripts
+	// once; turning it off keeps the stored words.
+	WordTimestamps bool `yaml:"wordTimestamps"`
 }
 
 // LLM configures the opt-in server-side language model (internal/llm,

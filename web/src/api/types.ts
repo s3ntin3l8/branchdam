@@ -330,6 +330,16 @@ export interface TranscriptSegment {
   startMs: number;
   endMs: number;
   text: string;
+  // Only with ?words=true, and only when the transcript has word timestamps
+  // (transcribe.wordTimestamps). The web UI does not use them yet.
+  words?: TranscriptWord[];
+}
+
+// One spoken word with its own time span, in milliseconds from the start.
+export interface TranscriptWord {
+  startMs: number;
+  endMs: number;
+  word: string;
 }
 
 // A list result matched through its spoken words (q=): the earliest
