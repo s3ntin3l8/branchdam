@@ -20,6 +20,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
@@ -51,7 +52,7 @@ func TestMCPReadTools(t *testing.T) {
 			assert.Contains(t, tool.Description, "untrusted", tool.Name)
 		}
 		assert.ElementsMatch(t, []string{
-			"search_assets", "list_facets", "get_asset", "get_transcript", "find_similar", "get_lineage", "view_asset",
+			"search_assets", "list_facets", "get_asset", "get_transcript", "find_similar", "find_moments", "get_lineage", "view_asset",
 			"list_review_queue", "list_jobs", "get_scan_progress", "storage_health",
 			"confirm_edge", "reject_edge", "reset_edge_review", "create_edge",
 			"trash_asset", "restore_asset", "retry_sync",
@@ -123,7 +124,7 @@ func TestMCPReadTools(t *testing.T) {
 		session := dialMCP(t, handler, reviewToken)
 		listed, err := session.ListTools(context.Background(), nil)
 		require.NoError(t, err)
-		assert.Len(t, listed.Tools, 28)
+		assert.Len(t, listed.Tools, 29)
 		res := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "mcp:read")
@@ -432,4 +433,93 @@ func TestMCPSearchDescriptionNamesModelLanguages(t *testing.T) {
 
 	srv.cfg().SmartSearch.Model = "my-own-clip"
 	assert.Contains(t, describe(), "active model my-own-clip, a custom one")
+}
+
+func TestMCPFindMoments(t *testing.T) {
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
+	ctx := context.Background()
+	_, userID := mintSessionForUser(t, database, userSvc, "moments", false, "local")
+	readToken, _, err := patSvc.Mint(ctx, userID, "reader", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	reviewToken, _, err := patSvc.Mint(ctx, userID, "reviewer", []string{"mcp:review"}, 0)
+	require.NoError(t, err)
+
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.9, MaxResults: 1}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder { return &fakeCLIP{} })
+
+	ids := map[string]int64{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "moments", RootPath: "/moments", Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		for _, name := range []string{"clip", "proxy", "empty"} {
+			row, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "moments-" + name, StorageLocationID: loc.ID, FilePath: "/moments/" + name + ".mp4", FileName: name + ".mp4",
+				FileExt: ".mp4", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[name] = row.ID
+		}
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: ids["clip"], Source: "ffprobe", Key: "duration_seconds", Value: "25.5"}); err != nil {
+			return err
+		}
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: ids["clip"], TargetNodeID: ids["proxy"], RelationshipType: "PROXY_OF",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+	// Frames in non-time order in the index; the query scores as e0.
+	require.NoError(t, idx.Set(model, ids["clip"], []smartsearch.Frame{
+		{Ms: 20000, Vec: scoreVec(0.1)}, {Ms: 0, Vec: scoreVec(0.2)}, {Ms: 10000, Vec: scoreVec(0.3)},
+	}))
+
+	handler := srv.Handler()
+	session := dialMCP(t, handler, readToken)
+
+	res := callMCP(t, session, "find_moments", map[string]any{"id": ids["clip"], "smart": "rice terraces"})
+	require.False(t, res.IsError, mcpText(res))
+	frames := structuredSlice(t, res, "frames")
+	require.Len(t, frames, 3)
+	for i, want := range []struct{ ms, score float64 }{{0, 0.2}, {10000, 0.3}, {20000, 0.1}} {
+		assert.Equal(t, want.ms, frames[i]["ms"])
+		assert.InDelta(t, want.score, frames[i]["score"], 0.01)
+		assert.NotContains(t, frames[i], "embedding")
+	}
+	body := structuredMap(t, res)
+	assert.EqualValues(t, 3, body["sampledFrames"])
+	assert.InDelta(t, 25.5, body["durationSeconds"], 0.001)
+	assert.Contains(t, mcpText(res), "best frame at 10000 ms")
+
+	// A proxy resolves to its master.
+	res = callMCP(t, session, "find_moments", map[string]any{"id": ids["proxy"], "smart": "rice terraces"})
+	require.False(t, res.IsError, mcpText(res))
+	assert.Len(t, structuredSlice(t, res, "frames"), 3)
+
+	// No vectors yet: an empty list and a text saying so.
+	res = callMCP(t, session, "find_moments", map[string]any{"id": ids["empty"], "smart": "rice terraces"})
+	require.False(t, res.IsError, mcpText(res))
+	assert.Empty(t, structuredSlice(t, res, "frames"))
+	assert.Contains(t, mcpText(res), "not embedded yet")
+
+	res = callMCP(t, session, "find_moments", map[string]any{"id": 999999, "smart": "rice terraces"})
+	assert.True(t, res.IsError)
+
+	// Smart search off is a tool error.
+	cfg.Enabled = false
+	res = callMCP(t, session, "find_moments", map[string]any{"id": ids["clip"], "smart": "rice terraces"})
+	require.True(t, res.IsError)
+	assert.Contains(t, mcpText(res), "smart search is off")
+	cfg.Enabled = true
+
+	// A token without mcp:read is refused.
+	res = callMCP(t, dialMCP(t, handler, reviewToken), "find_moments", map[string]any{"id": ids["clip"], "smart": "rice terraces"})
+	require.True(t, res.IsError)
+	assert.Contains(t, mcpText(res), "mcp:read")
 }

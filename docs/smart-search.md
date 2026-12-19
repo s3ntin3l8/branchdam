@@ -77,6 +77,23 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 file type the worker skips, or `disabled` while smart search is off). See
 [transcription.md](transcription.md#per-asset-status).
 
+## Frame scores
+
+MCP `find_moments` (`id`, `smart`) returns every sampled frame's score for a text query on
+one clip, as `frames [{ms, score}]` in time order with `sampledFrames` and
+`durationSeconds`, so an agent can see which stretches of a long clip match. Search keeps
+only the best frame per asset; this does not.
+
+- **Samples, not coverage.** Frames come from the worker's sampling (one per
+  `smartSearch.frameIntervalSec`, at most `smartSearch.maxFramesPerClip`); a gap between two
+  frames is unseen, not empty.
+- **Scores.** The same int8 cosine as search, with no `minScore` filter or result cap. Read
+  them relative to each other within the clip. A proxy scores as its best master; an asset
+  with no vectors yet returns an empty list.
+- **Same gates as text search.** The query goes through the text-query cache; smart search
+  off or the ML service unreachable is the same error. Only timestamps and scores leave
+  the server, never vectors. It takes the index read lock once, as `Search` does.
+
 ## Similar assets
 
 `GET /api/v1/assets/{id}/similar?mode=semantic` (also MCP `find_similar` `mode: "semantic"`)
