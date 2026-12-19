@@ -462,8 +462,15 @@ describe("AssetLocationPanel", () => {
         ...suggestion,
         mode: "interpolated",
         node: { ...node, capturedAtUnix: 1000 },
-        basisNode: { ...suggestion.basisNode, capturedAtUnix: 280 },
-        basisAfterNode: { ...node, id: 4, fileName: "later.mov", filePath: "/a/later.mov", capturedAtUnix: 1480 },
+        basisNode: { ...suggestion.basisNode, capturedAtUnix: 280, captureUtcOffsetMin: 480 },
+        basisAfterNode: {
+          ...node,
+          id: 4,
+          fileName: "later.mov",
+          filePath: "/a/later.mov",
+          capturedAtUnix: 1480,
+          captureUtcOffsetMin: -210,
+        },
       });
       renderPanel(7);
       expect(await screen.findByText("Estimated between")).toBeInTheDocument();
@@ -471,6 +478,10 @@ describe("AssetLocationPanel", () => {
       expect(screen.getByRole("link", { name: "later.mov" })).toHaveAttribute("href", "/assets/4");
       expect(screen.getByText(/12 min before/)).toBeInTheDocument();
       expect(screen.getByText(/8 min after/)).toBeInTheDocument();
+      const before = screen.getByText(/\(UTC\+8\)/);
+      const after = screen.getByText(/\(UTC-3:30\)/);
+      expect(before).toHaveAttribute("title", "Local time at the place of capture");
+      expect(after).toHaveAttribute("title", "Local time at the place of capture");
     });
 
     it("confirms with no body", async () => {
