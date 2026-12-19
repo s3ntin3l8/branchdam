@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { formatCaptureTime } from "../lib/captureTime";
 import { Link, useSearchParams } from "react-router";
 import {
   useAuditQueue,
@@ -83,9 +84,11 @@ function edgeSummary(entry: EdgeAuditEntry): string {
   return `${src} -> ${tgt} (${entry.relationshipType})`;
 }
 
-function formatTimestamp(unix?: number): string {
+// The audit and suggestion node DTOs carry no captureUtcOffsetMin, so these
+// stay in the browser zone until they do.
+function formatTimestamp(unix?: number, offsetMin?: number): string {
   if (!unix) return "—";
-  return new Date(unix * 1000).toLocaleString();
+  return formatCaptureTime(unix, offsetMin);
 }
 
 // formatCaptureDelta renders the capture-time gap between a GPS-less clip

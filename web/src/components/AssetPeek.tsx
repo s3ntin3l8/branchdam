@@ -8,6 +8,7 @@ import { useAssetPeople } from "../hooks/queries";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { useFrameFlip } from "../hooks/useFrameFlip";
 import { formatCamera } from "../lib/assetColumns";
+import { captureTimeTitle, formatCaptureTime } from "../lib/captureTime";
 import { formatBytes } from "../lib/formatBytes";
 import { DETAILS_HEIGHT, matchStartMs, peekSize, placePeek, previewSource } from "../lib/peek";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
@@ -102,7 +103,7 @@ function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) 
   const assetLink = useAssetLink();
   const a: Asset = { ...detail.data, ...asset };
 
-  const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
+  const capturedAt = a.capturedAtUnix === undefined ? undefined : formatCaptureTime(a.capturedAtUnix, a.captureUtcOffsetMin);
   const camera = a.cameraMake || a.cameraModel ? formatCamera(a.cameraMake, a.cameraModel) : undefined;
   const tags = a.tags ?? [];
   const names = [...new Set((people.data?.people ?? []).map((p) => p.name))];
@@ -138,7 +139,7 @@ function PeekDetails({ asset, frames }: { asset: Asset; frames: AssetFrame[] }) 
 
   return (
     <div className="space-y-0.5 overflow-hidden px-3 py-2 text-xs text-neutral-300" style={{ height: DETAILS_HEIGHT }}>
-      <p className="truncate">
+      <p className="truncate" title={captureTimeTitle(a.captureUtcOffsetMin)}>
         <span className="font-medium text-neutral-100">{a.fileName}</span>
         {(capturedAt || a.place) && ` · ${join([capturedAt, a.place])}`}
       </p>

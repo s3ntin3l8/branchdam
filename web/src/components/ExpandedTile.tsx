@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { Asset } from "../api/types";
 import { useAssetLink } from "../hooks/useAssetLink";
 import { useFrameFlip } from "../hooks/useFrameFlip";
+import { captureTimeTitle } from "../lib/captureTime";
 import { stripDetails } from "../lib/expandedTile";
 import { matchStartMs, previewSource } from "../lib/peek";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
@@ -75,7 +76,7 @@ export function ExpandedStrip({ asset: a, onClose, beforeNavigate }: ExpandedStr
           {a.fileName}
         </p>{" "}
         {details && (
-          <p className="truncate text-neutral-300" title={details}>
+          <p className="truncate text-neutral-300" title={captureTimeTitle(a.captureUtcOffsetMin) ? `${details} (capture time is local time at the place of capture)` : details}>
             {details}
           </p>
         )}

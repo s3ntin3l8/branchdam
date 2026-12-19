@@ -3,12 +3,13 @@
 
 import type { Asset } from "../api/types";
 import { formatCamera } from "./assetColumns";
+import { formatCaptureTime } from "./captureTime";
 
 export const REVEAL_MARGIN = 8;
 
 // The capture time and camera, as the strip shows them.
 export function stripDetails(a: Asset): string[] {
-  const capturedAt = a.capturedAtUnix === undefined ? undefined : new Date(a.capturedAtUnix * 1000).toLocaleString();
+  const capturedAt = a.capturedAtUnix === undefined ? undefined : formatCaptureTime(a.capturedAtUnix, a.captureUtcOffsetMin);
   const camera = a.cameraMake || a.cameraModel ? formatCamera(a.cameraMake, a.cameraModel) : undefined;
   return [capturedAt, camera].filter((part): part is string => Boolean(part));
 }

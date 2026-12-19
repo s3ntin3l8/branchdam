@@ -22,6 +22,7 @@ import {
   type LayoutTile,
 } from "../lib/justifiedLayout";
 import { useExpandedId, useExpandedTile } from "../hooks/useExpandedTile";
+import { captureTimeTitle, formatCaptureTime } from "../lib/captureTime";
 import { stripDetails } from "../lib/expandedTile";
 import { isPeekKey } from "../hooks/usePeek";
 import { ExpandedMedia, ExpandedStrip } from "./ExpandedTile";
@@ -514,7 +515,7 @@ export function Tile({
   const capturedAt =
     a.capturedAtUnix === undefined
       ? undefined
-      : new Date(a.capturedAtUnix * 1000).toLocaleString();
+      : formatCaptureTime(a.capturedAtUnix, a.captureUtcOffsetMin);
   const logLabel = logColorProfileLabel(a.colorProfile);
   // A version under an open root, or the root itself with its versions shown.
   const isVersion = stacks?.versionOf.has(a.id) ?? false;
@@ -770,7 +771,7 @@ export function Tile({
               {a.fileName}
             </span>
             {capturedAt !== undefined && (
-              <span aria-hidden={cell && true} className="w-full truncate">
+              <span aria-hidden={cell && true} className="w-full truncate" title={captureTimeTitle(a.captureUtcOffsetMin)}>
                 {capturedAt}
               </span>
             )}
