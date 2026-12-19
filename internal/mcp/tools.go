@@ -142,6 +142,18 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(countSummary(body, "assets", "asset", "assets", "find_similar")), body, nil
 		})
 
+	sdkmcp.AddTool(s, tool("find_moments", "Score every sampled frame of one clip against a smart query (what the footage shows, "+smartLanguages(model)+"), in time order: frames [{ms, score}], sampledFrames and durationSeconds. Frames are samples: the server embeds one frame per interval (smartSearch.frameIntervalSec, default 10 s) up to a per-clip cap (smartSearch.maxFramesPerClip, default 8), so a gap between two frames is unseen, not empty. Scores are cosine similarities and are not filtered by the search minimum score; read them relative to each other within the clip (the highest frames are the best matches, absolute values are not comparable across queries or models). A proxy scores as its master. An asset with no vectors yet returns an empty list and says it is not embedded yet. Fails while smart search is off or the ML service is unreachable."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in FindMomentsInput) (*sdkmcp.CallToolResult, any, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, nil, err
+			}
+			body, err := b.FindMoments(ctx, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(momentsSummary(body)), body, nil
+		})
+
 	sdkmcp.AddTool(s, tool("get_lineage", "Bounded lineage around one asset. depth is 1 to 5. The body is rootId, nodes and edges."),
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in lineageIn) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
@@ -431,4 +443,19 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			}
 			return textResult("note set"), body, nil
 		})
+}
+
+// momentsSummary is find_moments' text: the best frame, or that the asset
+// is not embedded yet.
+func momentsSummary(m Moments) string {
+	if len(m.Frames) == 0 {
+		return "not embedded yet: no frame vectors for this asset"
+	}
+	best := m.Frames[0]
+	for _, f := range m.Frames[1:] {
+		if f.Score > best.Score {
+			best = f
+		}
+	}
+	return fmt.Sprintf("%s; best frame at %d ms (score %.3f)", counted(len(m.Frames), "frame", "frames"), best.Ms, best.Score)
 }

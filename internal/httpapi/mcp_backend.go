@@ -2,15 +2,19 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 // mcpBackend adapts the existing Huma handlers to the MCP Backend
@@ -250,6 +254,53 @@ func (b mcpBackend) FindSimilar(ctx context.Context, in mcp.FindSimilarInput) (a
 		return nil, err
 	}
 	return out.Body, nil
+}
+
+// FindMoments scores every sampled frame of one asset against a smart
+// query. Visibility is GetAsset's (a missing id is a 404); the text is
+// encoded through the same cache and errors as a smart search_assets query;
+// only timestamps and scores leave the server.
+func (b mcpBackend) FindMoments(ctx context.Context, in mcp.FindMomentsInput) (mcp.Moments, error) {
+	if _, err := b.s.handleGetAsset(ctx, &AssetPathInput{ID: in.ID}); err != nil {
+		return mcp.Moments{}, err
+	}
+	text := strings.TrimSpace(in.Smart)
+	if text == "" {
+		return mcp.Moments{}, fmt.Errorf("smart must not be empty")
+	}
+	cfg, vec, err := b.s.smartSearchVector(ctx, text)
+	if err != nil {
+		return mcp.Moments{}, err
+	}
+	pairs, err := b.s.db.Reader.ListProxyMasters(ctx)
+	if err != nil {
+		return mcp.Moments{}, huma.Error500InternalServerError("list proxies", err)
+	}
+	var masters []int64
+	for _, p := range pairs {
+		if p.ProxyID == in.ID {
+			masters = append(masters, p.MasterID)
+		}
+	}
+	scores, err := b.s.smartSearch.Index().FrameScores(cfg.Model, in.ID, vec, masters)
+	if errors.Is(err, smartsearch.ErrModel) {
+		return mcp.Moments{}, huma.Error503ServiceUnavailable("smart search is loading its index for model " + cfg.Model + "; try again shortly")
+	}
+	if err != nil {
+		return mcp.Moments{}, huma.Error500InternalServerError("smart search", err)
+	}
+	out := mcp.Moments{Frames: make([]mcp.MomentFrame, len(scores)), SampledFrames: len(scores)}
+	if raw, err := b.s.db.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: in.ID, Source: "ffprobe", Key: "duration_seconds"}); err == nil {
+		if d, perr := strconv.ParseFloat(raw, 64); perr == nil && d > 0 && !math.IsInf(d, 0) {
+			out.DurationSeconds = &d
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return mcp.Moments{}, huma.Error500InternalServerError("read duration", err)
+	}
+	for i, f := range scores {
+		out.Frames[i] = mcp.MomentFrame{Ms: f.Ms, Score: f.Score}
+	}
+	return out, nil
 }
 
 func (b mcpBackend) GetLineage(ctx context.Context, id int64, depth int) (any, error) {

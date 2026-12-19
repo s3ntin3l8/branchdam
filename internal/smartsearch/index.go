@@ -172,6 +172,52 @@ func (x *Index) best(id int64, q []float32) (Match, bool) {
 	return m, true
 }
 
+// FrameScore is one sampled frame's score for a query vector.
+type FrameScore struct {
+	Ms    int64
+	Score float64
+}
+
+// FrameScores scores every frame of one node against a query vector, in
+// time order. A node without vectors of its own scores as its best master
+// (the one with the highest-scoring frame, as Search resolves a proxy).
+// An unknown node returns nil. Only timestamps and scores leave the index.
+func (x *Index) FrameScores(model string, id int64, vec []float32, masters []int64) ([]FrameScore, error) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	if model != x.model {
+		return nil, fmt.Errorf("%w: index %q, query %q", ErrModel, x.model, model)
+	}
+	if len(x.nodes) == 0 {
+		return nil, nil
+	}
+	if len(vec) != x.dim {
+		return nil, fmt.Errorf("%w: index %d, query %d", ErrDimension, x.dim, len(vec))
+	}
+	frames := x.nodes[id]
+	if len(frames) == 0 {
+		var bestScore float64
+		for _, master := range masters {
+			mf := x.nodes[master]
+			if len(mf) == 0 {
+				continue
+			}
+			if m, _ := x.best(master, vec); frames == nil || m.Score > bestScore {
+				frames, bestScore = mf, m.Score
+			}
+		}
+	}
+	if len(frames) == 0 {
+		return nil, nil
+	}
+	out := make([]FrameScore, len(frames))
+	for i, f := range frames {
+		out[i] = FrameScore{Ms: f.ms, Score: f.dot(vec)}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Ms < out[j].Ms })
+	return out, nil
+}
+
 // Query scores a text vector against the index.
 type Query struct {
 	Model string

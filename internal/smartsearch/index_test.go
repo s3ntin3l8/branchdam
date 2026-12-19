@@ -238,3 +238,41 @@ func TestSimilarMaxOverFramePairs(t *testing.T) {
 		t.Fatalf("model: %v", err)
 	}
 }
+
+func TestFrameScores(t *testing.T) {
+	x := NewIndex()
+	x.Reset("m")
+	if err := x.Set("m", 1, []Frame{{Ms: 20, Vec: []float32{0, 1}}, {Ms: 0, Vec: []float32{1, 0}}, {Ms: 10, Vec: []float32{0.6, 0.8}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Set("m", 2, []Frame{{Ms: 5, Vec: []float32{0.1, 0.99}}}); err != nil {
+		t.Fatal(err)
+	}
+	q := []float32{1, 0}
+	got, err := x.FrameScores("m", 1, q, nil)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for i, want := range []struct {
+		ms    int64
+		score float64
+	}{{0, 1}, {10, 0.6}, {20, 0}} {
+		if got[i].Ms != want.ms || math.Abs(got[i].Score-want.score) > 0.01 {
+			t.Errorf("frame %d = %+v, want %+v", i, got[i], want)
+		}
+	}
+	// A proxy (id 9, no vectors) resolves to its best-scoring master.
+	got, err = x.FrameScores("m", 9, q, []int64{2, 1, 77})
+	if err != nil || len(got) != 3 || got[0].Ms != 0 {
+		t.Fatalf("proxy: %v, %v", got, err)
+	}
+	if got, err = x.FrameScores("m", 404, q, nil); err != nil || got != nil {
+		t.Fatalf("unknown: %v, %v", got, err)
+	}
+	if _, err = x.FrameScores("other", 1, q, nil); !errors.Is(err, ErrModel) {
+		t.Fatalf("model: %v", err)
+	}
+	if _, err = x.FrameScores("m", 1, []float32{1, 0, 0}, nil); !errors.Is(err, ErrDimension) {
+		t.Fatalf("dim: %v", err)
+	}
+}

@@ -93,6 +93,25 @@ type FindSimilarInput struct {
 	Mode        string `json:"mode,omitempty" jsonschema:"perceptual (perceptual-hash distance) or semantic (smart-search frame vectors); omitted means perceptual"`
 }
 
+// FindMomentsInput is the find_moments tool.
+type FindMomentsInput struct {
+	ID    int64  `json:"id" jsonschema:"asset id"`
+	Smart string `json:"smart" jsonschema:"what the footage shows, as for search_assets smart"`
+}
+
+// MomentFrame is one sampled frame's score for the query.
+type MomentFrame struct {
+	Ms    int64   `json:"ms"`
+	Score float64 `json:"score"`
+}
+
+// Moments is find_moments' result: only timestamps and scores, never vectors.
+type Moments struct {
+	Frames          []MomentFrame `json:"frames"`
+	SampledFrames   int           `json:"sampledFrames"`
+	DurationSeconds *float64      `json:"durationSeconds"`
+}
+
 // TagAssetsInput is tag_assets and untag_assets. At most TagBatchLimit
 // ids and TagBatchLimit tags.
 type TagAssetsInput struct {
@@ -143,6 +162,7 @@ type Backend interface {
 	GetAsset(ctx context.Context, id int64) (any, error)
 	GetTranscript(ctx context.Context, id int64) (any, error)
 	FindSimilar(ctx context.Context, in FindSimilarInput) (any, error)
+	FindMoments(ctx context.Context, in FindMomentsInput) (Moments, error)
 	GetLineage(ctx context.Context, id int64, depth int) (any, error)
 	ViewAsset(ctx context.Context, id int64) (jpeg []byte, ready bool, err error)
 	ListReviewQueue(ctx context.Context, limit, beforeID int64) (any, error)
