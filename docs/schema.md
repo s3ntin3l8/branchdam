@@ -269,6 +269,7 @@ Every migration after `00001_init.sql`, in order:
 | `00099_phone_telemetry.sql` | `agent_mobile_telemetry`, `device_pairing_seen`, `device_pairing_kind`, index `node_creators_agent_created_idx` | Latest `mobile` telemetry block per paired phone, a last-seen time per pairing (handshake and telemetry), a PHONE/WORKSTATION marker per pairing (survives dismissing a workstation), and an agent_id index for the Phones card's upload count and last upload on Storage health |
 | `00100_clip_scan_sampling.sql` | `clip_scan_state.sampling` (`TEXT NOT NULL DEFAULT ''`) | The frame sampling (`<interval>:<cap>`) a scan stored. A video whose recorded sampling differs from `smartSearch.frameIntervalSec`/`maxFramesPerClip` is a scan candidate again; its frames are replaced in one writer transaction and the old vectors serve search until then. Still images ignore it. Existing rows get `''`, so existing videos are re-embedded once in the background. Down drops the column |
 | `00101_transcript_words.sql` | `transcripts.words_requested` and `words_returned` (`INTEGER NOT NULL DEFAULT 0`, CHECK 0/1); table `transcript_words` (`node_id` FK RESTRICT, `start_ms`/`end_ms`, `word`) with index `idx_transcript_words_node` | Word-level transcript timestamps ([transcription.md](transcription.md#word-timestamps)). No triggers, and the words are not in `transcript_fts`. Existing transcript rows keep every value (both flags 0). The worker deletes and rewrites a node's words in the writer transaction that replaces its segments; with `transcribe.wordTimestamps` on, a `DONE` transcript with `words_requested = 0` is re-run once. Down drops the index, table and both columns |
+| `00102_version_edges_raw_jpeg_cover.sql` | View `version_edges` recreated | An in-camera RAW+JPEG pair edge is emitted reversed, so the JPEG is the stack cover, see "Version stacks". Down restores the 00092 definition |
 
 ### Camera names
 
@@ -1461,6 +1462,16 @@ view `version_edges(parent_id, node_id)` (00092): an active (`is_active = 1`),
 `DUPLICATE_OF` that is not a companion edge (`companion_edges`; companions are folded as
 above).
 
+- **RAW+JPEG cover:** the JPEG of an in-camera pair is the cover row and the RAW folds under it.
+  A pair edge is a version edge of type `DERIVED_FROM` or `FINAL_EXPORT` from a still RAW
+  (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`, `heic` or `heif`, where both
+  nodes have `captured_at_corrected_unix` and the two differ by at most 2 seconds. The view
+  (00099) emits it reversed (`parent_id` = the JPEG). Only the RAW's pair edge with the lowest
+  target id is flipped; a later export of the same RAW stays its child and so folds under the
+  RAW, which folds under the cover. The extension list is hardcoded in the view and must be
+  kept in sync with `rawExts` in `internal/mediatype/mediatype.go`. `media_edges`, the lineage
+  graph, pruning and the agent API still see RAW → JPEG. The stack walks use `UNION`, so a loop
+  among version edges terminates.
 - **Folding is relative to the result set.** The list's filters (including `q`, `smart`,
   `collection` and companion folding) are applied first. A node in that set is folded when a
   version parent of it is also in the set. A search matching only an export still lists the
