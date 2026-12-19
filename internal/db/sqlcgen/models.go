@@ -158,6 +158,7 @@ type DevicePairing struct {
 	QrSvg         []byte
 	UserID        sql.NullInt64
 	PairingUrl    sql.NullString
+	DeleteDefault sql.NullString
 }
 
 type DevicePairingKey struct {
@@ -502,8 +503,9 @@ type NodeTrack struct {
 }
 
 type NodeTrashTime struct {
-	NodeID    int64
-	TrashedAt sql.NullInt64
+	NodeID           int64
+	TrashedAt        sql.NullInt64
+	TrashedByAgentID sql.NullString
 }
 
 type NodeUuidAlias struct {

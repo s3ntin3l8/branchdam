@@ -21,24 +21,24 @@
 -- (otherwise sqlc creates a separate CreateDevicePairingRow struct that
 -- breaks the service call sites, which expect the DevicePairing type).
 INSERT INTO device_pairings (
-    agent_id, friendly_label, created_at, created_by, qr_svg, user_id, pairing_url
+    agent_id, friendly_label, created_at, created_by, qr_svg, user_id, pairing_url, delete_default
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6, ?7
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ask'
 )
-RETURNING id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url;
+RETURNING id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url, delete_default;
 
 -- name: GetDevicePairingByID :one
 -- user_id included so service methods that re-read a pairing inside a
 -- transaction (e.g. RenamePairing) can reconstruct the full Pairing
 -- struct for the audit/response without a second query.
-SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url
+SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url, delete_default
 FROM device_pairings
 WHERE id = ?1;
 
 -- name: GetDevicePairingByAgentID :one
 -- Used by the handshake's pendingRotation hint to load the pairing by
 -- the agent_id attached to the request's Principal.
-SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url
+SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url, delete_default
 FROM device_pairings
 WHERE agent_id = ?1;
 
@@ -48,7 +48,7 @@ WHERE agent_id = ?1;
 -- are permanent or none). Used by the SPA's list view to render the
 -- grace-window countdown for in-progress rotations.
 SELECT
-    p.id, p.agent_id, p.friendly_label, p.created_at, p.created_by, p.revoked_at,
+    p.id, p.agent_id, p.friendly_label, p.created_at, p.created_by, p.revoked_at, p.delete_default,
     COALESCE((
         SELECT COUNT(*) FROM device_pairing_keys k
         WHERE k.pairing_id = p.id
@@ -277,3 +277,17 @@ WHERE pairing_id = ?1
   AND id < ?2
   AND revoked_at IS NULL
   AND (expires_at IS NULL OR expires_at > ?3);
+
+-- name: SetDevicePairingDeleteDefault :exec
+-- Admin edit of a pairing's device-delete default (PATCH /companion/pairings/{id}).
+UPDATE device_pairings
+SET delete_default = ?2
+WHERE id = ?1;
+
+-- name: FillNullDevicePairingDeleteDefaults :execrows
+-- One-time startup fill (#1260): rows still NULL take the value derived from
+-- the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
+-- load-bearing: it never overwrites a value an admin set.
+UPDATE device_pairings
+SET delete_default = ?1
+WHERE delete_default IS NULL;

@@ -75,7 +75,10 @@ ingest:
   probeWorkers: 0
 
 agent:
-  trashOnDeviceDeletion: false   # preserve server assets when their device copies are deleted
+  # trashOnDeviceDeletion is deprecated: each paired device has its own delete default
+  # (Companion pairing page). The key is read once at startup to fill the default of a
+  # pairing that has none yet (true -> trash, false -> ask) and nowhere else.
+  trashOnDeviceDeletion: false
   # Per-device pairing is the only auth path for /api/v1/agent/* routes.
   # Paired devices bypass Authentik ForwardAuth at the Traefik layer
   # (see docs/forward-auth.md). No shared key — each device gets its own.

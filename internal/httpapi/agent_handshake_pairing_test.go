@@ -118,3 +118,35 @@ func TestAgentHandshake_PendingRotationHintPresentWhenBehind(t *testing.T) {
 	require.NotNil(t, hs.PendingRotation)
 	assert.Equal(t, k2.ID, hs.PendingRotation.KeyID)
 }
+
+// TestAgentHandshake_ReturnsPairingDeleteDefault: the handshake tells a
+// device its own pairing's delete default, so it can show it read-only and
+// know whether to ask.
+func TestAgentHandshake_ReturnsPairingDeleteDefault(t *testing.T) {
+	srv, _, pairSvc := newPairingTestServer(t)
+	ctx := context.Background()
+	p, key, err := pairSvc.CreatePairing(ctx, "iPhone", "test", 0, func(agentID, apiKey string) []byte {
+		return []byte("branchdam://server=http://test&key=" + apiKey + "&agent=" + agentID)
+	})
+	require.NoError(t, err)
+
+	handshake := func() string {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/handshake",
+			bytes.NewBufferString(`{"agentId":"`+p.AgentID+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-API-Key", key.Plaintext)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+		var hs struct {
+			DeleteDefault string `json:"deleteDefault"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &hs))
+		return hs.DeleteDefault
+	}
+
+	assert.Equal(t, "ask", handshake(), "a new pairing asks")
+	_, err = pairSvc.SetDeleteDefault(ctx, p.ID, "trash", "test-admin")
+	require.NoError(t, err)
+	assert.Equal(t, "trash", handshake())
+}

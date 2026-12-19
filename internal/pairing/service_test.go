@@ -642,3 +642,68 @@ func TestBackfillSealedCredentials_KeylessNoop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, sealed)
 }
+
+func TestFillDeleteDefaults_OnlyFillsNullRows(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		legacyTrash bool
+		want        string
+	}{{"switch on", true, DeleteDefaultTrash}, {"switch off", false, DeleteDefaultAsk}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dbPath := filepath.Join(t.TempDir(), "pairing.db")
+			database, err := db.Open(context.Background(), dbPath)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = database.Close() })
+			svc := NewService(database, nil, testPepper[:], nil)
+			ctx := context.Background()
+			mk := func(label string) int64 {
+				p, _, err := svc.CreatePairing(ctx, label, "test", 0, stubQRPayload)
+				require.NoError(t, err)
+				return p.ID
+			}
+			// A pre-existing pairing: delete_default is NULL until the fill.
+			legacy := mk("legacy")
+			raw, err := sql.Open("sqlite3", "file:"+dbPath+"?_busy_timeout=5000")
+			require.NoError(t, err)
+			defer func() { _ = raw.Close() }()
+			_, err = raw.ExecContext(ctx, "UPDATE device_pairings SET delete_default = NULL WHERE id = ?", legacy)
+			require.NoError(t, err)
+			// One an admin set explicitly.
+			chosen := mk("chosen")
+			_, err = svc.SetDeleteDefault(ctx, chosen, DeleteDefaultIgnore, "admin")
+			require.NoError(t, err)
+			// A new pairing is born on "ask".
+			fresh := mk("fresh")
+
+			n, err := FillDeleteDefaults(ctx, database, tc.legacyTrash)
+			require.NoError(t, err)
+			assert.EqualValues(t, 1, n)
+
+			get := func(id int64) string {
+				p, err := svc.GetPairing(ctx, id)
+				require.NoError(t, err)
+				return p.DeleteDefault
+			}
+			assert.Equal(t, tc.want, get(legacy))
+			assert.Equal(t, DeleteDefaultIgnore, get(chosen), "an admin's value is never overwritten")
+			assert.Equal(t, DeleteDefaultAsk, get(fresh))
+
+			// A second run (the next start) changes nothing.
+			n, err = FillDeleteDefaults(ctx, database, !tc.legacyTrash)
+			require.NoError(t, err)
+			assert.Zero(t, n)
+			assert.Equal(t, tc.want, get(legacy))
+		})
+	}
+}
+
+func TestSetDeleteDefault_RejectsUnknownValue(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	p, _, err := svc.CreatePairing(ctx, "x", "test", 0, stubQRPayload)
+	require.NoError(t, err)
+	_, err = svc.SetDeleteDefault(ctx, p.ID, "hide", "admin")
+	assert.ErrorIs(t, err, ErrInvalidDeleteDefault)
+	_, err = svc.SetDeleteDefault(ctx, 9999, "ask", "admin")
+	assert.ErrorIs(t, err, ErrPairingNotFound)
+}

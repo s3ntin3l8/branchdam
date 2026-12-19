@@ -652,6 +652,10 @@ type Querier interface {
 	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error)
 	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
+	// One-time startup fill (#1260): rows still NULL take the value derived from
+	// the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
+	// load-bearing: it never overwrites a value an admin set.
+	FillNullDevicePairingDeleteDefaults(ctx context.Context, deleteDefault sql.NullString) (int64, error)
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)
 	FinishCameraClockOffset(ctx context.Context, camera string) error
 	FinishCameraNameReapply(ctx context.Context) error
@@ -2478,6 +2482,8 @@ type Querier interface {
 	// cascades over. Passing the same trashed_at guarantees they expire in the
 	// same retention purge pass. Upsert: a node restored and trashed again restarts
 	// its retention window.
+	// A fresh trash also clears trashed_by_agent_id: only SetNodeTrashedByAgent
+	// (the agent drainer) marks a trash as device-caused.
 	RecordNodeTrashedAt(ctx context.Context, arg RecordNodeTrashedAtParams) error
 	// A re-hash of node ?1's asserted value ?2 could not read the file: ERROR,
 	// retried after the worker's RetryAfter. ERROR keeps both an earlier
@@ -2718,6 +2724,8 @@ type Querier interface {
 	// hash or saw new bytes, the node was trashed), and the newer state
 	// stands. The caller records SERVER provenance in the same transaction.
 	SetBackfilledFullHash(ctx context.Context, arg SetBackfilledFullHashParams) (int64, error)
+	// Admin edit of a pairing's device-delete default (PATCH /companion/pairings/{id}).
+	SetDevicePairingDeleteDefault(ctx context.Context, arg SetDevicePairingDeleteDefaultParams) error
 	// Records what kind of device a pairing is, from its latest telemetry: PHONE
 	// when the post carried a `mobile` block, WORKSTATION otherwise. Unlike the
 	// scratch row this survives a dismiss, so a dismissed workstation never
@@ -2734,6 +2742,9 @@ type Querier interface {
 	// Records the paired device that created a node through the agent API.
 	// First writer wins: a node's creator never changes.
 	SetNodeCreator(ctx context.Context, arg SetNodeCreatorParams) error
+	// The agent drainer calls this right after trashing a node for a device
+	// EVENT_NODE_DELETED, in the same transaction.
+	SetNodeTrashedByAgent(ctx context.Context, arg SetNodeTrashedByAgentParams) error
 	// from_state guards against a concurrent reset of the row.
 	SetPreviewClipState(ctx context.Context, arg SetPreviewClipStateParams) (int64, error)
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error

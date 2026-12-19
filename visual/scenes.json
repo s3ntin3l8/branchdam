@@ -327,6 +327,14 @@
       "padding": 24
     },
     {
+      "name": "companion-pairings",
+      "path": "/companion",
+      "tags": ["check"],
+      "settle": "select[aria-label^=\"Device deletes for\"]",
+      "target": "select[aria-label^=\"Device deletes for\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-camera-clock",
       "path": "/settings#workers",
       "tags": ["check"],

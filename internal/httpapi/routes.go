@@ -42,6 +42,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
+	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
@@ -4132,6 +4133,11 @@ type AgentHandshakeOutput struct {
 		AcknowledgedEventUUID string `json:"acknowledgedEventUuid,omitempty"`
 		PendingEventsCount    int64  `json:"pendingEventsCount"`
 		NamingTemplate        string `json:"namingTemplate,omitempty"`
+		// DeleteDefault is the calling pairing's default for a device delete:
+		// "ignore", "trash" or "ask". The device shows it read-only and, on
+		// "ask", queues deletes it could not ask about and asks the user
+		// later. Admin-editable on the Companion pairing page.
+		DeleteDefault string `json:"deleteDefault"`
 		// CurrentKeyID is the row id of the paired-device key this request
 		// authenticated with. Omitted for a caller that is not a paired
 		// device key.
@@ -4301,6 +4307,16 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	out.Body.AcknowledgedEventUUID = ackUUID
 	out.Body.PendingEventsCount = pendingCount
 	out.Body.NamingTemplate = namingTpl
+	// A caller with no pairing row, or one the startup fill has not reached,
+	// reads as "ask": the safe value that keeps the server copy.
+	out.Body.DeleteDefault = pairing.DeleteDefaultAsk
+	if row, err := s.db.Reader.GetDevicePairingByAgentID(ctx, p.Name); err == nil {
+		if row.DeleteDefault.Valid {
+			out.Body.DeleteDefault = row.DeleteDefault.String
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "load pairing", err)
+	}
 
 	locs, err := s.agentHandshakeStorageLocations(ctx)
 	if err != nil {

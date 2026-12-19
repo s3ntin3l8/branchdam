@@ -1406,6 +1406,26 @@ export function useRenamePairing() {
   });
 }
 
+// useUpdatePairing saves a pairing's device-delete default and refreshes the
+// list and the audit tail.
+export function useUpdatePairing() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: number;
+      input: import("../api/types").UpdateCompanionPairingRequest;
+    }) => api.updatePairing(id, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ["companion-pairing-audit"] });
+      void queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
+      void queryClient.invalidateQueries({ queryKey: ["companion-pairing", vars.id] });
+    },
+  });
+}
+
 export function usePairingAudit(id: number | undefined, params: { limit?: number; offset?: number } = {}) {
   return useQuery({
     queryKey: ["companion-pairing-audit", id, params],

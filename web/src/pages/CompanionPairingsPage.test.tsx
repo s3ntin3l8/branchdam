@@ -15,6 +15,8 @@ import type {
   RenameCompanionPairingResponse,
   RotateCompanionPairingRequest,
   RotateCompanionPairingResponse,
+  UpdateCompanionPairingRequest,
+  UpdateCompanionPairingResponse,
 } from "../api/types";
 
 // Mock the api client at the module level. The pairing service tests
@@ -29,6 +31,9 @@ const rotatePairingMock = vi.fn<
 >();
 const renamePairingMock = vi.fn<
   (id: number, input: RenameCompanionPairingRequest) => Promise<RenameCompanionPairingResponse>
+>();
+const updatePairingMock = vi.fn<
+  (id: number, input: UpdateCompanionPairingRequest) => Promise<UpdateCompanionPairingResponse>
 >();
 const pairingCredentialsMock = vi.fn<(id: number) => Promise<PairingCredentialsResponse>>();
 const revokePairingMock = vi.fn<(id: number) => Promise<{ revokedAtUnix: number }>>();
@@ -48,6 +53,8 @@ vi.mock("../api/client", () => ({
     createPairing: (input: CreateCompanionPairingRequest) => createPairingMock(input),
     renamePairing: (id: number, input: RenameCompanionPairingRequest) =>
       renamePairingMock(id, input),
+    updatePairing: (id: number, input: UpdateCompanionPairingRequest) =>
+      updatePairingMock(id, input),
     pairingCredentials: (id: number) => pairingCredentialsMock(id),
     getPairing: (id: number) => getPairingMock(id),
     pairingAudit: (id: number, params: { limit?: number; offset?: number }) => pairingAuditMock(id, params),
@@ -69,6 +76,7 @@ const samplePairing: CompanionPairingListItem = {
   createdAtUnix: 1700000000,
   createdBy: "user:admin",
   activeKeyCount: 1,
+  deleteDefault: "ask",
 };
 
 const sampleDetail: CompanionPairingDetail = {
@@ -77,6 +85,7 @@ const sampleDetail: CompanionPairingDetail = {
   friendlyLabel: "Björn's iPhone",
   createdAtUnix: 1700000000,
   createdBy: "user:admin",
+  deleteDefault: "ask",
   keys: [
     {
       id: 42,
@@ -95,6 +104,7 @@ beforeEach(() => {
   createPairingMock.mockReset();
   rotatePairingMock.mockReset();
   renamePairingMock.mockReset();
+  updatePairingMock.mockReset();
   pairingCredentialsMock.mockReset();
   revokePairingMock.mockReset();
   deletePairingMock.mockReset();
@@ -127,6 +137,29 @@ describe("CompanionPairingsPage", () => {
     renderPage();
     await waitFor(() => {
       expect(screen.getByText(/No paired devices yet/i)).toBeInTheDocument();
+    });
+  });
+
+  it("shows each pairing's device-delete default and saves a change", async () => {
+    listPairingsMock.mockResolvedValue({ pairings: [samplePairing], total: 1 });
+    updatePairingMock.mockResolvedValue({
+      id: 1,
+      agentId: "dev-abc12345",
+      friendlyLabel: "Björn's iPhone",
+      deleteDefault: "trash",
+    });
+    renderPage();
+    const select = await screen.findByRole("combobox", {
+      name: "Device deletes for Björn's iPhone",
+    });
+    expect(select).toHaveValue("ask");
+    expect(
+      within(select).getAllByRole("option").map((o) => o.textContent),
+    ).toEqual(["Ignore on server", "Move to server trash", "Ask on the device"]);
+
+    fireEvent.change(select, { target: { value: "trash" } });
+    await waitFor(() => {
+      expect(updatePairingMock).toHaveBeenCalledWith(1, { deleteDefault: "trash" });
     });
   });
 
@@ -380,6 +413,7 @@ describe("CompanionPairingsPage", () => {
       createdAtUnix: 1700000000,
       createdBy: "user:admin",
       activeKeyCount: 1,
+      deleteDefault: "ask",
     };
     listPairingsMock.mockResolvedValue({ pairings: [samplePairing, second], total: 2 });
 

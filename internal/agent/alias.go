@@ -18,8 +18,9 @@ import (
 //
 // aliased reports that the returned node was reached through an alias, i.e.
 // it is the canonical node, not one the device created under nodeUUID.
-// Callers must not mutate it on the device's behalf (rebase, move and delete
-// treat an aliased UUID as an acknowledged no-op). A UUID that is neither a
+// Callers must not mutate it on the device's behalf (rebase and move treat an
+// aliased UUID as an acknowledged no-op; the one exception is
+// EVENT_NODE_DELETED with scope everywhere, which trashes the canonical node). A UUID that is neither a
 // node nor a followable alias returns sql.ErrNoRows.
 func LookupNodeByUUID(ctx context.Context, q *sqlcgen.Queries, agentID, nodeUUID string) (node sqlcgen.MediaNode, aliased bool, err error) {
 	node, err = q.GetMediaNodeByUUID(ctx, nodeUUID)

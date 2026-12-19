@@ -128,6 +128,8 @@ import type {
   RevokeUserSessionsResponse,
   RotateCompanionPairingRequest,
   RotateCompanionPairingResponse,
+  UpdateCompanionPairingRequest,
+  UpdateCompanionPairingResponse,
   ScanJob,
   CamerasResponse,
   SettingsResponse,
@@ -694,6 +696,11 @@ export const api = {
   renamePairing: (id: number, input: RenameCompanionPairingRequest) =>
     request<RenameCompanionPairingResponse>(`/api/v1/companion/pairings/${id}/rename`, {
       method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updatePairing: (id: number, input: UpdateCompanionPairingRequest) =>
+    request<UpdateCompanionPairingResponse>(`/api/v1/companion/pairings/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     }),
   pairingCredentials: (id: number) =>

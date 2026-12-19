@@ -130,6 +130,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
   "pendingEventsCount": 0,
   "namingTemplate": "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}",
+  "deleteDefault": "ask",
   "currentKeyId": 3,
   "pendingRotation": {
     "keyId": 4,
@@ -146,7 +147,14 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 }
 ```
 
-`namingTemplate` is the effective `ingest.namingTemplate`. `currentKeyId` is the id of the
+`namingTemplate` is the effective `ingest.namingTemplate`. `deleteDefault` is the calling
+pairing's default for a device delete (`ignore`, `trash` or `ask`; always present, `ask` for a
+caller with no pairing row). The device shows it read-only: an admin changes it on the server's
+Companion pairing page (`PATCH /api/v1/companion/pairings/{id}`). It applies to deletes the
+device cannot ask about when they happen (for example a photo deleted in the phone's system
+gallery): with `ask` the device queues them and asks the user later, then sends each one with an
+explicit `scope` ([`EVENT_NODE_DELETED`](#34-event_node_deleted)); with `ignore` or `trash` it
+sends the scope that default implies. `currentKeyId` is the id of the
 paired-device key this request authenticated with (omitted for any other caller).
 `pendingRotation` is omitted unless a newer active key exists for the device than the one the
 request used.
@@ -479,13 +487,29 @@ always stands.
 
 ### 3.4. `EVENT_NODE_DELETED`
 
-Only the device that created a node may report its deletion. With
-[`agent.trashOnDeviceDeletion`](configuration.md#agent) off (the default), a valid
-deletion of a device-owned node is marked `PROCESSED`. The server leaves the node,
-its file, and linked exports untouched and records an `agent.deletion_ignored`
-activity audit entry with the device ID and server asset ID.
+Every device delete carries a **scope**, the optional `scope` field of the payload:
 
-With the setting on, processing the event applies the existing soft delete:
+- `"here"`: the file was removed on the device only. The event is marked `PROCESSED`; the server
+  leaves the node, its file and linked exports untouched and records an `agent.deletion_ignored`
+  activity audit entry with the device ID and server asset ID.
+- `"everywhere"`: also trash the asset on the server (below). The device **need not own** the node:
+  it may trash an asset another device or the server's own scan created. If the uuid is an alias
+  (the device's upload was content-deduplicated onto an existing node, see `EVENT_NODE_CREATED`),
+  the **canonical** node it was aliased onto is trashed. When the event newly trashes the node, the server records an
+  `agent.deletion_applied` activity audit entry (`details`: `agentId`, `assetId`) and sets
+  `node_trash_times.trashed_by_agent_id` to the device's agent ID. That column stays `NULL` for a
+  trash from the web UI, MCP or the API, and is left alone for a node that was already trashed.
+- **No `scope`** (older clients): the pairing's `delete_default` decides (see the handshake's
+  `deleteDefault`). `trash` behaves as `everywhere`; `ignore` and `ask` behave as `here`, because
+  an old client cannot be asked. This legacy path keeps the earlier rules: only the device that
+  created a node may report its deletion (the event fails
+  permanently), and a content-deduplicated alias uuid is acknowledged without touching the
+  canonical node.
+
+Any other `scope` value is a malformed payload (the event fails permanently). `EVENT_NODE_DELETED`
+for an unknown uuid fails with node-not-found whatever the scope.
+
+Applying `everywhere` runs the existing soft delete:
 - Sets `media_nodes.lifecycle_state = 'TRASHED'` (user-initiated; `MISSING` is reserved for
   scan-detected disappearance) and purges `remote_sync_state`.
 - Trashes Tier-3 and read-only assets logically, leaving their files at the original paths.
@@ -500,7 +524,8 @@ With the setting on, processing the event applies the existing soft delete:
 
 ```json
 {
-  "nodeUuid": "018f..."
+  "nodeUuid": "018f...",
+  "scope": "everywhere"
 }
 ```
 
@@ -1370,6 +1395,7 @@ All management endpoints require an authenticated administrator session (`auth.R
 | `/api/v1/companion/pairings/{id}` | `GET` | Retrieve details for a specific companion pairing. |
 | `/api/v1/companion/pairings/{id}/rotate` | `POST` | Rotate device API key. Previous keys keep working for the grace window (or until the device adopts the new key -- see [Key rotation delivery](#key-rotation-delivery)); returns the new plaintext token. Errors: `404` unknown pairing; `409` revoked pairing (re-pair the device instead). |
 | `/api/v1/companion/pairings/{id}/revoke` | `POST` | Revoke device access immediately. Enforces a 401 Unauthorized response on subsequent agent calls. Errors: `404` unknown pairing. |
+| `/api/v1/companion/pairings/{id}` | `PATCH` | Set a pairing's `deleteDefault` (`ignore`, `trash` or `ask`; body `{"deleteDefault": "..."}`): what a device delete without a scope does on the server. New pairings start on `ask`. Admin only; audited as `DELETE_DEFAULT_SET` (details `old`, `new`). Allowed on revoked pairings. Errors: `404` unknown pairing; `422` unknown value. The list and detail responses carry `deleteDefault` too. |
 | `/api/v1/companion/pairings/{id}/rename` | `POST` | Update a pairing's operator-facing `friendlyLabel`. Allowed on revoked pairings too (history rename is harmless). Empty labels are rejected (Huma `minLength` → 422). Audited as `LABEL_RENAMED`. |
 | `/api/v1/companion/pairings/{id}/credentials` | `GET` | Re-open the full credential set (QR SVG, pairing URL, parsed API key + preview) for an existing pairing's current key. Requires an authenticated admin session (`requireSettingsAdmin` — same gate as `GET /api/v1/settings`, stricter than the global `auth.RequireAdmin` GET bypass). Each successful read is audited fail-closed as `CREDENTIALS_REVEALED` before the response is served; response is `Cache-Control: private, no-store`. `keyPreview` is always the newest active key's last-4 from the DB (never key material). `apiKey`/`pairingUrl` are empty when the row has no sealed `pairing_url` (keyless server or pre-migration legacy row). `sealingEnabled` is whether a `BRANCHDAM_SECRET_KEY` box is configured on this server *right now* (not row provenance); with an empty `pairingUrl` the SPA uses it as `false` = keyless vs `true` = legacy row — rotate to seal. Errors: `404` unknown pairing; `410` revoked/expired (no active key); `409` sealed under a different `BRANCHDAM_SECRET_KEY`; `500` sealed credentials exist but no key is configured (same detail as `GET qr.svg` when the box is unset). |
 | `/api/v1/companion/pairings/{id}` | `DELETE` | Delete device pairing record and its key history. Requires the pairing to be revoked first (`POST /revoke`), returning `409 Conflict` otherwise. |

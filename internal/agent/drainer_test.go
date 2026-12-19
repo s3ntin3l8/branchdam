@@ -26,7 +26,6 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
-	"github.com/s3ntin3l8/branchdam/internal/settings"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
@@ -142,6 +141,29 @@ func setupTestDB(t *testing.T) *testEnv {
 		locIDVirtual: locVirtual.ID,
 		virtualRoot:  "/virtual/resolve",
 	}
+}
+
+// seedDeleteDefault gives each agent a pairing row with the given
+// delete_default, which is what a scope-less EVENT_NODE_DELETED consults.
+func seedDeleteDefault(t *testing.T, database *db.DB, value string, agentIDs ...string) {
+	t.Helper()
+	ctx := context.Background()
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, id := range agentIDs {
+			row, err := q.CreateDevicePairing(ctx, sqlcgen.CreateDevicePairingParams{
+				AgentID: id, FriendlyLabel: id, CreatedAt: 1, CreatedBy: "test",
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.SetDevicePairingDeleteDefault(ctx, sqlcgen.SetDevicePairingDeleteDefaultParams{
+				ID: row.ID, DeleteDefault: sql.NullString{String: value, Valid: true},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
 }
 
 func enqueueEvent(t *testing.T, database *db.DB, eventType string, payload any) sqlcgen.EnqueueAgentEventRow {
@@ -475,7 +497,8 @@ func TestDrainer_EdgeAttached_ConfidenceGatesReviewState(t *testing.T) {
 
 func TestDrainer_NodeMoved_And_Deleted(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 	ctx := context.Background()
 
 	nodeUUID := uuid.New().String()
@@ -1290,7 +1313,8 @@ func TestDrainer_NodeDeleted_PurgesRemoteSyncStateAndTriggersImmichScan(t *testi
 	require.NoError(t, err)
 
 	scanner := &mockImmichScanner{}
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner))
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 
 	enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{
 		NodeUUID: nodeUUID,
@@ -1315,7 +1339,8 @@ func TestDrainer_NodeDeleted_PurgesRemoteSyncStateAndTriggersImmichScan(t *testi
 func TestDrainer_NodeDeleted_MovesToTrashAndUnlinksImmichExport(t *testing.T) {
 	env := setupTestDB(t)
 	scanner := &mockImmichScanner{}
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithImmichScanner(scanner))
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 
 	// Setup physical files on disk
 	masterFile := filepath.Join(env.staging, "2026", "08", "IMG_0042.JPG")
@@ -1444,7 +1469,8 @@ func TestDrainer_NodeDeleted_MovesToTrashAndUnlinksImmichExport(t *testing.T) {
 
 func TestDrainer_NodeDeleted_AvoidsOverwritingExistingTrashFile(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default())
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 
 	// Pre-create an unrelated file at the canonical .trash/<rel> path so we
 	// can verify the trash routine does NOT clobber it: the new scheme is
@@ -1665,17 +1691,12 @@ func TestDrainer_NodeDeleted_Tier3Master(t *testing.T) {
 		t.Run(strconv.FormatBool(enabled), func(t *testing.T) {
 			ctx := context.Background()
 			env := setupTestDB(t)
-			configPath := filepath.Join(t.TempDir(), "config.yaml")
-			require.NoError(t, os.WriteFile(configPath, []byte("{}"), 0o600))
-			cfg, err := config.Load(configPath)
-			require.NoError(t, err)
-			store, err := settings.NewStore(ctx, env.db, cfg, nil, nil)
-			require.NoError(t, err)
 			scanner := &mockImmichScanner{}
-			drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithImmichScanner(scanner),
-				agent.WithTrashOnDeviceDeletion(func() bool { return store.Effective().Agent.TrashOnDeviceDeletion }))
+			drainer := agent.NewDrainer(env.db, env.guard, nil, agent.WithImmichScanner(scanner))
 			if enabled {
-				require.NoError(t, store.Apply(ctx, map[string]any{"agent.trashOnDeviceDeletion": true}, nil, "admin"))
+				seedDeleteDefault(t, env.db, "trash", "agent-test")
+			} else {
+				seedDeleteDefault(t, env.db, "ask", "agent-test")
 			}
 
 			filePath := filepath.Join(env.archive, "RAW_0099.ARW")
@@ -1719,7 +1740,8 @@ func TestDrainer_NodeDeleted_Tier3Master(t *testing.T) {
 			if enabled {
 				require.Equal(t, "TRASHED", node.LifecycleState)
 				require.True(t, scanner.scanned)
-				require.Zero(t, total)
+				require.EqualValues(t, 1, total)
+				require.Equal(t, audit.EventAgentDeleteApplied, entries[0].Event)
 			} else {
 				require.Equal(t, before, node)
 				require.False(t, scanner.scanned)
@@ -1794,7 +1816,8 @@ func TestDrainer_NodeDeleted_ImmichExportInReadOnlyTier_RefusedByGuard(t *testin
 	})
 	require.NoError(t, err)
 
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default())
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 
 	enqueueEvent(t, env.db, agent.EventNodeDeleted, agent.NodeDeletedPayload{
 		NodeUUID: masterUUID,
@@ -2306,7 +2329,8 @@ func TestDrainer_ReverseResolutionOnMasterCreated(t *testing.T) {
 
 func TestDrainer_NodeDeleted_CascadesToCompanions(t *testing.T) {
 	env := setupTestDB(t)
-	drainer := agent.NewDrainer(env.db, env.guard, slog.Default(), agent.WithTrashOnDeviceDeletion(func() bool { return true }))
+	drainer := agent.NewDrainer(env.db, env.guard, slog.Default())
+	seedDeleteDefault(t, env.db, "trash", "agent-test", "phone-1", "phone-2", "workstation-1")
 
 	masterFile := filepath.Join(env.staging, "2026", "08", "DJI_0001.MP4")
 	srtFile := filepath.Join(env.staging, "2026", "08", "DJI_0001.SRT")

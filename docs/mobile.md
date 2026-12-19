@@ -107,8 +107,10 @@ zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
 
 When a user deletes a photo or video:
 - The mobile companion app enqueues an `EVENT_NODE_DELETED` agent event.
-- By default, the server acknowledges and audits a valid deletion of a device-owned node and keeps the master and linked exports intact.
-- The following behavior applies only when `agent.trashOnDeviceDeletion` is enabled.
+- Every delete carries a scope: `here` (only on the phone) or `everywhere` (also trash on the server). A scope-less event from an older app follows the device's default.
+- Each device has a default for deletes the app cannot ask about when they happen (a photo deleted in the system gallery): `ignore`, `trash` or `ask`. An admin sets it per device on the server's Companion pairing page; the app shows it read-only (the handshake's `deleteDefault`). New pairings start on `ask`.
+- A device may trash a server item it did not upload, when it says `everywhere`.
+- With `here`, the server acknowledges and audits the delete and keeps the master and linked exports intact. With `everywhere`, the server does the following.
   1. **Instant Gallery Purge**: Any Immich export linked by a reviewed (`AUTO_ACCEPTED` or `CONFIRMED`) edge is moved into `.trash/` immediately, its remote sync state is purged, and an Immich library rescan is triggered so the deleted item vanishes from galleries right away. Restoring the master restores exactly the exports its deletion took.
   2. **Soft-Delete Isolation**: The server marks the master as trashed. Tier-3 and read-only files stay at their original paths. Files eligible for a move go into `.trash/` inside the storage location.
   3. **30-Day Automated Retention**: A background pruning worker regularly scans `.trash/` across all storage locations and unlinks files trashed more than `trash.retentionDays` ago (measured from the trash time recorded in the database, not the file's mtime) (configurable via web UI settings, default: 30 days).

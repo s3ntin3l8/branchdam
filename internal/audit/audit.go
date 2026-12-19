@@ -68,6 +68,7 @@ const (
 	EventKeyAdopted          = "KEY_ADOPTED" // first use of a rotated key; older keys retired (00043)
 	EventPairRevoked         = "PAIR_REVOKED"
 	EventLabelRenamed        = "LABEL_RENAMED"
+	EventDeleteDefaultSet    = "DELETE_DEFAULT_SET"
 	EventCredentialsRevealed = "CREDENTIALS_REVEALED"
 	// Admin Personal Access Tokens (issue #453 PR E).
 	EventPATMinted           = "pat.minted"
@@ -78,6 +79,7 @@ const (
 	EventAssetTrashed        = "asset.trashed"
 	EventAssetPurged         = "asset.purged"
 	EventAgentDeleteIgnored  = "agent.deletion_ignored"
+	EventAgentDeleteApplied  = "agent.deletion_applied"
 	EventUserCreated         = "user.created"
 	EventUserDisabled        = "user.disabled"
 	EventUserUpdated         = "user.updated"

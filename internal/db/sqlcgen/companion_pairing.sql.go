@@ -99,11 +99,11 @@ func (q *Queries) CountPairingAudit(ctx context.Context, pairingID int64) (int64
 const createDevicePairing = `-- name: CreateDevicePairing :one
 
 INSERT INTO device_pairings (
-    agent_id, friendly_label, created_at, created_by, qr_svg, user_id, pairing_url
+    agent_id, friendly_label, created_at, created_by, qr_svg, user_id, pairing_url, delete_default
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6, ?7
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ask'
 )
-RETURNING id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url
+RETURNING id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url, delete_default
 `
 
 type CreateDevicePairingParams struct {
@@ -157,6 +157,7 @@ func (q *Queries) CreateDevicePairing(ctx context.Context, arg CreateDevicePairi
 		&i.QrSvg,
 		&i.UserID,
 		&i.PairingUrl,
+		&i.DeleteDefault,
 	)
 	return i, err
 }
@@ -228,8 +229,25 @@ func (q *Queries) DeletePairingKeysForPairing(ctx context.Context, pairingID int
 	return err
 }
 
+const fillNullDevicePairingDeleteDefaults = `-- name: FillNullDevicePairingDeleteDefaults :execrows
+UPDATE device_pairings
+SET delete_default = ?1
+WHERE delete_default IS NULL
+`
+
+// One-time startup fill (#1260): rows still NULL take the value derived from
+// the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
+// load-bearing: it never overwrites a value an admin set.
+func (q *Queries) FillNullDevicePairingDeleteDefaults(ctx context.Context, deleteDefault sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, fillNullDevicePairingDeleteDefaults, deleteDefault)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getDevicePairingByAgentID = `-- name: GetDevicePairingByAgentID :one
-SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url
+SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url, delete_default
 FROM device_pairings
 WHERE agent_id = ?1
 `
@@ -249,12 +267,13 @@ func (q *Queries) GetDevicePairingByAgentID(ctx context.Context, agentID string)
 		&i.QrSvg,
 		&i.UserID,
 		&i.PairingUrl,
+		&i.DeleteDefault,
 	)
 	return i, err
 }
 
 const getDevicePairingByID = `-- name: GetDevicePairingByID :one
-SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url
+SELECT id, agent_id, friendly_label, created_at, created_by, revoked_at, qr_svg, user_id, pairing_url, delete_default
 FROM device_pairings
 WHERE id = ?1
 `
@@ -275,6 +294,7 @@ func (q *Queries) GetDevicePairingByID(ctx context.Context, id int64) (DevicePai
 		&i.QrSvg,
 		&i.UserID,
 		&i.PairingUrl,
+		&i.DeleteDefault,
 	)
 	return i, err
 }
@@ -381,7 +401,7 @@ func (q *Queries) InsertPairingAudit(ctx context.Context, arg InsertPairingAudit
 
 const listDevicePairings = `-- name: ListDevicePairings :many
 SELECT
-    p.id, p.agent_id, p.friendly_label, p.created_at, p.created_by, p.revoked_at,
+    p.id, p.agent_id, p.friendly_label, p.created_at, p.created_by, p.revoked_at, p.delete_default,
     COALESCE((
         SELECT COUNT(*) FROM device_pairing_keys k
         WHERE k.pairing_id = p.id
@@ -416,6 +436,7 @@ type ListDevicePairingsRow struct {
 	CreatedAt      int64
 	CreatedBy      string
 	RevokedAt      sql.NullInt64
+	DeleteDefault  sql.NullString
 	ActiveKeyCount interface{}
 	NextExpiryUnix interface{}
 	LastKeyAt      interface{}
@@ -441,6 +462,7 @@ func (q *Queries) ListDevicePairings(ctx context.Context, arg ListDevicePairings
 			&i.CreatedAt,
 			&i.CreatedBy,
 			&i.RevokedAt,
+			&i.DeleteDefault,
 			&i.ActiveKeyCount,
 			&i.NextExpiryUnix,
 			&i.LastKeyAt,
@@ -740,6 +762,23 @@ type SetActiveKeyExpirationsParams struct {
 // clock has no effect.
 func (q *Queries) SetActiveKeyExpirations(ctx context.Context, arg SetActiveKeyExpirationsParams) error {
 	_, err := q.db.ExecContext(ctx, setActiveKeyExpirations, arg.PairingID, arg.ExpiresAt)
+	return err
+}
+
+const setDevicePairingDeleteDefault = `-- name: SetDevicePairingDeleteDefault :exec
+UPDATE device_pairings
+SET delete_default = ?2
+WHERE id = ?1
+`
+
+type SetDevicePairingDeleteDefaultParams struct {
+	ID            int64
+	DeleteDefault sql.NullString
+}
+
+// Admin edit of a pairing's device-delete default (PATCH /companion/pairings/{id}).
+func (q *Queries) SetDevicePairingDeleteDefault(ctx context.Context, arg SetDevicePairingDeleteDefaultParams) error {
+	_, err := q.db.ExecContext(ctx, setDevicePairingDeleteDefault, arg.ID, arg.DeleteDefault)
 	return err
 }
 

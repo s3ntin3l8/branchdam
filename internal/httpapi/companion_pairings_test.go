@@ -879,3 +879,87 @@ func TestCompanionPairings_ReadRoutesRequireAdmin(t *testing.T) {
 		})
 	}
 }
+
+func TestCompanionPairings_DeleteDefault(t *testing.T) {
+	srv, database, pairSvc := newPairingTestServer(t)
+	ctx := context.Background()
+
+	rec := doAdmin(t, srv, http.MethodPost, "/api/v1/companion/pairings",
+		map[string]string{"friendlyLabel": "Phone"})
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	var created struct {
+		PairingID int64 `json:"pairingId"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	path := "/api/v1/companion/pairings/" + pairingIDStr(created.PairingID)
+
+	listDefault := func() string {
+		rec := doAdmin(t, srv, http.MethodGet, "/api/v1/companion/pairings", nil)
+		require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+		var list struct {
+			Pairings []struct {
+				ID            int64  `json:"id"`
+				DeleteDefault string `json:"deleteDefault"`
+			} `json:"pairings"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+		for _, p := range list.Pairings {
+			if p.ID == created.PairingID {
+				return p.DeleteDefault
+			}
+		}
+		t.Fatal("pairing not listed")
+		return ""
+	}
+
+	// A new pairing starts on "ask".
+	assert.Equal(t, "ask", listDefault())
+
+	rec = doAdmin(t, srv, http.MethodPatch, path, map[string]string{"deleteDefault": "trash"})
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	var out struct {
+		DeleteDefault string `json:"deleteDefault"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	assert.Equal(t, "trash", out.DeleteDefault)
+	assert.Equal(t, "trash", listDefault())
+
+	// Audited on the pairing, with the old and new value.
+	events, err := pairSvc.ListAudit(ctx, created.PairingID, 10, 0)
+	require.NoError(t, err)
+	var found bool
+	for _, e := range events {
+		if e.Event == "DELETE_DEFAULT_SET" {
+			found = true
+			assert.Equal(t, "user:test-admin", e.Actor)
+			assert.JSONEq(t, `{"old":"ask","new":"trash"}`, e.Details)
+		}
+	}
+	assert.True(t, found, "DELETE_DEFAULT_SET audit row")
+
+	// Validation: an unknown value is refused and changes nothing.
+	rec = doAdmin(t, srv, http.MethodPatch, path, map[string]string{"deleteDefault": "hide"})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	rec = doAdmin(t, srv, http.MethodPatch, path, map[string]string{})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	assert.Equal(t, "trash", listDefault())
+
+	rec = doAdmin(t, srv, http.MethodPatch, "/api/v1/companion/pairings/99999", map[string]string{"deleteDefault": "ignore"})
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	// Admin only: a signed-in non-admin and an unauthenticated caller are refused.
+	srv.cfg().Authz.Groups = []string{"dam-admins"}
+	t.Cleanup(func() { srv.cfg().Authz.Groups = nil })
+	b, err := json.Marshal(map[string]string{"deleteDefault": "ignore"})
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPatch, path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Authentik-Username", "alice")
+	req.Header.Set("X-Authentik-Groups", "dam-users")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusForbidden, rec.Code, "body=%s", rec.Body.String())
+	row, err := database.Reader.GetDevicePairingByID(ctx, created.PairingID)
+	require.NoError(t, err)
+	assert.Equal(t, "trash", row.DeleteDefault.String)
+}

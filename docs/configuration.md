@@ -52,7 +52,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 `applyMode` per registered field (authoritative: `internal/settings/registry.go`):
 
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`, `immich.autoExport`,
-  `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`, `agent.trashOnDeviceDeletion`,
+  `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`,
   `metadata.autoInherit`, `metadata.defaultTimezone`, `cameraClockOffsets`, `cameraTimezones`.
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
@@ -114,7 +114,7 @@ Demo instances only (`scripts/demo`, `make demo`).
 | `replayWindowSecs` | int | `300` | Maximum allowed clock drift / nonce replay window in seconds. |
 | `signedMaxBodyBytes` | int | `16777216` (16 MiB; `0` = default) | Max body the signature validator buffers on signed JSON agent endpoints; over-limit requests get `413`. |
 | `skipSignaturePaths` | list of string | `[/api/v1/agent/upload]` | Paths that bypass signature validation (the API key check still runs). Entries ending in `/` match as a prefix, others exactly. Unset uses the default (the streaming upload route); an explicit empty list exempts nothing. |
-| `trashOnDeviceDeletion` | bool | `false` | Allow a device deletion to trash the server asset and linked exports. By default, valid deletions of device-owned assets are acknowledged and audited while server files are kept. Editable live via Settings → Security & Access, with the current value applied when each event is processed. See [`EVENT_NODE_DELETED`](agent-api.md#34-event_node_deleted). |
+| `trashOnDeviceDeletion` | bool | `false` | **Deprecated.** Replaced by a per-device default (`device_pairings.delete_default`: `ignore`, `trash` or `ask`), edited on the Companion pairing page and returned in the handshake. New pairings start on `ask`. The key still loads, so an existing `config.yaml` works, and it is read once at startup, only to fill the default of a pairing that has none yet (`true` gives `trash`, `false` gives `ask`; an `app_settings` override of the old Settings switch counts). It never overwrites a default that is already set and is read nowhere else. It is no longer a Settings field. See [`EVENT_NODE_DELETED`](agent-api.md#34-event_node_deleted). |
 
 Agent authentication is per-device pairing only — no shared `apiKey` field exists. Each paired device gets its own key via `POST /api/v1/companion/pairings` (see [`agent-api.md`](agent-api.md)).
 

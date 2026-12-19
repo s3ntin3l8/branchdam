@@ -1229,6 +1229,24 @@ export interface CompanionPairingListItem {
   createdBy: string;
   revokedAtUnix?: number;
   activeKeyCount: number;
+  deleteDefault: DeviceDeleteDefault;
+}
+
+// What a device delete without a scope does on the server: "ignore" keeps the
+// server copy, "trash" moves it to the server trash, "ask" keeps it and lets
+// the device ask the user later.
+export type DeviceDeleteDefault = "ignore" | "trash" | "ask";
+
+// UpdatePairing: PATCH /{id}. Admin only.
+export interface UpdateCompanionPairingRequest {
+  deleteDefault: DeviceDeleteDefault;
+}
+
+export interface UpdateCompanionPairingResponse {
+  id: number;
+  agentId: string;
+  friendlyLabel: string;
+  deleteDefault: DeviceDeleteDefault;
 }
 
 export interface CompanionPairingDetail {
@@ -1238,6 +1256,7 @@ export interface CompanionPairingDetail {
   createdAtUnix: number;
   createdBy: string;
   revokedAtUnix?: number;
+  deleteDefault: DeviceDeleteDefault;
   keys: CompanionPairingKey[];
   auditTail: CompanionPairingAuditItem[];
 }

@@ -80,6 +80,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID
 	hsOut.Body.PendingEventsCount = 2
 	hsOut.Body.NamingTemplate = naming.DefaultPathTemplate
+	hsOut.Body.DeleteDefault = "ask"
 	hsOut.Body.CurrentKeyID = 7
 	hsOut.Body.PendingRotation = &pendingRotationDTO{
 		KeyID:                8,
@@ -144,7 +145,7 @@ func contractFixtures(t *testing.T) map[string]any {
 		NewStorageLocationID: 3,
 		MtimeUnix:            1760000500,
 	}
-	fx["event_node_deleted"] = agent.NodeDeletedPayload{NodeUUID: fxNodeUUID}
+	fx["event_node_deleted"] = agent.NodeDeletedPayload{NodeUUID: fxNodeUUID, Scope: agent.DeleteScopeEverywhere}
 	fx["event_path_rebased"] = agent.PathRebasedPayload{
 		NodeUUID:                fxNodeUUID,
 		TargetFilePath:          "/data/archive/2025/2025-10-16/A001_C002.MOV",
