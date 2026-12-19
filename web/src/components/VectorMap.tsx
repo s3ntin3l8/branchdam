@@ -77,6 +77,8 @@ export default function VectorMap({
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
   const [tilted, setTilted] = useState(false);
+  // Switching `map.threeD` off drops the tilt state (adjusting state during render, not in an effect).
+  if (!threeD && tilted) setTilted(false);
 
   // The map is created once per style; the callbacks it holds are read through refs.
   const callbacks = useRef({ onViewportChange, onSelectAsset, onUnavailable });
@@ -245,7 +247,6 @@ export default function VectorMap({
   // Switching `map.threeD` off while the map is tilted levels it again.
   useEffect(() => {
     if (threeD) return;
-    setTilted(false);
     mapRef.current?.easeTo({ pitch: 0 });
   }, [threeD]);
 
