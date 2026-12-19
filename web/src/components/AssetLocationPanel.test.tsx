@@ -19,6 +19,7 @@ vi.mock("../api/client", () => ({
     getAssetLocationSuggestion: vi.fn(),
     confirmLocationSuggestion: vi.fn(),
     rejectLocationSuggestion: vi.fn(),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
   },
 }));
 

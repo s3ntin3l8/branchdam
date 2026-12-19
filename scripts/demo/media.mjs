@@ -187,6 +187,16 @@ export function generateMedia(roots) {
         exif(web, { "EXIF:Model": body.model, "EXIF:DateTimeOriginal": time });
         counts.review++;
       }
+      // A phone snapshot without GPS taken between two located frames of the Dolomites shoot
+      // (17:07:13 and 17:14:26): the geotag pass proposes a point between them ("Estimated
+      // between"), where the other GPS-less files share their frame's exact time and get a nearest one.
+      if (shoot.slug === "dolomites" && i === 1) {
+        const phone = path.join(roots.exports, "phone", "IMG_2041.jpg");
+        mkdirSync(path.dirname(phone), { recursive: true });
+        landscape(phone, shoot.palette, seed + 50, "scale=800:-1");
+        exif(phone, { "EXIF:Model": "Pixel 8", "EXIF:DateTimeOriginal": `${shoot.date} 17:10:00` });
+        counts.review++;
+      }
       // Renamed client delivery: only the body's serial and the capture time
       // connect it to the original (~0.79).
       if (i === 3) {

@@ -13,6 +13,8 @@ import {
 import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
 import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { useMapRenderer } from "../hooks/useMapRenderer";
+import Thumbnail from "./Thumbnail";
+import { formatCaptureTime } from "../lib/captureTime";
 import { formatRelativeCapture, suggestionContextPoints } from "../lib/locationSuggestion";
 import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
 
@@ -172,16 +174,26 @@ function LocationSuggestionReview({
                 { node: suggestion.basisAfterNode, side: "after" },
               ] as const
             ).map(({ node, side }) => (
-              <li key={side}>
-                <Link
-                  to={`/assets/${node.id}`}
-                  className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200"
-                >
-                  {node.fileName}
-                </Link>
-                <span className="text-neutral-500">
-                  {" "}
-                  &middot; {formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}
+              <li key={side} className="flex items-center gap-2">
+                <Thumbnail
+                  assetId={node.id}
+                  thumbState={node.thumbState}
+                  version={node.thumbUpdatedAt?.toString()}
+                  alt=""
+                  className="h-10 w-10 shrink-0 rounded object-cover"
+                />
+                <span>
+                  <Link
+                    to={`/assets/${node.id}`}
+                    className="text-neutral-100 underline decoration-neutral-500 underline-offset-2 hover:decoration-neutral-200"
+                  >
+                    {node.fileName}
+                  </Link>
+                  <span className="text-neutral-500">
+                    {" "}
+                    &middot; {node.capturedAtUnix ? `${formatCaptureTime(node.capturedAtUnix)} \u00b7 ` : ""}
+                    {formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}
+                  </span>
                 </span>
               </li>
             ))}

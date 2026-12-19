@@ -151,3 +151,65 @@ func TestPendingLocationSuggestionShowsAsAnInferredPlace(t *testing.T) {
 	}
 	assert.Equal(t, []string{"pending.mp4=Lisbon, Portugal"}, suggested)
 }
+
+// TestInterpolatedSuggestionExpiresWithTheAfterClipOffset: an interpolated
+// proposal was computed with the after clip's clock offset, so a different
+// offset for that clip (not the candidate's or the before clip's) expires it.
+func TestInterpolatedSuggestionExpiresWithTheAfterClipOffset(t *testing.T) {
+	_, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	ids := map[string]int64{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "interp", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		for i, name := range []string{"before.jpg", "after.jpg", "between.mp4"} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198fff1-0000-7000-8000-00000000000%d", i+1),
+				StorageLocationID: loc.ID, FilePath: "/archive/" + name, FileName: name,
+				FileExt: "jpg", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED",
+				LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			ids[name] = node.ID
+		}
+		return nil
+	}))
+	var sugID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		sugID, err = q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID: ids["between.mp4"], Lat: 10, Lon: 20.025, BasisNodeID: ids["before.jpg"],
+			BasisAfterNodeID: sql.NullInt64{Int64: ids["after.jpg"], Valid: true},
+			EvidenceJson:     `{"windowMinutes":30,"neighbourCount":2,"spreadKm":11,"mode":"interpolated","basisAfterOffsetSeconds":0}`,
+		})
+		return err
+	}))
+
+	current, err := database.Reader.LocationSuggestionOffsetsCurrent(ctx, sugID)
+	require.NoError(t, err)
+	assert.True(t, current, "the offsets it was computed with are in force")
+
+	// Projecting the offset it was computed with keeps the proposal; a different one for the after clip expires it.
+	expire := func(offset int64) {
+		require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			return q.ExpirePendingSuggestionsForClockOffset(ctx, sqlcgen.ExpirePendingSuggestionsForClockOffsetParams{
+				AffectedNodeID: ids["after.jpg"], AppliedOffset: offset,
+			})
+		}))
+	}
+	expired := func() bool {
+		row, err := database.Reader.GetLocationSuggestion(ctx, sugID)
+		require.NoError(t, err)
+		return row.ExpiredAt.Valid
+	}
+	expire(0)
+	assert.False(t, expired())
+	expire(3600)
+	assert.True(t, expired())
+}

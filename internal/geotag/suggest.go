@@ -487,7 +487,7 @@ func interpolateSuggestion(candidate sqlcgen.ListLocationSuggestionCandidatesRow
 	}
 	evidence, err := json.Marshal(suggestionEvidence{
 		WindowMinutes:           int(SuggestionWindow / time.Minute),
-		NeighbourCount:          2,
+		NeighbourCount:          len(matched),
 		SpreadKm:                math.Round(dist*1000) / 1000,
 		OffsetSeconds:           candidate.OffsetSeconds,
 		BasisOffsetSeconds:      before.offsetSeconds,
