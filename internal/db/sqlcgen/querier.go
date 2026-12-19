@@ -1524,6 +1524,8 @@ type Querier interface {
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
 	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
+	// Live companion files folded under a parent, with how many parents each has.
+	ListLiveCompanionsForRefile(ctx context.Context, parentID int64) ([]ListLiveCompanionsForRefileRow, error)
 	ListLiveExtStatsByLocation(ctx context.Context, storageLocationID int64) ([]ListLiveExtStatsByLocationRow, error)
 	// Live nodes whose file_path lies in the half-open range [?1, ?2). The watcher
 	// passes "<dir>/" and the exclusive upper bound of that prefix range -- the
@@ -2215,6 +2217,11 @@ type Querier interface {
 	// Bounded by lim so a large backlog of un-stampable rows (e.g. standalone
 	// clips whose stamped_at stays NULL) cannot grow the startup queue without limit.
 	ListUnstampedConfirmedSuggestions(ctx context.Context, lim int64) ([]int64, error)
+	// Live nodes in a writable, active, non-virtual Tier 3 location that the
+	// upload engine may have dated or placed: the engine's naming marker
+	// (upload_captured_at_unix) or an uploader. The caller applies the
+	// finer rules; this is only the cheap pre-filter. Keyset on id.
+	ListUploadRefileCandidates(ctx context.Context, arg ListUploadRefileCandidatesParams) ([]ListUploadRefileCandidatesRow, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,
 	// revoked yesterday" history). Plaintext is never stored, so the
@@ -2520,6 +2527,10 @@ type Querier interface {
 	// with its parent (for exports, keepExports=false; for companions, always),
 	// in the same transaction as the cascaded node's MarkNodeTrashed.
 	RecordTrashCascade(ctx context.Context, arg RecordTrashCascadeParams) error
+	// Sets the capture time and the naming marker together. Guarded on the capture
+	// time the plan read, so a node a scan or a person changed meanwhile matches no
+	// row.
+	RedateUploadedNode(ctx context.Context, arg RedateUploadedNodeParams) (int64, error)
 	// Clears disabled_at, re-enabling the account. Idempotent.
 	ReenableUser(ctx context.Context, id int64) error
 	// Updates the denormalized username/email (a user may have renamed since
@@ -2905,6 +2916,9 @@ type Querier interface {
 	// empty or unchanged is passed through as the node's current value, so this
 	// query is only ever reached with at least one genuine change.
 	UpdateMediaNodePromotedColumns(ctx context.Context, arg UpdateMediaNodePromotedColumnsParams) error
+	// Moves a node and keeps its file name and stem in step with the path (a
+	// collision move renames the file). Guarded like UpdateNodePathForRepath.
+	UpdateNodePathAndNameForUploadRefile(ctx context.Context, arg UpdateNodePathAndNameForUploadRefileParams) (int64, error)
 	// Moves a node's path and nothing else: id, uuid, hashes and lifecycle_state
 	// (a HIDDEN node stays HIDDEN) are kept. Guarded on the old path and on a live
 	// state, so a node trashed, superseded or moved meanwhile matches no row.

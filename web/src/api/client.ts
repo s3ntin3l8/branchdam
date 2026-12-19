@@ -113,6 +113,7 @@ import type {
   ProcessingRetryInput,
   ProcessingRetryResponse,
   RetryFailedThumbnailsResponse,
+  UploadRefileResponse,
   PruneRequest,
   PruneResponse,
   RepathApplyRequest,
@@ -742,6 +743,12 @@ export const api = {
     request<SettingsResponse>("/api/v1/settings", {
       method: "PUT",
       body: JSON.stringify(input),
+    }),
+  /** Dry run unless apply is true. */
+  uploadRefile: (body: { apply: boolean; limit?: number }) =>
+    request<UploadRefileResponse>("/api/v1/maintenance/upload-refile", {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
   retryFailedThumbnails: () =>
     request<RetryFailedThumbnailsResponse>("/api/v1/settings/retry-failed-thumbnails", { method: "POST" }),

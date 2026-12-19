@@ -167,6 +167,10 @@ const (
 
 	// EventRepathApplied records one finished archive re-path run.
 	EventRepathApplied = "repath.applied"
+
+	// EventUploadsRefiled records one applied "fix dates and folders of
+	// uploads" run (never a dry run).
+	EventUploadsRefiled = "uploads.refiled"
 )
 
 // Event is a typed event name. Anything that wants to write a new kind

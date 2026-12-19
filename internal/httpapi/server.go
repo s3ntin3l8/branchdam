@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
@@ -321,19 +322,23 @@ type Server struct {
 	watcher    *pipeline.WatcherSupervisor
 	geotag     *geotag.Worker
 	// sidecars is the opt-in sidecar write-back (issue #745).
-	sidecars     *sidecarWriter
-	repath       *repath.Runner
-	immichPeople peopleSyncer
-	faces        *faces.Worker
-	faceCrops    *faces.Crops
-	smartSearch  *smartsearch.Searcher
-	tagRules     TagRuleSweeper
-	tagSuggest   TagRuleSuggester
-	captureTZ    CaptureTZBackfiller
-	summaries    Kicker
-	transcriber  Kicker
-	ocrWorker    Kicker
-	clipWorker   Kicker
+	sidecars *sidecarWriter
+	repath   *repath.Runner
+	// uploadRefileMu keeps one "fix dates and folders of uploads" run at a time.
+	uploadRefileMu sync.Mutex
+	// uploadRefileFault is a test seam for uploadrefile.Runner.Fault.
+	uploadRefileFault func(stage string) error
+	immichPeople      peopleSyncer
+	faces             *faces.Worker
+	faceCrops         *faces.Crops
+	smartSearch       *smartsearch.Searcher
+	tagRules          TagRuleSweeper
+	tagSuggest        TagRuleSuggester
+	captureTZ         CaptureTZBackfiller
+	summaries         Kicker
+	transcriber       Kicker
+	ocrWorker         Kicker
+	clipWorker        Kicker
 	// llmPing caches the LLM status card's health check (llm.go).
 	llmPing llmPingCache
 	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.

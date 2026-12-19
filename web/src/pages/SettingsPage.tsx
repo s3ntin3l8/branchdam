@@ -28,6 +28,7 @@ import OcrStatusCard from "../components/settings/OcrStatusCard";
 import ThumbnailStatusCard from "../components/settings/ThumbnailStatusCard";
 import ThumbnailLutsCard from "../components/settings/ThumbnailLutsCard";
 import RepathCard from "../components/settings/RepathCard";
+import UploadRefileCard from "../components/settings/UploadRefileCard";
 import { NamingTemplateBuilder } from "../components/settings/NamingTemplateBuilder";
 import { LlmModelField } from "../components/settings/LlmModelField";
 import { SmartSearchModelField, smartSearchModelError } from "../components/settings/SmartSearchModelField";
@@ -1388,6 +1389,7 @@ export default function SettingsPage() {
             </div>
           ))}
           <RepathCard />
+          <UploadRefileCard />
           <ThumbnailRetryCard />
           <RestartServerCard />
         </section>

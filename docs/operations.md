@@ -294,6 +294,29 @@ says why; fix the mount or the setting and restart, or apply again. The same hap
 only remaining name is not the one its path is saved under and its size or modification time changed
 since the move started: move it to the path named in the log, then restart or apply again.
 
+### Fix dates and folders of uploads
+
+Settings → Maintenance → **Fix dates and folders of uploads** (admin only) is a reusable action with a
+dry run. `POST /api/v1/maintenance/upload-refile` takes `{apply?, limit?}`; without `apply` it only
+reports. It works in batches (200 changes by default, `more: true` when it stopped early) and a
+second run finds nothing to change.
+
+1. **Re-date.** A live upload whose capture time source is `upload_time`, or that has no recorded
+   source and a capture time within 5 s of its creation, takes the date from a known camera or
+   messenger file name (`naming.CaptureTimeFromFilename`, zone resolved like an upload) and records
+   source `filename`. A name without a date is listed as "no date in file name" and left alone.
+2. **Re-file.** A file the upload engine placed (it has `upload_captured_at_unix`, which a scan never
+   sets) moves to the folder the naming template gives for its naming time: that marker plus the
+   node's clock offset. Only the folder changes; the file name, including a collision suffix, stays.
+   Files found by a scan, companions placed beside a master and members of a timelapse or panorama
+   set are never moved on their own. Companion files (`.lrf`, `.srt`, `.xmp`, `.aac`) move with their
+   asset, and a target that exists gets a `_N` suffix on the whole group; nothing is overwritten.
+   Locations with a running scan, an unfinished re-path or a watcher are skipped.
+
+Each file is renamed through `storage.Guard` and its row updated in one transaction; if the
+transaction fails the files are renamed back. Each applied run writes one `uploads.refiled` audit
+event with the counts.
+
 ## Exporting curated metadata
 
 The metadata you curate in branchDAM (effective rating and label, title, caption, creator,
