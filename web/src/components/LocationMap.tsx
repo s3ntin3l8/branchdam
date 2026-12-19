@@ -1,17 +1,35 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, type ComponentType } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { addTileLayer } from "../lib/mapTiles";
+import { useVectorChoice } from "../hooks/useMapRenderer";
+import { hasPosition, normalizePick as normalize, pinSvg, pinTitle, type PinVariant } from "../lib/locationPin";
+import type { VectorLocationCanvasProps } from "./VectorLocationCanvas";
+
+// maplibre-gl is large, so the vector canvas is a separate chunk that only the
+// vector renderer loads. A chunk that fails to load degrades to Leaflet.
+const VectorLocationCanvas = lazy<ComponentType<VectorLocationCanvasProps>>(() =>
+  import("./VectorLocationCanvas").catch(() => ({ default: VectorCanvasLoadFailed })),
+);
+
+function VectorCanvasLoadFailed({ onUnavailable }: { onUnavailable: () => void }) {
+  useEffect(() => {
+    onUnavailable();
+  }, [onUnavailable]);
+  return null;
+}
 
 interface LocationMapProps {
   tileUrl: string;
   attribution?: string;
+  /** Draws with MapLibre from this style instead of Leaflet (see useMapRenderer). */
+  vectorStyleUrl?: string;
   lat?: number | null;
   lon?: number | null;
   editable?: boolean;
   onPick?: (lat: number, lon: number) => void;
   /** "suggested" draws a dashed blue pin, apart from a set location's solid orange one. */
-  variant?: "set" | "suggested";
+  variant?: PinVariant;
   /** Accessible name of the map region. */
   label: string;
   className: string;
@@ -21,35 +39,14 @@ const WORLD_CENTER: L.LatLngTuple = [20, 0];
 const WORLD_ZOOM = 2;
 const PIN_ZOOM = 13;
 
-function hasPosition(lat?: number | null, lon?: number | null): lat is number {
-  return typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon);
-}
-
-// Dragging or clicking past the antimeridian yields longitudes outside ±180.
-function normalize(lat: number, lon: number): [number, number] {
-  return [Math.max(-90, Math.min(90, lat)), ((((lon + 180) % 360) + 360) % 360) - 180];
-}
-
-function createPinIcon(variant: "set" | "suggested"): L.DivIcon {
-  if (variant === "suggested") {
-    return L.divIcon({
-      className: "",
-      iconSize: [28, 36],
-      iconAnchor: [14, 36],
-      html: `<svg aria-hidden="true" width="28" height="36" viewBox="0 0 28 36" fill="none"><path d="M14 1C7 1 2 6.2 2 12.8 2 21.5 14 35 14 35s12-13.5 12-22.2C26 6.2 21 1 14 1Z" fill="#dbeafe" fill-opacity="0.9" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="4 3"/><circle cx="14" cy="13" r="4.5" fill="#1d4ed8"/></svg>`,
-    });
-  }
-  return L.divIcon({
-    className: "",
-    iconSize: [28, 36],
-    iconAnchor: [14, 36],
-    html: `<svg aria-hidden="true" width="28" height="36" viewBox="0 0 28 36" fill="none"><path d="M14 1C7 1 2 6.2 2 12.8 2 21.5 14 35 14 35s12-13.5 12-22.2C26 6.2 21 1 14 1Z" fill="#f97316" stroke="#9a3412" stroke-width="2"/><circle cx="14" cy="13" r="4.5" fill="#fff7ed"/></svg>`,
-  });
+function createPinIcon(variant: PinVariant): L.DivIcon {
+  return L.divIcon({ className: "", iconSize: [28, 36], iconAnchor: [14, 36], html: pinSvg(variant) });
 }
 
 export default function LocationMap({
   tileUrl,
   attribution,
+  vectorStyleUrl,
   lat,
   lon,
   editable = false,
@@ -59,6 +56,7 @@ export default function LocationMap({
   className,
 }: LocationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { useVector, onUnavailable } = useVectorChoice(vectorStyleUrl);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const onPickRef = useRef(onPick);
@@ -71,7 +69,7 @@ export default function LocationMap({
   }, [onPick, lat, lon]);
 
   useEffect(() => {
-    if (!tileUrl || !containerRef.current) return;
+    if (useVector || !tileUrl || !containerRef.current) return;
 
     const start = positionRef.current;
     const map = L.map(containerRef.current, {
@@ -105,7 +103,7 @@ export default function LocationMap({
       mapRef.current = null;
       markerRef.current = null;
     };
-  }, [tileUrl, attribution, editable]);
+  }, [useVector, tileUrl, attribution, editable]);
 
   const hasPin = hasPosition(lat, lon);
   useEffect(() => {
@@ -120,7 +118,7 @@ export default function LocationMap({
         draggable: editable,
         interactive: editable,
         keyboard: editable,
-        title: editable ? (variant === "suggested" ? "Suggested location pin (drag to move)" : "Location pin (drag to move)") : undefined,
+        title: editable ? pinTitle(variant) : undefined,
         alt: "",
       }).addTo(map);
       if (editable) {
@@ -136,7 +134,7 @@ export default function LocationMap({
       marker.setLatLng(latLng);
     }
     if (!map.getBounds().contains(latLng)) map.panTo(latLng);
-  }, [hasPin, lat, lon, editable, variant, tileUrl, attribution]);
+  }, [useVector, hasPin, lat, lon, editable, variant, tileUrl, attribution]);
 
   // Removing the pin (cleared coordinates) drops the marker.
   useEffect(() => {
@@ -150,12 +148,27 @@ export default function LocationMap({
       // Underline the attribution links so axe's link-in-text-block passes (colour alone is not enough).
       className={`relative overflow-hidden [&_.leaflet-control-attribution_a]:underline! ${className}`}
     >
-      <div
-        ref={containerRef}
-        role="region"
-        aria-label={label}
-        className={`h-full w-full ${editable ? "cursor-crosshair" : ""}`}
-      />
+      {useVector ? (
+        <Suspense fallback={null}>
+          <VectorLocationCanvas
+            styleUrl={vectorStyleUrl!}
+            lat={lat}
+            lon={lon}
+            editable={editable}
+            onPick={onPick}
+            variant={variant}
+            label={label}
+            onUnavailable={onUnavailable}
+          />
+        </Suspense>
+      ) : (
+        <div
+          ref={containerRef}
+          role="region"
+          aria-label={label}
+          className={`h-full w-full ${editable ? "cursor-crosshair" : ""}`}
+        />
+      )}
     </div>
   );
 }
