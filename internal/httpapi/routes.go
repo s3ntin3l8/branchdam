@@ -3129,14 +3129,17 @@ type AuditQueueInput struct {
 }
 
 type auditNodeDTO struct {
-	ID             int64   `json:"id"`
-	NodeUUID       string  `json:"nodeUuid"`
-	FileName       string  `json:"fileName"`
-	FilePath       string  `json:"filePath"`
-	CapturedAtUnix *int64  `json:"capturedAtUnix,omitempty"`
-	CameraModel    *string `json:"cameraModel,omitempty"`
-	Phash          *int64  `json:"phash,omitempty"`
-	ThumbState     string  `json:"thumbState"`
+	ID             int64  `json:"id"`
+	NodeUUID       string `json:"nodeUuid"`
+	FileName       string `json:"fileName"`
+	FilePath       string `json:"filePath"`
+	CapturedAtUnix *int64 `json:"capturedAtUnix,omitempty"`
+	// CaptureUtcOffsetMin is the UTC offset at the place of capture, in
+	// minutes east; absent when unknown.
+	CaptureUtcOffsetMin *int64  `json:"captureUtcOffsetMin,omitempty"`
+	CameraModel         *string `json:"cameraModel,omitempty"`
+	Phash               *int64  `json:"phash,omitempty"`
+	ThumbState          string  `json:"thumbState"`
 	// ThumbUpdatedAt moves when the thumbnail is regenerated; the client
 	// folds it into the thumbnail URL as a cache-buster.
 	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
@@ -3251,6 +3254,9 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 		if r.SourceCapturedAtUnix.Valid {
 			sn.CapturedAtUnix = &r.SourceCapturedAtUnix.Int64
 		}
+		if r.SourceCaptureUtcOffsetMin.Valid {
+			sn.CaptureUtcOffsetMin = &r.SourceCaptureUtcOffsetMin.Int64
+		}
 		if r.SourceCameraModel.Valid {
 			sn.CameraModel = &r.SourceCameraModel.String
 		}
@@ -3268,6 +3274,9 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 		}
 		if r.TargetCapturedAtUnix.Valid {
 			tn.CapturedAtUnix = &r.TargetCapturedAtUnix.Int64
+		}
+		if r.TargetCaptureUtcOffsetMin.Valid {
+			tn.CaptureUtcOffsetMin = &r.TargetCaptureUtcOffsetMin.Int64
 		}
 		if r.TargetCameraModel.Valid {
 			tn.CameraModel = &r.TargetCameraModel.String

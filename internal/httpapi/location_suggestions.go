@@ -23,13 +23,16 @@ import (
 // locationSuggestionNodeDTO is one side of a suggestion: the asset the
 // point is proposed for, or the clip it was taken from.
 type locationSuggestionNodeDTO struct {
-	ID             int64   `json:"id"`
-	FileName       string  `json:"fileName"`
-	FilePath       string  `json:"filePath"`
-	ThumbState     string  `json:"thumbState"`
-	ThumbUpdatedAt int64   `json:"thumbUpdatedAt,omitempty"`
-	CapturedAtUnix *int64  `json:"capturedAtUnix,omitempty"`
-	CameraModel    *string `json:"cameraModel,omitempty"`
+	ID             int64  `json:"id"`
+	FileName       string `json:"fileName"`
+	FilePath       string `json:"filePath"`
+	ThumbState     string `json:"thumbState"`
+	ThumbUpdatedAt int64  `json:"thumbUpdatedAt,omitempty"`
+	CapturedAtUnix *int64 `json:"capturedAtUnix,omitempty"`
+	// CaptureUtcOffsetMin is the UTC offset at the place of capture, in
+	// minutes east; absent when unknown.
+	CaptureUtcOffsetMin *int64  `json:"captureUtcOffsetMin,omitempty"`
+	CameraModel         *string `json:"cameraModel,omitempty"`
 }
 
 // locationSuggestionDTO is a proposal in the review queue.
@@ -123,6 +126,10 @@ func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSug
 			v := row.BasisAfterCapturedAtUnix.Int64
 			after.CapturedAtUnix = &v
 		}
+		if row.BasisAfterCaptureUtcOffsetMin.Valid {
+			v := row.BasisAfterCaptureUtcOffsetMin.Int64
+			after.CaptureUtcOffsetMin = &v
+		}
 		dto.BasisAfterNode = &after
 	}
 	if row.CapturedAtUnix.Valid {
@@ -133,9 +140,17 @@ func toLocationSuggestionDTO(row sqlcgen.ListLocationSuggestionsRow) locationSug
 		v := row.CameraModel.String
 		dto.Node.CameraModel = &v
 	}
+	if row.CaptureUtcOffsetMin.Valid {
+		v := row.CaptureUtcOffsetMin.Int64
+		dto.Node.CaptureUtcOffsetMin = &v
+	}
 	if row.BasisCapturedAtUnix.Valid {
 		v := row.BasisCapturedAtUnix.Int64
 		dto.BasisNode.CapturedAtUnix = &v
+	}
+	if row.BasisCaptureUtcOffsetMin.Valid {
+		v := row.BasisCaptureUtcOffsetMin.Int64
+		dto.BasisNode.CaptureUtcOffsetMin = &v
 	}
 	if row.CapturedAtUnix.Valid && row.BasisCapturedAtUnix.Valid {
 		d := row.BasisCapturedAtUnix.Int64 - row.CapturedAtUnix.Int64

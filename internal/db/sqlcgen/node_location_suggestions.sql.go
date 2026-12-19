@@ -119,11 +119,11 @@ func (q *Queries) GetLocationSuggestion(ctx context.Context, id int64) (NodeLoca
 const getPendingLocationSuggestionForNode = `-- name: GetPendingLocationSuggestionForNode :one
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.capture_utc_offset_min, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix, b.capture_utc_offset_min AS basis_capture_utc_offset_min,
        a.file_name AS basis_after_file_name, a.file_path AS basis_after_file_path,
-       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix,
+       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix, a.capture_utc_offset_min AS basis_after_capture_utc_offset_min,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
@@ -135,37 +135,40 @@ WHERE s.node_id = ?1
 `
 
 type GetPendingLocationSuggestionForNodeRow struct {
-	ID                       int64
-	NodeID                   int64
-	Lat                      float64
-	Lon                      float64
-	BasisNodeID              int64
-	BasisAfterNodeID         sql.NullInt64
-	State                    string
-	EvidenceJson             string
-	ReviewedByUserID         sql.NullInt64
-	ReviewedAt               sql.NullInt64
-	CreatedAt                int64
-	FileName                 string
-	FilePath                 string
-	ThumbState               string
-	ThumbVersion             string
-	NodeUpdatedAt            int64
-	CapturedAtUnix           sql.NullInt64
-	CameraModel              sql.NullString
-	BasisFileName            string
-	BasisFilePath            string
-	BasisThumbState          string
-	BasisThumbVersion        string
-	BasisUpdatedAt           int64
-	BasisCapturedAtUnix      sql.NullInt64
-	BasisAfterFileName       sql.NullString
-	BasisAfterFilePath       sql.NullString
-	BasisAfterThumbState     sql.NullString
-	BasisAfterThumbVersion   sql.NullString
-	BasisAfterUpdatedAt      sql.NullInt64
-	BasisAfterCapturedAtUnix sql.NullInt64
-	NodeLocated              bool
+	ID                            int64
+	NodeID                        int64
+	Lat                           float64
+	Lon                           float64
+	BasisNodeID                   int64
+	BasisAfterNodeID              sql.NullInt64
+	State                         string
+	EvidenceJson                  string
+	ReviewedByUserID              sql.NullInt64
+	ReviewedAt                    sql.NullInt64
+	CreatedAt                     int64
+	FileName                      string
+	FilePath                      string
+	ThumbState                    string
+	ThumbVersion                  string
+	NodeUpdatedAt                 int64
+	CapturedAtUnix                sql.NullInt64
+	CaptureUtcOffsetMin           sql.NullInt64
+	CameraModel                   sql.NullString
+	BasisFileName                 string
+	BasisFilePath                 string
+	BasisThumbState               string
+	BasisThumbVersion             string
+	BasisUpdatedAt                int64
+	BasisCapturedAtUnix           sql.NullInt64
+	BasisCaptureUtcOffsetMin      sql.NullInt64
+	BasisAfterFileName            sql.NullString
+	BasisAfterFilePath            sql.NullString
+	BasisAfterThumbState          sql.NullString
+	BasisAfterThumbVersion        sql.NullString
+	BasisAfterUpdatedAt           sql.NullInt64
+	BasisAfterCapturedAtUnix      sql.NullInt64
+	BasisAfterCaptureUtcOffsetMin sql.NullInt64
+	NodeLocated                   bool
 }
 
 // The asset's own proposal awaiting review, with the same columns as
@@ -192,6 +195,7 @@ func (q *Queries) GetPendingLocationSuggestionForNode(ctx context.Context, nodeI
 		&i.ThumbVersion,
 		&i.NodeUpdatedAt,
 		&i.CapturedAtUnix,
+		&i.CaptureUtcOffsetMin,
 		&i.CameraModel,
 		&i.BasisFileName,
 		&i.BasisFilePath,
@@ -199,12 +203,14 @@ func (q *Queries) GetPendingLocationSuggestionForNode(ctx context.Context, nodeI
 		&i.BasisThumbVersion,
 		&i.BasisUpdatedAt,
 		&i.BasisCapturedAtUnix,
+		&i.BasisCaptureUtcOffsetMin,
 		&i.BasisAfterFileName,
 		&i.BasisAfterFilePath,
 		&i.BasisAfterThumbState,
 		&i.BasisAfterThumbVersion,
 		&i.BasisAfterUpdatedAt,
 		&i.BasisAfterCapturedAtUnix,
+		&i.BasisAfterCaptureUtcOffsetMin,
 		&i.NodeLocated,
 	)
 	return i, err
@@ -550,11 +556,11 @@ const listLocationSuggestions = `-- name: ListLocationSuggestions :many
 WITH f(sort) AS (SELECT CAST(?3 AS TEXT) AS sort)
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
-       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.camera_model,
+       n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.capture_utc_offset_min, n.camera_model,
        b.file_name AS basis_file_name, b.file_path AS basis_file_path,
-       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix,
+       b.thumb_state AS basis_thumb_state, b.thumb_version AS basis_thumb_version, b.updated_at AS basis_updated_at, b.captured_at_corrected_unix AS basis_captured_at_unix, b.capture_utc_offset_min AS basis_capture_utc_offset_min,
        a.file_name AS basis_after_file_name, a.file_path AS basis_after_file_path,
-       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix,
+       a.thumb_state AS basis_after_thumb_state, a.thumb_version AS basis_after_thumb_version, a.updated_at AS basis_after_updated_at, a.captured_at_corrected_unix AS basis_after_captured_at_unix, a.capture_utc_offset_min AS basis_after_capture_utc_offset_min,
        EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id) AS node_located
 FROM node_location_suggestions s
 JOIN media_nodes n ON n.id = s.node_id
@@ -581,37 +587,40 @@ type ListLocationSuggestionsParams struct {
 }
 
 type ListLocationSuggestionsRow struct {
-	ID                       int64
-	NodeID                   int64
-	Lat                      float64
-	Lon                      float64
-	BasisNodeID              int64
-	BasisAfterNodeID         sql.NullInt64
-	State                    string
-	EvidenceJson             string
-	ReviewedByUserID         sql.NullInt64
-	ReviewedAt               sql.NullInt64
-	CreatedAt                int64
-	FileName                 string
-	FilePath                 string
-	ThumbState               string
-	ThumbVersion             string
-	NodeUpdatedAt            int64
-	CapturedAtUnix           sql.NullInt64
-	CameraModel              sql.NullString
-	BasisFileName            string
-	BasisFilePath            string
-	BasisThumbState          string
-	BasisThumbVersion        string
-	BasisUpdatedAt           int64
-	BasisCapturedAtUnix      sql.NullInt64
-	BasisAfterFileName       sql.NullString
-	BasisAfterFilePath       sql.NullString
-	BasisAfterThumbState     sql.NullString
-	BasisAfterThumbVersion   sql.NullString
-	BasisAfterUpdatedAt      sql.NullInt64
-	BasisAfterCapturedAtUnix sql.NullInt64
-	NodeLocated              bool
+	ID                            int64
+	NodeID                        int64
+	Lat                           float64
+	Lon                           float64
+	BasisNodeID                   int64
+	BasisAfterNodeID              sql.NullInt64
+	State                         string
+	EvidenceJson                  string
+	ReviewedByUserID              sql.NullInt64
+	ReviewedAt                    sql.NullInt64
+	CreatedAt                     int64
+	FileName                      string
+	FilePath                      string
+	ThumbState                    string
+	ThumbVersion                  string
+	NodeUpdatedAt                 int64
+	CapturedAtUnix                sql.NullInt64
+	CaptureUtcOffsetMin           sql.NullInt64
+	CameraModel                   sql.NullString
+	BasisFileName                 string
+	BasisFilePath                 string
+	BasisThumbState               string
+	BasisThumbVersion             string
+	BasisUpdatedAt                int64
+	BasisCapturedAtUnix           sql.NullInt64
+	BasisCaptureUtcOffsetMin      sql.NullInt64
+	BasisAfterFileName            sql.NullString
+	BasisAfterFilePath            sql.NullString
+	BasisAfterThumbState          sql.NullString
+	BasisAfterThumbVersion        sql.NullString
+	BasisAfterUpdatedAt           sql.NullInt64
+	BasisAfterCapturedAtUnix      sql.NullInt64
+	BasisAfterCaptureUtcOffsetMin sql.NullInt64
+	NodeLocated                   bool
 }
 
 // The review queue: the proposals awaiting review first, then the ones
@@ -648,6 +657,7 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 			&i.ThumbVersion,
 			&i.NodeUpdatedAt,
 			&i.CapturedAtUnix,
+			&i.CaptureUtcOffsetMin,
 			&i.CameraModel,
 			&i.BasisFileName,
 			&i.BasisFilePath,
@@ -655,12 +665,14 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 			&i.BasisThumbVersion,
 			&i.BasisUpdatedAt,
 			&i.BasisCapturedAtUnix,
+			&i.BasisCaptureUtcOffsetMin,
 			&i.BasisAfterFileName,
 			&i.BasisAfterFilePath,
 			&i.BasisAfterThumbState,
 			&i.BasisAfterThumbVersion,
 			&i.BasisAfterUpdatedAt,
 			&i.BasisAfterCapturedAtUnix,
+			&i.BasisAfterCaptureUtcOffsetMin,
 			&i.NodeLocated,
 		); err != nil {
 			return nil, err

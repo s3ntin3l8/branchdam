@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { formatCaptureTime } from "../lib/captureTime";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { captureTimeTitle, formatCaptureTime } from "../lib/captureTime";
 import { formatRelativeCapture } from "../lib/locationSuggestion";
 import { Link, useSearchParams } from "react-router";
 import {
@@ -42,7 +50,10 @@ const SELECT_ALL_CAP = 1000;
 // "select all matching" batch, so every edge of a batch stays undoable.
 const RECENT_LIMIT = SELECT_ALL_CAP;
 
-const RELATIONSHIP_TYPES: { value: EdgeAuditEntry["relationshipType"]; label: string }[] = [
+const RELATIONSHIP_TYPES: {
+  value: EdgeAuditEntry["relationshipType"];
+  label: string;
+}[] = [
   { value: "DERIVED_FROM", label: "Derived From" },
   { value: "FINAL_EXPORT", label: "Final Export" },
   { value: "PROXY_OF", label: "Proxy Of" },
@@ -85,11 +96,11 @@ function edgeSummary(entry: EdgeAuditEntry): string {
   return `${src} -> ${tgt} (${entry.relationshipType})`;
 }
 
-// The audit and suggestion node DTOs carry no captureUtcOffsetMin, so these
-// stay in the browser zone until they do.
-function formatTimestamp(unix?: number): string {
+// A node with a capture offset shows the local time at the place of capture
+// plus its UTC offset; one without shows the browser zone.
+function formatTimestamp(unix?: number, offsetMin?: number): string {
   if (!unix) return "—";
-  return formatCaptureTime(unix);
+  return formatCaptureTime(unix, offsetMin);
 }
 
 // formatCaptureDelta renders the capture-time gap between a GPS-less clip
@@ -106,7 +117,9 @@ function formatCaptureDelta(seconds?: number): string {
 // The suggested point's place names; both may be empty when the point
 // resolved to no place.
 function formatPlace(suggestion: LocationSuggestion): string {
-  const place = [suggestion.city, suggestion.country].filter(Boolean).join(", ");
+  const place = [suggestion.city, suggestion.country]
+    .filter(Boolean)
+    .join(", ");
   return place || "Unknown place";
 }
 
@@ -116,7 +129,9 @@ function EvidenceRows({ rows }: { rows: EvidenceRow[] }) {
       {rows.map((row) => (
         <div key={row.key} className="flex justify-between gap-2">
           <dt className="text-neutral-500">{row.label}:</dt>
-          <dd className="min-w-0 break-all text-right text-neutral-300">{row.value}</dd>
+          <dd className="min-w-0 break-all text-right text-neutral-300">
+            {row.value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -128,7 +143,11 @@ function EvidencePanel({ evidenceJson }: { evidenceJson?: string }) {
   const evidence = useMemo(() => formatEvidence(evidenceJson), [evidenceJson]);
   if (evidence.kind === "empty") return null;
   if (evidence.kind === "raw") {
-    return <div className="mt-2 break-all font-mono text-xs text-neutral-400">Evidence: {evidence.raw}</div>;
+    return (
+      <div className="mt-2 break-all font-mono text-xs text-neutral-400">
+        Evidence: {evidence.raw}
+      </div>
+    );
   }
   return (
     // role="group", not <section>: a labelled <section> is a region landmark,
@@ -138,13 +157,24 @@ function EvidencePanel({ evidenceJson }: { evidenceJson?: string }) {
       aria-labelledby={headingId}
       className="mt-2 rounded bg-neutral-950 p-2 font-mono text-xs text-neutral-400"
     >
-      <div id={headingId} className="mb-1 font-semibold text-neutral-500">Evidence:</div>
-      {evidence.flat.length > 0 && evidence.groups.length === 0 && <EvidenceRows rows={evidence.flat} />}
+      <div id={headingId} className="mb-1 font-semibold text-neutral-500">
+        Evidence:
+      </div>
+      {evidence.flat.length > 0 && evidence.groups.length === 0 && (
+        <EvidenceRows rows={evidence.flat} />
+      )}
       {evidence.flat.length > 0 && evidence.groups.length > 0 && (
         // Mixed payload: give the flat rows their own heading so they line up
         // with the resolver groups instead of sitting at heading level.
-        <div role="group" aria-labelledby={`${headingId}-flat`} className="mt-1">
-          <div id={`${headingId}-flat`} className="font-semibold text-neutral-400">
+        <div
+          role="group"
+          aria-labelledby={`${headingId}-flat`}
+          className="mt-1"
+        >
+          <div
+            id={`${headingId}-flat`}
+            className="font-semibold text-neutral-400"
+          >
             Other signals
           </div>
           <div className="pl-2">
@@ -159,7 +189,10 @@ function EvidencePanel({ evidenceJson }: { evidenceJson?: string }) {
           aria-labelledby={`${headingId}-g${i}`}
           className="mt-1"
         >
-          <div id={`${headingId}-g${i}`} className="font-semibold text-neutral-400">
+          <div
+            id={`${headingId}-g${i}`}
+            className="font-semibold text-neutral-400"
+          >
             {group.label}
           </div>
           {group.rows.length > 0 ? (
@@ -189,11 +222,18 @@ function NodePanel({
   const name = node?.fileName || `Node ${nodeId}`;
   return (
     <div className="rounded border border-neutral-800/60 bg-neutral-950/40 p-3">
-      <div className={`mb-2 text-xs font-bold uppercase tracking-wider ${headingClass}`}>
+      <div
+        className={`mb-2 text-xs font-bold uppercase tracking-wider ${headingClass}`}
+      >
         {heading} (Node #{nodeId})
       </div>
       <div className="mb-2 flex items-start gap-3">
-        <Link to={`/assets/${nodeId}`} aria-hidden="true" tabIndex={-1} className="shrink-0">
+        <Link
+          to={`/assets/${nodeId}`}
+          aria-hidden="true"
+          tabIndex={-1}
+          className="shrink-0"
+        >
           <Thumbnail
             assetId={nodeId}
             thumbState={node?.thumbState ?? "PENDING"}
@@ -210,21 +250,32 @@ function NodePanel({
           >
             {name}
           </Link>
-          <div className="truncate text-xs text-neutral-500" title={node?.filePath}>
+          <div
+            className="truncate text-xs text-neutral-500"
+            title={node?.filePath}
+          >
             {node?.filePath || "—"}
           </div>
         </div>
       </div>
       <div className="mt-2 space-y-1 text-xs text-neutral-400">
         <div>
-          <span className="text-neutral-500">Captured:</span> {formatTimestamp(node?.capturedAtUnix)}
+          <span className="text-neutral-500">Captured:</span>{" "}
+          <span title={captureTimeTitle(node?.captureUtcOffsetMin)}>
+            {formatTimestamp(node?.capturedAtUnix, node?.captureUtcOffsetMin)}
+          </span>
         </div>
         <div>
-          <span className="text-neutral-500">Camera:</span> {node?.cameraModel || "—"}
+          <span className="text-neutral-500">Camera:</span>{" "}
+          {node?.cameraModel || "—"}
         </div>
         <div>
           <span className="text-neutral-500">pHash:</span>{" "}
-          {node?.phash ? <code className="font-mono text-neutral-300">{node.phash}</code> : "—"}
+          {node?.phash ? (
+            <code className="font-mono text-neutral-300">{node.phash}</code>
+          ) : (
+            "—"
+          )}
         </div>
       </div>
     </div>
@@ -247,7 +298,8 @@ function AuditRow({
   const [rejectOpen, setRejectOpen] = useState(false);
   const busy = confirm.isPending || reject.isPending;
 
-  const record = (action: ReviewAction) => onReviewed({ id: entry.id, action, summary: edgeSummary(entry) });
+  const record = (action: ReviewAction) =>
+    onReviewed({ id: entry.id, action, summary: edgeSummary(entry) });
 
   return (
     <div
@@ -264,34 +316,47 @@ function AuditRow({
             onChange={() => onToggleSelected(entry)}
             className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
           />
-          <span className="font-semibold text-neutral-200">Edge #{entry.id}</span>
+          <span className="font-semibold text-neutral-200">
+            Edge #{entry.id}
+          </span>
           <span className="rounded bg-indigo-900 px-2 py-0.5 text-xs text-indigo-200 font-medium">
             {entry.relationshipType}
           </span>
           {entry.reviewSource === "assistant" && (
-            <span className="rounded bg-violet-900 px-2 py-0.5 text-xs text-violet-200">AI</span>
+            <span className="rounded bg-violet-900 px-2 py-0.5 text-xs text-violet-200">
+              AI
+            </span>
           )}
           {entry.resolver === "clip_similarity" && (
-            <span className="rounded bg-sky-900 px-2 py-0.5 text-xs text-sky-200">visually similar</span>
+            <span className="rounded bg-sky-900 px-2 py-0.5 text-xs text-sky-200">
+              visually similar
+            </span>
           )}
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             Tier {entry.tier}
           </span>
           <span className="text-xs text-neutral-400">
-            Confidence: <strong className="text-neutral-200">{(entry.confidence * 100).toFixed(0)}%</strong>
+            Confidence:{" "}
+            <strong className="text-neutral-200">
+              {(entry.confidence * 100).toFixed(0)}%
+            </strong>
           </span>
           <span className="text-xs text-neutral-400">
             Resolver: <code className="text-neutral-300">{entry.resolver}</code>
           </span>
           {entry.parentMissing && (
-            <span className="rounded bg-red-900 px-2 py-0.5 text-xs text-red-200">parent missing</span>
+            <span className="rounded bg-red-900 px-2 py-0.5 text-xs text-red-200">
+              parent missing
+            </span>
           )}
         </div>
         <div className="flex shrink-0 gap-2">
           <button
             type="button"
             disabled={busy}
-            onClick={() => confirm.mutate(entry.id, { onSuccess: () => record("confirm") })}
+            onClick={() =>
+              confirm.mutate(entry.id, { onSuccess: () => record("confirm") })
+            }
             className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
           >
             Confirm
@@ -311,12 +376,19 @@ function AuditRow({
       </div>
 
       {confirm.isError && (
-        <div className="mb-3 text-xs text-red-400">Failed to confirm edge: {String(confirm.error)}</div>
+        <div className="mb-3 text-xs text-red-400">
+          Failed to confirm edge: {String(confirm.error)}
+        </div>
       )}
 
       {/* Side-by-side comparison */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <NodePanel heading="Parent" headingClass="text-blue-400" nodeId={entry.sourceNodeId} node={entry.sourceNode} />
+        <NodePanel
+          heading="Parent"
+          headingClass="text-blue-400"
+          nodeId={entry.sourceNodeId}
+          node={entry.sourceNode}
+        />
 
         {/* Signals / Deltas / Evidence */}
         <div className="flex flex-col justify-between rounded border border-neutral-800/60 bg-neutral-950/20 p-3">
@@ -328,13 +400,17 @@ function AuditRow({
               <div className="flex justify-between">
                 <span className="text-neutral-500">Timestamp Delta:</span>
                 <span className="font-mono font-medium text-neutral-200">
-                  {entry.captureDeltaSeconds !== undefined ? `${entry.captureDeltaSeconds}s` : "N/A"}
+                  {entry.captureDeltaSeconds !== undefined
+                    ? `${entry.captureDeltaSeconds}s`
+                    : "N/A"}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-neutral-500">pHash Distance:</span>
                 <span className="font-mono font-medium text-neutral-200">
-                  {entry.phashDistance !== undefined ? `${entry.phashDistance} bits` : "N/A"}
+                  {entry.phashDistance !== undefined
+                    ? `${entry.phashDistance} bits`
+                    : "N/A"}
                 </span>
               </div>
             </div>
@@ -342,7 +418,12 @@ function AuditRow({
           <EvidencePanel evidenceJson={entry.evidenceJson} />
         </div>
 
-        <NodePanel heading="Child" headingClass="text-emerald-400" nodeId={entry.targetNodeId} node={entry.targetNode} />
+        <NodePanel
+          heading="Child"
+          headingClass="text-emerald-400"
+          nodeId={entry.targetNodeId}
+          node={entry.targetNode}
+        />
       </div>
 
       {rejectOpen && (
@@ -351,8 +432,10 @@ function AuditRow({
           title={`Reject Edge #${entry.id}`}
           body={
             <>
-              Reject <strong className="text-neutral-100">{edgeSummary(entry)}</strong>? The edge leaves the queue
-              and automated resolvers will not re-propose it. An admin can undo this from{" "}
+              Reject{" "}
+              <strong className="text-neutral-100">{edgeSummary(entry)}</strong>
+              ? The edge leaves the queue and automated resolvers will not
+              re-propose it. An admin can undo this from{" "}
               <em>Recently reviewed</em> on this page.
             </>
           }
@@ -395,11 +478,18 @@ function SuggestionNodePanel({
   const name = node.fileName || `Node ${nodeId}`;
   return (
     <div className="rounded border border-neutral-800/60 bg-neutral-950/40 p-3">
-      <div className={`mb-2 text-xs font-bold uppercase tracking-wider ${headingClass}`}>
+      <div
+        className={`mb-2 text-xs font-bold uppercase tracking-wider ${headingClass}`}
+      >
         {heading} (Node #{nodeId})
       </div>
       <div className="mb-2 flex items-start gap-3">
-        <Link to={`/assets/${nodeId}`} aria-hidden="true" tabIndex={-1} className="shrink-0">
+        <Link
+          to={`/assets/${nodeId}`}
+          aria-hidden="true"
+          tabIndex={-1}
+          className="shrink-0"
+        >
           <Thumbnail
             assetId={nodeId}
             thumbState={node.thumbState}
@@ -416,12 +506,17 @@ function SuggestionNodePanel({
           >
             {name}
           </Link>
-          <div className="truncate text-xs text-neutral-500" title={node.filePath}>
+          <div
+            className="truncate text-xs text-neutral-500"
+            title={node.filePath}
+          >
             {node.filePath || "—"}
           </div>
         </div>
       </div>
-      {footer && <div className="mt-2 space-y-1 text-xs text-neutral-400">{footer}</div>}
+      {footer && (
+        <div className="mt-2 space-y-1 text-xs text-neutral-400">{footer}</div>
+      )}
     </div>
   );
 }
@@ -480,7 +575,9 @@ function LocationSuggestionRow({
               className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
             />
           )}
-          <span className="font-semibold text-neutral-200">Suggestion #{suggestion.id}</span>
+          <span className="font-semibold text-neutral-200">
+            Suggestion #{suggestion.id}
+          </span>
           <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             {state}
           </span>
@@ -489,7 +586,8 @@ function LocationSuggestionRow({
               className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300"
               title="Confirming this location also locates every frame of the set."
             >
-              {suggestion.frameSet.kind} · {suggestion.frameSet.frameCount} frames
+              {suggestion.frameSet.kind} · {suggestion.frameSet.frameCount}{" "}
+              frames
             </span>
           )}
           {stale && (
@@ -507,7 +605,12 @@ function LocationSuggestionRow({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => confirm.mutate({ id: suggestion.id }, { onSuccess: () => setDecided("CONFIRMED") })}
+                onClick={() =>
+                  confirm.mutate(
+                    { id: suggestion.id },
+                    { onSuccess: () => setDecided("CONFIRMED") },
+                  )
+                }
                 className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
               >
                 Confirm
@@ -544,7 +647,14 @@ function LocationSuggestionRow({
             <>
               <div>
                 <span className="text-neutral-500">Captured:</span>{" "}
-                {formatTimestamp(suggestion.node.capturedAtUnix)}
+                <span
+                  title={captureTimeTitle(suggestion.node.captureUtcOffsetMin)}
+                >
+                  {formatTimestamp(
+                    suggestion.node.capturedAtUnix,
+                    suggestion.node.captureUtcOffsetMin,
+                  )}
+                </span>
               </div>
               <div>
                 <span className="text-neutral-500">Camera:</span>{" "}
@@ -563,7 +673,9 @@ function LocationSuggestionRow({
             <div className="space-y-1 text-xs">
               <div className="flex justify-between gap-2">
                 <span className="text-neutral-500">Place:</span>
-                <span className="text-right font-medium text-neutral-200">{formatPlace(suggestion)}</span>
+                <span className="text-right font-medium text-neutral-200">
+                  {formatPlace(suggestion)}
+                </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-neutral-500">Coordinates:</span>
@@ -584,11 +696,21 @@ function LocationSuggestionRow({
 
         {suggestion.mode === "interpolated" && suggestion.basisAfterNode ? (
           <div className="space-y-2">
-            <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">Estimated between</div>
+            <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+              Estimated between
+            </div>
             {(
               [
-                { heading: "Shot before", node: suggestion.basisNode, side: "before" },
-                { heading: "Shot after", node: suggestion.basisAfterNode, side: "after" },
+                {
+                  heading: "Shot before",
+                  node: suggestion.basisNode,
+                  side: "before",
+                },
+                {
+                  heading: "Shot after",
+                  node: suggestion.basisAfterNode,
+                  side: "after",
+                },
               ] as const
             ).map(({ heading, node, side }) => (
               <SuggestionNodePanel
@@ -600,9 +722,21 @@ function LocationSuggestionRow({
                 footer={
                   <>
                     <div>
-                      <span className="text-neutral-500">Captured:</span> {formatTimestamp(node.capturedAtUnix)}
+                      <span className="text-neutral-500">Captured:</span>{" "}
+                      <span title={captureTimeTitle(node.captureUtcOffsetMin)}>
+                        {formatTimestamp(
+                          node.capturedAtUnix,
+                          node.captureUtcOffsetMin,
+                        )}
+                      </span>
                     </div>
-                    <div>{formatRelativeCapture(suggestion.node.capturedAtUnix, node.capturedAtUnix, side)}</div>
+                    <div>
+                      {formatRelativeCapture(
+                        suggestion.node.capturedAtUnix,
+                        node.capturedAtUnix,
+                        side,
+                      )}
+                    </div>
                   </>
                 }
               />
@@ -618,7 +752,16 @@ function LocationSuggestionRow({
               <>
                 <div>
                   <span className="text-neutral-500">Captured:</span>{" "}
-                  {formatTimestamp(suggestion.basisNode.capturedAtUnix)}
+                  <span
+                    title={captureTimeTitle(
+                      suggestion.basisNode.captureUtcOffsetMin,
+                    )}
+                  >
+                    {formatTimestamp(
+                      suggestion.basisNode.capturedAtUnix,
+                      suggestion.basisNode.captureUtcOffsetMin,
+                    )}
+                  </span>
                 </div>
                 <div>
                   <span className="text-neutral-500">Time apart:</span>{" "}
@@ -636,7 +779,8 @@ function LocationSuggestionRow({
           title={`Reject Suggestion #${suggestion.id}`}
           body={
             <>
-              Reject the suggested location for <strong className="text-neutral-100">{fileName}</strong> (
+              Reject the suggested location for{" "}
+              <strong className="text-neutral-100">{fileName}</strong> (
               {formatPlace(suggestion)})? The clip keeps no location.
             </>
           }
@@ -697,7 +841,8 @@ function RecentlyReviewed({
     }
     setUndoingAll(false);
     invalidateEdgeReview();
-    if (failed > 0) setUndoAllError(`${failed} of ${decisions.length} could not be undone.`);
+    if (failed > 0)
+      setUndoAllError(`${failed} of ${decisions.length} could not be undone.`);
   };
   return (
     <section
@@ -705,7 +850,9 @@ function RecentlyReviewed({
       className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs space-y-2"
     >
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold text-neutral-300 uppercase tracking-wider text-[11px]">Recently reviewed</h2>
+        <h2 className="font-semibold text-neutral-300 uppercase tracking-wider text-[11px]">
+          Recently reviewed
+        </h2>
         <div className="flex items-center gap-3">
           {undoAllError && <span className="text-red-400">{undoAllError}</span>}
           {decisions.length > 1 && (
@@ -718,26 +865,37 @@ function RecentlyReviewed({
               {undoingAll ? "Undoing…" : `Undo all (${decisions.length})`}
             </button>
           )}
-          <button type="button" onClick={onDismiss} className="text-neutral-500 hover:text-neutral-300">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="text-neutral-500 hover:text-neutral-300"
+          >
             Dismiss
           </button>
         </div>
       </div>
       <p className="text-neutral-500">
-        Undo returns an edge to the queue. It does not remove metadata a confirm already copied into the file.
+        Undo returns an edge to the queue. It does not remove metadata a confirm
+        already copied into the file.
       </p>
       <ul className="max-h-48 space-y-1 overflow-y-auto">
         {decisions.map((d) => (
           <li key={d.id} className="flex items-center justify-between gap-3">
             <span className="truncate text-neutral-300">
-              <span className={d.action === "confirm" ? "text-emerald-400" : "text-red-400"}>
+              <span
+                className={
+                  d.action === "confirm" ? "text-emerald-400" : "text-red-400"
+                }
+              >
                 {d.action === "confirm" ? "Confirmed" : "Rejected"}
               </span>{" "}
               edge #{d.id}: {d.summary}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {reset.isError && targetId === d.id && (
-                <span className="text-red-400">Undo failed: {String(reset.error)}</span>
+                <span className="text-red-400">
+                  Undo failed: {String(reset.error)}
+                </span>
               )}
               <button
                 type="button"
@@ -760,10 +918,17 @@ function RecentlyReviewed({
   );
 }
 
-function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+function ManualLinkModal({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const [sourceId, setSourceId] = useState("");
   const [targetId, setTargetId] = useState("");
-  const [relType, setRelType] = useState<EdgeAuditEntry["relationshipType"]>("DERIVED_FROM");
+  const [relType, setRelType] =
+    useState<EdgeAuditEntry["relationshipType"]>("DERIVED_FROM");
   const [errorMsg, setErrorMsg] = useState("");
   const [isSourcePickerOpen, setIsSourcePickerOpen] = useState(false);
   const [isTargetPickerOpen, setIsTargetPickerOpen] = useState(false);
@@ -792,9 +957,12 @@ function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
           setTargetId("");
         },
         onError: (err: unknown) => {
-          setErrorMsg((err as { message?: string }).message || "Failed to create manual edge");
+          setErrorMsg(
+            (err as { message?: string }).message ||
+              "Failed to create manual edge",
+          );
         },
-      }
+      },
     );
   };
 
@@ -807,98 +975,121 @@ function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
         overlayClassName="z-50 bg-black/60 backdrop-blur-xs"
         titleClassName="mb-4 text-lg font-semibold text-neutral-100"
       >
-          {errorMsg && (
-            <div className="mb-4 rounded bg-red-900 p-3 text-xs text-red-200 border border-red-800">
-              {errorMsg}
-            </div>
-          )}
-          <form onSubmit={handleSubmit} className="space-y-4 text-sm">
-            <div>
-              <label htmlFor="manual-link-source" className="mb-1 block font-medium text-neutral-300">Parent (Source) Node ID</label>
-              <div className="flex gap-2">
-                <input
-                  id="manual-link-source"
-                  type="number"
-                  value={sourceId}
-                  onChange={(e) => setSourceId(e.target.value)}
-                  placeholder="e.g. 42"
-                  className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-neutral-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsSourcePickerOpen(true)}
-                  aria-label="Select Parent Node"
-                  className="shrink-0 rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-medium text-neutral-200 hover:bg-neutral-700 hover:text-neutral-100"
-                >
-                  Pick Node
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="manual-link-target" className="mb-1 block font-medium text-neutral-300">Child (Target) Node ID</label>
-              <div className="flex gap-2">
-                <input
-                  id="manual-link-target"
-                  type="number"
-                  value={targetId}
-                  onChange={(e) => setTargetId(e.target.value)}
-                  placeholder="e.g. 108"
-                  className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-neutral-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsTargetPickerOpen(true)}
-                  aria-label="Select Target Asset"
-                  className="shrink-0 rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-medium text-neutral-200 hover:bg-neutral-700 hover:text-neutral-100"
-                >
-                  Pick Node
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="manual-link-relationship" className="mb-1 block font-medium text-neutral-300">Relationship Type</label>
-              <select
-                id="manual-link-relationship"
-                value={relType}
-                onChange={(e) => setRelType(e.target.value as EdgeAuditEntry["relationshipType"])}
-                aria-describedby={relType === "FRAME_OF" ? "manual-link-frame-hint" : undefined}
+        {errorMsg && (
+          <div className="mb-4 rounded bg-red-900 p-3 text-xs text-red-200 border border-red-800">
+            {errorMsg}
+          </div>
+        )}
+        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+          <div>
+            <label
+              htmlFor="manual-link-source"
+              className="mb-1 block font-medium text-neutral-300"
+            >
+              Parent (Source) Node ID
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="manual-link-source"
+                type="number"
+                value={sourceId}
+                onChange={(e) => setSourceId(e.target.value)}
+                placeholder="e.g. 42"
                 className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-neutral-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              >
-                <option value="DERIVED_FROM">DERIVED_FROM</option>
-                <option value="FINAL_EXPORT">FINAL_EXPORT</option>
-                <option value="PROXY_OF">PROXY_OF</option>
-                <option value="PROJECT_SIDECAR">PROJECT_SIDECAR</option>
-                <option value="DUPLICATE_OF">DUPLICATE_OF</option>
-                <option value="FRAME_OF">FRAME_OF</option>
-              </select>
-              {relType === "FRAME_OF" && (
-                <p id="manual-link-frame-hint" className="mt-1 text-xs text-neutral-400">
-                  Source must be the set&apos;s first frame; target is another frame of that set.
-                </p>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
+                required
+              />
               <button
                 type="button"
-                onClick={onClose}
-                className="rounded bg-neutral-800 px-4 py-2 text-neutral-300 hover:bg-neutral-700"
+                onClick={() => setIsSourcePickerOpen(true)}
+                aria-label="Select Parent Node"
+                className="shrink-0 rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-medium text-neutral-200 hover:bg-neutral-700 hover:text-neutral-100"
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createEdge.isPending}
-                className="rounded bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {createEdge.isPending ? "Linking…" : "Create Link"}
+                Pick Node
               </button>
             </div>
-          </form>
+          </div>
+
+          <div>
+            <label
+              htmlFor="manual-link-target"
+              className="mb-1 block font-medium text-neutral-300"
+            >
+              Child (Target) Node ID
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="manual-link-target"
+                type="number"
+                value={targetId}
+                onChange={(e) => setTargetId(e.target.value)}
+                placeholder="e.g. 108"
+                className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-neutral-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setIsTargetPickerOpen(true)}
+                aria-label="Select Target Asset"
+                className="shrink-0 rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-medium text-neutral-200 hover:bg-neutral-700 hover:text-neutral-100"
+              >
+                Pick Node
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="manual-link-relationship"
+              className="mb-1 block font-medium text-neutral-300"
+            >
+              Relationship Type
+            </label>
+            <select
+              id="manual-link-relationship"
+              value={relType}
+              onChange={(e) =>
+                setRelType(e.target.value as EdgeAuditEntry["relationshipType"])
+              }
+              aria-describedby={
+                relType === "FRAME_OF" ? "manual-link-frame-hint" : undefined
+              }
+              className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-neutral-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="DERIVED_FROM">DERIVED_FROM</option>
+              <option value="FINAL_EXPORT">FINAL_EXPORT</option>
+              <option value="PROXY_OF">PROXY_OF</option>
+              <option value="PROJECT_SIDECAR">PROJECT_SIDECAR</option>
+              <option value="DUPLICATE_OF">DUPLICATE_OF</option>
+              <option value="FRAME_OF">FRAME_OF</option>
+            </select>
+            {relType === "FRAME_OF" && (
+              <p
+                id="manual-link-frame-hint"
+                className="mt-1 text-xs text-neutral-400"
+              >
+                Source must be the set&apos;s first frame; target is another
+                frame of that set.
+              </p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded bg-neutral-800 px-4 py-2 text-neutral-300 hover:bg-neutral-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createEdge.isPending}
+              className="rounded bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              {createEdge.isPending ? "Linking…" : "Create Link"}
+            </button>
+          </div>
+        </form>
       </Dialog>
 
       <NodePickerModal
@@ -974,7 +1165,8 @@ function BatchConfirmModal({
     }
   };
 
-  const percent = edges.length > 0 ? Math.round((progress / edges.length) * 100) : 0;
+  const percent =
+    edges.length > 0 ? Math.round((progress / edges.length) * 100) : 0;
   const verb = action === "confirm" ? "confirm" : "reject";
 
   return (
@@ -985,56 +1177,62 @@ function BatchConfirmModal({
       titleClassName="text-base font-semibold text-neutral-100"
       panelClassName="max-w-md w-full rounded-lg border border-neutral-800 bg-neutral-900 p-6 space-y-4"
     >
-        <p className="text-xs text-neutral-300">
-          {verb === "confirm" ? "Confirm" : "Reject"} the{" "}
-          <strong className="text-neutral-100">{edges.length}</strong> selected edge
-          {edges.length === 1 ? "" : "s"}? Only the selected edges are changed, not the rest of the queue. An admin
-          can undo each one from <em>Recently reviewed</em> afterwards.
-        </p>
+      <p className="text-xs text-neutral-300">
+        {verb === "confirm" ? "Confirm" : "Reject"} the{" "}
+        <strong className="text-neutral-100">{edges.length}</strong> selected
+        edge
+        {edges.length === 1 ? "" : "s"}? Only the selected edges are changed,
+        not the rest of the queue. An admin can undo each one from{" "}
+        <em>Recently reviewed</em> afterwards.
+      </p>
 
-        {running && (
-          <div className="space-y-1">
-            <div className="flex justify-between text-xs text-neutral-400">
-              <span>Progress</span>
-              <span>{progress} / {edges.length}</span>
-            </div>
-            <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
-              <div
-                className={`h-full ${action === "confirm" ? "bg-emerald-500" : "bg-red-500"}`}
-                style={{ width: `${percent}%` }}
-              />
-            </div>
+      {running && (
+        <div className="space-y-1">
+          <div className="flex justify-between text-xs text-neutral-400">
+            <span>Progress</span>
+            <span>
+              {progress} / {edges.length}
+            </span>
           </div>
-        )}
+          <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
+            <div
+              className={`h-full ${action === "confirm" ? "bg-emerald-500" : "bg-red-500"}`}
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        </div>
+      )}
 
-        {errorMsg && (
-          <p className="text-xs text-red-400">{errorMsg}</p>
-        )}
+      {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
 
-        <div className="flex justify-end gap-2 pt-2">
+      <div className="flex justify-end gap-2 pt-2">
+        <button
+          type="button"
+          disabled={running}
+          onClick={onClose}
+          className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+        >
+          {errorMsg ? "Close" : "Cancel"}
+        </button>
+        {!errorMsg && (
           <button
             type="button"
-            disabled={running}
-            onClick={onClose}
-            className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+            disabled={running || edges.length === 0}
+            onClick={handleExecute}
+            className={`rounded px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+              action === "confirm"
+                ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                : "bg-red-600 text-white hover:bg-red-500"
+            }`}
           >
-            {errorMsg ? "Close" : "Cancel"}
+            {running
+              ? "Processing…"
+              : action === "confirm"
+                ? "Confirm Selected"
+                : "Reject Selected"}
           </button>
-          {!errorMsg && (
-            <button
-              type="button"
-              disabled={running || edges.length === 0}
-              onClick={handleExecute}
-              className={`rounded px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
-                action === "confirm"
-                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                  : "bg-red-600 text-white hover:bg-red-500"
-              }`}
-            >
-              {running ? "Processing…" : action === "confirm" ? "Confirm Selected" : "Reject Selected"}
-            </button>
-          )}
-        </div>
+        )}
+      </div>
     </Dialog>
   );
 }
@@ -1061,7 +1259,9 @@ function ReviewSortSelect({
 }) {
   return (
     <div>
-      <label htmlFor={id} className="block text-neutral-400 mb-1">Sort</label>
+      <label htmlFor={id} className="block text-neutral-400 mb-1">
+        Sort
+      </label>
       <select
         id={id}
         value={value}
@@ -1088,22 +1288,29 @@ function LocationSuggestionsPanel() {
     params.delete("page");
     setSearchParams(params, { replace: true });
   };
-  const { data, isLoading, isError, isFetching, isPlaceholderData } = useLocationSuggestions({
-    limit: PAGE_SIZE,
-    offset,
-    sort: sort === "delta" ? sort : undefined,
-  });
-  const [selected, setSelected] = useState<Map<number, LocationSuggestion>>(() => new Map());
+  const { data, isLoading, isError, isFetching, isPlaceholderData } =
+    useLocationSuggestions({
+      limit: PAGE_SIZE,
+      offset,
+      sort: sort === "delta" ? sort : undefined,
+    });
+  const [selected, setSelected] = useState<Map<number, LocationSuggestion>>(
+    () => new Map(),
+  );
   const bulk = useBulkLocationSuggestions();
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
   const [bulkSummary, setBulkSummary] = useState("");
 
-  const suggestions = useMemo(() => data?.suggestions ?? [], [data?.suggestions]);
+  const suggestions = useMemo(
+    () => data?.suggestions ?? [],
+    [data?.suggestions],
+  );
   const total = data?.total ?? 0;
   const pageCount = Math.ceil(total / PAGE_SIZE);
   // Deciding the last items of the last page empties it: step back to the
   // last page that still has suggestions instead of showing an empty page.
-  const pastEnd = !isFetching && suggestions.length === 0 && total > 0 && page > pageCount;
+  const pastEnd =
+    !isFetching && suggestions.length === 0 && total > 0 && page > pageCount;
   useEffect(() => {
     if (pastEnd) setPage(pageCount, { replace: true });
   }, [pastEnd, pageCount, setPage]);
@@ -1124,7 +1331,8 @@ function LocationSuggestionsPanel() {
     return Array.from(selected.keys()).filter((id) => decidable.has(id));
   }, [selected, decidableSuggestions]);
   const pageAllSelected =
-    decidableSuggestions.length > 0 && decidableSuggestions.every((s) => selected.has(s.id));
+    decidableSuggestions.length > 0 &&
+    decidableSuggestions.every((s) => selected.has(s.id));
 
   const toggleSelected = useCallback((suggestion: LocationSuggestion) => {
     setSelected((prev) => {
@@ -1138,7 +1346,8 @@ function LocationSuggestionsPanel() {
   const togglePage = () => {
     setSelected((prev) => {
       const next = new Map(prev);
-      if (pageAllSelected) decidableSuggestions.forEach((s) => next.delete(s.id));
+      if (pageAllSelected)
+        decidableSuggestions.forEach((s) => next.delete(s.id));
       else decidableSuggestions.forEach((s) => next.set(s.id, s));
       return next;
     });
@@ -1163,7 +1372,10 @@ function LocationSuggestionsPanel() {
   };
 
   if (isLoading) return <div className="text-neutral-400">Loading…</div>;
-  if (isError) return <div className="text-red-400">Failed to load location suggestions.</div>;
+  if (isError)
+    return (
+      <div className="text-red-400">Failed to load location suggestions.</div>
+    );
 
   const firstOnPage = total === 0 ? 0 : offset + 1;
   const lastOnPage = offset + suggestions.length;
@@ -1171,7 +1383,11 @@ function LocationSuggestionsPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3 text-xs">
-        <ReviewSortSelect id="location-sort" value={sort} onChange={changeSort} />
+        <ReviewSortSelect
+          id="location-sort"
+          value={sort}
+          onChange={changeSort}
+        />
       </div>
 
       {decidableSuggestions.length > 0 && (
@@ -1187,7 +1403,9 @@ function LocationSuggestionsPanel() {
           </label>
           {selectedIds.length > 0 && (
             <div className="ml-auto flex items-center gap-2">
-              <span className="text-indigo-200">{selectedIds.length} selected</span>
+              <span className="text-indigo-200">
+                {selectedIds.length} selected
+              </span>
               <button
                 type="button"
                 onClick={() => setSelected(new Map())}
@@ -1218,13 +1436,19 @@ function LocationSuggestionsPanel() {
 
       {bulkSummary && <p className="text-xs text-neutral-400">{bulkSummary}</p>}
       {bulk.isError && (
-        <p className="text-xs text-red-400">Bulk action failed: {String(bulk.error)}</p>
+        <p className="text-xs text-red-400">
+          Bulk action failed: {String(bulk.error)}
+        </p>
       )}
 
       {suggestions.length === 0 ? (
-        <p className="text-neutral-500">No location suggestions awaiting review.</p>
+        <p className="text-neutral-500">
+          No location suggestions awaiting review.
+        </p>
       ) : (
-        <div className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
+        <div
+          className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}
+        >
           {suggestions.map((s) => (
             <LocationSuggestionRow
               key={s.id}
@@ -1256,7 +1480,8 @@ function LocationSuggestionsPanel() {
           body={
             <>
               Reject the suggested location for the{" "}
-              <strong className="text-neutral-100">{selectedIds.length}</strong> selected clip
+              <strong className="text-neutral-100">{selectedIds.length}</strong>{" "}
+              selected clip
               {selectedIds.length === 1 ? "" : "s"}? The clips keep no location.
             </>
           }
@@ -1289,7 +1514,9 @@ export default function AuditQueuePage() {
   // forward) resyncs the state while rendering, so the panel never shows a
   // tab the URL does not.
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<AuditTab>(() => tabFromUrl(tabParam));
+  const [activeTab, setActiveTab] = useState<AuditTab>(() =>
+    tabFromUrl(tabParam),
+  );
   const [syncedParam, setSyncedParam] = useState(tabParam);
   if (tabParam !== syncedParam) {
     setSyncedParam(tabParam);
@@ -1314,7 +1541,10 @@ export default function AuditQueuePage() {
   // inside this component makes the React compiler skip the whole
   // component, which then trips its manual-memoization check on the
   // pre-existing useCallback calls below.
-  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+  const handleTabKeyDown = (
+    e: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
     const last = AUDIT_TABS.length - 1;
     let next: number;
     switch (e.key) {
@@ -1353,18 +1583,27 @@ export default function AuditQueuePage() {
     RELATIONSHIP_TYPES.find((r) => r.value === relParam)?.value ?? "";
   const minConfParam = searchParams.get("minConfidence") || "";
   const minConfNum = Number(minConfParam);
-  const minConfFilter = minConfParam && minConfNum > 0 && minConfNum <= 1 ? minConfParam : "";
+  const minConfFilter =
+    minConfParam && minConfNum > 0 && minConfNum <= 1 ? minConfParam : "";
   const reviewSourceParam = searchParams.get("reviewSource") || "";
-  const reviewSourceFilter = reviewSourceParam === "assistant" ? "assistant" : "";
+  const reviewSourceFilter =
+    reviewSourceParam === "assistant" ? "assistant" : "";
   const sortFilter = sortFromUrl(searchParams.get("sort"));
-  const hasActiveFilters = Boolean(tierFilter || resolverFilter || relFilter || minConfFilter || reviewSourceFilter);
+  const hasActiveFilters = Boolean(
+    tierFilter ||
+    resolverFilter ||
+    relFilter ||
+    minConfFilter ||
+    reviewSourceFilter,
+  );
 
   // Offset paging by page number (?page=). An old ?trail= / ?beforeId=
   // link (keyset cursors) is no longer a position: it opens page 1 and the
   // param is dropped (see the effect below).
   const [page, setPage] = usePageParam();
   const offset = (page - 1) * PAGE_SIZE;
-  const hasLegacyCursor = searchParams.has("trail") || searchParams.has("beforeId");
+  const hasLegacyCursor =
+    searchParams.has("trail") || searchParams.has("beforeId");
   useEffect(() => {
     if (!hasLegacyCursor) return;
     setSearchParams(
@@ -1379,7 +1618,9 @@ export default function AuditQueuePage() {
     );
   }, [hasLegacyCursor, setSearchParams]);
 
-  const filterParams = useMemo<Omit<AuditQueueParams, "limit" | "beforeId" | "offset">>(
+  const filterParams = useMemo<
+    Omit<AuditQueueParams, "limit" | "beforeId" | "offset">
+  >(
     () => ({
       tier: tierFilter ? Number(tierFilter) : undefined,
       resolver: resolverFilter || undefined,
@@ -1388,9 +1629,17 @@ export default function AuditQueuePage() {
       reviewSource: reviewSourceFilter || undefined,
       sort: sortFilter === "delta" ? sortFilter : undefined,
     }),
-    [tierFilter, resolverFilter, relFilter, minConfFilter, reviewSourceFilter, sortFilter]
+    [
+      tierFilter,
+      resolverFilter,
+      relFilter,
+      minConfFilter,
+      reviewSourceFilter,
+      sortFilter,
+    ],
   );
-  const { data, isLoading, isError, isFetching, isPlaceholderData } = useAuditQueue({ limit: PAGE_SIZE, offset, ...filterParams });
+  const { data, isLoading, isError, isFetching, isPlaceholderData } =
+    useAuditQueue({ limit: PAGE_SIZE, offset, ...filterParams });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [batchAction, setBatchAction] = useState<ReviewAction | null>(null);
 
@@ -1399,7 +1648,8 @@ export default function AuditQueuePage() {
   const pageCount = Math.ceil(total / PAGE_SIZE);
 
   const resolvers = useMemo(() => {
-    const fromServer = data?.resolvers ?? Array.from(new Set(entries.map((e) => e.resolver)));
+    const fromServer =
+      data?.resolvers ?? Array.from(new Set(entries.map((e) => e.resolver)));
     // Keep a URL-selected resolver selectable even if it has since drained.
     const all = new Set(fromServer);
     if (resolverFilter) all.add(resolverFilter);
@@ -1410,15 +1660,21 @@ export default function AuditQueuePage() {
   // more than the loaded page) and is cleared when the filters change --
   // a selection made under other filters would no longer be what the
   // batch buttons claim.
-  const [selected, setSelected] = useState<Map<number, EdgeAuditEntry>>(() => new Map());
+  const [selected, setSelected] = useState<Map<number, EdgeAuditEntry>>(
+    () => new Map(),
+  );
   const filterKey = JSON.stringify(filterParams);
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (filterKey !== prevFilterKey) {
     setPrevFilterKey(filterKey);
     setSelected(new Map());
   }
-  const selectedEdges = useMemo(() => Array.from(selected.values()), [selected]);
-  const pageAllSelected = entries.length > 0 && entries.every((e) => selected.has(e.id));
+  const selectedEdges = useMemo(
+    () => Array.from(selected.values()),
+    [selected],
+  );
+  const pageAllSelected =
+    entries.length > 0 && entries.every((e) => selected.has(e.id));
 
   const toggleSelected = useCallback((entry: EdgeAuditEntry) => {
     setSelected((prev) => {
@@ -1470,7 +1726,10 @@ export default function AuditQueuePage() {
   const recordDecisions = useCallback((decisions: RecentDecision[]) => {
     setRecent((prev) => {
       const ids = new Set(decisions.map((d) => d.id));
-      return [...decisions, ...prev.filter((d) => !ids.has(d.id))].slice(0, RECENT_LIMIT);
+      return [...decisions, ...prev.filter((d) => !ids.has(d.id))].slice(
+        0,
+        RECENT_LIMIT,
+      );
     });
     setSelected((prev) => {
       if (!decisions.some((d) => prev.has(d.id))) return prev;
@@ -1479,7 +1738,10 @@ export default function AuditQueuePage() {
       return next;
     });
   }, []);
-  const onReviewed = useCallback((d: RecentDecision) => recordDecisions([d]), [recordDecisions]);
+  const onReviewed = useCallback(
+    (d: RecentDecision) => recordDecisions([d]),
+    [recordDecisions],
+  );
 
   const updateFilters = (updates: Record<string, string>) => {
     const next = new URLSearchParams(searchParams);
@@ -1503,13 +1765,22 @@ export default function AuditQueuePage() {
   // Deciding the last items of the last page empties it (or a shared link
   // names a page past the end): step back to the last page that has rows.
   // Only on this tab: the page param belongs to whichever tab is open.
-  const pastEnd = activeTab === "edges" && !isFetching && !isLoading && !isError && entries.length === 0 && page > 1;
+  const pastEnd =
+    activeTab === "edges" &&
+    !isFetching &&
+    !isLoading &&
+    !isError &&
+    entries.length === 0 &&
+    page > 1;
   useEffect(() => {
     if (pastEnd) setPage(Math.max(1, pageCount), { replace: true });
   }, [pastEnd, pageCount, setPage]);
 
   if (isLoading) return <div className="p-6 text-neutral-400">Loading…</div>;
-  if (isError) return <div className="p-6 text-red-400">Failed to load the audit queue.</div>;
+  if (isError)
+    return (
+      <div className="p-6 text-red-400">Failed to load the audit queue.</div>
+    );
 
   const firstOnPage = offset + 1;
 
@@ -1517,8 +1788,12 @@ export default function AuditQueuePage() {
     <div ref={topRef} className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-neutral-100">Audit Queue</h1>
-          <p className="text-sm text-neutral-400">Review edge resolution candidates or manually link assets.</p>
+          <h1 className="text-xl font-semibold text-neutral-100">
+            Audit Queue
+          </h1>
+          <p className="text-sm text-neutral-400">
+            Review edge resolution candidates or manually link assets.
+          </p>
         </div>
         <button
           type="button"
@@ -1533,7 +1808,11 @@ export default function AuditQueuePage() {
           Only the active panel is mounted, so only the selected tab carries
           aria-controls (an inactive tab's would point at an id nothing
           carries) and the inactive panel's query never runs. */}
-      <div role="tablist" aria-label="Audit queue" className="flex border-b border-neutral-800">
+      <div
+        role="tablist"
+        aria-label="Audit queue"
+        className="flex border-b border-neutral-800"
+      >
         {AUDIT_TABS.map((tab, i) => {
           const selected = activeTab === tab.id;
           return (
@@ -1559,215 +1838,287 @@ export default function AuditQueuePage() {
         })}
       </div>
 
-      <div role="tabpanel" id={panelId(activeTab)} aria-labelledby={tabId(activeTab)} className="space-y-6">
+      <div
+        role="tabpanel"
+        id={panelId(activeTab)}
+        aria-labelledby={tabId(activeTab)}
+        className="space-y-6"
+      >
         {activeTab === "edges" ? (
           <>
-        {me?.isAdmin && (
-          <RecentlyReviewed
-            decisions={recent}
-            onUndone={(id) => setRecent((prev) => prev.filter((d) => d.id !== id))}
-            onDismiss={() => setRecent([])}
-          />
-        )}
+            {me?.isAdmin && (
+              <RecentlyReviewed
+                decisions={recent}
+                onUndone={(id) =>
+                  setRecent((prev) => prev.filter((d) => d.id !== id))
+                }
+                onDismiss={() => setRecent([])}
+              />
+            )}
 
-        <div className="flex flex-wrap items-end gap-3 text-xs">
-          <ReviewSortSelect
-            id="edge-sort"
-            value={sortFilter}
-            onChange={(sort) => updateFilters({ sort: sort === "confidence" ? "" : sort })}
-          />
-        </div>
-
-        {(entries.length > 0 || hasActiveFilters) && (
-          <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label htmlFor="tier-filter" className="block text-neutral-400 mb-1">Tier</label>
-                <select
-                  id="tier-filter"
-                  value={tierFilter}
-                  onChange={(e) => updateFilters({ tier: e.target.value })}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-                >
-                  <option value="">All Tiers</option>
-                  <option value="1">Tier 1 (Sidecars)</option>
-                  <option value="2">Tier 2 (Stems / XMP)</option>
-                  <option value="3">Tier 3 (Perceptual)</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="resolver-filter" className="block text-neutral-400 mb-1">Resolver</label>
-                <select
-                  id="resolver-filter"
-                  value={resolverFilter}
-                  onChange={(e) => updateFilters({ resolver: e.target.value })}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-                >
-                  <option value="">All Resolvers</option>
-                  {resolvers.map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="relationship-filter" className="block text-neutral-400 mb-1">Relationship</label>
-                <select
-                  id="relationship-filter"
-                  value={relFilter}
-                  onChange={(e) => updateFilters({ relationshipType: e.target.value })}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-                >
-                  <option value="">All Relationships</option>
-                  {RELATIONSHIP_TYPES.map((r) => (
-                    <option key={r.value} value={r.value}>{r.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="min-confidence-filter" className="block text-neutral-400 mb-1">Min confidence</label>
-                <select
-                  id="min-confidence-filter"
-                  value={minConfFilter}
-                  onChange={(e) => updateFilters({ minConfidence: e.target.value })}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-                >
-                  <option value="">Any</option>
-                  {MIN_CONFIDENCE_OPTIONS.map((v) => (
-                    <option key={v} value={v}>{`≥ ${Math.round(Number(v) * 100)}%`}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="review-source-filter" className="block text-neutral-400 mb-1">Reviewed by</label>
-                <select
-                  id="review-source-filter"
-                  value={reviewSourceFilter}
-                  onChange={(e) => updateFilters({ reviewSource: e.target.value })}
-                  className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
-                >
-                  <option value="">Needs review</option>
-                  <option value="assistant">Assistant-reviewed</option>
-                </select>
-              </div>
-
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={() => updateFilters({ tier: "", resolver: "", relationshipType: "", minConfidence: "", reviewSource: "" })}
-                  className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1.5 bg-amber-950/40"
-                >
-                  Clear Filters
-                </button>
-              )}
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <ReviewSortSelect
+                id="edge-sort"
+                value={sortFilter}
+                onChange={(sort) =>
+                  updateFilters({ sort: sort === "confidence" ? "" : sort })
+                }
+              />
             </div>
 
-            {entries.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 pt-3">
-                <label className="flex items-center gap-2 text-neutral-300">
-                  <input
-                    type="checkbox"
-                    checked={pageAllSelected}
-                    onChange={togglePage}
-                    className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
-                  />
-                  Select this page
-                </label>
-                {total > entries.length && selected.size < Math.min(total, SELECT_ALL_CAP) && (
-                  <button
-                    type="button"
-                    disabled={selectingAll}
-                    onClick={() => void selectAllMatching()}
-                    className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
-                  >
-                    {selectingAll
-                      ? "Selecting…"
-                      : total > SELECT_ALL_CAP
-                        ? `Select first ${SELECT_ALL_CAP} of ${total} matching`
-                        : `Select all ${total} matching`}
-                  </button>
-                )}
-                {selectAllError && <span className="text-red-400">Could not select all: {selectAllError}</span>}
-                {selected.size > 0 && (
-                  <div className="ml-auto flex items-center gap-2">
-                    <span className="text-indigo-200">
-                      {selected.size} selected{hasActiveFilters ? " (filtered)" : ""}
-                    </span>
+            {(entries.length > 0 || hasActiveFilters) && (
+              <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div>
+                    <label
+                      htmlFor="tier-filter"
+                      className="block text-neutral-400 mb-1"
+                    >
+                      Tier
+                    </label>
+                    <select
+                      id="tier-filter"
+                      value={tierFilter}
+                      onChange={(e) => updateFilters({ tier: e.target.value })}
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                    >
+                      <option value="">All Tiers</option>
+                      <option value="1">Tier 1 (Sidecars)</option>
+                      <option value="2">Tier 2 (Stems / XMP)</option>
+                      <option value="3">Tier 3 (Perceptual)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="resolver-filter"
+                      className="block text-neutral-400 mb-1"
+                    >
+                      Resolver
+                    </label>
+                    <select
+                      id="resolver-filter"
+                      value={resolverFilter}
+                      onChange={(e) =>
+                        updateFilters({ resolver: e.target.value })
+                      }
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                    >
+                      <option value="">All Resolvers</option>
+                      {resolvers.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="relationship-filter"
+                      className="block text-neutral-400 mb-1"
+                    >
+                      Relationship
+                    </label>
+                    <select
+                      id="relationship-filter"
+                      value={relFilter}
+                      onChange={(e) =>
+                        updateFilters({ relationshipType: e.target.value })
+                      }
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                    >
+                      <option value="">All Relationships</option>
+                      {RELATIONSHIP_TYPES.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="min-confidence-filter"
+                      className="block text-neutral-400 mb-1"
+                    >
+                      Min confidence
+                    </label>
+                    <select
+                      id="min-confidence-filter"
+                      value={minConfFilter}
+                      onChange={(e) =>
+                        updateFilters({ minConfidence: e.target.value })
+                      }
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                    >
+                      <option value="">Any</option>
+                      {MIN_CONFIDENCE_OPTIONS.map((v) => (
+                        <option
+                          key={v}
+                          value={v}
+                        >{`≥ ${Math.round(Number(v) * 100)}%`}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="review-source-filter"
+                      className="block text-neutral-400 mb-1"
+                    >
+                      Reviewed by
+                    </label>
+                    <select
+                      id="review-source-filter"
+                      value={reviewSourceFilter}
+                      onChange={(e) =>
+                        updateFilters({ reviewSource: e.target.value })
+                      }
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+                    >
+                      <option value="">Needs review</option>
+                      <option value="assistant">Assistant-reviewed</option>
+                    </select>
+                  </div>
+
+                  {hasActiveFilters && (
                     <button
                       type="button"
-                      onClick={() => setSelected(new Map())}
-                      className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
+                      onClick={() =>
+                        updateFilters({
+                          tier: "",
+                          resolver: "",
+                          relationshipType: "",
+                          minConfidence: "",
+                          reviewSource: "",
+                        })
+                      }
+                      className="text-xs text-amber-400 hover:text-amber-300 border border-amber-800/60 rounded px-2.5 py-1.5 bg-amber-950/40"
                     >
-                      Clear selection
+                      Clear Filters
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setBatchAction("confirm")}
-                      className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 shadow"
-                    >
-                      Confirm selected ({selected.size})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBatchAction("reject")}
-                      className="rounded bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 border border-red-900/60"
-                    >
-                      Reject selected ({selected.size})
-                    </button>
+                  )}
+                </div>
+
+                {entries.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 pt-3">
+                    <label className="flex items-center gap-2 text-neutral-300">
+                      <input
+                        type="checkbox"
+                        checked={pageAllSelected}
+                        onChange={togglePage}
+                        className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+                      />
+                      Select this page
+                    </label>
+                    {total > entries.length &&
+                      selected.size < Math.min(total, SELECT_ALL_CAP) && (
+                        <button
+                          type="button"
+                          disabled={selectingAll}
+                          onClick={() => void selectAllMatching()}
+                          className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+                        >
+                          {selectingAll
+                            ? "Selecting…"
+                            : total > SELECT_ALL_CAP
+                              ? `Select first ${SELECT_ALL_CAP} of ${total} matching`
+                              : `Select all ${total} matching`}
+                        </button>
+                      )}
+                    {selectAllError && (
+                      <span className="text-red-400">
+                        Could not select all: {selectAllError}
+                      </span>
+                    )}
+                    {selected.size > 0 && (
+                      <div className="ml-auto flex items-center gap-2">
+                        <span className="text-indigo-200">
+                          {selected.size} selected
+                          {hasActiveFilters ? " (filtered)" : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelected(new Map())}
+                          className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700"
+                        >
+                          Clear selection
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBatchAction("confirm")}
+                          className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 shadow"
+                        >
+                          Confirm selected ({selected.size})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBatchAction("reject")}
+                          className="rounded bg-neutral-800 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-neutral-700 border border-red-900/60"
+                        >
+                          Reject selected ({selected.size})
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
             )}
-          </div>
-        )}
 
-        {entries.length === 0 ? (
-          hasActiveFilters ? (
-            <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
-              No edge candidates match the selected filters.
-            </div>
-          ) : page > 1 ? (
-            <p className="text-neutral-500">
-              No more edges past this point.{" "}
-              <button type="button" onClick={() => goToPage(1)} className="text-sky-400 hover:underline">
-                Back to the first page
-              </button>
-            </p>
-          ) : (
-            <p className="text-neutral-500">Nothing needs review right now.</p>
-          )
-        ) : (
-          <>
-            <div className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
-              {entries.map((e) => (
-                <AuditRow
-                  key={e.id}
-                  entry={e}
-                  selected={selected.has(e.id)}
-                  onToggleSelected={toggleSelected}
-                  onReviewed={onReviewed}
-                />
-              ))}
-            </div>
+            {entries.length === 0 ? (
+              hasActiveFilters ? (
+                <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
+                  No edge candidates match the selected filters.
+                </div>
+              ) : page > 1 ? (
+                <p className="text-neutral-500">
+                  No more edges past this point.{" "}
+                  <button
+                    type="button"
+                    onClick={() => goToPage(1)}
+                    className="text-sky-400 hover:underline"
+                  >
+                    Back to the first page
+                  </button>
+                </p>
+              ) : (
+                <p className="text-neutral-500">
+                  Nothing needs review right now.
+                </p>
+              )
+            ) : (
+              <>
+                <div
+                  className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}
+                >
+                  {entries.map((e) => (
+                    <AuditRow
+                      key={e.id}
+                      entry={e}
+                      selected={selected.has(e.id)}
+                      onToggleSelected={toggleSelected}
+                      onReviewed={onReviewed}
+                    />
+                  ))}
+                </div>
 
-            <div className="flex items-center justify-between pt-4 border-t border-neutral-800 text-xs text-neutral-400 mt-4">
-              <div>
-                {total} item{total === 1 ? "" : "s"} awaiting review{hasActiveFilters ? " (filtered)" : ""}
-                {" · "}showing {firstOnPage}–{firstOnPage + entries.length - 1}
-              </div>
-              <Pagination
-                page={page}
-                pageCount={pageCount}
-                onPage={goToPage}
-                disabled={isFetching && isPlaceholderData}
-              />
-            </div>
-          </>
-        )}
-
+                <div className="flex items-center justify-between pt-4 border-t border-neutral-800 text-xs text-neutral-400 mt-4">
+                  <div>
+                    {total} item{total === 1 ? "" : "s"} awaiting review
+                    {hasActiveFilters ? " (filtered)" : ""}
+                    {" · "}showing {firstOnPage}–
+                    {firstOnPage + entries.length - 1}
+                  </div>
+                  <Pagination
+                    page={page}
+                    pageCount={pageCount}
+                    onPage={goToPage}
+                    disabled={isFetching && isPlaceholderData}
+                  />
+                </div>
+              </>
+            )}
           </>
         ) : activeTab === "locations" ? (
           <LocationSuggestionsPanel />
@@ -1776,7 +2127,10 @@ export default function AuditQueuePage() {
         )}
       </div>
 
-      <ManualLinkModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+      <ManualLinkModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+      />
 
       {batchAction && (
         <BatchConfirmModal
@@ -1784,7 +2138,13 @@ export default function AuditQueuePage() {
           edges={selectedEdges}
           onClose={() => setBatchAction(null)}
           onComplete={(succeeded, failedCount) => {
-            recordDecisions(succeeded.map((e) => ({ id: e.id, action: batchAction, summary: edgeSummary(e) })));
+            recordDecisions(
+              succeeded.map((e) => ({
+                id: e.id,
+                action: batchAction,
+                summary: edgeSummary(e),
+              })),
+            );
             if (failedCount === 0) setBatchAction(null);
           }}
         />

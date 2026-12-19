@@ -1114,3 +1114,42 @@ func TestLocationSuggestionsReportAnInterpolatedProposal(t *testing.T) {
 	require.NotNil(t, one.BasisAfterNode)
 	assert.Equal(t, "after.mov", one.BasisAfterNode.FileName)
 }
+
+// TestLocationSuggestionCarriesCaptureUtcOffset: the node's offset reaches the
+// browser on each end of a proposal, and an end without one omits the field.
+func TestLocationSuggestionCarriesCaptureUtcOffset(t *testing.T) {
+	srv, database, _, _ := newMCPReviewServer(t)
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+	basisID, nodeID := seedSuggestionPair(t, database, "0198fffc")
+	_, err := database.ExecInTx(context.Background(),
+		`UPDATE media_nodes SET capture_utc_offset_min = 480 WHERE id = ?`, nodeID)
+	require.NoError(t, err)
+	seedLocationSuggestion(t, database, nodeID, basisID, 38.7223, -9.1393)
+
+	check := func(dto locationSuggestionDTO) {
+		t.Helper()
+		require.NotNil(t, dto.Node.CaptureUtcOffsetMin)
+		assert.Equal(t, int64(480), *dto.Node.CaptureUtcOffsetMin)
+		assert.Nil(t, dto.BasisNode.CaptureUtcOffsetMin)
+	}
+	list := getJSON[struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+	}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	require.Len(t, list.Suggestions, 1)
+	check(list.Suggestions[0])
+	check(getJSON[locationSuggestionDTO](t, handler, withSessionCookie(http.MethodGet,
+		fmt.Sprintf("/api/v1/assets/%d/location-suggestion", nodeID), adminCookie, nil)))
+
+	// On the wire the unset end has no key at all.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	var raw struct {
+		Suggestions []struct {
+			Node, BasisNode map[string]any
+		} `json:"suggestions"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+	assert.EqualValues(t, 480, raw.Suggestions[0].Node["captureUtcOffsetMin"])
+	assert.NotContains(t, raw.Suggestions[0].BasisNode, "captureUtcOffsetMin")
+}

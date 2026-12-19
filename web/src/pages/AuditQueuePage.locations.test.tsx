@@ -9,7 +9,9 @@ import type { LocationSuggestion } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
-    me: vi.fn().mockResolvedValue({ kind: "user", name: "bob", isAdmin: false }),
+    me: vi
+      .fn()
+      .mockResolvedValue({ kind: "user", name: "bob", isAdmin: false }),
     listAuditQueue: vi.fn().mockResolvedValue({ entries: [], total: 0 }),
     confirmEdge: vi.fn(),
     rejectEdge: vi.fn(),
@@ -25,7 +27,9 @@ vi.mock("../api/client", () => ({
 }));
 
 function renderPage(
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  }),
   path = "/audit",
 ) {
   const router = createMemoryRouter(
@@ -43,7 +47,9 @@ function renderPage(
   return router;
 }
 
-function suggestion(overrides: Partial<LocationSuggestion> = {}): LocationSuggestion {
+function suggestion(
+  overrides: Partial<LocationSuggestion> = {},
+): LocationSuggestion {
   return {
     id: 42,
     nodeId: 10,
@@ -73,7 +79,11 @@ function suggestion(overrides: Partial<LocationSuggestion> = {}): LocationSugges
     mode: "nearest",
     state: "NEEDS_REVIEW",
     located: false,
-    evidenceJson: JSON.stringify({ windowMinutes: 30, neighbourCount: 2, spreadKm: 0.4 }),
+    evidenceJson: JSON.stringify({
+      windowMinutes: 30,
+      neighbourCount: 2,
+      spreadKm: 0.4,
+    }),
     createdAt: 1750001000,
     ...overrides,
   };
@@ -101,21 +111,71 @@ describe("AuditQueuePage location suggestions", () => {
 
     const edges = await screen.findByRole("tab", { name: "Edges" });
     expect(edges).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText(/nothing needs review/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/nothing needs review/i),
+    ).toBeInTheDocument();
     // The locations list is not fetched while its tab is closed.
     expect(api.listLocationSuggestions).not.toHaveBeenCalled();
   });
 
   it("lists a suggestion with its clip, the suggested city and the basis clip", async () => {
-    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion()],
+      total: 1,
+    });
     await openLocationsTab();
 
     const row = await screen.findByTestId("location-suggestion-row-42");
-    expect(within(row).getByRole("link", { name: "A001.MP4" })).toHaveAttribute("href", "/assets/10");
+    expect(within(row).getByRole("link", { name: "A001.MP4" })).toHaveAttribute(
+      "href",
+      "/assets/10",
+    );
     expect(within(row).getByText("Lisbon, Portugal")).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "IMG_0042.MOV" })).toHaveAttribute("href", "/assets/12");
+    expect(
+      within(row).getByRole("link", { name: "IMG_0042.MOV" }),
+    ).toHaveAttribute("href", "/assets/12");
     expect(within(row).getByText("10 min apart")).toBeInTheDocument();
-    expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
+    expect(api.listLocationSuggestions).toHaveBeenCalledWith({
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it("shows capture times at the place of capture when the node has an offset", async () => {
+    const base = suggestion();
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [
+        suggestion({
+          node: {
+            ...base.node,
+            capturedAtUnix: 1755417600,
+            captureUtcOffsetMin: 480,
+          },
+          basisNode: { ...base.basisNode, capturedAtUnix: 1755417600 },
+        }),
+      ],
+      total: 1,
+    });
+    await openLocationsTab();
+
+    const row = await screen.findByTestId("location-suggestion-row-42");
+    const withOffset = new Date((1755417600 + 480 * 60) * 1000).toLocaleString(
+      undefined,
+      { timeZone: "UTC" },
+    );
+    const local = within(row).getByText(`${withOffset} (UTC+8)`);
+    expect(local).toHaveAttribute(
+      "title",
+      "Local time at the place of capture",
+    );
+    // The basis clip has no offset: the browser zone, no suffix, no title.
+    const browser = within(row).getByText(
+      new Date(1755417600 * 1000).toLocaleString(),
+    );
+    expect(browser).not.toHaveAttribute("title");
+    expect(within(row).getAllByText(/UTC[+-]/)).toHaveLength(1);
+    // The gap compares instants, not wall-clock times.
+    expect(within(row).getByText("10 min apart")).toBeInTheDocument();
   });
 
   it("shows an interpolated suggestion between the clips shot before and after", async () => {
@@ -143,7 +203,11 @@ describe("AuditQueuePage location suggestions", () => {
 
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
-      suggestions: [suggestion({ frameSet: { kind: "timelapse", frameCount: 312, foldedCount: 311 } })],
+      suggestions: [
+        suggestion({
+          frameSet: { kind: "timelapse", frameCount: 312, foldedCount: 311 },
+        }),
+      ],
       total: 1,
     });
     await openLocationsTab();
@@ -153,7 +217,10 @@ describe("AuditQueuePage location suggestions", () => {
   });
 
   it("shows no frame-set badge on a plain suggestion", async () => {
-    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion()],
+      total: 1,
+    });
     await openLocationsTab();
 
     const row = await screen.findByTestId("location-suggestion-row-42");
@@ -161,28 +228,42 @@ describe("AuditQueuePage location suggestions", () => {
   });
 
   it("confirms a suggestion through the confirm endpoint", async () => {
-    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion()],
+      total: 1,
+    });
     vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });
     const user = await openLocationsTab();
 
     const row = await screen.findByTestId("location-suggestion-row-42");
     await user.click(within(row).getByRole("button", { name: "Confirm" }));
 
-    await waitFor(() => expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42));
+    await waitFor(() =>
+      expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42),
+    );
   });
 
   it("rejects a suggestion only after the confirm step", async () => {
-    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion()],
+      total: 1,
+    });
     vi.mocked(api.rejectLocationSuggestion).mockResolvedValue({ ok: true });
     const user = await openLocationsTab();
 
     const row = await screen.findByTestId("location-suggestion-row-42");
     await user.click(within(row).getByRole("button", { name: "Reject" }));
-    const dialog = await screen.findByRole("dialog", { name: /reject suggestion #42/i });
+    const dialog = await screen.findByRole("dialog", {
+      name: /reject suggestion #42/i,
+    });
     expect(api.rejectLocationSuggestion).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Reject Suggestion" }));
-    await waitFor(() => expect(api.rejectLocationSuggestion).toHaveBeenCalledWith(42));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Reject Suggestion" }),
+    );
+    await waitFor(() =>
+      expect(api.rejectLocationSuggestion).toHaveBeenCalledWith(42),
+    );
   });
 
   it("sends the selected suggestions to the bulk endpoint", async () => {
@@ -199,19 +280,31 @@ describe("AuditQueuePage location suggestions", () => {
     const user = await openLocationsTab();
 
     await screen.findByTestId("location-suggestion-row-42");
-    await user.click(screen.getByRole("checkbox", { name: "Select location suggestion #42" }));
-    await user.click(screen.getByRole("button", { name: "Confirm selected (1)" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select location suggestion #42" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Confirm selected (1)" }),
+    );
 
     await waitFor(() =>
-      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [42], action: "confirm" }),
+      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({
+        ids: [42],
+        action: "confirm",
+      }),
     );
   });
 
   it("shows an empty state when nothing needs review", async () => {
-    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [], total: 0 });
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [],
+      total: 0,
+    });
     await openLocationsTab();
 
-    expect(await screen.findByText(/no location suggestions awaiting review/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/no location suggestions awaiting review/i),
+    ).toBeInTheDocument();
   });
 
   it("offers no decision on a suggestion that was already reviewed", async () => {
@@ -219,29 +312,43 @@ describe("AuditQueuePage location suggestions", () => {
     // the backend answers a second decision with a conflict, which the
     // row would render as a failure.
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
-      suggestions: [suggestion({ id: 42, state: "CONFIRMED" }), suggestion({ id: 43, state: "REJECTED" })],
+      suggestions: [
+        suggestion({ id: 42, state: "CONFIRMED" }),
+        suggestion({ id: 43, state: "REJECTED" }),
+      ],
       total: 2,
     });
     await openLocationsTab();
 
     const confirmed = await screen.findByTestId("location-suggestion-row-42");
-    expect(within(confirmed).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
-    expect(within(confirmed).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(
+      within(confirmed).queryByRole("button", { name: "Confirm" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(confirmed).queryByRole("button", { name: "Reject" }),
+    ).not.toBeInTheDocument();
     expect(within(confirmed).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(confirmed).getByText("CONFIRMED")).toBeInTheDocument();
 
     const rejected = await screen.findByTestId("location-suggestion-row-43");
-    expect(within(rejected).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(
+      within(rejected).queryByRole("button", { name: "Confirm" }),
+    ).not.toBeInTheDocument();
     expect(within(rejected).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(rejected).getByText("REJECTED")).toBeInTheDocument();
 
     // No selection to bulk-decide either.
-    expect(screen.queryByRole("checkbox", { name: "Select this page" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Select this page" }),
+    ).not.toBeInTheDocument();
   });
 
   it("bulk-decides only the proposals that await a decision", async () => {
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
-      suggestions: [suggestion({ id: 42 }), suggestion({ id: 43, state: "CONFIRMED" })],
+      suggestions: [
+        suggestion({ id: 42 }),
+        suggestion({ id: 43, state: "CONFIRMED" }),
+      ],
       total: 2,
     });
     vi.mocked(api.bulkLocationSuggestions).mockResolvedValue({
@@ -253,11 +360,18 @@ describe("AuditQueuePage location suggestions", () => {
     const user = await openLocationsTab();
 
     await screen.findByTestId("location-suggestion-row-42");
-    await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
-    await user.click(await screen.findByRole("button", { name: "Confirm selected (1)" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select this page" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Confirm selected (1)" }),
+    );
 
     await waitFor(() =>
-      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [42], action: "confirm" }),
+      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({
+        ids: [42],
+        action: "confirm",
+      }),
     );
     expect(api.bulkLocationSuggestions).toHaveBeenCalledTimes(1);
   });
@@ -268,7 +382,10 @@ describe("AuditQueuePage location suggestions", () => {
     // a proposal, so the row must not offer a confirm that could only
     // answer with a conflict, and it must stay out of the bulk selection.
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
-      suggestions: [suggestion({ id: 42, located: true }), suggestion({ id: 43, nodeId: 11 })],
+      suggestions: [
+        suggestion({ id: 42, located: true }),
+        suggestion({ id: 43, nodeId: 11 }),
+      ],
       total: 2,
     });
     vi.mocked(api.bulkLocationSuggestions).mockResolvedValue({
@@ -280,39 +397,59 @@ describe("AuditQueuePage location suggestions", () => {
     const user = await openLocationsTab();
 
     const stale = await screen.findByTestId("location-suggestion-row-42");
-    expect(within(stale).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
-    expect(within(stale).getByRole("button", { name: "Reject" })).toBeInTheDocument();
+    expect(
+      within(stale).queryByRole("button", { name: "Confirm" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(stale).getByRole("button", { name: "Reject" }),
+    ).toBeInTheDocument();
     expect(within(stale).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(stale).getByText(/already located/i)).toBeInTheDocument();
 
     // The stale proposal is not part of the bulk selection.
-    await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
-    await user.click(await screen.findByRole("button", { name: "Confirm selected (1)" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select this page" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Confirm selected (1)" }),
+    );
     await waitFor(() =>
-      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [43], action: "confirm" }),
+      expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({
+        ids: [43],
+        action: "confirm",
+      }),
     );
   });
 
   it("hides the decision buttons once a suggestion was confirmed", async () => {
-    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({
+      suggestions: [suggestion()],
+      total: 1,
+    });
     vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });
     const user = await openLocationsTab();
 
     const row = await screen.findByTestId("location-suggestion-row-42");
     await user.click(within(row).getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42));
+    await waitFor(() =>
+      expect(api.confirmLocationSuggestion).toHaveBeenCalledWith(42),
+    );
 
     // The row is decided now: it offers no second decision, so it cannot
     // be confirmed twice.
     await waitFor(() =>
-      expect(within(row).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument(),
+      expect(
+        within(row).queryByRole("button", { name: "Confirm" }),
+      ).not.toBeInTheDocument(),
     );
     expect(within(row).getByText("CONFIRMED")).toBeInTheDocument();
   });
 
   it("does not dim on a background refetch, but dims while a page change loads", async () => {
     const page0 = {
-      suggestions: Array.from({ length: 50 }, (_, i) => suggestion({ id: 100 + i, nodeId: 1000 + i })),
+      suggestions: Array.from({ length: 50 }, (_, i) =>
+        suggestion({ id: 100 + i, nodeId: 1000 + i }),
+      ),
       total: 51,
     };
     const page1 = {
@@ -320,7 +457,12 @@ describe("AuditQueuePage location suggestions", () => {
       total: 51,
     };
     vi.mocked(api.listLocationSuggestions).mockResolvedValue(page0);
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
     const user = await openLocationsTab(queryClient);
 
     const firstRow = await screen.findByTestId("location-suggestion-row-100");
@@ -331,10 +473,15 @@ describe("AuditQueuePage location suggestions", () => {
     // Pause a background refetch and verify the list stays at full opacity and Next stays enabled.
     let pendingResolve: (() => void) | null = null;
     vi.mocked(api.listLocationSuggestions).mockImplementationOnce(
-      () => new Promise((r) => { pendingResolve = () => r(page0); }),
+      () =>
+        new Promise((r) => {
+          pendingResolve = () => r(page0);
+        }),
     );
     act(() => {
-      void queryClient.invalidateQueries({ queryKey: ["location-suggestions"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["location-suggestions"],
+      });
     });
     await waitFor(() => expect(pendingResolve).not.toBeNull());
     expect(list).not.toHaveClass("opacity-70");
@@ -344,7 +491,10 @@ describe("AuditQueuePage location suggestions", () => {
 
     // Pause a page change and verify the list dims until the next page arrives.
     vi.mocked(api.listLocationSuggestions).mockImplementationOnce(
-      () => new Promise((r) => { pendingResolve = () => r(page1); }),
+      () =>
+        new Promise((r) => {
+          pendingResolve = () => r(page1);
+        }),
     );
     await user.click(screen.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(list).toHaveClass("opacity-70"));
@@ -360,15 +510,22 @@ describe("AuditQueuePage location suggestions", () => {
       suggestions: [suggestion({ id: 100 + offset, nodeId: 1000 + offset })],
       total: 230,
     });
-    vi.mocked(api.listLocationSuggestions).mockImplementation(async (p) => mk(p?.offset ?? 0));
+    vi.mocked(api.listLocationSuggestions).mockImplementation(async (p) =>
+      mk(p?.offset ?? 0),
+    );
     const user = await openLocationsTab();
     await screen.findByTestId("location-suggestion-row-100");
     expect(screen.getByText("Page 1 of 5")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Page 3" }));
     await screen.findByTestId("location-suggestion-row-200");
-    expect(api.listLocationSuggestions).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 100 }));
-    expect(screen.getByRole("button", { name: "Page 3" })).toHaveAttribute("aria-current", "page");
+    expect(api.listLocationSuggestions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offset: 100 }),
+    );
+    expect(screen.getByRole("button", { name: "Page 3" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("opens the page named by ?page= and clamps it when the total shrinks", async () => {
@@ -380,6 +537,8 @@ describe("AuditQueuePage location suggestions", () => {
     const router = renderPage(undefined, "/audit?tab=locations&page=3");
     await screen.findByTestId("location-suggestion-row-500");
     expect(router.state.location.search).toContain("page=2");
-    expect(api.listLocationSuggestions).toHaveBeenCalledWith(expect.objectContaining({ offset: 100 }));
+    expect(api.listLocationSuggestions).toHaveBeenCalledWith(
+      expect.objectContaining({ offset: 100 }),
+    );
   });
 });
