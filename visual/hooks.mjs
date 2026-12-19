@@ -19,8 +19,11 @@ async function hideAltitude(context, { metadata = true } = {}) {
   await context.route(/\/api\/v1\/assets\/\d+\/location$/, async (route) => {
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
-    const { altitudeM, relativeAltitudeM, ...rest } = await response.json();
-    await route.fulfill({ response, json: rest });
+    // The endpoint wraps the point: {location: {lat, lon, altitudeM, ...}}.
+    const body = await response.json();
+    if (!body.location) return route.fulfill({ response, json: body });
+    const { altitudeM, relativeAltitudeM, ...location } = body.location;
+    await route.fulfill({ response, json: { ...body, location } });
   });
   if (!metadata) return;
   await context.route(/\/api\/v1\/assets\/\d+\/metadata$/, async (route) => {
