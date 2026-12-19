@@ -1515,6 +1515,17 @@ var mapFields = []Field{
 		Doc:      "HTTPS raster-DEM tile URL template in Terrarium encoding, with {z}, {x} and {y} placeholders, e.g. https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png (free, no key). With the vector renderer, the 3D toggle draws hills and mountains as relief and a drone flight path at its real height. Leave empty to turn terrain off. Its origin is allowed in Content-Security-Policy connect-src and img-src.",
 	},
 	{
+		Key:      "map.threeD",
+		Type:     KindBool,
+		Label:    "3D buildings & terrain",
+		Group:    "Map",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Map.ThreeD },
+		Set:      func(cfg *config.Config, v any) error { cfg.Map.ThreeD = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Show the \"3D\" tilt button on the vector maps (Map page, flight path, location maps). Off keeps them flat: no tilt and no terrain tiles are requested. Has no effect with the raster renderer.",
+	},
+	{
 		Key:      "map.attribution",
 		Type:     KindString,
 		Label:    "Attribution",

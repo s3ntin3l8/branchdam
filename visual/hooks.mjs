@@ -38,6 +38,7 @@ const VECTOR_SCENE_PAGES = {
   "map-vector": "/map",
   "asset-flight-path-vector": "/assets",
   "asset-flight-path-terrain": "/assets",
+  "settings-map-vector": "/settings",
 };
 
 // A 256 px Terrarium elevation tile that is flat at 0 m (R=128, G=0, B=0), so the terrain scene has no real
@@ -308,6 +309,21 @@ export async function beforeScene({ context, page, scene }) {
         },
       });
     });
+    if (scene.name === "settings-map-vector") {
+      // The Map settings read the saved provider from /api/v1/settings; show MapLibre selected.
+      await context.route(/\/api\/v1\/settings$/, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            ...body,
+            fields: body.fields.map((f) => (f.key === "map.renderer" ? { ...f, value: "vector" } : f)),
+          },
+        });
+      });
+    }
     await context.route((url) => url.pathname.startsWith(DEM_PREFIX), (route) =>
       route.fulfill({ status: 200, contentType: "image/png", body: FLAT_DEM_TILE_PNG }),
     );

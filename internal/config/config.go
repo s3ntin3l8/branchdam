@@ -350,6 +350,10 @@ type Map struct {
 	// the vector maps draw 3D terrain from while the 3D toggle is on. Empty
 	// turns terrain off. Default: the free AWS open elevation tiles.
 	TerrainURL string `yaml:"terrainUrl"`
+	// ThreeD turns the vector maps' "3D" button (tilt, terrain, flight
+	// paths at their real height) on or off (default true). It has no
+	// effect on the raster maps.
+	ThreeD bool `yaml:"threeD"`
 	// Attribution is the attribution text shown on the map
 	// (default "© OpenStreetMap contributors").
 	Attribution string `yaml:"attribution"`
@@ -1004,6 +1008,7 @@ func defaultConfig() Config {
 			Renderer:    "raster",
 			StyleURL:    "https://tiles.openfreemap.org/styles/liberty",
 			TerrainURL:  "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+			ThreeD:      true,
 		},
 	}
 }

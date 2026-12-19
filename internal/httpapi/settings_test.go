@@ -1017,3 +1017,83 @@ func TestMapTerrainCSP(t *testing.T) {
 		t.Errorf("disabled-map CSP = %q names the terrain origin", got)
 	}
 }
+
+func TestMapThreeDRoundTrip(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+
+	putThreeD := func(v any) int {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+			"set": map[string]any{"map.threeD": v},
+		})))
+		return rr.Code
+	}
+	settingValue := func() any {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/settings", nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/settings status = %d", rr.Code)
+		}
+		var out struct {
+			Fields []struct {
+				Key       string `json:"key"`
+				Value     any    `json:"value"`
+				ApplyMode string `json:"applyMode"`
+			} `json:"fields"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range out.Fields {
+			if f.Key == "map.threeD" {
+				if f.ApplyMode != "live" {
+					t.Errorf("map.threeD applyMode = %q, want live", f.ApplyMode)
+				}
+				return f.Value
+			}
+		}
+		t.Fatal("map.threeD missing from GET /api/v1/settings")
+		return nil
+	}
+	configThreeD := func() bool {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/config", nil))
+		var body struct {
+			Map MapConfigDTO `json:"map"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Map.ThreeD
+	}
+
+	// The test server starts from a zero config; the true default is covered in the config package.
+	if code := putThreeD(true); code != http.StatusOK {
+		t.Fatalf("PUT map.threeD=true status = %d", code)
+	}
+	if v := settingValue(); v != true {
+		t.Fatalf("map.threeD after PUT true = %v", v)
+	}
+	if !configThreeD() {
+		t.Fatal("/api/v1/config map.threeD = false after PUT true")
+	}
+	if code := putThreeD(false); code != http.StatusOK {
+		t.Fatalf("PUT map.threeD=false status = %d", code)
+	}
+	if v := settingValue(); v != false {
+		t.Errorf("map.threeD after PUT false = %v", v)
+	}
+	if configThreeD() {
+		t.Error("/api/v1/config map.threeD = true after PUT false")
+	}
+	if code := putThreeD(true); code != http.StatusOK {
+		t.Fatalf("PUT map.threeD=true status = %d", code)
+	}
+	if !configThreeD() {
+		t.Error("/api/v1/config map.threeD = false after PUT true")
+	}
+	if code := putThreeD("yes"); code != http.StatusUnprocessableEntity {
+		t.Errorf("PUT map.threeD=\"yes\" status = %d, want 422", code)
+	}
+}

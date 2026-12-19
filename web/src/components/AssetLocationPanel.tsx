@@ -41,7 +41,7 @@ function AssetFlightTrack({
   const map = config?.map;
   const effectiveTheme = useEffectiveTheme();
   const tileUrl = tileUrlForTheme(map, effectiveTheme);
-  const { vectorStyleUrl, vectorTerrainUrl } = useMapRenderer();
+  const { vectorStyleUrl, vectorTerrainUrl, vectorThreeD } = useMapRenderer();
   const { distanceM, maxAltRel, maxAltAbs } = track.features[0].properties;
 
   return (
@@ -53,6 +53,7 @@ function AssetFlightTrack({
             attribution={map.attribution}
             vectorStyleUrl={vectorStyleUrl}
             vectorTerrainUrl={vectorTerrainUrl}
+            vectorThreeD={vectorThreeD}
             track={track}
             label="Flight path map"
             className={MAP_CLASS}
@@ -137,6 +138,7 @@ function LocationSuggestionReview({
   attribution,
   vectorStyleUrl,
   vectorTerrainUrl,
+  vectorThreeD,
 }: {
   suggestion: LocationSuggestion;
   mapOn: boolean;
@@ -144,6 +146,7 @@ function LocationSuggestionReview({
   attribution?: string;
   vectorStyleUrl?: string;
   vectorTerrainUrl?: string;
+  vectorThreeD?: boolean;
 }) {
   const confirm = useConfirmLocationSuggestion();
   const reject = useRejectLocationSuggestion();
@@ -182,6 +185,7 @@ function LocationSuggestionReview({
               attribution={attribution}
               vectorStyleUrl={vectorStyleUrl}
               vectorTerrainUrl={vectorTerrainUrl}
+              vectorThreeD={vectorThreeD}
               lat={adjusting ? pin[0] : suggestion.lat}
               lon={adjusting ? pin[1] : suggestion.lon}
               editable={adjusting}
@@ -274,7 +278,7 @@ export default function AssetLocationPanel({
   const mapCfg = config?.map;
   const effectiveTheme = useEffectiveTheme();
   const themedTileUrl = tileUrlForTheme(mapCfg, effectiveTheme);
-  const { vectorStyleUrl, vectorTerrainUrl } = useMapRenderer();
+  const { vectorStyleUrl, vectorTerrainUrl, vectorThreeD } = useMapRenderer();
   const mapOn = !!(mapCfg?.enabled && themedTileUrl);
   const pinLat = parseCoord(latInput, -90, 90);
   const pinLon = parseCoord(lonInput, -180, 180);
@@ -372,6 +376,7 @@ export default function AssetLocationPanel({
           attribution={mapCfg?.attribution}
           vectorStyleUrl={vectorStyleUrl}
           vectorTerrainUrl={vectorTerrainUrl}
+          vectorThreeD={vectorThreeD}
         />
       ) : !loc ? (
         <div className="space-y-2">
@@ -396,6 +401,7 @@ export default function AssetLocationPanel({
                   attribution={mapCfg!.attribution}
                   vectorStyleUrl={vectorStyleUrl}
                   vectorTerrainUrl={vectorTerrainUrl}
+                  vectorThreeD={vectorThreeD}
                   editable
                   onPick={pickFromPreview}
                   label="Location map"
@@ -458,6 +464,7 @@ export default function AssetLocationPanel({
                 attribution={mapCfg!.attribution}
                 vectorStyleUrl={vectorStyleUrl}
                 vectorTerrainUrl={vectorTerrainUrl}
+                vectorThreeD={vectorThreeD}
                 lat={loc.lat}
                 lon={loc.lon}
                 label="Location map"
@@ -488,6 +495,7 @@ export default function AssetLocationPanel({
                   attribution={mapCfg!.attribution}
                   vectorStyleUrl={vectorStyleUrl}
                   vectorTerrainUrl={vectorTerrainUrl}
+                  vectorThreeD={vectorThreeD}
                   lat={hasPin ? pinLat : null}
                   lon={hasPin ? pinLon : null}
                   editable

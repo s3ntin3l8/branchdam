@@ -845,8 +845,16 @@
       "name": "settings-map",
       "path": "/settings#appearance",
       "tags": ["check"],
-      "settle": "[data-testid=\"map-preset-picker\"]",
-      "target": "div:has(> [data-testid=\"map-preset-picker\"])",
+      "settle": "[data-testid=\"map-settings\"]",
+      "target": "div:has(> [data-testid=\"map-settings\"])",
+      "padding": 24
+    },
+    {
+      "name": "settings-map-vector",
+      "path": "/settings#appearance",
+      "tags": ["check"],
+      "settle": "[data-testid=\"map-settings\"] canvas.maplibregl-canvas, [data-testid=\"map-settings\"] .leaflet-container",
+      "target": "div:has(> [data-testid=\"map-settings\"])",
       "padding": 24
     },
     {

@@ -17,7 +17,7 @@ import { RestartServerCard } from "../components/RestartServerButton";
 import { SettingsLayout } from "../components/settings/SettingsLayout";
 import type { SettingsCategory } from "../components/settings/SettingsLayout";
 import { AppearanceSettings } from "../components/settings/AppearanceSettings";
-import { MapPresetPicker } from "../components/settings/MapPresetPicker";
+import { MapSettings } from "../components/settings/MapSettings";
 import { PlacesSettings } from "../components/settings/PlacesSettings";
 import { TagRulesSettings } from "../components/settings/TagRulesSettings";
 import FaceStatusCard from "../components/settings/FaceStatusCard";
@@ -1401,34 +1401,45 @@ export default function SettingsPage() {
           {categoryGroups.get("appearance")?.map(([group, fields]) => (
             <div key={group} className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 mt-4">
               <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-400">{group}</h3>
-              {group === "Map" && settings && (
-                <MapPresetPicker
-                  tileUrl={String(fields.find((f) => f.key === "map.tileUrl")?.value ?? "")}
+              {group === "Map" && settings ? (
+                <MapSettings
+                  fields={fields}
                   saving={putSettings.isPending}
-                  onSelect={(preset, cb) =>
+                  onSave={(set, cb) =>
                     putSettings.mutate(
-                      { set: { "map.tileUrl": preset.url, "map.attribution": preset.attribution } },
+                      { set },
                       {
                         onSuccess: () => cb.onSuccess(),
                         onError: (err: unknown) =>
-                          cb.onError((err as { message?: string }).message || "Failed to save map preset"),
+                          cb.onError((err as { message?: string }).message || "Failed to save map settings"),
                       }
                     )
                   }
+                  renderField={(f) => (
+                    <SettingsFieldEditor
+                      key={f.key}
+                      field={f}
+                      saving={putSettings.isPending}
+                      secretsAvailable={settings?.secretsAvailable ?? true}
+                      onSave={handleSave}
+                      onRevert={handleRevert}
+                    />
+                  )}
                 />
+              ) : (
+                <div>
+                  {fields.map((f) => (
+                    <SettingsFieldEditor
+                      key={f.key}
+                      field={f}
+                      saving={putSettings.isPending}
+                      secretsAvailable={settings?.secretsAvailable ?? true}
+                      onSave={handleSave}
+                      onRevert={handleRevert}
+                    />
+                  ))}
+                </div>
               )}
-              <div>
-                {fields.map((f) => (
-                  <SettingsFieldEditor
-                    key={f.key}
-                    field={f}
-                    saving={putSettings.isPending}
-                    secretsAvailable={settings?.secretsAvailable ?? true}
-                    onSave={handleSave}
-                    onRevert={handleRevert}
-                  />
-                ))}
-              </div>
             </div>
           ))}
         </section>

@@ -16,6 +16,8 @@ export interface VectorTrackPointer {
 export interface VectorTrackCanvasProps {
   styleUrl: string;
   terrainUrl?: string;
+  /** `map.threeD`: false hides the "3D" button and keeps the map flat. Default true. */
+  threeD?: boolean;
   track?: AssetTrackGeoJSON;
   points: TrackPoint[];
   currentTimeMs?: number;
@@ -53,6 +55,7 @@ function playbackData(points: TrackPoint[], currentTimeMs?: number): GeoJSON.Fea
 export default function VectorTrackCanvas({
   styleUrl,
   terrainUrl,
+  threeD = true,
   track,
   points,
   currentTimeMs,
@@ -70,6 +73,7 @@ export default function VectorTrackCanvas({
   const { containerRef, mapRef, ready, tilted, terrainOn, toggleTilt } = useVectorMap({
     styleUrl,
     terrainUrl,
+    threeD,
     interactive,
     onUnavailable,
     onLoad: (m) => {
@@ -140,7 +144,7 @@ export default function VectorTrackCanvas({
   return (
     <>
       <div ref={containerRef} role="region" aria-label={label} className="h-full w-full" />
-      {(interactive || !!terrainUrl) && <VectorTiltButton tilted={tilted} disabled={!ready} onToggle={toggleTilt} />}
+      {threeD && (interactive || !!terrainUrl) && <VectorTiltButton tilted={tilted} disabled={!ready} onToggle={toggleTilt} />}
     </>
   );
 }

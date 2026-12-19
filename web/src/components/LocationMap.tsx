@@ -25,6 +25,10 @@ interface LocationMapProps {
   /** Draws with MapLibre from this style instead of Leaflet (see useMapRenderer). */
   vectorStyleUrl?: string;
   vectorTerrainUrl?: string;
+  /** `map.threeD` (see useMapRenderer): false hides the "3D" button. Default true. */
+  vectorThreeD?: boolean;
+  /** Shows the "3D" button on a read-only vector map (the Map settings preview). */
+  showTilt?: boolean;
   lat?: number | null;
   lon?: number | null;
   editable?: boolean;
@@ -49,6 +53,8 @@ export default function LocationMap({
   attribution,
   vectorStyleUrl,
   vectorTerrainUrl,
+  vectorThreeD = true,
+  showTilt = false,
   lat,
   lon,
   editable = false,
@@ -155,6 +161,8 @@ export default function LocationMap({
           <VectorLocationCanvas
             styleUrl={vectorStyleUrl!}
             terrainUrl={vectorTerrainUrl}
+            threeD={vectorThreeD}
+            showTilt={showTilt}
             lat={lat}
             lon={lon}
             editable={editable}

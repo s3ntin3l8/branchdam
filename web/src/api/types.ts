@@ -125,6 +125,8 @@ export interface MapConfig {
   styleUrl?: string;
   // Raster-DEM (Terrarium) tile template for 3D terrain on the vector maps; empty or absent: no terrain.
   terrainUrl?: string;
+  // False hides the "3D" button on the vector maps and keeps them flat; absent (an older server) means on.
+  threeD?: boolean;
   attribution: string;
 }
 
