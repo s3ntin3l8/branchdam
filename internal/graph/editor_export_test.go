@@ -172,3 +172,38 @@ func TestEditorExportStillCommitsAsNeedsReview(t *testing.T) {
 		t.Errorf("Confidence/ReviewState = %v/%s, want 0.80/NEEDS_REVIEW", edges[0].Confidence, edges[0].ReviewState)
 	}
 }
+
+func TestEditorExportStillLeavesSameSerialRawPairToExistingPath(t *testing.T) {
+	child, parent := editorTestNodes()
+	parent.FileName, parent.FileExt = "IMG_0001.CR3", "cr3"
+	child.CameraSerial, parent.CameraSerial = "SERIAL1", "SERIAL1"
+
+	// Baseline: the export without editor software, handled by the RAW path.
+	plain := child
+	plain.Software = ""
+	want := resolveEditor(t, plain, parent)
+	if len(want) != 1 || want[0].Evidence["camera_serial"] != "SERIAL1" {
+		t.Fatalf("baseline = %+v, want one serial-based candidate", want)
+	}
+
+	got := resolveEditor(t, child, parent)
+	if len(got) != 1 {
+		t.Fatalf("candidates = %d, want 1", len(got))
+	}
+	if got[0].Confidence != want[0].Confidence {
+		t.Errorf("Confidence = %v, want unchanged %v", got[0].Confidence, want[0].Confidence)
+	}
+	if _, ok := got[0].Evidence["match"]; ok {
+		t.Errorf("Evidence = %v, editor path must not apply", got[0].Evidence)
+	}
+	if got[0].Evidence["camera_serial"] != "SERIAL1" {
+		t.Errorf("Evidence = %v, want camera_serial kept", got[0].Evidence)
+	}
+
+	// Far pHash: the RAW path drops it, and the editor path must not revive it.
+	far := int64(0x7FF) // Hamming 11
+	parent.PHash = &far
+	if got := resolveEditor(t, child, parent); len(got) != 0 {
+		t.Errorf("Hamming 11 same-serial RAW pair = %+v, want none", got)
+	}
+}

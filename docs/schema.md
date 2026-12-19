@@ -762,7 +762,10 @@ darktable, RawTherapee, DxO, ON1, Snapseed, VSCO; case-insensitive substring);
 the parent is a still image whose own Software/CreatorTool names none (so an
 export is never a parent); the camera model is the same and non-empty; the
 corrected capture times are within 1 second; both pHashes exist with Hamming
-distance `<= 12`; and any serials present on both sides agree. Confidence is
+distance `<= 12`; and any serials present on both sides agree. A RAW parent
+that shares the export's serial stays on the existing serial/lens/pHash path;
+this path applies when a serial is missing on either side or the parent is not
+RAW. Confidence is
 `0.75`, `+0.05` at Hamming `<= 6`, `+0.04` for the same lens model, capped at
 `0.84`, so the edge always lands in the audit queue unless a filename-stem or
 document-id match corroborates it. Only the single best parent is returned

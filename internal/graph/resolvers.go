@@ -731,6 +731,11 @@ func bestEditorExportParent(ctx context.Context, child Node, lookup Lookup) (*Ca
 		if child.CameraSerial != "" && parent.CameraSerial != "" && child.CameraSerial != parent.CameraSerial {
 			continue
 		}
+		// A RAW parent that shares the export's serial belongs to the
+		// existing serial/lens/pHash path, which this one must not replace.
+		if child.CameraSerial != "" && child.CameraSerial == parent.CameraSerial && mediatype.IsRaw(parent.FileExt) {
+			continue
+		}
 		deltaSec := math.Abs(child.CapturedAt.Sub(*parent.CapturedAt).Seconds())
 		if deltaSec > editorExportWindow.Seconds() {
 			continue
