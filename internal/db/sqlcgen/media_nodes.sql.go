@@ -1972,6 +1972,55 @@ func (q *Queries) GetMediaNodeByUUID(ctx context.Context, nodeUuid string) (Medi
 	return i, err
 }
 
+const getTrashedNodeByContentHash = `-- name: GetTrashedNodeByContentHash :one
+SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.file_path, media_nodes.lifecycle_state,
+       media_nodes.indexing_status, media_nodes.size_bytes, media_nodes.storage_location_id,
+       media_nodes.full_hash,
+       storage_locations.root_path AS location_root_path
+FROM media_nodes
+LEFT JOIN storage_locations ON storage_locations.id = media_nodes.storage_location_id
+WHERE (media_nodes.full_hash = ?1 OR media_nodes.ingest_full_hash = ?1)
+  AND media_nodes.lifecycle_state = 'TRASHED'
+  AND NOT EXISTS (SELECT 1 FROM node_purges p WHERE p.node_id = media_nodes.id)
+ORDER BY media_nodes.full_hash IS ?1 DESC, media_nodes.id
+LIMIT 1
+`
+
+type GetTrashedNodeByContentHashRow struct {
+	ID                int64
+	NodeUuid          string
+	FilePath          string
+	LifecycleState    string
+	IndexingStatus    string
+	SizeBytes         int64
+	StorageLocationID int64
+	FullHash          *string
+	LocationRootPath  sql.NullString
+}
+
+// Offer dedup for a device upload: "do we hold these bytes only as a trashed
+// node?" Same columns, match and ordering as GetMediaNodeByContentHash, but
+// over TRASHED nodes that have not been purged (no node_purges row). A purged
+// node stays TRASHED, and its content counts as new again, so it never
+// matches. Only consulted after the live lookup missed, so a live holder
+// always wins. Never use this to verify a file or to authorise a prune.
+func (q *Queries) GetTrashedNodeByContentHash(ctx context.Context, fullHash *string) (GetTrashedNodeByContentHashRow, error) {
+	row := q.db.QueryRowContext(ctx, getTrashedNodeByContentHash, fullHash)
+	var i GetTrashedNodeByContentHashRow
+	err := row.Scan(
+		&i.ID,
+		&i.NodeUuid,
+		&i.FilePath,
+		&i.LifecycleState,
+		&i.IndexingStatus,
+		&i.SizeBytes,
+		&i.StorageLocationID,
+		&i.FullHash,
+		&i.LocationRootPath,
+	)
+	return i, err
+}
+
 const hasLiveNodeByFastHash = `-- name: HasLiveNodeByFastHash :one
 SELECT CAST((
     EXISTS(
@@ -2040,6 +2089,48 @@ func (q *Queries) HasOtherLiveCompanionParent(ctx context.Context, arg HasOtherL
 	var has_other bool
 	err := row.Scan(&has_other)
 	return has_other, err
+}
+
+const hasTrashedNodeByFastHash = `-- name: HasTrashedNodeByFastHash :one
+SELECT CAST((
+    EXISTS(
+        SELECT 1
+        FROM media_nodes m1
+        WHERE m1.fast_hash = CAST(?1 AS TEXT)
+          AND m1.lifecycle_state = 'TRASHED'
+          AND NOT EXISTS (SELECT 1 FROM node_purges p1 WHERE p1.node_id = m1.id)
+          AND (CAST(?2 AS INTEGER) = 0
+               OR m1.size_bytes = 0
+               OR m1.size_bytes = CAST(?2 AS INTEGER))
+    )
+    OR EXISTS(
+        SELECT 1
+        FROM media_nodes m2
+        WHERE m2.ingest_fast_hash = CAST(?1 AS TEXT)
+          AND m2.lifecycle_state = 'TRASHED'
+          AND NOT EXISTS (SELECT 1 FROM node_purges p2 WHERE p2.node_id = m2.id)
+          AND (CAST(?2 AS INTEGER) = 0
+               OR m2.ingest_size_bytes IS NULL
+               OR m2.ingest_size_bytes = 0
+               OR m2.ingest_size_bytes = CAST(?2 AS INTEGER))
+    )
+) AS BOOLEAN) AS possible_match
+`
+
+type HasTrashedNodeByFastHashParams struct {
+	FastHash  string
+	SizeBytes int64
+}
+
+// Trashed sibling of HasLiveNodeByFastHash for the check-content fast-hash
+// pre-screen: does a TRASHED node that has not been purged carry this
+// fast_hash (or ingest_fast_hash), with the same size rules? Boolean only,
+// never the node's identity: the client confirms with the full hash.
+func (q *Queries) HasTrashedNodeByFastHash(ctx context.Context, arg HasTrashedNodeByFastHashParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasTrashedNodeByFastHash, arg.FastHash, arg.SizeBytes)
+	var possible_match bool
+	err := row.Scan(&possible_match)
+	return possible_match, err
 }
 
 const insertMediaNode = `-- name: InsertMediaNode :one

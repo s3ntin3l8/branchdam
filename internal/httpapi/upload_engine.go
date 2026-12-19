@@ -89,6 +89,13 @@ type UploadParams struct {
 	// node's creator (node_creators) in the SAME transaction as the insert,
 	// so an upload can never succeed without its creator being recorded.
 	CreatorAgentID string
+	// AnswerTrashedAsDedup is set for uploads from a paired device (agent
+	// machine principal). When no live node holds the bytes but a trashed,
+	// unpurged one does, the upload creates nothing and is answered as
+	// deduplicated onto that trashed node: a device re-offering content the
+	// server trashed must not bring it back. A browser upload leaves it unset
+	// and still creates a new live node (restore is a deliberate web action).
+	AnswerTrashedAsDedup bool
 }
 
 // UploadResult contains the result of a successful upload.
@@ -104,7 +111,10 @@ type UploadResult struct {
 	Blake3Hash   string
 	RelativePath string
 	IsDedup      bool
-	Asset        assetDTO
+	// LifecycleState is the matched node's state on a dedup answer
+	// (ACTIVE, HIDDEN or TRASHED); empty on a new upload.
+	LifecycleState string
+	Asset          assetDTO
 }
 
 // resolveTargetStorageLocation finds the target storage location for uploads.
@@ -252,15 +262,16 @@ func dedupUploadResult(existing sqlcgen.GetMediaNodeByContentHashRow, relativePa
 		blake3Hash = *existing.FullHash
 	}
 	return &UploadResult{
-		NodeID:       existing.ID,
-		NodeUUID:     existing.NodeUuid,
-		FilePath:     existing.FilePath,
-		FileName:     filepath.Base(existing.FilePath),
-		FileExt:      filepath.Ext(existing.FilePath),
-		SizeBytes:    bytesWritten,
-		Blake3Hash:   blake3Hash,
-		RelativePath: relativePath,
-		IsDedup:      true,
+		NodeID:         existing.ID,
+		NodeUUID:       existing.NodeUuid,
+		FilePath:       existing.FilePath,
+		FileName:       filepath.Base(existing.FilePath),
+		FileExt:        filepath.Ext(existing.FilePath),
+		SizeBytes:      bytesWritten,
+		Blake3Hash:     blake3Hash,
+		RelativePath:   relativePath,
+		IsDedup:        true,
+		LifecycleState: existing.LifecycleState,
 		Asset: assetDTO{
 			ID:             existing.ID,
 			NodeUUID:       existing.NodeUuid,
@@ -272,6 +283,21 @@ func dedupUploadResult(existing sqlcgen.GetMediaNodeByContentHashRow, relativePa
 			IndexingStatus: existing.IndexingStatus,
 		},
 	}
+}
+
+// trashedDedup answers an offer of bytes that no live node holds but a
+// trashed, unpurged node does (agent uploads only). It writes nothing and
+// never backfills the uploader: the node stays trashed and untouched.
+func (s *Server) trashedDedup(ctx context.Context, params UploadParams, hash string, bytesWritten int64) *UploadResult {
+	if !params.AnswerTrashedAsDedup || s.db == nil || hash == "" {
+		return nil
+	}
+	trashed, err := s.db.Reader.GetTrashedNodeByContentHash(ctx, &hash)
+	if err != nil {
+		return nil
+	}
+	existing := sqlcgen.GetMediaNodeByContentHashRow(trashed)
+	return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten)
 }
 
 // processUploadedStream is the unified ingest pipeline for agent and web uploads.
@@ -420,6 +446,11 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			_ = s.removeFile(partPath)
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 			return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
+		}
+		if res := s.trashedDedup(ctx, params, computedBlake3, bytesWritten); res != nil {
+			_ = outFile.Close()
+			_ = s.removeFile(partPath)
+			return res, nil
 		}
 	}
 
@@ -630,6 +661,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		if existing, lookupErr := s.db.Reader.GetMediaNodeByContentHash(ctx, &computedBlake3); lookupErr == nil {
 			s.backfillDedupUploaderIfMissing(ctx, existing.ID, params.UserID)
 			return dedupUploadResult(existing, s.nodeRelativePath(existing), bytesWritten), nil
+		}
+		if res := s.trashedDedup(ctx, params, computedBlake3, bytesWritten); res != nil {
+			return res, nil
 		}
 		return nil, fmt.Errorf("uploaded file deduplicated but existing node not found")
 	}

@@ -4811,11 +4811,12 @@ type AgentCheckContentInput struct {
 
 type AgentCheckContentResult struct {
 	// Found is true only for a definitive full-hash match; a fast-only
-	// request always reports false here.
+	// request always reports false here, and so does a match on a trashed node.
 	Found bool `json:"found"`
 	// PossibleMatch is true when a live (ACTIVE or HIDDEN) node may hold the
 	// same content: a fast-hash (and, if supplied, size) hit for a fast-only
-	// request, or the same value as Found for a full-hash request. A client
+	// request (also counting trashed, unpurged nodes), or the same value as
+	// Found for a full-hash request. A client
 	// seeing possibleMatch without found must confirm with fullHash.
 	PossibleMatch bool   `json:"possibleMatch"`
 	NodeUUID      string `json:"nodeUuid,omitempty"`
@@ -4826,6 +4827,10 @@ type AgentCheckContentResult struct {
 	RelativePath   string `json:"relativePath,omitempty"`
 	LifecycleState string `json:"lifecycleState,omitempty"`
 	IndexingStatus string `json:"indexingStatus,omitempty"`
+	// Trashed is true when no live node holds the content but a trashed,
+	// unpurged one does (full-hash request; NodeUUID names it). Found stays
+	// false: Found means "a live node", and callers resolve edge ends with it.
+	Trashed bool `json:"trashed,omitempty"`
 }
 
 type AgentCheckContentOutput struct {
@@ -4868,6 +4873,17 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 		if err != nil {
 			return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "fast hash query failed", err)
 		}
+		if !possible {
+			// A trashed, unpurged node counts too: the client confirms with
+			// the full hash before sending the bytes.
+			possible, err = s.db.Reader.HasTrashedNodeByFastHash(ctx, sqlcgen.HasTrashedNodeByFastHashParams{
+				FastHash:  fastHash,
+				SizeBytes: in.SizeBytes,
+			})
+			if err != nil {
+				return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "fast hash query failed", err)
+			}
+		}
 		return &AgentCheckContentOutput{
 			Body: AgentCheckContentResult{Found: false, PossibleMatch: possible},
 		}, nil
@@ -4877,6 +4893,15 @@ func (s *Server) handleAgentCheckContent(ctx context.Context, in *AgentCheckCont
 	node, err := s.db.Reader.GetMediaNodeByContentHash(ctx, &fullHash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			trashed, tErr := s.db.Reader.GetTrashedNodeByContentHash(ctx, &fullHash)
+			if tErr == nil {
+				return &AgentCheckContentOutput{
+					Body: AgentCheckContentResult{Found: false, Trashed: true, NodeUUID: trashed.NodeUuid},
+				}, nil
+			}
+			if !errors.Is(tErr, sql.ErrNoRows) {
+				return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "full hash query failed", tErr)
+			}
 			return &AgentCheckContentOutput{
 				Body: AgentCheckContentResult{Found: false},
 			}, nil

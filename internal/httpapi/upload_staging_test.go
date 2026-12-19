@@ -441,7 +441,7 @@ func TestUpload_ReuploadToArchivedAndTrashedPath_CreatesFreshActiveNode(t *testi
 	assert.Equal(t, "ACTIVE", node2.LifecycleState)
 	assert.Equal(t, node1.FilePath, node2.FilePath)
 
-	// 3. TRASHED at path with unchanged content.
+	// 3. TRASHED at path, then a different file uploaded to the same path.
 	trashedPayload := []byte("trashed unchanged payload")
 	trashedFirst := uploadSamePath("trashed_same.jpg", trashedPayload)
 	trashedFirstNode, err := srv.db.Reader.GetMediaNodeByUUID(ctx, trashedFirst.NodeUUID)
@@ -451,7 +451,10 @@ func TestUpload_ReuploadToArchivedAndTrashedPath_CreatesFreshActiveNode(t *testi
 	}))
 	require.NoError(t, os.Remove(trashedFirstNode.FilePath))
 
-	reTrashed := uploadSamePath("trashed_same.jpg", trashedPayload)
+	// Re-sending the identical bytes is now answered as deduplicated (a device
+	// upload never brings trashed content back, see upload_trashed_dedup_test.go),
+	// so the fresh node at the trashed node's path comes from changed content.
+	reTrashed := uploadSamePath("trashed_same.jpg", []byte("trashed changed payload"))
 	assert.NotEqual(t, trashedFirst.NodeUUID, reTrashed.NodeUUID)
 	node3, err := srv.db.Reader.GetMediaNodeByUUID(ctx, reTrashed.NodeUUID)
 	require.NoError(t, err)
