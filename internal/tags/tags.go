@@ -1,12 +1,13 @@
-// Package tags owns the projected asset_tags sources: embedded (keywords
+// Package tags owns the projected asset_tags sources: catalog (the pick and
+// reject flags of a desktop photo catalog, SetCatalogTx), embedded (keywords
 // the file carries) and lineage (tags copied down the graph). Every function
 // here runs inside the caller's writer transaction and does no I/O.
 //
 // It also writes the auto rows (SetAutoTx) the smart-search tag rules
 // compute.
 //
-// One row per (node_id, tag) and precedence user > assistant > embedded >
-// auto > lineage: a projection never overwrites a higher source, and a tag in
+// One row per (node_id, tag) and precedence user > assistant > catalog >
+// embedded > auto > lineage: a projection never overwrites a higher source, and a tag in
 // asset_tags_hidden (a person removed it) is never projected back.
 package tags
 
@@ -22,6 +23,12 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+)
+
+// The tags a catalog's pick and reject flags project to.
+const (
+	TagPick   = "pick"
+	TagReject = "reject"
 )
 
 // MaxRunes is the longest tag asset_tags accepts.
@@ -106,7 +113,7 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 	for _, row := range have {
 		key := lineageKey{row.NodeID, row.Tag}
 		switch row.Source {
-		case "user", "assistant":
+		case "user", "assistant", "catalog":
 			held[key] = true
 		case "embedded":
 			if slices.Contains(want[row.NodeID], row.Tag) {
@@ -143,6 +150,60 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 		}
 	}
 	return changed, nil
+}
+
+// SetCatalogTx makes the catalog rows of nodeIDs match want (node to its
+// catalog tags): a catalog row no longer wanted is deleted, a wanted tag is
+// written unless a person removed it (asset_tags_hidden) or a user or
+// assistant row holds it. Only catalog rows are deleted. It then re-derives
+// the embedded and lineage rows of nodeIDs and below, so a tag a catalog
+// row displaced comes back when the catalog row goes. Reports whether
+// anything changed.
+func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want map[int64][]string) (bool, error) {
+	if len(nodeIDs) == 0 {
+		return false, nil
+	}
+	ids, err := json.Marshal(nodeIDs)
+	if err != nil {
+		return false, err
+	}
+	have, err := q.ListCatalogTags(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	held := make(map[lineageKey]bool, len(have))
+	changed := false
+	for _, row := range have {
+		if slices.Contains(want[row.NodeID], row.Tag) {
+			held[lineageKey{row.NodeID, row.Tag}] = true
+			continue
+		}
+		if err := q.DeleteCatalogTag(ctx, sqlcgen.DeleteCatalogTagParams(row)); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	var system int64
+	for _, id := range nodeIDs {
+		for _, tag := range want[id] {
+			if held[lineageKey{id, tag}] {
+				continue
+			}
+			if system == 0 {
+				if system, err = systemUserID(ctx, q); err != nil {
+					return false, err
+				}
+			}
+			n, err := q.UpsertCatalogTag(ctx, sqlcgen.UpsertCatalogTagParams{NodeID: id, Tag: tag, CreatedByUserID: system})
+			if err != nil {
+				return false, err
+			}
+			// 0 when the tag is hidden on the node or a higher source holds it.
+			changed = changed || n > 0
+		}
+	}
+	refreshed, err := RefreshTx(ctx, q, nodeIDs)
+	return changed || refreshed, err
 }
 
 // lineageKey is one (node_id, tag) row identity.

@@ -113,6 +113,19 @@ type CameraClockOffset struct {
 	OffsetSeconds int64
 }
 
+type CatalogAnnotation struct {
+	ID            int64
+	App           string
+	CatalogKey    string
+	NodeID        int64
+	Rating        sql.NullInt64
+	Pick          sql.NullString
+	ColorLabel    sql.NullString
+	EditedAt      sql.NullInt64
+	EditToolsJson sql.NullString
+	UpdatedAt     int64
+}
+
 type ClipScanState struct {
 	NodeID    int64
 	State     string

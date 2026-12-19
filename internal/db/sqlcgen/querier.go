@@ -502,6 +502,10 @@ type Querier interface {
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
 	DeleteAutoTag(ctx context.Context, arg DeleteAutoTagParams) error
 	DeleteCameraClockOffset(ctx context.Context, camera string) error
+	// Only the one catalog's rows, never another catalog's.
+	DeleteCatalogAnnotationsForNodes(ctx context.Context, arg DeleteCatalogAnnotationsForNodesParams) (int64, error)
+	DeleteCatalogAssetField(ctx context.Context, arg DeleteCatalogAssetFieldParams) error
+	DeleteCatalogTag(ctx context.Context, arg DeleteCatalogTagParams) error
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteClipScanState(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
@@ -1232,6 +1236,13 @@ type Querier interface {
 	// own zone). exclude_id is the candidate itself (0 for none).
 	// Plain comparisons, not BETWEEN (sqlc drops later BETWEEN parameters).
 	ListCaptureZoneNeighbours(ctx context.Context, arg ListCaptureZoneNeighboursParams) ([]ListCaptureZoneNeighboursRow, error)
+	// The nodes one catalog annotates.
+	ListCatalogAnnotationNodes(ctx context.Context, arg ListCatalogAnnotationNodesParams) ([]int64, error)
+	// Every catalog's annotation of the given nodes (a JSON array of ids), most
+	// recently updated first, so the first row with a value for a field wins.
+	ListCatalogAnnotationsForNodes(ctx context.Context, nodeIds string) ([]ListCatalogAnnotationsForNodesRow, error)
+	ListCatalogAssetFields(ctx context.Context, nodeIds string) ([]ListCatalogAssetFieldsRow, error)
+	ListCatalogTags(ctx context.Context, nodeIds string) ([]ListCatalogTagsRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
@@ -1573,6 +1584,9 @@ type Querier interface {
 	// one candidate (other than childID), so truncating a larger group still
 	// leaves "more than one" and is treated as ambiguous.
 	ListLiveNodesByPreviousPath(ctx context.Context, arg ListLiveNodesByPreviousPathParams) ([]MediaNode, error)
+	// The live nodes (not archived, trashed or superseded) among the given UUIDs
+	// (a JSON array of strings).
+	ListLiveNodesByUUID(ctx context.Context, nodeUuids string) ([]ListLiveNodesByUUIDRow, error)
 	// #55: the sync worker's enqueue source -- live nodes under a path prefix
 	// (the Immich export mount) that have NO remote_sync_state row for the given
 	// remote yet. Once pushed, a row exists and the node drops out of this set.
@@ -1851,6 +1865,9 @@ type Querier interface {
 	// Match ListNodeFaceAppearances order for the public zero-based index.
 	ListNodeFaceAppearanceIDs(ctx context.Context, nodeID int64) ([]int64, error)
 	ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]ListNodeFaceAppearancesRow, error)
+	// Every node among the given UUIDs (a JSON array of strings), whatever its
+	// lifecycle state.
+	ListNodeIDsByUUID(ctx context.Context, nodeUuids string) ([]ListNodeIDsByUUIDRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error)
@@ -2959,6 +2976,13 @@ type Querier interface {
 	// embedded row, and never re-adds a tag a person removed.
 	UpsertAutoTag(ctx context.Context, arg UpsertAutoTagParams) (int64, error)
 	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
+	// updated_at moves only when the content changes, so re-sending an
+	// unchanged snapshot does not make its catalog the most recent one.
+	UpsertCatalogAnnotation(ctx context.Context, arg UpsertCatalogAnnotationParams) (int64, error)
+	UpsertCatalogAssetField(ctx context.Context, arg UpsertCatalogAssetFieldParams) error
+	// A catalog pick or reject. Outranks embedded, auto and lineage, never user
+	// or assistant, and never re-adds a tag a person removed.
+	UpsertCatalogTag(ctx context.Context, arg UpsertCatalogTagParams) (int64, error)
 	UpsertClipScanState(ctx context.Context, arg UpsertClipScanStateParams) error
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.

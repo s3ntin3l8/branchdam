@@ -62,8 +62,9 @@ func isEnrichmentAPI(path string) bool {
 	}
 }
 
-// tagDTO is one asset_tags row. Source is user, assistant, embedded (a
-// keyword in the file), lineage (copied from sourceNodeId) or auto (a
+// tagDTO is one asset_tags row. Source is user, assistant, catalog (a pick
+// or reject flag from a desktop photo catalog), embedded (a keyword in the
+// file), lineage (copied from sourceNodeId) or auto (a
 // machine tag with confidence and model).
 type tagDTO struct {
 	ID              int64    `json:"id"`

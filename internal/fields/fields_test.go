@@ -56,3 +56,17 @@ func TestEmbeddedValue(t *testing.T) {
 		t.Errorf("a file rating of -1 must be kept, got %q", v)
 	}
 }
+
+// TestRankCatalog: catalog sits between user and assistant.
+func TestRankCatalog(t *testing.T) {
+	order := []string{SourceUser, SourceCatalog, SourceAssistant, SourceEmbedded}
+	for i := 1; i < len(order); i++ {
+		if Rank(order[i-1]) >= Rank(order[i]) {
+			t.Errorf("Rank(%s) = %d is not below Rank(%s) = %d", order[i-1], Rank(order[i-1]), order[i], Rank(order[i]))
+		}
+	}
+	rows := []sqlcgen.AssetField{{Source: SourceEmbedded, Value: "1"}, {Source: SourceCatalog, Value: "5"}, {Source: SourceAssistant, Value: "3"}}
+	if got, _ := Effective(rows); got.Value != "5" {
+		t.Errorf("Effective = %q, want the catalog row", got.Value)
+	}
+}
