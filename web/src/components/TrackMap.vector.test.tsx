@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TrackMap from "./TrackMap";
 import type { AssetTrackGeoJSON } from "../api/types";
@@ -119,6 +119,27 @@ describe("TrackMap with the vector renderer", () => {
     await loaded();
     act(() => k().state.handlers.click?.({ lngLat: { lat: 46.6, lng: 12.2 } }));
     expect(onSeek).toHaveBeenCalledWith(6000);
+  });
+
+  it("keeps the readout after the pointer leaves the path, and Escape hides it", async () => {
+    const onSeek = vi.fn();
+    const { container } = renderMap({ onSeek, interactive: true });
+    await loaded();
+    act(() => k().state.handlers.mousemove?.({ lngLat: { lat: 46.6, lng: 12.2 } }));
+    expect(screen.getByTestId("track-point-details")).toHaveTextContent("0:06");
+    // Far from the path: the readout stays with the same time.
+    act(() => k().state.handlers.mousemove?.({ lngLat: { lat: 50, lng: 20 } }));
+    expect(screen.getByTestId("track-point-details")).toHaveTextContent("0:06");
+    act(() => screen.getByRole("button", { name: "Play from here" }).click());
+    expect(onSeek).toHaveBeenCalledWith(6000);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Play from here" }), { key: "Escape" });
+    expect(screen.queryByTestId("track-point-details")).toBeNull();
+
+    act(() => k().state.handlers.mousemove?.({ lngLat: { lat: 46.6, lng: 12.2 } }));
+    expect(screen.getByTestId("track-point-details")).toBeInTheDocument();
+    fireEvent.mouseLeave(container.firstChild as Element);
+    expect(screen.queryByTestId("track-point-details")).toBeNull();
   });
 
   it("offers the 3D toggle only when interactive", async () => {

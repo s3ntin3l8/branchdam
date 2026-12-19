@@ -137,7 +137,9 @@ export default function TrackMap({
         toPixel,
         maxPx: toPixel ? HOVER_MAX_PX : undefined,
       });
-      setActivePoint(nearest);
+      // Keep the last point while the pointer is off the path, so the readout
+      // (and its "Play from here" button) stays reachable.
+      if (nearest) setActivePoint(nearest);
     };
 
     const handleClick = (e: L.LeafletMouseEvent) => {
@@ -270,8 +272,9 @@ export default function TrackMap({
     const pts = pointsRef.current;
     if (pts.length === 0) return;
     const nearest = findNearestTrackPoint(pts, lat, lon, { toPixel, maxPx: HOVER_MAX_PX });
-    if (!seek) setActivePoint(nearest);
-    else if (nearest) onSeekRef.current?.(nearest.tMs);
+    if (!nearest) return;
+    if (seek) onSeekRef.current?.(nearest.tMs);
+    else setActivePoint(nearest);
   };
 
   const handleTrackFocus = () => {
@@ -300,6 +303,9 @@ export default function TrackMap({
     <div
       className={`relative overflow-hidden ${className}`}
       onMouseLeave={() => setActivePoint(null)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setActivePoint(null);
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setActivePoint(null);
@@ -348,7 +354,7 @@ export default function TrackMap({
           id={detailsId}
           aria-live="polite"
           data-testid="track-point-details"
-          className="absolute bottom-2 left-2 z-[1000] rounded-md border border-neutral-700 bg-neutral-900/95 px-2.5 py-2 text-xs text-neutral-200 shadow-lg backdrop-blur-sm"
+          className="pointer-events-auto absolute bottom-2 left-2 z-[1000] rounded-md border border-neutral-700 bg-neutral-900/95 px-2.5 py-2 text-xs text-neutral-200 shadow-lg backdrop-blur-sm"
         >
           <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5">
             <dt className="text-neutral-400">Time</dt>
@@ -386,6 +392,9 @@ export default function TrackMap({
             >
               Play from here
             </button>
+          )}
+          {onSeek && (
+            <p className="mt-1.5 text-[11px] text-neutral-400">Click the path to play from any point</p>
           )}
         </div>
       )}

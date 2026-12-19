@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import L from "leaflet";
@@ -214,6 +214,64 @@ describe("TrackMap", () => {
     const playBtn = screen.getByRole("button", { name: "Play from here" });
     await user.click(playBtn);
     expect(onSeek).toHaveBeenCalledWith(3000);
+  });
+
+  it("keeps the readout open when the pointer leaves the path, so Play from here can be clicked", async () => {
+    const user = userEvent.setup();
+    const onSeek = vi.fn();
+    render(
+      <TrackMap
+        tileUrl="https://tiles.example.com/{z}/{x}/{y}.png"
+        track={trackWithYaw}
+        label="Flight path map"
+        className="h-48"
+        onSeek={onSeek}
+      />,
+    );
+
+    emitMapEvent("mousemove", { latlng: { lat: 46.55, lng: 12.15 } });
+    const details = screen.getByTestId("track-point-details");
+    expect(details).toHaveTextContent("0:03");
+    expect(details).toHaveTextContent("Click the path to play from any point");
+
+    // Far beyond HOVER_MAX_PX from every point.
+    emitMapEvent("mousemove", { latlng: { lat: 47.5, lng: 13.5 } });
+    expect(screen.getByTestId("track-point-details")).toHaveTextContent("0:03");
+
+    await user.click(screen.getByRole("button", { name: "Play from here" }));
+    expect(onSeek).toHaveBeenCalledWith(3000);
+  });
+
+  it("omits the hint without onSeek, and hides the readout on mouseleave and Escape", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(
+      <TrackMap
+        tileUrl="https://tiles.example.com/{z}/{x}/{y}.png"
+        track={trackWithYaw}
+        label="Flight path map"
+        className="h-48"
+      />,
+    );
+    emitMapEvent("mousemove", { latlng: { lat: 46.55, lng: 12.15 } });
+    expect(screen.getByTestId("track-point-details")).not.toHaveTextContent("Click the path");
+
+    fireEvent.mouseLeave(container.firstChild as Element);
+    expect(screen.queryByTestId("track-point-details")).toBeNull();
+
+    rerender(
+      <TrackMap
+        tileUrl="https://tiles.example.com/{z}/{x}/{y}.png"
+        track={trackWithYaw}
+        label="Flight path map"
+        className="h-48"
+        onSeek={vi.fn()}
+      />,
+    );
+    emitMapEvent("mousemove", { latlng: { lat: 46.55, lng: 12.15 } });
+    expect(screen.getByTestId("track-point-details")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Play from here" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("track-point-details")).toBeNull();
   });
 
   it("renders no position marker when currentTimeMs is omitted", () => {
