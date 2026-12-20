@@ -47,7 +47,7 @@ func mintSessionForUser(t *testing.T, database *db.DB, svc *users.Service, usern
 	cookieID, cookieValue, err := svc.MintCookieValue()
 	require.NoError(t, err)
 	now := time.Now()
-	_, err = svc.CreateSession(ctx, userID, cookieID, "127.0.0.1", "test", now.Add(time.Hour), now.Add(time.Minute))
+	_, err = svc.CreateSession(ctx, userID, cookieID, "127.0.0.1", "test", now.Add(time.Hour), now.Add(time.Hour))
 	require.NoError(t, err)
 	return cookieValue, userID
 }
