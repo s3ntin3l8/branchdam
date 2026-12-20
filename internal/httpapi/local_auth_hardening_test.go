@@ -26,6 +26,7 @@ func postJSON(srv *Server, path, body string) *httptest.ResponseRecorder {
 // with no second factor. After a self-service reset the next login must
 // still stop at the TOTP challenge.
 func TestSelfServiceReset_KeepsMFAChallenge(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	_, userID := mintHalfAuthSessionForUser(t, database, svc, "alice", "old-password-123", true)
 
@@ -49,6 +50,7 @@ func TestSelfServiceReset_KeepsMFAChallenge(t *testing.T) {
 // and no limiter hit -- an oracle confirming the guessed password, with
 // unlimited guesses. It must look exactly like a wrong password.
 func TestLogin_DisabledAccount_GenericFailureAndCounted(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	_, userID := mintHalfAuthSessionForUser(t, database, svc, "dora", "correct-password", false)
 	require.NoError(t, svc.DisableUser(context.Background(), userID, time.Now()))
@@ -77,6 +79,7 @@ func TestLogin_DisabledAccount_GenericFailureAndCounted(t *testing.T) {
 // The mint now runs off the request path, so the 200 is written even
 // while the single writer connection is held by someone else.
 func TestPasswordResetRequest_FoundUserDoesNoWriterWorkOnRequestPath(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	_, userID := mintHalfAuthSessionForUser(t, database, svc, "erin", "password123", false)
 

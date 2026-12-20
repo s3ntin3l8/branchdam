@@ -123,6 +123,7 @@ func planIncludes(t *testing.T, database *db.DB, nodeID int64) bool {
 // those bytes, so neither may treat the hash as verified -- here the
 // assertion is even false.
 func TestAgentAssertedHashIsNotVerified(t *testing.T) {
+	t.Parallel()
 	srv, database, _, staging, _, archive := serverWithGuard(t)
 	content := []byte("the bytes the agent actually wrote")
 	wrong, err := hashing.FullHash(bytes.NewReader([]byte("some other content")))

@@ -72,6 +72,7 @@ func thumbnailTestNodeWithLifecycle(t *testing.T, database *db.DB, thumbState, l
 }
 
 func TestHandleThumbnailServesReadyNode(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 
 	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
@@ -105,6 +106,7 @@ func TestHandleThumbnailServesReadyNode(t *testing.T) {
 }
 
 func TestHandleThumbnailNotFoundWhenNotReady(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"PENDING", "UNSUPPORTED", "FAILED"} {
 		t.Run(state, func(t *testing.T) {
 			database := openThumbnailTestDB(t)
@@ -125,6 +127,7 @@ func TestHandleThumbnailNotFoundWhenNotReady(t *testing.T) {
 }
 
 func TestHandleThumbnailReadMissSelfHeals(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 
 	// thumb_state is READY in the DB (as it would be after a partial
@@ -157,6 +160,7 @@ func TestHandleThumbnailReadMissSelfHeals(t *testing.T) {
 }
 
 func TestHandleThumbnailReadMissLeavesArchivedOrMissingNodeAlone(t *testing.T) {
+	t.Parallel()
 	// internal/thumbs.Worker.ProcessPending (via ListPendingThumbnails) only
 	// ever claims lifecycle_state IN ('ACTIVE', 'HIDDEN') -- an ARCHIVED or
 	// MISSING node has no live file to regenerate a thumbnail from anyway.
@@ -216,6 +220,7 @@ func TestHandleThumbnailReadMissLeavesArchivedOrMissingNodeAlone(t *testing.T) {
 // contrasts it with reqCtx used unmodified, to prove the derivation is load
 // bearing.
 func TestHandleThumbnailInvalidateSurvivesCanceledRequestContext(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 	node := thumbnailTestNode(t, database, "READY")
 
@@ -250,6 +255,7 @@ func TestHandleThumbnailInvalidateSurvivesCanceledRequestContext(t *testing.T) {
 }
 
 func TestHandleThumbnailNotFoundWhenCacheNil(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 
 	node := thumbnailTestNode(t, database, "READY")
@@ -266,6 +272,7 @@ func TestHandleThumbnailNotFoundWhenCacheNil(t *testing.T) {
 }
 
 func TestHandleThumbnailNotFoundWhenUnknownID(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 
 	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
@@ -280,6 +287,7 @@ func TestHandleThumbnailNotFoundWhenUnknownID(t *testing.T) {
 }
 
 func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, true, true, nil)
 	ctx := context.Background()
 	failed := thumbnailTestNode(t, srv.db, "FAILED")
@@ -397,6 +405,7 @@ func TestRetryFailedThumbnailsRequiresAdminAndAuditsReset(t *testing.T) {
 }
 
 func TestHandleThumbnailServesOldImageDuringStaleReadyRegeneration(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 	locDir := t.TempDir()
 	var node sqlcgen.MediaNode

@@ -28,6 +28,7 @@ func ptrF(v float64) *float64 { return &v }
 // times with an explicit offset are left alone, that a second run changes
 // nothing, and that only an admin may start it.
 func TestCaptureTZBackfillRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "tzadmin", true, "local")
@@ -195,6 +196,7 @@ func TestCaptureTZBackfillRoute(t *testing.T) {
 }
 
 func TestCaptureTZBackfill_InvalidatesUploadCapturedAtWhenChanged(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "tzadmin2", true, "local")
@@ -262,6 +264,7 @@ func TestCaptureTZBackfill_InvalidatesUploadCapturedAtWhenChanged(t *testing.T) 
 // A node stored as Etc/GMT/gps from a 0, 0 position (what scans did before
 // 0, 0 counted as no fix) moves to the default zone on the next backfill.
 func TestCaptureTZBackfill_ZeroZeroPositionMovesToDefault(t *testing.T) {
+	t.Parallel()
 	_, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	var locID int64
@@ -314,6 +317,7 @@ func TestCaptureTZBackfill_ZeroZeroPositionMovesToDefault(t *testing.T) {
 // that was stored as Etc/GMT/gps moves to the default zone: a parsed 0, 0 fix
 // is a read "no fix", unlike an unreadable sidecar, which keeps the zone.
 func TestCaptureTZBackfill_ZeroZeroSidecarMovesToDefault(t *testing.T) {
+	t.Parallel()
 	_, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	root := t.TempDir()
@@ -370,6 +374,7 @@ func TestCaptureTZBackfill_ZeroZeroSidecarMovesToDefault(t *testing.T) {
 // neighbours with first-hand points and a shared offset have arrived. A file
 // whose zone came from neighbours is never itself used as one.
 func TestCaptureTZBackfillInfersZoneFromNeighbours(t *testing.T) {
+	t.Parallel()
 	_, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	var locID int64

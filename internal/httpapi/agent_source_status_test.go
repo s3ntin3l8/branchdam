@@ -15,6 +15,7 @@ import (
 )
 
 func TestAgentSourceStatus_Auth(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	validHash := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -41,6 +42,7 @@ func TestAgentSourceStatus_Auth(t *testing.T) {
 }
 
 func TestAgentSourceStatus_Validation(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	// 1. Missing sourcePath query param -> 400
@@ -82,6 +84,7 @@ func TestAgentSourceStatus_Validation(t *testing.T) {
 }
 
 func TestAgentSourceStatus_NotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/source-status?sourcePath=1111222233334444555566667777888899990000111122223333444455556666", nil)
@@ -97,6 +100,7 @@ func TestAgentSourceStatus_NotFound(t *testing.T) {
 }
 
 func TestAgentSourceStatus_Found(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 
@@ -161,6 +165,7 @@ func TestAgentSourceStatus_Found(t *testing.T) {
 }
 
 func TestAgentSourceStatus_ArchivedAndMissingNotMatched(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 
@@ -235,6 +240,7 @@ func TestAgentSourceStatus_ArchivedAndMissingNotMatched(t *testing.T) {
 }
 
 func TestAgentSourceStatus_MultipleActiveRowsDeterministic(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 
@@ -301,6 +307,7 @@ func TestAgentSourceStatus_MultipleActiveRowsDeterministic(t *testing.T) {
 }
 
 func TestAgentUpload_SourcePathHash(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 

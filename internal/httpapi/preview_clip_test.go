@@ -23,6 +23,7 @@ import (
 )
 
 func TestPreviewClipRouteListAndStatus(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 	ctx := context.Background()
 	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
@@ -117,6 +118,7 @@ func TestPreviewClipRouteListAndStatus(t *testing.T) {
 }
 
 func TestPreviewClipRouteByLifecycle(t *testing.T) {
+	t.Parallel()
 	database := openThumbnailTestDB(t)
 	ctx := context.Background()
 	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)

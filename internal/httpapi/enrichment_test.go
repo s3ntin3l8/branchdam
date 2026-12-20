@@ -172,6 +172,7 @@ func getEnrichment(t *testing.T, srv *Server, cookie string, id int64) enrichOut
 }
 
 func TestAssetEnrichmentStoredStates(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	srv.cfgProvider = staticConfigProvider{cfg: allWorkersOn()}
@@ -217,6 +218,7 @@ func TestAssetEnrichmentStoredStates(t *testing.T) {
 }
 
 func TestAssetEnrichmentPendingVersusDisabled(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "en-user", false, "local")
@@ -259,6 +261,7 @@ func TestAssetEnrichmentPendingVersusDisabled(t *testing.T) {
 }
 
 func TestAssetEnrichmentStillImage(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	srv.cfgProvider = staticConfigProvider{cfg: allWorkersOn()}
@@ -277,6 +280,7 @@ func TestAssetEnrichmentStillImage(t *testing.T) {
 }
 
 func TestAssetEnrichmentProxyReportsMaster(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	srv.cfgProvider = staticConfigProvider{cfg: allWorkersOn()}
@@ -304,6 +308,7 @@ func TestAssetEnrichmentProxyReportsMaster(t *testing.T) {
 }
 
 func TestAssetEnrichmentUnknownAndArchived(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "en-user", false, "local")
@@ -321,6 +326,7 @@ func TestAssetEnrichmentUnknownAndArchived(t *testing.T) {
 // A trashed node has no stored rows, so the sibling routes 404 on it; the
 // enrichment route answers 200 with nothing applicable (pinned, not assumed).
 func TestAssetEnrichmentTrashed(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	srv.cfgProvider = staticConfigProvider{cfg: allWorkersOn()}
@@ -341,6 +347,7 @@ func TestAssetEnrichmentTrashed(t *testing.T) {
 // step with the workers' candidate queries: for nodes with no stored row, a
 // worker would pick the node up exactly when the applicability says yes.
 func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedEnrichment(t, database)
 	ctx := context.Background()

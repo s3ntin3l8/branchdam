@@ -154,6 +154,7 @@ func pruneTestServer(t *testing.T, cacheTTLHours int) (*Server, *db.DB, int64, s
 }
 
 func TestHandlePruneDryRunDefault(t *testing.T) {
+	t.Parallel()
 	srv, database, tier1ID, candidate := pruneTestServer(t, 1) // 1h TTL, node is far older
 	rr := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/prune", map[string]any{
 		"storageLocationId": tier1ID,
@@ -205,6 +206,7 @@ func TestHandlePruneDryRunDefault(t *testing.T) {
 // The cache_ttl_hours column is set once at seed time and never needs a
 // second lookup, so this must still find the candidate.
 func TestHandlePruneUsesPersistedCacheTTLNotConfigReJoin(t *testing.T) {
+	t.Parallel()
 	srv, _, tier1ID, candidate := pruneTestServer(t, 1) // 1h TTL persisted on the DB row
 	// Simulate the orphaning scenario directly: the live config no longer
 	// has any entry matching this location's root_path (e.g. because it
@@ -236,6 +238,7 @@ func TestHandlePruneUsesPersistedCacheTTLNotConfigReJoin(t *testing.T) {
 }
 
 func TestHandlePruneExecutePurges(t *testing.T) {
+	t.Parallel()
 	srv, database, tier1ID, candidate := pruneTestServer(t, 1)
 	rr := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/prune", map[string]any{
 		"storageLocationId": tier1ID,
@@ -282,6 +285,7 @@ func TestHandlePruneExecutePurges(t *testing.T) {
 // "not eligible" uniformly instead of surfacing a raw error for the
 // common case of clicking it on a Tier-2/3 asset.
 func TestHandlePruneNotPrunableLocation(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _ := pruneTestServer(t, 1)
 	// tier3 (index 1 in seeding order) is not prunable -- resolve its id via
 	// the storage-locations list rather than hardcoding an assumed id.
@@ -324,6 +328,7 @@ func TestHandlePruneNotPrunableLocation(t *testing.T) {
 }
 
 func TestHandlePruneLocationNotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _ := pruneTestServer(t, 1)
 	rr := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/prune", map[string]any{
 		"storageLocationId": int64(999999),
@@ -337,6 +342,7 @@ func TestHandlePruneLocationNotFound(t *testing.T) {
 // configured cacheTtlHours means "never eligible", not "prune everything
 // immediately" -- the zero value must be the safe value.
 func TestHandlePruneNoTTLConfiguredNeverEligible(t *testing.T) {
+	t.Parallel()
 	srv, _, tier1ID, _ := pruneTestServer(t, 0) // no TTL configured
 	rr := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/prune", map[string]any{
 		"storageLocationId": tier1ID,
@@ -358,6 +364,7 @@ func TestHandlePruneNoTTLConfiguredNeverEligible(t *testing.T) {
 // TestHandlePruneNodeIDsFiltersCandidates backs the per-asset [Purge Cache]
 // action: nodeIds narrows the plan to exactly the requested node(s).
 func TestHandlePruneNodeIDsFiltersCandidates(t *testing.T) {
+	t.Parallel()
 	srv, _, tier1ID, candidate := pruneTestServer(t, 1)
 	rr := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/prune", map[string]any{
 		"storageLocationId": tier1ID,
@@ -380,6 +387,7 @@ func TestHandlePruneNodeIDsFiltersCandidates(t *testing.T) {
 // TestHandlePrune_DisabledByConfig proves that when Pruning.Enabled is false,
 // /api/v1/prune returns 409 Conflict so callers and UIs get a distinct signal.
 func TestHandlePrune_DisabledByConfig(t *testing.T) {
+	t.Parallel()
 	srv, _, tier1ID, _ := pruneTestServer(t, 1)
 	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
 		Agent:   config.Agent{},

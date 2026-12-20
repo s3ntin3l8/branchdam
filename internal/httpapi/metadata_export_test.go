@@ -189,6 +189,7 @@ func seedExportFixture(t *testing.T, database *db.DB, userID int64) exportFixtur
 // TestExportMetadataCSVMatchesGolden pins the CSV's column order, effective
 // values, UTC and local capture times and master path to a golden file.
 func TestExportMetadataCSVMatchesGolden(t *testing.T) {
+	t.Parallel()
 	srv, database, _, auditSvc := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -218,6 +219,7 @@ func TestExportMetadataCSVMatchesGolden(t *testing.T) {
 // the same assets the asset list shows, on both the unfiltered and the
 // structurally filtered list path.
 func TestExportMetadataCSVHonoursFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -266,6 +268,7 @@ func TestExportMetadataCSVHonoursFilters(t *testing.T) {
 // TestExportMetadataSelectionExportsExactlyThoseAssets covers the ids=
 // selection the asset list's export menu sends for a page selection.
 func TestExportMetadataSelectionExportsExactlyThoseAssets(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -290,6 +293,7 @@ func TestExportMetadataSelectionExportsExactlyThoseAssets(t *testing.T) {
 // every entry with the real exiftool (skipped when it is not installed) and
 // checks the rating, keywords and caption come back unchanged.
 func TestExportMetadataXMPRoundTripsThroughExiftool(t *testing.T) {
+	t.Parallel()
 	exiftoolPath, err := exec.LookPath("exiftool")
 	if err != nil {
 		t.Skip("exiftool not installed, skipping")
@@ -357,6 +361,7 @@ func TestExportMetadataXMPRoundTripsThroughExiftool(t *testing.T) {
 // pages instead -- still visibly truncated, so a short export never passes for
 // a complete one.
 func TestExportMetadataStopsOnShutdown(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -415,6 +420,7 @@ func (d *deadlineRecordingWriter) Write(p []byte) (int, error) {
 // the connection's write deadline before their first write; the SSE handler
 // (events.go) does the same for the same reason.
 func TestExportMetadataStreamsOutliveWriteTimeout(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -434,6 +440,7 @@ func TestExportMetadataStreamsOutliveWriteTimeout(t *testing.T) {
 // TestExportMetadataRefusesAssistants covers the person-only rule: an
 // assistant principal has no business taking the library's metadata out.
 func TestExportMetadataRefusesAssistants(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	_, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
 	seedExportFixture(t, database, adminID)

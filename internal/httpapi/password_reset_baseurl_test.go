@@ -22,6 +22,7 @@ import (
 )
 
 func TestPasswordResetBaseURL_UsesConfiguredValue(t *testing.T) {
+	t.Parallel()
 	srv := &Server{
 		cfgProvider: staticConfigProvider{cfg: &config.Config{
 			Auth: config.Auth{Email: config.AuthEmail{BaseURL: "https://branchdam.example.com"}},
@@ -35,6 +36,7 @@ func TestPasswordResetBaseURL_UsesConfiguredValue(t *testing.T) {
 }
 
 func TestPasswordResetBaseURL_TrimsTrailingSlash(t *testing.T) {
+	t.Parallel()
 	srv := &Server{
 		cfgProvider: staticConfigProvider{cfg: &config.Config{
 			Auth: config.Auth{Email: config.AuthEmail{BaseURL: "https://branchdam.example.com/"}},
@@ -48,6 +50,7 @@ func TestPasswordResetBaseURL_TrimsTrailingSlash(t *testing.T) {
 }
 
 func TestPasswordResetBaseURL_UnsetReturnsNotOK(t *testing.T) {
+	t.Parallel()
 	srv := &Server{
 		cfgProvider: staticConfigProvider{cfg: &config.Config{
 			Auth: config.Auth{Email: config.AuthEmail{BaseURL: ""}},
@@ -61,6 +64,7 @@ func TestPasswordResetBaseURL_UnsetReturnsNotOK(t *testing.T) {
 }
 
 func TestPasswordResetBaseURL_NilCfgReturnsNotOK(t *testing.T) {
+	t.Parallel()
 	srv := &Server{
 		log: slog.New(slog.DiscardHandler),
 	}

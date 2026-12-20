@@ -94,6 +94,7 @@ func qrPayload(agentID, apiKey string) []byte {
 // adopts it -- and from then on the old key is refused even though its
 // grace window has not run out.
 func TestAgentKeyRotationRoundTrip(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServerWithBox(t, rotationTestBox(t))
 	ctx := context.Background()
 	p, k1, err := pairSvc.CreatePairing(ctx, "Pixel", "test-admin", 0, qrPayload)
@@ -137,6 +138,7 @@ func TestAgentKeyRotationRoundTrip(t *testing.T) {
 // rotation loses its old key when the grace window ends -- it can no
 // longer fetch the new key and has to be re-paired; the new key works.
 func TestAgentKeyRotationGraceExpiry(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc := newPairingTestServerWithBox(t, rotationTestBox(t))
 	ctx := context.Background()
 	p, k1, err := pairSvc.CreatePairing(ctx, "Pixel", "test-admin", 0, qrPayload)
@@ -162,6 +164,7 @@ func TestAgentKeyRotationGraceExpiry(t *testing.T) {
 // key is never stored, so the handshake names it but cannot deliver it;
 // adoption after a QR re-pair still retires the old key.
 func TestAgentKeyRotationKeylessServer(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 	p, k1, err := pairSvc.CreatePairing(ctx, "Pixel", "test-admin", 0, qrPayload)

@@ -48,6 +48,7 @@ func testServer(t *testing.T) *Server {
 }
 
 func TestHealthHandler(t *testing.T) {
+	t.Parallel()
 	srv := testServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rr := httptest.NewRecorder()
@@ -63,6 +64,7 @@ func TestHealthHandler(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	srv := testServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rr := httptest.NewRecorder()
@@ -83,6 +85,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestRecoveryMiddleware(t *testing.T) {
+	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
 	panicHandler := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		panic("boom")
@@ -107,6 +110,7 @@ func TestRecoveryMiddleware(t *testing.T) {
 // forged suffix stays visible as `\r`/`\n` rather than being silently
 // concatenated onto the path with no separator.
 func TestSanitizeForLog(t *testing.T) {
+	t.Parallel()
 	in := "/api/v1/assets\r\n2026-01-01 00:00:00 FORGED level=ERROR msg=\"fake entry\""
 	got := sanitizeForLog(in)
 	if strings.ContainsAny(got, "\r\n") {
@@ -125,6 +129,7 @@ func TestSanitizeForLog(t *testing.T) {
 // otherwise emit it as a literal newline, letting the attacker-controlled
 // suffix masquerade as a separate, forged log entry.
 func TestRecoveryMiddlewareSanitizesPathInLog(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	panicHandler := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
@@ -145,6 +150,7 @@ func TestRecoveryMiddlewareSanitizesPathInLog(t *testing.T) {
 // TestLogMiddlewareSanitizesPathInLog is logMiddleware's counterpart to
 // TestRecoveryMiddlewareSanitizesPathInLog.
 func TestLogMiddlewareSanitizesPathInLog(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	noop := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {})
@@ -161,6 +167,7 @@ func TestLogMiddlewareSanitizesPathInLog(t *testing.T) {
 }
 
 func TestNotFoundRoutesReturn404(t *testing.T) {
+	t.Parallel()
 	srv := testServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/does-not-exist", nil)
 	rr := httptest.NewRecorder()

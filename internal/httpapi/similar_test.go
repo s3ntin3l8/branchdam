@@ -24,6 +24,7 @@ import (
 )
 
 func TestListSimilarOrdersByHammingDistance(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
 	ctx := context.Background()
 	cookie, adminID := mintSessionForUser(t, database, userSvc, "similar-admin", true, "local")
@@ -171,6 +172,7 @@ func similarDistances(assets []similarAssetDTO) []int {
 }
 
 func TestSimilarBoundsMatchHandlerTags(t *testing.T) {
+	t.Parallel()
 	typ := reflect.TypeOf(SimilarAssetsInput{})
 	limit, ok := typ.FieldByName("Limit")
 	require.True(t, ok)
@@ -183,6 +185,7 @@ func TestSimilarBoundsMatchHandlerTags(t *testing.T) {
 }
 
 func TestListSimilarVideoReencodedCopy(t *testing.T) {
+	t.Parallel()
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("skipping: required tool \"ffmpeg\" not found on PATH")
@@ -262,6 +265,7 @@ func TestListSimilarVideoReencodedCopy(t *testing.T) {
 // TestListSimilarPerceptualWireUnchanged pins the perceptual body: the
 // semantic mode made distance a pointer, and 0 must still be on the wire.
 func TestListSimilarPerceptualWireUnchanged(t *testing.T) {
+	t.Parallel()
 	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
 	cookie, _ := mintSessionForUser(t, database, userSvc, "similar-wire", true, "local")
 	ids := seedSimilarNodes(t, database)
@@ -285,6 +289,7 @@ func TestListSimilarPerceptualWireUnchanged(t *testing.T) {
 }
 
 func TestListSimilarSemantic(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
 	ctx := context.Background()
 	cookie, adminID := mintSessionForUser(t, database, userSvc, "semantic-admin", true, "local")
@@ -420,6 +425,7 @@ func TestListSimilarSemantic(t *testing.T) {
 }
 
 func TestListSimilarExcludesFrameSetsAndProxy(t *testing.T) {
+	t.Parallel()
 	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
 	ctx := context.Background()
 	cookie, _ := mintSessionForUser(t, database, userSvc, "similar-frameset-admin", true, "local")
@@ -502,6 +508,7 @@ func TestListSimilarExcludesFrameSetsAndProxy(t *testing.T) {
 }
 
 func TestListSimilarSemanticExcludesCompanionsAndFrameSet(t *testing.T) {
+	t.Parallel()
 	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
 	ctx := context.Background()
 	cookie, _ := mintSessionForUser(t, database, userSvc, "semantic-comp-admin", true, "local")

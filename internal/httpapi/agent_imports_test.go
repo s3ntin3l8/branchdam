@@ -42,6 +42,7 @@ func sampleSnapshot(state string, startedAt time.Time) ImportSnapshot {
 }
 
 func TestImportRegistryLifecycleAndEviction(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC)
 	realNow := time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC)
 	reg := newImportRegistry(
@@ -114,6 +115,7 @@ func TestImportRegistryLifecycleAndEviction(t *testing.T) {
 }
 
 func TestImportRegistryCapAndEviction(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC)
 	realNow := now
 	reg := newImportRegistry(
@@ -169,6 +171,7 @@ func TestImportRegistryCapAndEviction(t *testing.T) {
 }
 
 func TestImportRegistryNudgeThrottle(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC)
 	realNow := now
 	reg := newImportRegistry(
@@ -231,6 +234,7 @@ func newImportsRouteTestServer(t *testing.T) (http.Handler, *db.DB, *sse.Hub) {
 }
 
 func TestAgentImportsRouteEndToEnd(t *testing.T) {
+	t.Parallel()
 	h, _, hub := newImportsRouteTestServer(t)
 
 	ch, unsub := hub.Subscribe()
@@ -302,6 +306,7 @@ func TestAgentImportsRouteEndToEnd(t *testing.T) {
 }
 
 func TestAgentImportsRouteValidationAndAuth(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newImportsRouteTestServer(t)
 
 	valid := func() map[string]any {

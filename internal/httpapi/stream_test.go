@@ -55,6 +55,7 @@ func streamTestServer(t *testing.T, dir string) (*Server, *db.DB, int64) {
 }
 
 func TestStreamAssetSuccess(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "sample.mp4")
 	content := []byte("fake-mp4-video-content-stream-bytes-1234567890")
@@ -104,6 +105,7 @@ func TestStreamAssetSuccess(t *testing.T) {
 }
 
 func TestStreamAssetWebMContentType(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "clip.webm")
 	if err := os.WriteFile(filePath, []byte("webm-bytes"), 0o600); err != nil {
@@ -143,6 +145,7 @@ func TestStreamAssetWebMContentType(t *testing.T) {
 }
 
 func TestStreamAssetRangeRequest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "video.mp4")
 	content := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
@@ -190,6 +193,7 @@ func TestStreamAssetRangeRequest(t *testing.T) {
 }
 
 func TestStreamAssetNotFoundOrArchived(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srv, database, locID := streamTestServer(t, dir)
 
@@ -260,6 +264,7 @@ func TestStreamAssetNotFoundOrArchived(t *testing.T) {
 }
 
 func TestStreamAssetSVGContentDisposition(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "graphic.svg")
 	content := []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"5\" cy=\"5\" r=\"5\"/></svg>")
@@ -308,6 +313,7 @@ func TestStreamAssetSVGContentDisposition(t *testing.T) {
 // ingested x.html opened from the SPA would otherwise run with the admin's
 // session. They are downloads, typed as opaque bytes.
 func TestStreamAssetActiveContentIsAttachmentOctetStream(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, ext, content string
 	}{
@@ -356,6 +362,7 @@ func TestStreamAssetActiveContentIsAttachmentOctetStream(t *testing.T) {
 }
 
 func TestStreamAssetMediaStaysInlineAndFilenameCannotInjectHeaders(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "photo.jpg")
 	if err := os.WriteFile(filePath, []byte("jpegbytes"), 0o600); err != nil {
@@ -421,6 +428,7 @@ func seedStreamAsset(t *testing.T, database *db.DB, locID int64, uuid, filePath,
 // writer as the streamed-export test, which proves the deadline was cleared
 // without waiting for a real connection to time out.
 func TestStreamAssetStreamsOutliveWriteTimeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "large.mp4")
 	if err := os.WriteFile(filePath, []byte("fake-mp4-video-content"), 0o600); err != nil {
@@ -467,6 +475,7 @@ func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
 // ReadFrom (the sendfile fast path on a real connection) and still check the
 // shutdown channel between bounded windows.
 func TestShutdownStreamWriterReadFromKeepsZeroCopyPath(t *testing.T) {
+	t.Parallel()
 	content := bytes.Repeat([]byte("0123456789abcdef"), streamShutdownWindow/8+8)
 	inner := &readerFromRecorder{ResponseWriter: httptest.NewRecorder()}
 	w := &shutdownStreamWriter{ResponseWriter: inner}
@@ -511,6 +520,7 @@ func (w *shutdownAfterFirstWriteWriter) Write(p []byte) (int, error) {
 // end when s.shutdown closes, leaving an ordinary truncated response (the
 // Content-Length no longer matches) rather than holding the restart open.
 func TestStreamAssetStopsOnShutdown(t *testing.T) {
+	t.Parallel()
 	t.Run("before the body starts", func(t *testing.T) {
 		dir := t.TempDir()
 		filePath := filepath.Join(dir, "large.mp4")

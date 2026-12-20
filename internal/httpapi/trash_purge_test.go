@@ -33,6 +33,7 @@ type purgeResponse struct {
 // uploader or an admin), that purged assets leave the TRASHED list and
 // cannot be restored, and that "all" only takes what the caller may purge.
 func TestPurgeTrash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "purge.db"))
 	if err != nil {

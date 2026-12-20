@@ -24,6 +24,7 @@ import (
 // and keyword-search filters on GET /api/v1/assets and MCP search_assets,
 // and exercises the metadata filters in a saved collection.
 func TestListAssetsMetadataFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -166,6 +167,7 @@ func TestListAssetsMetadataFilters(t *testing.T) {
 }
 
 func TestAssetMetadataConflicts(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "reviewer", false, "local")

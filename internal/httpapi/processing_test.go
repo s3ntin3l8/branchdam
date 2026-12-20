@@ -303,6 +303,7 @@ func (f *procFixture) retryAudits() int {
 }
 
 func TestProcessingRetryEveryWorker(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ worker, state, wantError string }{
 		{db.WorkerTranscription, "FAILED", "boom"},
 		{db.WorkerOCR, "FAILED", "boom"},
@@ -347,6 +348,7 @@ func TestProcessingRetryEveryWorker(t *testing.T) {
 }
 
 func TestProcessingRetryLeavesOtherRowsAlone(t *testing.T) {
+	t.Parallel()
 	kick := map[string]*countingKicker{db.WorkerTranscription: {}, db.WorkerOCR: {}, db.WorkerSmartSearch: {}, db.WorkerSummaries: {}}
 	f := newProcFixture(t, func(d *Deps) {
 		d.Transcriber, d.OCR = kick[db.WorkerTranscription], kick[db.WorkerOCR]
@@ -394,6 +396,7 @@ func TestProcessingRetryLeavesOtherRowsAlone(t *testing.T) {
 }
 
 func TestProcessingRetryOneAsset(t *testing.T) {
+	t.Parallel()
 	states := map[string]string{db.WorkerHashBackfill: "ERROR", db.WorkerRehash: "ERROR"}
 	for _, worker := range db.ProcessingWorkers() {
 		t.Run(worker, func(t *testing.T) {
@@ -415,6 +418,7 @@ func TestProcessingRetryOneAsset(t *testing.T) {
 
 // Struct tags must be literals, so pin them to the Go list.
 func TestProcessingWorkerEnumTags(t *testing.T) {
+	t.Parallel()
 	body, ok := reflect.TypeOf(ProcessingRetryInput{}).FieldByName("Body")
 	if !ok {
 		t.Fatal("ProcessingRetryInput has no Body")
@@ -431,6 +435,7 @@ func TestProcessingWorkerEnumTags(t *testing.T) {
 }
 
 func TestProcessingRehashRetryKeepsProvenance(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"ERROR", "MISMATCH"} {
 		t.Run(state, func(t *testing.T) {
 			f := newProcFixture(t, nil)
@@ -463,6 +468,7 @@ func TestProcessingRehashRetryKeepsProvenance(t *testing.T) {
 }
 
 func TestProcessingFailuresExclusions(t *testing.T) {
+	t.Parallel()
 	f := newProcFixture(t, nil)
 	ctx := context.Background()
 	f.seed(db.WorkerTranscription, "DONE")
@@ -505,6 +511,7 @@ func TestProcessingFailuresExclusions(t *testing.T) {
 }
 
 func TestProcessingHashBackfillDisabled(t *testing.T) {
+	t.Parallel()
 	f := newProcFixture(t, func(d *Deps) { d.HashBackfillPolicy = "never" })
 	n := f.seed(db.WorkerHashBackfill, "ERROR")
 	if got := f.list(""); got.Total != 0 || got.Counts[db.WorkerHashBackfill] != 0 {
@@ -520,6 +527,7 @@ func TestProcessingHashBackfillDisabled(t *testing.T) {
 }
 
 func TestProcessingFailuresPagingAndFilters(t *testing.T) {
+	t.Parallel()
 	f := newProcFixture(t, nil)
 	a := f.seed(db.WorkerTranscription, "FAILED")
 	b := f.seed(db.WorkerTranscription, "FAILED")
@@ -551,6 +559,7 @@ func TestProcessingFailuresPagingAndFilters(t *testing.T) {
 }
 
 func TestProcessingHashStatus(t *testing.T) {
+	t.Parallel()
 	f := newProcFixture(t, nil)
 	get := func() (int, ProcessingHashStatusOutput) {
 		rr := httptest.NewRecorder()
@@ -685,6 +694,7 @@ func TestProcessingHashStatusRehashDueAndSticky(t *testing.T) {
 }
 
 func TestProcessingRoutesRequireAdmin(t *testing.T) {
+	t.Parallel()
 	f := newProcFixture(t, nil)
 	f.seed(db.WorkerOCR, "FAILED")
 	for _, route := range []struct{ method, path, body string }{

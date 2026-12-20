@@ -137,6 +137,7 @@ func (fx *sidecarFixture) auditRows(t *testing.T) []audit.Entry {
 }
 
 func TestSidecarWriteBackCreatesASidecarWithTheUserTag(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "IMG_1.CR2")
 	fx.tag(t, "IMG_1.CR2", "river")
 
@@ -181,6 +182,7 @@ func TestSidecarWriteBackCreatesASidecarWithTheUserTag(t *testing.T) {
 }
 
 func TestSidecarWriteBackWritesNothingForANodeWithNothingCurated(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "a.jpg")
 	fx.srv.markSidecars(fx.nodeIDs["a.jpg"])
 	fx.srv.sidecars.flush(context.Background())
@@ -188,6 +190,7 @@ func TestSidecarWriteBackWritesNothingForANodeWithNothingCurated(t *testing.T) {
 }
 
 func TestSidecarWriteBackOffAndReadOnlyNeverWrite(t *testing.T) {
+	t.Parallel()
 	for name, fx := range map[string]*sidecarFixture{
 		"off":       newSidecarFixture(t, "", false, "a.jpg"),
 		"read-only": newSidecarFixture(t, config.WriteSidecarsMerge, true, "a.jpg"),
@@ -211,6 +214,7 @@ func TestSidecarWriteBackOffAndReadOnlyNeverWrite(t *testing.T) {
 }
 
 func TestSidecarWriteBackUsesLiveStorageLocationOverride(t *testing.T) {
+	t.Parallel()
 	// Config says off; the operator opts in from the Storage Health page
 	// after boot. The next write-back must honour it without a restart.
 	fx := newSidecarFixture(t, config.WriteSidecarsOff, false, "IMG_live.CR2")
@@ -229,6 +233,7 @@ func TestSidecarWriteBackUsesLiveStorageLocationOverride(t *testing.T) {
 // the PUT handler must drop that cache after a successful write. Without the
 // invalidation the writer would keep serving config's off until a restart.
 func TestSidecarWriteBackCacheInvalidatedByStorageLocationPut(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsOff, false, "IMG_put.CR2")
 	// Warm the cache while the config mode is still off, the way an earlier
 	// edit would have.
@@ -247,6 +252,7 @@ func TestSidecarWriteBackCacheInvalidatedByStorageLocationPut(t *testing.T) {
 }
 
 func TestSidecarWriteBackReadOnlyLocationRefusesLiveOverride(t *testing.T) {
+	t.Parallel()
 	// A readOnly location must never write, even with writeSidecars
 	// overridden to create: storage.Guard is the backstop and refuses
 	// before any syscall.
@@ -279,6 +285,7 @@ const foreignSidecar = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
 `
 
 func TestSidecarWriteBackMergePreservesForeignFields(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsMerge, false, "IMG_2.CR2")
 	require.NoError(t, os.WriteFile(filepath.Join(fx.dir, "IMG_2.CR2.xmp"), []byte(foreignSidecar), 0o644))
 	fx.tag(t, "IMG_2.CR2", "harbour")
@@ -292,6 +299,7 @@ func TestSidecarWriteBackMergePreservesForeignFields(t *testing.T) {
 }
 
 func TestSidecarWriteBackCreateLeavesAForeignSidecarAlone(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "IMG_3.CR2")
 	require.NoError(t, os.WriteFile(filepath.Join(fx.dir, "IMG_3.CR2.xmp"), []byte(foreignSidecar), 0o644))
 	fx.tag(t, "IMG_3.CR2", "harbour")
@@ -300,6 +308,7 @@ func TestSidecarWriteBackCreateLeavesAForeignSidecarAlone(t *testing.T) {
 }
 
 func TestSidecarWriteBackCreateStopsRefreshingAnEditedOwnSidecar(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "IMG_4.CR2")
 	fx.tag(t, "IMG_4.CR2", "one")
 	edited := strings.Replace(fx.read(t, "IMG_4.CR2.xmp"), "</x:xmpmeta>", "<!-- edited elsewhere --></x:xmpmeta>", 1)
@@ -309,6 +318,7 @@ func TestSidecarWriteBackCreateStopsRefreshingAnEditedOwnSidecar(t *testing.T) {
 }
 
 func TestSidecarWriteBackSharedStemSidecarIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsMerge, false, "IMG_5.CR2", "IMG_5.jpg")
 	require.NoError(t, os.WriteFile(filepath.Join(fx.dir, "IMG_5.xmp"), []byte(foreignSidecar), 0o644))
 	fx.tag(t, "IMG_5.jpg", "harbour")
@@ -316,6 +326,7 @@ func TestSidecarWriteBackSharedStemSidecarIsLeftAlone(t *testing.T) {
 }
 
 func TestSidecarWriteBackIgnoresNonMediaAndTrashedNodes(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "notes.xmp", "gone.jpg")
 	ctx := context.Background()
 	require.NoError(t, fx.db.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -334,6 +345,7 @@ func TestSidecarWriteBackIgnoresNonMediaAndTrashedNodes(t *testing.T) {
 }
 
 func TestSidecarWriteBackIsMarkedByPersonEditsOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "a.jpg")
 	id := fx.nodeIDs["a.jpg"]
@@ -359,6 +371,7 @@ func TestSidecarWriteBackIsMarkedByPersonEditsOnly(t *testing.T) {
 }
 
 func TestSidecarWriteBackFollowsABulkCreatorEdit(t *testing.T) {
+	t.Parallel()
 	fx := newSidecarFixture(t, config.WriteSidecarsCreate, false, "a.jpg")
 	ctx := auth.WithPrincipal(context.Background(), adminPrincipal())
 	creator, copyright := "Ada Lovelace", "© 2026 Ada"

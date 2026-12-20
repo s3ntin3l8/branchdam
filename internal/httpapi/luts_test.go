@@ -94,6 +94,7 @@ func withForwardHeaders(req *http.Request, user, groups string) *http.Request {
 }
 
 func TestSettingsLUTHandlers(t *testing.T) {
+	t.Parallel()
 	srv, _, cache, auditSvc := newLUTTestServer(t)
 	h := srv.Handler()
 	ctx := context.Background()
@@ -191,6 +192,7 @@ func TestSettingsLUTHandlers(t *testing.T) {
 }
 
 func TestSettingsLUTUploadRequeuesOnlyDLogM(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newLUTTestServer(t)
 	h := srv.Handler()
 	ctx := context.Background()
@@ -269,6 +271,7 @@ func TestSettingsLUTUploadRequeuesOnlyDLogM(t *testing.T) {
 }
 
 func TestSettingsLUTHandlerRollsBackDiskOnDBError(t *testing.T) {
+	t.Parallel()
 	t.Run("fresh upload failure removes staged file", func(t *testing.T) {
 		srv, database, cache, _ := newLUTTestServer(t)
 		h := srv.Handler()
@@ -340,6 +343,7 @@ func lutRequest(t *testing.T, h http.Handler, method, url string, cube []byte) *
 }
 
 func TestSettingsLUTPerCamera(t *testing.T) {
+	t.Parallel()
 	srv, database, cache, auditSvc := newLUTTestServer(t)
 	h := srv.Handler()
 	ctx := context.Background()
@@ -449,6 +453,7 @@ func TestSettingsLUTPerCamera(t *testing.T) {
 }
 
 func TestSettingsLUTCameraRejectsInvalid(t *testing.T) {
+	t.Parallel()
 	srv, _, cache, _ := newLUTTestServer(t)
 	h := srv.Handler()
 

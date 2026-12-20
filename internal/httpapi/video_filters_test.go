@@ -19,6 +19,7 @@ import (
 // EXISTS checks on the ffprobe node_metadata rows, fps compared at 2
 // decimals, on the plain and the structured-filter query paths.
 func TestListAssetsVideoProductionFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -184,6 +185,7 @@ func TestListAssetsVideoProductionFilters(t *testing.T) {
 }
 
 func TestAssetMediaTypeAndDurationFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -313,6 +315,7 @@ func TestAssetMediaTypeAndDurationFilters(t *testing.T) {
 }
 
 func TestListAssetsColorProfileFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

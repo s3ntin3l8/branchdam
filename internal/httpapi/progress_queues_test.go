@@ -13,6 +13,7 @@ import (
 // exposing both ingest stages' queue depth: /api/v1/progress and
 // /api/v1/jobs each carry the hash pool's and the probe pool's depth.
 func TestProgressAndJobsExposePerStageQueueDepth(t *testing.T) {
+	t.Parallel()
 	srv, _ := fullTestServer(t)
 
 	ctx, cancel := context.WithCancel(context.Background())

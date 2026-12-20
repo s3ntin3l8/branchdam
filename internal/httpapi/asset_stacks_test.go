@@ -51,6 +51,7 @@ func (e *companionHTTPTestEnv) edge(t *testing.T, parentID, childID int64, rel, 
 }
 
 func TestAssetStacks(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	original := e.seedNode(t, "clip.mp4")
 	edit := e.seedNode(t, "clip_edit.mp4")
@@ -110,6 +111,7 @@ func TestAssetStacks(t *testing.T) {
 }
 
 func TestAssetStacks_UnacceptedEdgesAndCompanionsDoNotFold(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	original := e.seedNode(t, "a.mp4")
 	review := e.seedNode(t, "a_review.mp4")
@@ -146,6 +148,7 @@ func TestAssetStacks_UnacceptedEdgesAndCompanionsDoNotFold(t *testing.T) {
 }
 
 func TestAssetStacks_CollectionsAndBulk(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	original := e.seedNode(t, "clip.mp4")
 	child := e.seedNode(t, "clip_edit.mp4")
@@ -173,6 +176,7 @@ func TestAssetStacks_CollectionsAndBulk(t *testing.T) {
 }
 
 func TestAssetStacks_UnstackedMatchesStackedWithoutEdges(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	ctx := context.Background()
 
@@ -324,6 +328,7 @@ func (e *companionHTTPTestEnv) capturedAt(t *testing.T, id, unix int64) {
 const rawPairBase = int64(1_700_000_000)
 
 func TestAssetStacks_RawJPEGPairCoverIsTheJPEG(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	dng := e.seedNode(t, "IMG_1.dng")
 	jpg := e.seedNode(t, "IMG_1.jpg")
@@ -346,6 +351,7 @@ func TestAssetStacks_RawJPEGPairCoverIsTheJPEG(t *testing.T) {
 }
 
 func TestAssetStacks_RawJPEGPairTooFarApartKeepsRawAsRow(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	dng := e.seedNode(t, "IMG_2.dng")
 	jpg := e.seedNode(t, "IMG_2.jpg")
@@ -358,6 +364,7 @@ func TestAssetStacks_RawJPEGPairTooFarApartKeepsRawAsRow(t *testing.T) {
 }
 
 func TestAssetStacks_RawJPEGPairWithLaterExport(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	dng := e.seedNode(t, "IMG_3.dng")
 	pair := e.seedNode(t, "IMG_3.jpg")
@@ -375,6 +382,7 @@ func TestAssetStacks_RawJPEGPairWithLaterExport(t *testing.T) {
 }
 
 func TestAssetStacks_RawJPEGPairCycleTerminates(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	// The pair edge DNG -> JPEG flips to JPEG -> DNG in the view; the extra
 	// JPEG -> DNG edge collapses into it, so this alone is no loop.

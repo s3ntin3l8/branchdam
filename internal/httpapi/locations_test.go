@@ -25,6 +25,7 @@ import (
 )
 
 func TestAssetLocationsAndPlaces(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -201,6 +202,7 @@ func TestAssetLocationsAndPlaces(t *testing.T) {
 }
 
 func TestMCPLocations(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -253,6 +255,7 @@ func TestMCPLocations(t *testing.T) {
 // A non-admin person may set locations and manage places, like tags; an
 // assistant token they minted may not.
 func TestLocationWritesForNonAdmins(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -297,6 +300,7 @@ func TestLocationWritesForNonAdmins(t *testing.T) {
 }
 
 func TestPutLocationRejectsNoFix(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -407,6 +411,7 @@ exit 0
 }
 
 func TestLocationPoints(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -531,6 +536,7 @@ func TestLocationPoints(t *testing.T) {
 }
 
 func TestAssetTrackRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -680,6 +686,7 @@ func TestAssetTrackRoute(t *testing.T) {
 }
 
 func TestListAssetsAltitudeFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -759,6 +766,7 @@ func TestListAssetsAltitudeFilters(t *testing.T) {
 }
 
 func TestLocationPointsInputMatchesListAssetsInput(t *testing.T) {
+	t.Parallel()
 	excluded := map[string]bool{
 		"limit": true, "offset": true, "sort": true, "groupBy": true, "tzOffsetMin": true, "stack": true, "personId": true,
 		// Edit mode previews a collection on the list; the map takes none.
@@ -789,6 +797,7 @@ func TestLocationPointsInputMatchesListAssetsInput(t *testing.T) {
 }
 
 func TestLocationPointsFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -896,6 +905,7 @@ func TestLocationPointsFilters(t *testing.T) {
 }
 
 func TestAssetTrackAnglesAndEmbeddedMaxAltitude(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -993,6 +1003,7 @@ func TestAssetTrackAnglesAndEmbeddedMaxAltitude(t *testing.T) {
 }
 
 func TestAssetLocationAltitude(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

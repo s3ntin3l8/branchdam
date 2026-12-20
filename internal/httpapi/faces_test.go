@@ -35,6 +35,7 @@ func faceTrack(p int) faces.Track {
 }
 
 func TestFaceRoutes(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	srv.faceCrops = faces.NewCrops(t.TempDir())
@@ -212,6 +213,7 @@ func TestFaceRoutes(t *testing.T) {
 // A person's reject that takes a named person's last face removes them and
 // writes face.forgotten with the reason.
 func TestRejectLastFaceAuditsRemoval(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -261,6 +263,7 @@ func TestRejectLastFaceAuditsRemoval(t *testing.T) {
 // unnamed people the list leaves out: a named person seen once is listed, not
 // counted, and a face on a trashed asset counts for nobody.
 func TestFaceClustersBelowMinAppearances(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -339,6 +342,7 @@ func faceVecWithSim(base, other faces.Vec, sim float64) faces.Vec {
 }
 
 func TestFaceMergeRematchesUnnamed(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -423,6 +427,7 @@ func TestFaceMergeRematchesUnnamed(t *testing.T) {
 }
 
 func TestFaceRematchRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -548,6 +553,7 @@ func TestFaceRematchRoute(t *testing.T) {
 }
 
 func TestFaceClusterAppearancesProposalsFirst(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

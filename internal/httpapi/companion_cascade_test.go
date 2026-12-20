@@ -148,6 +148,7 @@ func (e *companionHTTPTestEnv) trashCopyPath(n sqlcgen.MediaNode) string {
 }
 
 func TestAudioCompanionListTrashAndRestore(t *testing.T) {
+	t.Parallel()
 	env := newCompanionHTTPTestEnv(t)
 	mp4 := env.seedNode(t, "dji/slow.mp4")
 	aac := env.seedNode(t, "dji/slow.AAC")
@@ -234,6 +235,7 @@ func TestAudioCompanionListTrashAndRestore(t *testing.T) {
 }
 
 func TestHTTPTrashRestorePurge_CompanionCascade(t *testing.T) {
+	t.Parallel()
 	env := newCompanionHTTPTestEnv(t)
 	ctx := context.Background()
 
@@ -341,6 +343,7 @@ func TestHTTPTrashRestorePurge_CompanionCascade(t *testing.T) {
 }
 
 func TestHTTPTrash_SharedXmpNotTrashedUntilLastLiveParentTrashed(t *testing.T) {
+	t.Parallel()
 	env := newCompanionHTTPTestEnv(t)
 	ctx := context.Background()
 

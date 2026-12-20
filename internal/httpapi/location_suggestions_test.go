@@ -46,6 +46,7 @@ func seedLocationSuggestion(t *testing.T, database *db.DB, nodeID, basisID int64
 }
 
 func TestLocationSuggestionsReviewQueue(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -156,6 +157,7 @@ func TestLocationSuggestionsReviewQueue(t *testing.T) {
 }
 
 func TestLocationSuggestionConfirmLocatesTheAsset(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -223,6 +225,7 @@ func TestLocationSuggestionConfirmLocatesTheAsset(t *testing.T) {
 }
 
 func TestLocationSuggestionBulk(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -307,6 +310,7 @@ func TestLocationSuggestionBulk(t *testing.T) {
 }
 
 func TestLocationSuggestionGeotagSetUserLocationIsUsed(t *testing.T) {
+	t.Parallel()
 	// The confirm path writes the location through the geotag helper, so
 	// a person's location outranks the automatic evidence, exactly like a
 	// manual location does.
@@ -362,6 +366,7 @@ func TestLocationSuggestionGeotagSetUserLocationIsUsed(t *testing.T) {
 // file, or a person set the place by hand -- is stale. Confirming it would
 // silently replace the better point, so the decision is refused.
 func TestConfirmLocationSuggestionRefusesAnAlreadyLocatedAsset(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -872,6 +877,7 @@ func TestExpiredLocatedSuggestionReportsAlreadyLocated(t *testing.T) {
 
 // A proposal on a timelapse's first frame says it covers the whole set.
 func TestLocationSuggestionsMarkAFrameSet(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -957,6 +963,7 @@ func seedSuggestionPair(t *testing.T, database *db.DB, prefix string) (basisID, 
 }
 
 func TestAssetLocationSuggestionEndpoint(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
@@ -995,6 +1002,7 @@ func TestAssetLocationSuggestionEndpoint(t *testing.T) {
 }
 
 func TestLocationSuggestionConfirmAtAMovedPoint(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -1038,6 +1046,7 @@ func TestLocationSuggestionConfirmAtAMovedPoint(t *testing.T) {
 }
 
 func TestLocationSuggestionConfirmWithoutBodyOrAtTheProposedPointIsNotAdjusted(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -1062,6 +1071,7 @@ func TestLocationSuggestionConfirmWithoutBodyOrAtTheProposedPointIsNotAdjusted(t
 
 // An interpolated proposal reports both clips it lies between.
 func TestLocationSuggestionsReportAnInterpolatedProposal(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -1118,6 +1128,7 @@ func TestLocationSuggestionsReportAnInterpolatedProposal(t *testing.T) {
 // TestLocationSuggestionCarriesCaptureUtcOffset: the node's offset reaches the
 // browser on each end of a proposal, and an end without one omits the field.
 func TestLocationSuggestionCarriesCaptureUtcOffset(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")

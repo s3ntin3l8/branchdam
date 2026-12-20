@@ -38,6 +38,7 @@ func fakeDisk(free, total uint64, calls *int) func(string) (uint64, uint64, erro
 }
 
 func TestAgentHandshake_IngestTargetAndTrashPolicy(t *testing.T) {
+	t.Parallel()
 	srv, loc, _ := setupUploadTestArchive(t)
 	cfg := &config.Config{}
 	if cur := srv.cfg(); cur != nil {
@@ -95,6 +96,7 @@ func TestFreeSpaceCache_ExpiresAfterTTL(t *testing.T) {
 }
 
 func TestLowSpaceThreshold(t *testing.T) {
+	t.Parallel()
 	const gib = uint64(1) << 30
 	low, crit := lowSpaceThreshold(500*gib, 1000*gib)
 	assert.False(t, low)
@@ -110,6 +112,7 @@ func TestLowSpaceThreshold(t *testing.T) {
 }
 
 func TestAgentUpload_ENOSPCIs507StorageFull(t *testing.T) {
+	t.Parallel()
 	for name, errno := range map[string]error{"ENOSPC": syscall.ENOSPC, "EDQUOT": syscall.EDQUOT} {
 		t.Run(name, func(t *testing.T) {
 			srv, _, archiveDir := setupUploadTestArchive(t)
@@ -138,6 +141,7 @@ func TestAgentUpload_ENOSPCIs507StorageFull(t *testing.T) {
 }
 
 func TestTUSUpload_PatchENOSPCIs507StorageFull(t *testing.T) {
+	t.Parallel()
 	srv, _, archiveDir := setupTUSUploadServer(t)
 	srv.tus.SetChunkWriterWrapper(func(io.Writer) io.Writer { return enospcWriter{err: syscall.ENOSPC} })
 	ts := httptest.NewServer(srv.Handler())
@@ -158,6 +162,7 @@ func TestTUSUpload_PatchENOSPCIs507StorageFull(t *testing.T) {
 }
 
 func TestTUSUpload_FinalizationENOSPCIs507StorageFull(t *testing.T) {
+	t.Parallel()
 	srv, _, archiveDir := setupTUSUploadServer(t)
 	srv.wrapUploadWriter = func(io.Writer) io.Writer { return enospcWriter{err: syscall.ENOSPC} }
 	ts := httptest.NewServer(srv.Handler())
@@ -209,6 +214,7 @@ func TestTUSCreate_RefusesWhenUploadExceedsFreeSpaceMinusMargin(t *testing.T) {
 }
 
 func TestTUSCreate_SharedVolumeNeedsTwiceTheSize(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupTUSUploadServer(t)
 	const gib = uint64(1) << 30
 	srv.diskUsage = fakeDisk(10*gib, 100*gib, nil)
@@ -226,6 +232,7 @@ func TestTUSCreate_SharedVolumeNeedsTwiceTheSize(t *testing.T) {
 }
 
 func TestTUSIngestErrorMapping_StorageFull(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupTUSUploadServer(t)
 	err := srv.tusIngestError(t.Context(), syscall.ENOSPC)
 	assert.Equal(t, tusupload.ErrStorageFull, err)
@@ -247,6 +254,7 @@ func tusCreateRaw(t *testing.T, base string, size uint64, filename string) (int,
 }
 
 func TestTUSCreate_RefusesWhenStagingVolumeIsFull(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupTUSUploadServer(t)
 	const gib = uint64(1) << 30
 	stagingRoot := srv.tus.Root()
@@ -266,6 +274,7 @@ func TestTUSCreate_RefusesWhenStagingVolumeIsFull(t *testing.T) {
 }
 
 func TestTUSCreate_InputErrorsOutrankStorageFull(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupTUSUploadServer(t)
 	const gib = uint64(1) << 30
 	srv.diskUsage = fakeDisk(gib/2, 10*gib, nil)

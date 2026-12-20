@@ -14,6 +14,7 @@ import (
 )
 
 func TestAgentCheckContent_Auth(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	// 1. Missing auth -> 401
@@ -38,6 +39,7 @@ func TestAgentCheckContent_Auth(t *testing.T) {
 }
 
 func TestAgentCheckContent_Validation(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	// 1. Neither fullHash nor fastHash -> 400
@@ -63,6 +65,7 @@ func TestAgentCheckContent_Validation(t *testing.T) {
 }
 
 func TestAgentCheckContent_NotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/check-content?fullHash=1111222233334444555566667777888899990000111122223333444455556666", nil)
@@ -78,6 +81,7 @@ func TestAgentCheckContent_NotFound(t *testing.T) {
 }
 
 func TestAgentCheckContent_Found(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 
@@ -157,6 +161,7 @@ func TestAgentCheckContent_Found(t *testing.T) {
 }
 
 func TestAgentCheckContent_ArchivedAndMissingNotMatched(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 

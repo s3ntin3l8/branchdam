@@ -92,6 +92,7 @@ func doAdmin(t *testing.T, srv *Server, method, path string, body any) *httptest
 }
 
 func TestCompanionPairings_NotConfiguredReturns503(t *testing.T) {
+	t.Parallel()
 	// Server with no Pairing dependency -- existing serverWithGuard
 	// helper still works because Pairing is a zero-value nil here.
 	srv, _, _, _, _, _ := serverWithGuard(t)
@@ -103,6 +104,7 @@ func TestCompanionPairings_NotConfiguredReturns503(t *testing.T) {
 }
 
 func TestCompanionPairings_CreateListGetRevoke(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 
 	// Create
@@ -188,6 +190,7 @@ func TestCompanionPairings_CreateListGetRevoke(t *testing.T) {
 }
 
 func TestCompanionPairings_DeleteRevokedPairing(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newPairingTestServer(t)
 
 	// Create
@@ -250,6 +253,7 @@ func TestCompanionPairings_DeleteRevokedPairing(t *testing.T) {
 }
 
 func TestCompanionPairings_DeleteNotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	rec := doAdmin(t, srv, http.MethodDelete,
 		"/api/v1/companion/pairings/99999", nil)
@@ -261,6 +265,7 @@ func TestCompanionPairings_DeleteNotFound(t *testing.T) {
 // insert tripped device_pairings' RESTRICT FK. It must be a 404 and must
 // write no audit row.
 func TestCompanionPairings_RevokeNotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	rec := doAdmin(t, srv, http.MethodPost,
 		"/api/v1/companion/pairings/99999/revoke", nil)
@@ -271,6 +276,7 @@ func TestCompanionPairings_RevokeNotFound(t *testing.T) {
 }
 
 func TestCompanionPairings_DeleteAfterRotateAndRevoke(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 
@@ -309,6 +315,7 @@ func TestCompanionPairings_DeleteAfterRotateAndRevoke(t *testing.T) {
 }
 
 func TestCompanionPairings_QRSVGReturnsCachedSVG(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	rec := doAdmin(t, srv, http.MethodPost, "/api/v1/companion/pairings",
 		map[string]string{"friendlyLabel": "iPhone"})
@@ -333,6 +340,7 @@ func TestCompanionPairings_QRSVGReturnsCachedSVG(t *testing.T) {
 }
 
 func TestCompanionPairings_QRSVGReturns410WhenNoActiveKey(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 
@@ -354,6 +362,7 @@ func TestCompanionPairings_QRSVGReturns410WhenNoActiveKey(t *testing.T) {
 }
 
 func TestCompanionPairings_AuditLogsEveryLifecycleEvent(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 
 	rec := doAdmin(t, srv, http.MethodPost, "/api/v1/companion/pairings",
@@ -396,6 +405,7 @@ func TestCompanionPairings_AuditLogsEveryLifecycleEvent(t *testing.T) {
 }
 
 func TestCompanionPairings_QRPayloadEncodedCorrectly(t *testing.T) {
+	t.Parallel()
 	// Direct unit test on the closure the HTTP layer uses. Easier than
 	// extracting a QR from a real response.
 	srv, _, _ := newPairingTestServer(t)
@@ -427,6 +437,7 @@ func TestCompanionPairings_QRPayloadEncodedCorrectly(t *testing.T) {
 // A forged X-Forwarded-Host from an untrusted peer must not reach the QR
 // server= value (a device would send its fresh key to that host).
 func TestCompanionPairings_QRPayloadIgnoresForwardedHostFromUntrustedPeer(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	srv.cfg().HTTP.TrustedProxies = []string{"10.0.0.0/8"}
 	t.Cleanup(func() { srv.cfg().HTTP.TrustedProxies = nil })
@@ -452,6 +463,7 @@ func TestCompanionPairings_QRPayloadIgnoresForwardedHostFromUntrustedPeer(t *tes
 // to. The host needs an allowlist that says who may set it; without one
 // the QR carries the server's own listen address instead.
 func TestCompanionPairings_QRPayloadIgnoresForwardedHostWithNoProxyList(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	require.Empty(t, srv.cfg().HTTP.TrustedProxies, "this test is about the unset case")
 
@@ -476,6 +488,7 @@ func TestCompanionPairings_QRPayloadIgnoresForwardedHostWithNoProxyList(t *testi
 // and pins the format the branchdam-mobile clients (Android QrParser /
 // iOS AppleQrParser, see s3ntin3l8/branchdam-mobile#141) decode against.
 func TestCompanionPairings_QRPayloadRoundTripsViaStandardQueryParser(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	// The forwarded host is only honoured from a configured trusted proxy.
 	srv.cfg().HTTP.TrustedProxies = []string{"192.0.2.1"}
@@ -544,6 +557,7 @@ func pairingIDStr(i int64) string {
 var _ = sqlcgen.DevicePairing{}
 
 func TestCompanionPairings_CredentialsEndpoint(t *testing.T) {
+	t.Parallel()
 	// Keyless server: pairing_url stays NULL (never plaintext), so the
 	// credentials endpoint re-serves only the QR SVG -- apiKey/pairingUrl
 	// stay empty (QR-only fallback). keyPreview still comes from the
@@ -584,6 +598,7 @@ func TestCompanionPairings_CredentialsEndpoint(t *testing.T) {
 }
 
 func TestCompanionPairings_CredentialsEndpointWithBoxReturnsAPIKey(t *testing.T) {
+	t.Parallel()
 	// Sealed box: pairing_url is stored sealed and reopened so apiKey /
 	// keyPreview / pairingUrl round-trip the create-time credential.
 	// sealingEnabled=true so an empty pairingUrl on a keyed server
@@ -623,6 +638,7 @@ func TestCompanionPairings_CredentialsEndpointWithBoxReturnsAPIKey(t *testing.T)
 }
 
 func TestCompanionPairings_CredentialsEndpointLegacyNullURL(t *testing.T) {
+	t.Parallel()
 	// Keyed server, pre-00034 legacy row: pairing_url is still NULL even
 	// though the box is set. apiKey/pairingUrl stay empty, but keyPreview
 	// is populated and sealingEnabled=true so the SPA labels
@@ -667,12 +683,14 @@ func TestCompanionPairings_CredentialsEndpointLegacyNullURL(t *testing.T) {
 }
 
 func TestCompanionPairings_CredentialsNotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	rec := doAdmin(t, srv, http.MethodGet, "/api/v1/companion/pairings/99999/credentials", nil)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
 func TestCompanionPairings_CredentialsRevokedReturns410(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 	p, _, err := pairSvc.CreatePairing(ctx, "Revoked", "test", 0, func(agentID, apiKey string) []byte {
@@ -688,6 +706,7 @@ func TestCompanionPairings_CredentialsRevokedReturns410(t *testing.T) {
 }
 
 func TestCompanionPairings_RenamePairing(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 
 	rec := doAdmin(t, srv, http.MethodPost, "/api/v1/companion/pairings",
@@ -716,6 +735,7 @@ func TestCompanionPairings_RenamePairing(t *testing.T) {
 }
 
 func TestCompanionPairings_RenameNotFound(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newPairingTestServer(t)
 	rec := doAdmin(t, srv, http.MethodPost, "/api/v1/companion/pairings/99999/rename",
 		map[string]string{"friendlyLabel": "x"})
@@ -723,6 +743,7 @@ func TestCompanionPairings_RenameNotFound(t *testing.T) {
 }
 
 func TestCompanionPairings_QRSVGRecordsRevealAudit(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newPairingTestServer(t)
 
 	rec := doAdmin(t, srv, http.MethodPost, "/api/v1/companion/pairings",
@@ -752,6 +773,7 @@ func TestCompanionPairings_QRSVGRecordsRevealAudit(t *testing.T) {
 // no identity headers while POST /rename correctly 403'd. Hermes review
 // on PR #479.
 func TestCompanionPairings_CredentialsRequiresAdmin(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 	p, _, err := pairSvc.CreatePairing(ctx, "Gated", "test", 0, func(agentID, apiKey string) []byte {
@@ -824,6 +846,7 @@ func TestCompanionPairings_CredentialsRequiresAdmin(t *testing.T) {
 // (Hermes: docs mis-attributed 409 to revoked/expired; the two secrets.*
 // arms had no coverage at any layer).
 func TestPairingCredentialError(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		err    error
@@ -849,6 +872,7 @@ func TestPairingCredentialError(t *testing.T) {
 // agent ids, key previews and creator names. RequireAdmin's GET bypass
 // used to leave them readable by any non-admin (or header-less) caller.
 func TestCompanionPairings_ReadRoutesRequireAdmin(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	p, _, err := pairSvc.CreatePairing(context.Background(), "Gated", "test", 0, func(agentID, apiKey string) []byte {
 		return []byte("branchdam://server=http://test&key=" + apiKey + "&agent=" + agentID)
@@ -881,6 +905,7 @@ func TestCompanionPairings_ReadRoutesRequireAdmin(t *testing.T) {
 }
 
 func TestCompanionPairings_DeleteDefault(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 

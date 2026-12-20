@@ -18,6 +18,7 @@ import (
 // and suggestedPlace in the list; a confirmed location, a rejected or an
 // expired suggestion hides both, and place stays confirmed-only.
 func TestPendingLocationSuggestionShowsAsAnInferredPlace(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -156,6 +157,7 @@ func TestPendingLocationSuggestionShowsAsAnInferredPlace(t *testing.T) {
 // proposal was computed with the after clip's clock offset, so a different
 // offset for that clip (not the candidate's or the before clip's) expires it.
 func TestInterpolatedSuggestionExpiresWithTheAfterClipOffset(t *testing.T) {
+	t.Parallel()
 	_, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	ids := map[string]int64{}

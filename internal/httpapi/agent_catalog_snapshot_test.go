@@ -126,6 +126,7 @@ func (f *catalogFixture) annotationCount(t *testing.T) int {
 }
 
 func TestCatalogSnapshotProjectsAndRemoves(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	item := func(n sqlcgen.MediaNode, pick string) map[string]any {
 		return map[string]any{
@@ -185,6 +186,7 @@ func TestCatalogSnapshotProjectsAndRemoves(t *testing.T) {
 }
 
 func TestCatalogSnapshotRemovalScopedToCatalog(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 3, "pick": "pick"})
 	f.snapshot(t, "k2", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 4, "colorLabel": "blue"})
@@ -203,6 +205,7 @@ func TestCatalogSnapshotRemovalScopedToCatalog(t *testing.T) {
 }
 
 func TestCatalogSnapshotInvalidItemKeepsExistingAnnotation(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 3})
 	res := f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 9})
@@ -211,6 +214,7 @@ func TestCatalogSnapshotInvalidItemKeepsExistingAnnotation(t *testing.T) {
 }
 
 func TestCatalogSnapshotHiddenTagNotProjected(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	ctx := context.Background()
 	require.NoError(t, f.srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -223,6 +227,7 @@ func TestCatalogSnapshotHiddenTagNotProjected(t *testing.T) {
 }
 
 func TestCatalogSnapshotRefusals(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	check := func(body any, status int, code string) {
 		t.Helper()
@@ -251,6 +256,7 @@ func TestCatalogSnapshotRefusals(t *testing.T) {
 }
 
 func TestCatalogSnapshotInvalidItems(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 3})
 	tools := make([]string, 51)
@@ -281,6 +287,7 @@ func TestCatalogSnapshotInvalidItems(t *testing.T) {
 }
 
 func TestCatalogSnapshotRecencyWithinOneSecond(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 1, "pick": "pick"})
 	f.snapshot(t, "k2", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 2, "pick": "reject"})
@@ -298,6 +305,7 @@ func TestCatalogSnapshotRecencyWithinOneSecond(t *testing.T) {
 // A tag write that deletes a higher row (an assistant's claim of the catalog
 // tag) re-derives the catalog tag: the annotation still stands.
 func TestCatalogTagReturnsWhenHigherRowGoes(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	ctx := context.Background()
 	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "pick": "pick"})
@@ -319,6 +327,7 @@ func TestCatalogTagReturnsWhenHigherRowGoes(t *testing.T) {
 // Only a snapshot that changes something requests a rule sweep: re-sending an
 // identical one (the agent's normal idempotent sync) does not.
 func TestCatalogSnapshotUnchangedRequestsNoSweep(t *testing.T) {
+	t.Parallel()
 	f := newCatalogFixture(t)
 	sweeps := &sweepCounter{}
 	f.srv.tagRules = sweeps

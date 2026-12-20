@@ -21,6 +21,7 @@ import (
 // an accepted PROXY_OF edge, on both list queries (the structured filters use
 // their own) and under q=.
 func TestListAssetsPreviewNodeID(t *testing.T) {
+	t.Parallel()
 	srv, database := fullTestServer(t)
 	ctx := context.Background()
 
@@ -104,6 +105,7 @@ func TestListAssetsPreviewNodeID(t *testing.T) {
 }
 
 func TestStreamAssetLRFIsMP4(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "clip.lrf")
 	require.NoError(t, os.WriteFile(path, []byte("proxy"), 0o600))

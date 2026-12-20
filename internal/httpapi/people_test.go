@@ -22,6 +22,7 @@ type fakePeopleSync struct{ calls int }
 func (f *fakePeopleSync) TriggerPeopleSync() bool { f.calls++; return true }
 
 func TestPeopleHandlersAndFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "peopleadmin", true, "local")
@@ -120,6 +121,7 @@ func TestPeopleHandlersAndFilters(t *testing.T) {
 // Exercise the real joined worker: direct refreshPeopleLineage calls miss
 // regressions where a committed edge decision never notifies subscribers.
 func TestPeopleLineageFollowsEdgeReviews(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	locID := seedAuditLocation(t, database)

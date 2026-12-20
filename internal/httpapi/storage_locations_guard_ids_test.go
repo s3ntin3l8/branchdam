@@ -27,6 +27,7 @@ import (
 // Guard must land with that id as storage_location_id instead of failing its
 // FK check (and being marked FAILED permanently).
 func TestPutStorageLocationKeepsGuardLocationIDs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	scratch := t.TempDir()
 	exports := t.TempDir()

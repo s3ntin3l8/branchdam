@@ -90,6 +90,7 @@ func assertNoNodeIdentity(t *testing.T, raw map[string]any) {
 // the server used to reject with 400 -- the agent then latched "dedup
 // unavailable" and never deduplicated anything.
 func TestAgentCheckContent_FastHashPreScreen(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, archive := serverWithGuard(t)
 	h := srv.Handler()
 
@@ -200,6 +201,7 @@ func TestAgentCheckContent_FastHashPreScreen(t *testing.T) {
 // with possibleMatch mirroring found, regardless of an accompanying fastHash
 // or sizeBytes.
 func TestAgentCheckContent_FullHashUnchanged(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, archive := serverWithGuard(t)
 	h := srv.Handler()
 
@@ -239,6 +241,7 @@ func TestAgentCheckContent_FullHashUnchanged(t *testing.T) {
 }
 
 func TestAgentCheckContent_Validation_FastOnly(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 	h := srv.Handler()
 
@@ -270,6 +273,7 @@ func TestAgentCheckContent_Validation_FastOnly(t *testing.T) {
 // client deciding whether to reclaim its local copy can compare the server's
 // stored hash with the one it computed itself.
 func TestAgentNodeStatus_ReturnsFullHash(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, archive := serverWithGuard(t)
 
 	withHash := "018f0000-0000-7000-8000-00000000f201"
@@ -311,6 +315,7 @@ func TestAgentNodeStatus_ReturnsFullHash(t *testing.T) {
 // and fullHash keep describing the (now cleared) current hash. A node that
 // was never rewritten omits the field.
 func TestAgentNodeStatus_ReturnsIngestFullHash(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, archive := serverWithGuard(t)
 
 	rewritten := "018f0000-0000-7000-8000-00000000f211"

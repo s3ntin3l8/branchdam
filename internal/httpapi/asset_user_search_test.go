@@ -132,6 +132,7 @@ func assetNames(b assetListBody) []string {
 // whole table, keeps % and _ literal, and on both paths hides TRASHED
 // rows unless lifecycleState asks for them.
 func TestHandleListAssets_QSearchesFileNameServerSide(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSearchTestServer(t)
 	seedSearchNodes(t, srv, []searchNode{
 		{name: "DSC_0001.ARW", camera: "Sony"},
@@ -199,6 +200,7 @@ func TestHandleListAssets_QSearchesFileNameServerSide(t *testing.T) {
 // server-side, captured_at NULLs sort last both ways, and a value outside
 // the whitelist is rejected.
 func TestHandleListAssets_SortWhitelist(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSearchTestServer(t)
 	seedSearchNodes(t, srv, []searchNode{
 		{name: "b.jpg", captured: sql.NullInt64{Int64: 300, Valid: true}, createdAt: 30},
@@ -243,6 +245,7 @@ func TestHandleListAssets_SortWhitelist(t *testing.T) {
 }
 
 func TestHandleListAssets_SizeAndCameraSorts(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSearchTestServer(t)
 	seedSearchNodes(t, srv, []searchNode{
 		{name: "clip-sony.jpg", camera: "Sony", size: 400},
@@ -305,6 +308,7 @@ func getUsers(t *testing.T, srv *Server, query url.Values) userListBody {
 // table (not the loaded page) with a matching total, and ?ids= resolves
 // specific users regardless of which page they would fall on.
 func TestHandleListUsers_QAndIDs(t *testing.T) {
+	t.Parallel()
 	srv, usersSvc := newSearchTestServer(t)
 	var lastID int64
 	for i := 0; i < 30; i++ {
@@ -343,6 +347,7 @@ func TestHandleListUsers_QAndIDs(t *testing.T) {
 }
 
 func TestHandleListAssets_FTSSearch(t *testing.T) {
+	t.Parallel()
 	srv, _ := newSearchTestServer(t)
 	seedSearchNodes(t, srv, []searchNode{
 		{name: "clip.mov", camera: "Alpha"},

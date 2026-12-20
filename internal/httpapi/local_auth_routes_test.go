@@ -115,6 +115,7 @@ func noAuthRequest(t *testing.T, method, path string, body []byte) *http.Request
 // 403 from requireAdmin would mean the local-auth surface is
 // unreachable in a real deployment.
 func TestLocalAuthLogin_ReachableWithoutSession(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodPost, "/api/v1/login", []byte(`{"username":"alice","password":"any"}`))
 	rr := httptest.NewRecorder()
@@ -135,6 +136,7 @@ func TestLocalAuthLogin_ReachableWithoutSession(t *testing.T) {
 // principal (line 81-84 of authz.go), which it doesn't for an
 // anonymous request.
 func TestLocalAuthSetupStatus_ReachableWithoutSession(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodGet, "/api/v1/setup/status", nil)
 	rr := httptest.NewRecorder()
@@ -152,6 +154,7 @@ func TestLocalAuthSetupStatus_ReachableWithoutSession(t *testing.T) {
 // session, so the /password-reset/request endpoint must be reachable
 // anonymously. 403 would be a real production outage.
 func TestLocalAuthPasswordResetRequest_ReachableWithoutSession(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodPost, "/api/v1/password-reset/request", []byte(`{"email":"alice@example.com"}`))
 	rr := httptest.NewRecorder()
@@ -168,6 +171,7 @@ func TestLocalAuthPasswordResetRequest_ReachableWithoutSession(t *testing.T) {
 // no-auth (the user is using the token in the URL, not a session
 // cookie), so the same allowlist must apply.
 func TestLocalAuthPasswordResetConfirm_ReachableWithoutSession(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodPost, "/api/v1/password-reset/confirm", []byte(`{"token":"any","newPassword":"newpassword123"}`))
 	rr := httptest.NewRecorder()
@@ -186,6 +190,7 @@ func TestLocalAuthPasswordResetConfirm_ReachableWithoutSession(t *testing.T) {
 // without revoking anything). 403 would mean the requireAdmin gate
 // is blocking a request that has no per-endpoint policy to enforce.
 func TestLocalAuthDeleteSession_NoCookieIsNoOp(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodDelete, "/api/v1/session", nil)
 	rr := httptest.NewRecorder()
@@ -203,6 +208,7 @@ func TestLocalAuthDeleteSession_NoCookieIsNoOp(t *testing.T) {
 // is NOT in the no-auth allowlist (an anonymous admin-reset would be
 // a privilege escalation). It must still 403 behind requireAdmin.
 func TestLocalAuthAdminResetPassword_StillGated(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodPost, "/api/v1/admin/users/1/reset-password", []byte(`{}`))
 	rr := httptest.NewRecorder()
@@ -212,6 +218,7 @@ func TestLocalAuthAdminResetPassword_StillGated(t *testing.T) {
 }
 
 func TestLocalAuthAdminCreateUser_GatedWhenAnonymous(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := noAuthRequest(t, http.MethodPost, "/api/v1/admin/users", []byte(`{"username":"bob"}`))
 	rr := httptest.NewRecorder()
@@ -221,6 +228,7 @@ func TestLocalAuthAdminCreateUser_GatedWhenAnonymous(t *testing.T) {
 }
 
 func TestLocalAuthAdminCreateUser_Success(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	body := []byte(`{"username":"bob","email":"bob@example.com","password":"password123","isAdmin":true}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users", bytes.NewReader(body))
@@ -238,6 +246,7 @@ func TestLocalAuthAdminCreateUser_Success(t *testing.T) {
 }
 
 func TestLocalAuthAdminCreateUser_AutoGeneratePassword(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	body := []byte(`{"username":"charlie"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users", bytes.NewReader(body))
@@ -254,6 +263,7 @@ func TestLocalAuthAdminCreateUser_AutoGeneratePassword(t *testing.T) {
 }
 
 func TestLocalAuthAdminDisableUser_Success(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	// Create user first
 	createBody := []byte(`{"username":"dan","password":"password123"}`)
@@ -329,6 +339,7 @@ func localAuthTestServerWithGroups(t *testing.T, groups []string) *Server {
 }
 
 func TestLocalAuthAdminRoutes_RejectsNonAdminPrincipal(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServerWithGroups(t, []string{"dam-admins"})
 	nonAdmin := auth.Principal{
 		Kind:          auth.KindUser,
@@ -370,6 +381,7 @@ func TestLocalAuthAdminRoutes_RejectsNonAdminPrincipal(t *testing.T) {
 }
 
 func TestLocalAuthAdminCreateUser_ConflictDifferentiation(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	// Create initial user
@@ -403,6 +415,7 @@ func TestLocalAuthAdminCreateUser_ConflictDifferentiation(t *testing.T) {
 }
 
 func TestLocalAuthAdminDisableUser_NotFound(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/99999/disable", nil)
 	req = req.WithContext(auth.WithPrincipal(req.Context(), adminPrincipal()))
@@ -415,6 +428,7 @@ func TestLocalAuthAdminDisableUser_NotFound(t *testing.T) {
 }
 
 func TestLocalAuthAdminDisableUser_CannotDisableSelf(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	// Create user
@@ -445,6 +459,7 @@ func TestLocalAuthAdminDisableUser_CannotDisableSelf(t *testing.T) {
 // AttributionUser field (including the freshly-added externalUid +
 // lastSeenAt from the Hermes re-review) so the SPA's typecheck passes.
 func TestLocalAuthAdminUpdateUser_HappyPath(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	// Create a non-admin user (auto-assigned id 1; the calling admin is
@@ -490,6 +505,7 @@ func TestLocalAuthAdminUpdateUser_HappyPath(t *testing.T) {
 // compares the new value to the current row and rejects no-ops so
 // the audit log doesn't fill up with redundant entries.
 func TestLocalAuthAdminUpdateUser_AlreadyActive(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	// Create user with isAdmin=true (the calling admin has no
@@ -519,6 +535,7 @@ func TestLocalAuthAdminUpdateUser_AlreadyActive(t *testing.T) {
 // has no row returns 404 (not 400 -- the id parses fine, the row is
 // just absent). Pins the GetUserByID-NotFound branch.
 func TestLocalAuthAdminUpdateUser_NotFound(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	patchBody := []byte(`{"isAdmin":true}`)
@@ -537,6 +554,7 @@ func TestLocalAuthAdminUpdateUser_NotFound(t *testing.T) {
 // POST /enable. Pins the 200 contract and the "user not disabled"
 // 400 path's absence here.
 func TestLocalAuthAdminEnableUser_HappyPath(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	// Create user, then disable it.
@@ -571,6 +589,7 @@ func TestLocalAuthAdminEnableUser_HappyPath(t *testing.T) {
 // the handler explicitly checks disabled_at before issuing the SQL
 // UPDATE so a redundant /enable call can't silently succeed.
 func TestLocalAuthAdminEnableUser_AlreadyActive(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	createBody := []byte(`{"username":"alreadyactive","password":"password123"}`)
@@ -594,6 +613,7 @@ func TestLocalAuthAdminEnableUser_AlreadyActive(t *testing.T) {
 // TestLocalAuthAdminEnableUser_NotFound: POST /enable on a missing
 // user id 404s. Same lookup-then-update shape as /disable.
 func TestLocalAuthAdminEnableUser_NotFound(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/99999/enable", nil)
@@ -614,6 +634,7 @@ func TestLocalAuthAdminEnableUser_NotFound(t *testing.T) {
 // revoked sessions to anonymous on the next request, which would
 // surface a confusing 401 to the SPA.
 func TestLocalAuthAdminRevokeSessions_CannotRevokeSelf(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	createBody := []byte(`{"username":"self","password":"password123"}`)
@@ -642,6 +663,7 @@ func TestLocalAuthAdminRevokeSessions_CannotRevokeSelf(t *testing.T) {
 // two sessions for the target, asserts both are revoked and the
 // count surfaces in the response.
 func TestLocalAuthAdminRevokeSessions_HappyPath(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	// Create target user (id 1) and seed two sessions.
@@ -679,6 +701,7 @@ func TestLocalAuthAdminRevokeSessions_HappyPath(t *testing.T) {
 // TestLocalAuthAdminRevokeSessions_NotFound: /revoke-sessions on a
 // missing user id 404s. Same lookup-then-revoke shape as /disable.
 func TestLocalAuthAdminRevokeSessions_NotFound(t *testing.T) {
+	t.Parallel()
 	srv := localAuthTestServer(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/99999/revoke-sessions", nil)

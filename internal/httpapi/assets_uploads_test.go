@@ -64,6 +64,7 @@ func seedMediaNodeWithUploader(t *testing.T, srv *Server, filePath, storageLocNa
 // carry the given attribution FK. Seeds three nodes (alice, bob, NULL)
 // and verifies the filter returns exactly the expected rows.
 func TestHandleListAssets_UploadedByUserIdFilter(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "uploads-filter.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)

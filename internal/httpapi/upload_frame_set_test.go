@@ -76,6 +76,7 @@ var frameUploaders = map[string]func(t *testing.T, srv *Server, f frameUpload) s
 }
 
 func TestUploadFrameSetFolders(t *testing.T) {
+	t.Parallel()
 	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
 	september := august.Add(4 * time.Second)
 
@@ -113,6 +114,7 @@ func TestUploadFrameSetFolders(t *testing.T) {
 }
 
 func TestUploadFrameSetMediaTypeToken(t *testing.T) {
+	t.Parallel()
 	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
 	september := august.Add(4 * time.Second)
 	for route, upload := range frameUploaders {
@@ -134,6 +136,7 @@ func TestUploadFrameSetMediaTypeToken(t *testing.T) {
 // Two first frames of one new set, either side of a month boundary, must not
 // pick two directories. Several rounds give the race a chance to happen.
 func TestUploadFrameSetConcurrentFirstFrames(t *testing.T) {
+	t.Parallel()
 	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
 	srv, _, _ := setupTUSUploadServer(t)
 	handler := srv.Handler()
@@ -169,7 +172,9 @@ func TestUploadFrameSetConcurrentFirstFrames(t *testing.T) {
 	}
 }
 
-// A sidecar named like a frame is both a companion and a frame.
+// A sidecar named like a frame is both a companion and a frame. It probes the
+// process-wide FileRewriteLock, so it stays serial: parallel uploads would hold
+// the read side.
 func TestUploadFrameSetSidecars(t *testing.T) {
 	at := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	upload := frameUploaders["agent"]

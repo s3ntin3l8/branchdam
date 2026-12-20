@@ -14,6 +14,7 @@ import (
 )
 
 func TestListAssetsDisplayMetadata(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	userCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "displayuser", false, "local")

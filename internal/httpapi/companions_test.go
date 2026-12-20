@@ -20,6 +20,7 @@ import (
 // MISSING, TRASHED or ARCHIVED. Map pins and location facets exclude all
 // companions regardless of parent liveness.
 func TestCompanionNodesFoldedIntoTheirVideo(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	cookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")

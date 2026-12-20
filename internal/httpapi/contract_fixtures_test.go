@@ -659,6 +659,7 @@ var handWrittenFixtures = map[string]bool{"filename_stems": true}
 
 // TestContractFixtures pins docs/contract/fixtures to the server DTOs.
 func TestContractFixtures(t *testing.T) {
+	t.Parallel()
 	fx := contractFixtures(t)
 	names := make([]string, 0, len(fx))
 	for name := range fx {
@@ -723,6 +724,7 @@ func TestContractFixtures(t *testing.T) {
 // strictly (no unknown field) into the DTO the route reads, so a fixture
 // is what the server accepts, not just what it would encode.
 func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
+	t.Parallel()
 	var (
 		hs  AgentHandshakeInput
 		ev  AgentEventInput

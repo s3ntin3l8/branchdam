@@ -15,6 +15,7 @@ import (
 )
 
 func TestPostRestartRequiresAdmin(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	srv.requestRestart = func() {}
 
@@ -45,6 +46,7 @@ func TestPostRestartRequiresAdmin(t *testing.T) {
 // the same guarantee requireSettingsAdmin already gives GET/PUT
 // /api/v1/settings and PUT /api/v1/storage-locations/{id}.
 func TestPostRestartRejectsMachinePrincipal(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "restart-machine.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -84,6 +86,7 @@ func TestPostRestartRejectsMachinePrincipal(t *testing.T) {
 // requestRestart -- the route must say so explicitly (503) rather than
 // silently reporting success and doing nothing.
 func TestPostRestartReturns503WithoutHook(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -101,6 +104,7 @@ func TestPostRestartReturns503WithoutHook(t *testing.T) {
 // very request that asked for it. Asserts the handler returns success
 // while the hook is still unfired, and that it fires shortly after.
 func TestPostRestartRespondsBeforeFiringHook(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	fired := make(chan struct{})
 	srv.requestRestart = func() { close(fired) }

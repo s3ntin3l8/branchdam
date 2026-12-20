@@ -33,6 +33,7 @@ func lutGet(t *testing.T, srv *Server, target, inm string) *httptest.ResponseRec
 }
 
 func TestGetLUTServesCameraLUTOverProfileDefault(t *testing.T) {
+	t.Parallel()
 	srv, database, cache, _ := newLUTTestServer(t)
 	ctx := context.Background()
 	const camera = "Osmo Pocket 3"

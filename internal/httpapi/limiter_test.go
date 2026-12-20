@@ -5,6 +5,7 @@ import "testing"
 // The SSE limiter must hand out at most N slots and reclaim them on
 // release, so a flood of long-lived connections can't exhaust goroutines.
 func TestLimiter(t *testing.T) {
+	t.Parallel()
 	l := newLimiter(2)
 	if !l.acquire() {
 		t.Fatal("first acquire should succeed")
@@ -22,6 +23,7 @@ func TestLimiter(t *testing.T) {
 }
 
 func TestKeyedLimiterCapsPerKey(t *testing.T) {
+	t.Parallel()
 	l := newKeyedLimiter(2)
 	for i := 0; i < 2; i++ {
 		if !l.acquire("a") {

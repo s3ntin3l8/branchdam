@@ -53,6 +53,7 @@ func agentContentGet(srv *Server, uuid string, hdr map[string]string) *httptest.
 }
 
 func TestAgentAssetContent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	content := []byte("0123456789-the-exact-master-bytes")
 	path := filepath.Join(dir, "IMG 1.jpg")

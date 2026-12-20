@@ -36,6 +36,7 @@ var reviewSortGaps = []*int64{int64p(30), int64p(5), nil, int64p(5), int64p(100)
 // boundaries neither skips nor repeats a row. The default order, the total
 // and the filters are unchanged.
 func TestAuditQueueSortByCaptureGap(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	conf := []float64{0.95, 0.90, 0.85, 0.80, 0.75, 0.70}
@@ -133,6 +134,7 @@ func TestAuditQueueSortByCaptureGap(t *testing.T) {
 // proposals by the gap between the asset and its basis, undated last, with
 // offset paging stable across page boundaries.
 func TestLocationSuggestionsSortByCaptureGap(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	ctx := context.Background()
@@ -207,6 +209,7 @@ func TestLocationSuggestionsSortByCaptureGap(t *testing.T) {
 // order, a page past the end is empty but still reports the total, and
 // offset together with beforeId is a 422.
 func TestAuditQueueOffsetPaging(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	conf := []float64{0.95, 0.90, 0.85, 0.80, 0.75}
@@ -239,6 +242,7 @@ func TestAuditQueueOffsetPaging(t *testing.T) {
 // TestAuditQueueCarriesCaptureUtcOffset: each end of an entry reports its own
 // capture offset, and an end without one omits the field.
 func TestAuditQueueCarriesCaptureUtcOffset(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	parent, _, _ := seedAuditQueueEntry(t, database, locID, 0.9, 2, "stem")
@@ -268,6 +272,7 @@ func TestAuditQueueCarriesCaptureUtcOffset(t *testing.T) {
 // interpolated proposal by the smaller of its before and after gaps, and the
 // card's captureDeltaSeconds reports the same number.
 func TestLocationSuggestionsSortInterpolatedUsesCloserClip(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	ctx := context.Background()
@@ -315,6 +320,7 @@ func TestLocationSuggestionsSortInterpolatedUsesCloserClip(t *testing.T) {
 }
 
 func TestCaptureDeltaSeconds(t *testing.T) {
+	t.Parallel()
 	nv := func(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
 	none := sql.NullInt64{}
 	got := func(p *int64) any {

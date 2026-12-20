@@ -123,6 +123,7 @@ func (f *trashedUploadFixture) filesInArchive(t *testing.T) []string {
 }
 
 func TestAgentUpload_TrashedContentIsDeduplicated(t *testing.T) {
+	t.Parallel()
 	for _, withHeader := range []bool{true, false} {
 		name := "post-stream"
 		if withHeader {
@@ -154,6 +155,7 @@ func TestAgentUpload_TrashedContentIsDeduplicated(t *testing.T) {
 }
 
 func TestAgentUpload_PurgedTrashedContentIsNewAgain(t *testing.T) {
+	t.Parallel()
 	f := newTrashedUploadFixture(t)
 	f.trash(t)
 	f.purge(t)
@@ -168,6 +170,7 @@ func TestAgentUpload_PurgedTrashedContentIsNewAgain(t *testing.T) {
 }
 
 func TestAgentUpload_LiveMatchWinsOverTrashed(t *testing.T) {
+	t.Parallel()
 	f := newTrashedUploadFixture(t)
 	f.trash(t)
 	// A second, live node with the same content (a browser upload creates
@@ -192,6 +195,7 @@ func TestAgentUpload_LiveMatchWinsOverTrashed(t *testing.T) {
 }
 
 func TestWebUpload_TrashedContentStillCreatesLiveNode(t *testing.T) {
+	t.Parallel()
 	f := newTrashedUploadFixture(t)
 	f.trash(t)
 
@@ -211,6 +215,7 @@ func TestWebUpload_TrashedContentStillCreatesLiveNode(t *testing.T) {
 // A trashed node matched by the hash its file had before an in-place rewrite
 // behaves like a full_hash match.
 func TestAgentUpload_TrashedIngestFullHashMatches(t *testing.T) {
+	t.Parallel()
 	f := newTrashedUploadFixture(t)
 	rewritten := strings.Repeat("9", 64)
 	ctx := context.Background()
@@ -294,6 +299,7 @@ func setupTUSTrashedFixture(t *testing.T) (*trashedUploadFixture, *httptest.Serv
 }
 
 func TestTUSUpload_TrashedContentIsDeduplicated(t *testing.T) {
+	t.Parallel()
 	f, ts := setupTUSTrashedFixture(t)
 	f.trash(t)
 	nodesBefore := f.nodeCount(t)
@@ -310,6 +316,7 @@ func TestTUSUpload_TrashedContentIsDeduplicated(t *testing.T) {
 }
 
 func TestTUSUpload_PurgedTrashedContentIsNewAgain(t *testing.T) {
+	t.Parallel()
 	f, ts := setupTUSTrashedFixture(t)
 	f.trash(t)
 	f.purge(t)
@@ -323,6 +330,7 @@ func TestTUSUpload_PurgedTrashedContentIsNewAgain(t *testing.T) {
 }
 
 func TestTUSUpload_LiveDedupCarriesLifecycleState(t *testing.T) {
+	t.Parallel()
 	f, ts := setupTUSTrashedFixture(t)
 	resp := f.tusUpload(t, ts, "AGAIN.JPG")
 	defer func() { _ = resp.Body.Close() }()
@@ -332,6 +340,7 @@ func TestTUSUpload_LiveDedupCarriesLifecycleState(t *testing.T) {
 }
 
 func TestAgentCheckContent_TrashedContent(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, archive := serverWithGuard(t)
 	h := srv.Handler()
 	const (
@@ -403,6 +412,7 @@ func (b *failingBody) Read([]byte) (int, error) {
 }
 
 func TestAgentUpload_TrashedPreWriteAnswersBeforeReadingBody(t *testing.T) {
+	t.Parallel()
 	f := newTrashedUploadFixture(t)
 	f.trash(t)
 	filesBefore := f.filesInArchive(t)

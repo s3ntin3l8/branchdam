@@ -12,6 +12,7 @@ import (
 // TestCollectionPreview covers collectionPreview: the request's own filters
 // stand in for the collection's stored query (#1018).
 func TestCollectionPreview(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := f.capturedNodes(1, 12, 15, 25)
 	home, flight, beach, late := ids[0], ids[1], ids[2], ids[3]

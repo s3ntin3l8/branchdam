@@ -72,6 +72,7 @@ func doCollection(t *testing.T, handler http.Handler, req *http.Request) *httpte
 }
 
 func TestCollectionsRoutes(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -263,6 +264,7 @@ func TestCollectionsRoutes(t *testing.T) {
 }
 
 func TestMCPCollections(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -326,6 +328,7 @@ func TestMCPCollections(t *testing.T) {
 }
 
 func TestCollectionSmartSearch(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "smartuser", false, "local")
 	ids := seedCollectionNodes(t, database, "coast-best.jpg", "coast-good.jpg", "coast-unscored.jpg", "inland.jpg")
@@ -384,6 +387,7 @@ func TestCollectionSmartSearch(t *testing.T) {
 }
 
 func TestValidateListParams(t *testing.T) {
+	t.Parallel()
 	// Every ListAssetsInput query param except paging and sort is a collection
 	// filter. When the list grows a filter, this checks that it can be stored.
 	// Filters whose rules reject an arbitrary "x" get a valid sample.
@@ -472,6 +476,7 @@ func TestValidateListParams(t *testing.T) {
 // TestCollectionDTOQueryValid: a stored query that no longer decodes or
 // validates is flagged on the list DTO rather than shown as "All assets".
 func TestCollectionDTOQueryValid(t *testing.T) {
+	t.Parallel()
 	dto := func(query string) collectionDTO {
 		return toCollectionDTO(sqlcgen.GetVisibleSavedSearchRow{ID: 1, UserID: 1, Name: "n", QueryJson: query, OwnerName: "a"})
 	}
@@ -486,6 +491,7 @@ func TestCollectionDTOQueryValid(t *testing.T) {
 }
 
 func TestCollectionsCameraMakeRoundTrip(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

@@ -18,6 +18,7 @@ import (
 // and MCP search_assets: a description from any source hides the asset,
 // a note does not.
 func TestListAssetsUndescribed(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

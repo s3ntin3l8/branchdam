@@ -137,6 +137,7 @@ func withSessionCookie(method, path string, cookieValue string, body []byte) *ht
 // /api/v1/users must get 403 with mfaChallengeRequired:true. The
 // allowlist endpoints must still respond normally.
 func TestMFAGate_RestrictedAPIPath_Returns403(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	cookieValue, _ := mintHalfAuthSessionForUser(t, database, svc, "alice", "password123", true)
 
@@ -153,6 +154,7 @@ func TestMFAGate_RestrictedAPIPath_Returns403(t *testing.T) {
 // user is half-authed. The SPA needs this to detect "MFA not verified
 // yet" and render the challenge page.
 func TestMFAGate_AllowedAPIPath_ReachesHandler(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	cookieValue, _ := mintHalfAuthSessionForUser(t, database, svc, "alice", "password123", true)
 
@@ -171,6 +173,7 @@ func TestMFAGate_AllowedAPIPath_ReachesHandler(t *testing.T) {
 // that might attach a LocalUserView with UserID != 0 and MFAVerified=false
 // to a user without mfa_credentials.
 func TestMFAGate_NoMFAEnrolled_AllowsAllAPIPaths(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	cookieValue, _ := mintHalfAuthSessionForUser(t, database, svc, "bob", "password123", false)
 
@@ -191,6 +194,7 @@ func TestMFAGate_NoMFAEnrolled_AllowsAllAPIPaths(t *testing.T) {
 // identified in PR #459 round-4 review: the backend fields were added
 // but never tested.
 func TestMeExposesMFAState(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 
 	// Create a local user with MFA enrolled.
@@ -252,6 +256,7 @@ func TestMeExposesMFAState(t *testing.T) {
 // mfaVerified when the user has no MFA enrolled (the fields should be
 // absent / zero-value, not true).
 func TestMeNoMFAFieldsWhenNoMFA(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 
 	cookieValue, _ := mintHalfAuthSessionForUser(t, database, svc, "bob", "password123", false)

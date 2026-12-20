@@ -67,6 +67,7 @@ func (f itemsFixture) tagged(tag string) []int64 {
 // A bulk edit by filter inside a collection changes exactly what the list
 // shows for the same filters: includes in, excludes out.
 func TestBulkFilterInCollection(t *testing.T) {
+	t.Parallel()
 	f := newBulkItemsFixture(t)
 	ids := f.capturedNodes(1, 12, 15, 25)
 	home, flight, beach, late := ids[0], ids[1], ids[2], ids[3]
@@ -129,6 +130,7 @@ func TestBulkFilterInCollection(t *testing.T) {
 }
 
 func TestBulkFilterInCollectionSmart(t *testing.T) {
+	t.Parallel()
 	f := newBulkItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "coast-best.jpg", "coast-good.jpg", "inland.jpg", "unindexed.jpg")
 	const model = "ViT-B-32__openai"
@@ -155,6 +157,7 @@ func TestBulkFilterInCollectionSmart(t *testing.T) {
 
 // A text only the transcript holds finds the asset in a bulk edit too.
 func TestBulkFilterSearchesTranscripts(t *testing.T) {
+	t.Parallel()
 	f := newBulkItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "alpha.jpg", "beta.jpg")
 	f.exec(func(q *sqlcgen.Queries) error {
@@ -183,6 +186,7 @@ func TestBulkFilterSearchesTranscripts(t *testing.T) {
 
 // Paging over a collection larger than one batch edits each asset once.
 func TestBulkFilterInCollectionPaging(t *testing.T) {
+	t.Parallel()
 	f := newBulkItemsFixture(t)
 	names := make([]string, maxBulkFilterBatch+20)
 	for i := range names {

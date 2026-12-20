@@ -31,6 +31,7 @@ func signRequestForTest(apiKey, method, uri, nonce, timestamp string, body []byt
 }
 
 func TestAgentServer_ReplayProtectionEndToEnd(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/replay.db"
 	database, err := db.Open(context.Background(), path)
 	require.NoError(t, err)

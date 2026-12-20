@@ -28,6 +28,7 @@ func (f *fakeSuggester) StartSuggestions(_ context.Context, userID int64) (int64
 }
 
 func TestTagRuleSuggestionsRoutes(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	adminCookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "sugadmin", true, "local")

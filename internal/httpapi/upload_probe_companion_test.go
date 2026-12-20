@@ -207,6 +207,7 @@ func TestAgentUpload_CameraMakeTemplateAndCompanion(t *testing.T) {
 }
 
 func TestAgentUpload_AudioCompanionNaming(t *testing.T) {
+	t.Parallel()
 	srv, _, archiveDir := setupUploadTestArchive(t)
 	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
 		Ingest: config.Ingest{NamingTemplate: "{yyyy}/{camera_model}/{original_name}"},

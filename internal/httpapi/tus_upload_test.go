@@ -140,6 +140,7 @@ func tusBlake3Hex(data []byte) string {
 }
 
 func TestTUSUpload_ResumeAndIngest(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -212,6 +213,7 @@ func TestTUSUpload_ResumeAndIngest(t *testing.T) {
 }
 
 func TestTUSUpload_ClientDisconnectThenResume(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -387,6 +389,7 @@ func TestTUSUpload_ExpiredPartialIsCleanedUp(t *testing.T) {
 }
 
 func TestTUSUpload_UploadIDNotUsableByAnotherUser(t *testing.T) {
+	t.Parallel()
 	srv, loc, _ := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -415,6 +418,7 @@ func TestTUSUpload_UploadIDNotUsableByAnotherUser(t *testing.T) {
 // PATCH at offset == size with 204 and never calls FinishUpload again, so the
 // store re-runs the ingest from HEAD instead of losing the file.
 func TestTUSUpload_FailedIngestIsRetriedOnResume(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	realComplete := srv.completeTUSUpload
 	calls := 0
@@ -462,6 +466,7 @@ func TestTUSUpload_FailedIngestIsRetriedOnResume(t *testing.T) {
 // A permanent ingest failure is a 4xx with a stable code, not a retryable 500
 // carrying the raw error text.
 func TestTUSUpload_ChecksumMismatchIs400(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -486,6 +491,7 @@ func TestTUSUpload_ChecksumMismatchIs400(t *testing.T) {
 // TestTUSIngestErrorMapping pins the status and code every documented ingest
 // failure maps to, and that no message carries a server path.
 func TestTUSIngestErrorMapping(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupTUSUploadServer(t)
 
 	for _, tc := range []struct {
@@ -516,6 +522,7 @@ func TestTUSIngestErrorMapping(t *testing.T) {
 }
 
 func TestTUSUpload_DeleteAbandonsTheUpload(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -597,6 +604,7 @@ func TestTUSUpload_TooManyInFlightUploadsIs429(t *testing.T) {
 }
 
 func TestTUSUpload_StagingRootInsideStorageLocationIsRefused(t *testing.T) {
+	t.Parallel()
 	srv, database, guard, _, _, archiveDir := serverWithGuard(t)
 
 	// A staging root inside a storage location would be walked by the indexer
@@ -631,6 +639,7 @@ func decodeRelativePathHeader(t *testing.T, v string) string {
 }
 
 func TestTUSUpload_ReportsEscapedRelativePath(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -659,6 +668,7 @@ func TestTUSUpload_ReportsEscapedRelativePath(t *testing.T) {
 }
 
 func TestTUSUpload_DedupReportsLocationRelativePath(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupTUSUploadServer(t)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -692,6 +702,7 @@ func TestTUSUpload_DedupReportsLocationRelativePath(t *testing.T) {
 }
 
 func TestTUSPreFinish_OmitsEmptyRelativePath(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "", escapeRelativePathHeader(""))
 	assert.Equal(t, "a/b%20c", escapeRelativePathHeader("a/b c"))
 	assert.Equal(t, "a%3Fb/%25", escapeRelativePathHeader("a?b/%"))
@@ -702,6 +713,7 @@ func TestTUSPreFinish_OmitsEmptyRelativePath(t *testing.T) {
 // http://<host>/..., which a client pinned to its https:// base URL refuses.
 // Both mounts must answer with a path-only Location instead.
 func TestTUSCreate_LocationIsHostRelative(t *testing.T) {
+	t.Parallel()
 	srv, loc, _ := setupTUSUploadServer(t)
 
 	for _, base := range tusUploadBasePaths {
@@ -741,6 +753,7 @@ func TestTUSCreate_LocationIsHostRelative(t *testing.T) {
 }
 
 func TestRelativeLocationWriter(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"http://dam.internal:8080/api/v1/uploads/tus/abc":  "/api/v1/uploads/tus/abc",
 		"https://dam.example.org/api/v1/uploads/tus/abc?x": "/api/v1/uploads/tus/abc?x",

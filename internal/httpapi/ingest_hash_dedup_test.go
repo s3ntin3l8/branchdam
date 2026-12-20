@@ -24,6 +24,7 @@ import (
 )
 
 func TestReimportOfARewrittenFileDeduplicates(t *testing.T) {
+	t.Parallel()
 	srv, _, archiveDir := setupUploadTestArchive(t)
 	ctx := context.Background()
 	original := []byte("\xff\xd8\xff\xe0 the bytes as they came off the card")

@@ -96,6 +96,7 @@ func writeActivityRows(t *testing.T, auditSvc *audit.Service, usersSvc *attribut
 // branch reads from internal/audit and renders the merged AuditEntry
 // shape (source="actor_audit").
 func TestHandleAudit_ActivityTypeReturnsActorAuditRows(t *testing.T) {
+	t.Parallel()
 	srv, auditSvc, usersSvc := newAuditHandlerServer(t)
 	aliceID, _ := writeActivityRows(t, auditSvc, usersSvc)
 
@@ -141,6 +142,7 @@ func TestHandleAudit_ActivityTypeReturnsActorAuditRows(t *testing.T) {
 // resource_id filter clauses narrow the actor_audit query. Exercises
 // the same filter plumbing ListActivity tests.
 func TestHandleAudit_ActivityFiltersResourceType(t *testing.T) {
+	t.Parallel()
 	srv, auditSvc, usersSvc := newAuditHandlerServer(t)
 	writeActivityRows(t, auditSvc, usersSvc)
 
@@ -162,6 +164,7 @@ func TestHandleAudit_ActivityFiltersResourceType(t *testing.T) {
 // reads login_audit through the same db handle. Even with no rows
 // the route should return an empty page + total=0, not 5xx.
 func TestHandleAudit_LoginTypeReadsLoginAudit(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newAuditHandlerServer(t)
 	out, err := srv.handleAudit(auth.WithPrincipal(context.Background(), adminPrincipal()), &AuditInput{Type: "login", Limit: 50, Offset: 0})
 	if err != nil {
@@ -179,6 +182,7 @@ func TestHandleAudit_LoginTypeReadsLoginAudit(t *testing.T) {
 // branch that returns 400. Anything other than "activity" / "login"
 // must hit it.
 func TestHandleAudit_RejectsInvalidType(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newAuditHandlerServer(t)
 	_, err := srv.handleAudit(auth.WithPrincipal(context.Background(), adminPrincipal()), &AuditInput{Type: "neither"})
 	if err == nil {
@@ -194,6 +198,7 @@ func TestHandleAudit_RejectsInvalidType(t *testing.T) {
 // Deps.Audit must return 503, not an empty page (which would imply
 // the feature is just empty, not disabled).
 func TestHandleAudit_503WhenAuditNotWired(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "noaudit.db")
 	database, err := db.Open(context.Background(), path)
 	if err != nil {
@@ -215,6 +220,7 @@ func TestHandleAudit_503WhenAuditNotWired(t *testing.T) {
 // admin route reads the users table via sqlc and renders the
 // AttributionUser shape (id, authProvider, externalUid, username).
 func TestHandleListUsers_ReturnsAttributionRows(t *testing.T) {
+	t.Parallel()
 	srv, auditSvc, usersSvc := newAuditHandlerServer(t)
 	writeActivityRows(t, auditSvc, usersSvc)
 
@@ -262,6 +268,7 @@ func TestHandleListUsers_ReturnsAttributionRows(t *testing.T) {
 // audit view exposes login_audit rows with usernames + IPs that must
 // not leak to every authenticated browser principal.
 func TestHandleAudit_RejectsNonAdminPrincipal(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "audit-admin.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -318,6 +325,7 @@ func TestHandleAudit_RejectsNonAdminPrincipal(t *testing.T) {
 // TestHandleListUsers_503WhenAttributionNotWired: matching the audit
 // route's 503 contract.
 func TestHandleListUsers_503WhenAttributionNotWired(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "noattribution.db")
 	database, err := db.Open(context.Background(), path)
 	if err != nil {
@@ -340,6 +348,7 @@ func TestHandleListUsers_503WhenAttributionNotWired(t *testing.T) {
 // should come back first. This exercises ListActivity's ordering
 // clause, which is encoded in the query but worth pinning.
 func TestListActivity_NewestFirst(t *testing.T) {
+	t.Parallel()
 	_, auditSvc, usersSvc := newAuditHandlerServer(t)
 	ctx := context.Background()
 	aliceP := auth.Principal{Kind: auth.KindUser, Name: "alice", ExternalUID: "alice-uid", Authenticated: true}
@@ -372,6 +381,7 @@ func TestListActivity_NewestFirst(t *testing.T) {
 // + the "json.Marshal returned []byte" path. A channel can't be JSON-
 // marshaled; this exercises the err return.
 func TestMarshalDetails_ChannelIsError(t *testing.T) {
+	t.Parallel()
 	// channels don't implement json.Marshaler, and json.Marshal returns
 	// an error for them. Calling audit.WriteActorAudit with a chan
 	// would surface this through resolveActor.
@@ -397,6 +407,7 @@ func TestMarshalDetails_ChannelIsError(t *testing.T) {
 // nil users service. audit_test.go covers this directly; here we
 // only verify the public surface doesn't panic.
 func TestWriteActorAudit_NilUserSvcDoesNotPanic(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "nil-users.db")
 	database, err := db.Open(context.Background(), path)
 	if err != nil {
@@ -417,6 +428,7 @@ func TestWriteActorAudit_NilUserSvcDoesNotPanic(t *testing.T) {
 // by the scan route. When attribution is nil (every existing test),
 // it returns 0 so the scan_jobs row stays NULL.
 func TestResolveActorUserID_NilAttributionReturnsZero(t *testing.T) {
+	t.Parallel()
 	got := resolveActorUserID(context.Background(), nil, nil)
 	if got != 0 {
 		t.Errorf("got = %d, want 0", got)
@@ -426,6 +438,7 @@ func TestResolveActorUserID_NilAttributionReturnsZero(t *testing.T) {
 // TestResolveActorUserID_NoPrincipalReturnsZero: with attribution
 // wired but no Principal in ctx, the helper returns 0.
 func TestResolveActorUserID_NoPrincipalReturnsZero(t *testing.T) {
+	t.Parallel()
 	_, _, usersSvc := newAuditHandlerServer(t)
 	got := resolveActorUserID(context.Background(), usersSvc, nil)
 	if got != 0 {
@@ -436,6 +449,7 @@ func TestResolveActorUserID_NoPrincipalReturnsZero(t *testing.T) {
 // TestResolveActorUserID_MachinePrincipalReturnsZero: only KindUser
 // resolves to a user_id. Machine/anonymous/system principals return 0.
 func TestResolveActorUserID_MachinePrincipalReturnsZero(t *testing.T) {
+	t.Parallel()
 	_, _, usersSvc := newAuditHandlerServer(t)
 	ctx := auth.WithPrincipal(context.Background(), auth.Principal{
 		Kind: auth.KindMachine, Name: "agent-1", Authenticated: true,
@@ -452,6 +466,7 @@ func TestResolveActorUserID_MachinePrincipalReturnsZero(t *testing.T) {
 // ResolveOrCreate call, so the audit log's actor_user_id FK doesn't
 // fail any other CHECK.
 func TestResolveOrCreate_StoresSourceForwardLinkForAttributionUsers(t *testing.T) {
+	t.Parallel()
 	srv, _, usersSvc := newAuditHandlerServer(t)
 	ctx := context.Background()
 	p := auth.Principal{
@@ -482,6 +497,7 @@ func TestResolveOrCreate_StoresSourceForwardLinkForAttributionUsers(t *testing.T
 // filter clause narrows results. Seeds two writes of different
 // kinds and exercises the filter through the route handler.
 func TestListActivity_FilterByActorKind(t *testing.T) {
+	t.Parallel()
 	srv, auditSvc, usersSvc := newAuditHandlerServer(t)
 	ctx := auth.WithPrincipal(context.Background(), adminPrincipal())
 	aliceID, _ := writeActivityRows(t, auditSvc, usersSvc)
@@ -522,6 +538,7 @@ func TestListActivity_FilterByActorKind(t *testing.T) {
 // reflects the current display name even when the stable uid stays
 // the same.
 func TestHandleMe_ResolvesAcrossRenames(t *testing.T) {
+	t.Parallel()
 	srv, _, usersSvc := newAuditHandlerServer(t)
 
 	// First call: alice.
@@ -568,6 +585,7 @@ func TestHandleMe_ResolvesAcrossRenames(t *testing.T) {
 // the username; ResolveOrCreate still provisions a stable row keyed
 // on that fallback.
 func TestHandleMe_ExternalUIDFallsBackToName(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newAuditHandlerServer(t)
 	ctx := auth.WithPrincipal(context.Background(), auth.Principal{
 		Kind:          auth.KindUser,
@@ -588,6 +606,7 @@ func TestHandleMe_ExternalUIDFallsBackToName(t *testing.T) {
 // rows to the auditEntryOut shape. Seed a row directly via sqlc and
 // exercise the read.
 func TestLoginAuditRead_ShapeMapping(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newAuditHandlerServer(t)
 	ctx := auth.WithPrincipal(context.Background(), adminPrincipal())
 

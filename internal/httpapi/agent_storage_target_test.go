@@ -57,6 +57,7 @@ func addStorageLocation(t *testing.T, database *db.DB, name, tier string, readOn
 // active non-virtual Tier-3 locations in id order, read-only Tier-3 included
 // with its flag.
 func TestAgentHandshake_StorageLocations(t *testing.T) {
+	t.Parallel()
 	// serverWithGuard seeds staging (Tier-0), exports (Tier-2) and a
 	// read-only Tier-3 archive.
 	srv, database, _, staging, _, archive := serverWithGuard(t)
@@ -114,6 +115,7 @@ func regularFiles(t *testing.T, root string) []string {
 // problem document before any byte is stored; no header keeps the first
 // writable Tier-3 location, as does an explicit 0.
 func TestAgentUpload_StorageLocationHeader(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	_, firstRoot := addStorageLocation(t, database, "first-t3", "TIER3_MASTER_ARCHIVE", false, true, false)
 	second, secondRoot := addStorageLocation(t, database, "second-t3", "TIER3_MASTER_ARCHIVE", false, true, false)

@@ -59,6 +59,7 @@ func mintSessionForUser(t *testing.T, database *db.DB, svc *users.Service, usern
 // could reset the admin's password (and receive the new one), write
 // settings and restart the server.
 func TestLocalNonAdmin_DeniedAdminRoutes_EmptyAuthzGroups(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	require.Empty(t, srv.cfg().Authz.Groups, "precondition: authz.groups is empty (default config)")
 	adminCookie, adminID := mintSessionForUser(t, database, svc, "admin", true, "local")
@@ -111,6 +112,7 @@ func TestLocalNonAdmin_DeniedAdminRoutes_EmptyAuthzGroups(t *testing.T) {
 // endpoints: the TOTP challenge at login and enrolment must reach the
 // handler rather than the generic admin 403.
 func TestLocalNonAdmin_MFASelfServiceNotAdminGated(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	_, _ = mintSessionForUser(t, database, svc, "admin", true, "local")
 	userCookie, _ := mintSessionForUser(t, database, svc, "bob", false, "local")
@@ -132,6 +134,7 @@ func TestLocalNonAdmin_MFASelfServiceNotAdminGated(t *testing.T) {
 // instance is left with nobody who can sign in with a password to
 // administer it.
 func TestAdminUsers_LastLocalAdminGuard(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	_, localAdminID := mintSessionForUser(t, database, svc, "root", true, "local")
 	otherAdminCookie, _ := mintSessionForUser(t, database, svc, "fwd-admin", true, "forward-jit")

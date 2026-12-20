@@ -98,6 +98,7 @@ func seedTranscript(t *testing.T, database *db.DB) transcriptSeed {
 // route like the faces and fields sub-resources, not through the admin
 // catch-all.
 func TestTranscriptReadPATScope(t *testing.T) {
+	t.Parallel()
 	if scope, ok := enrichmentPATScope(http.MethodGet, "/api/v1/assets/7/transcript"); !ok || scope != "tags-read" {
 		t.Fatalf("GET transcript scope = %q, %v; want tags-read, true", scope, ok)
 	}
@@ -107,6 +108,7 @@ func TestTranscriptReadPATScope(t *testing.T) {
 }
 
 func TestListAssetsTranscriptMatch(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedTranscript(t, database)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "tr-user", false, "local")
@@ -165,6 +167,7 @@ func TestListAssetsTranscriptMatch(t *testing.T) {
 }
 
 func TestAssetTranscriptRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedTranscript(t, database)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "tr-user", false, "local")
@@ -206,6 +209,7 @@ func TestAssetTranscriptRoute(t *testing.T) {
 }
 
 func TestAudioCompanionTranscript(t *testing.T) {
+	t.Parallel()
 	env := newCompanionHTTPTestEnv(t)
 	video := env.seedNode(t, "dji/slow.MP4")
 	audio := env.seedNode(t, "dji/slow.AAC")
@@ -278,6 +282,7 @@ func TestAudioCompanionTranscript(t *testing.T) {
 }
 
 func TestTranscribeStatusRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seedTranscript(t, database)
 	const model = "Systran/faster-whisper-large-v3-turbo"
@@ -320,6 +325,7 @@ func TestTranscribeStatusRoute(t *testing.T) {
 }
 
 func TestMCPTranscriptTools(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	seed := seedTranscript(t, database)
 	_, bobID := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
@@ -382,6 +388,7 @@ func seedTranscriptWords(t *testing.T, database *db.DB, nodeID int64) {
 }
 
 func TestMCPTranscriptWordsAndWindow(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	seed := seedTranscript(t, database)
 	seedTranscriptWords(t, database, seed.node.ID)
@@ -444,6 +451,7 @@ func TestMCPTranscriptWordsAndWindow(t *testing.T) {
 }
 
 func TestTranscriptRouteWordsQuery(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedTranscript(t, database)
 	seedTranscriptWords(t, database, seed.node.ID)

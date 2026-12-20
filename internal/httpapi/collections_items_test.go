@@ -122,6 +122,7 @@ const juneTrip = `{"capturedFrom":"2025-06-10T00:00:00Z","capturedTo":"2025-06-2
 const juneTripQuery = "&capturedFrom=2025-06-10T00:00:00Z&capturedTo=2025-06-20T00:00:00Z"
 
 func TestCollectionItemsMembership(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := f.capturedNodes(1, 12, 15)
 	home, flight, beach := ids[0], ids[1], ids[2]
@@ -156,6 +157,7 @@ func TestCollectionItemsMembership(t *testing.T) {
 }
 
 func TestCollectionItemsHandPicked(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := f.capturedNodes(1, 12, 15)
 	c := f.create(`{"name":"Picks","query":{}}`)
@@ -181,6 +183,7 @@ func TestCollectionItemsHandPicked(t *testing.T) {
 }
 
 func TestCollectionItemsValidationAndAuth(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "a.jpg")
 	private := f.create(`{"name":"Private","query":{}}`)
@@ -222,6 +225,7 @@ func TestCollectionItemsValidationAndAuth(t *testing.T) {
 }
 
 func TestCollectionItemsDelete(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "a.jpg", "b.jpg")
 	c := f.create(`{"name":"Gone","query":{}}`)
@@ -248,6 +252,7 @@ func TestCollectionItemsDelete(t *testing.T) {
 
 // The audit records what changed, not what was asked for.
 func TestCollectionItems_AuditCountsChanges(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "lisbon.jpg", "porto.jpg")
 	c := f.create(`{"name":"Lisbon","query":{}}`)
@@ -266,6 +271,7 @@ func TestCollectionItems_AuditCountsChanges(t *testing.T) {
 }
 
 func TestMCPCollectionItems(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "lisbon.jpg", "porto.jpg")
 	c := f.create(`{"name":"Lisbon","query":{"q":"lisbon"}}`)
@@ -281,6 +287,7 @@ func TestMCPCollectionItems(t *testing.T) {
 // The id-only queries that feed smart search apply the same membership, on
 // both query paths.
 func TestCollectionItemsSmartSearch(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "coast-best.jpg", "coast-good.jpg", "inland.jpg")
 	const model = "ViT-B-32__openai"
@@ -315,6 +322,7 @@ func TestCollectionItemsSmartSearch(t *testing.T) {
 
 // An id read before a rescan superseded it still picks the asset.
 func TestCollectionItemsFollowSuccessor(t *testing.T) {
+	t.Parallel()
 	f := newItemsFixture(t)
 	ids := seedCollectionNodes(t, f.db, "old.jpg", "new.jpg")
 	f.exec(func(q *sqlcgen.Queries) error {

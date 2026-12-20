@@ -28,6 +28,7 @@ import (
 // wired, a PAT request must resolve to the owner's existing users.id,
 // carry the owner's username, and create no users row at all.
 func TestPAT_AttributesToTokenOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "pat-attr.db"))
 	require.NoError(t, err)
@@ -110,6 +111,7 @@ func TestPAT_AttributesToTokenOwner(t *testing.T) {
 // TestResolveActorUserID_PATPrincipalUsesOwner covers the resolver every
 // attribution write path (web upload, scan, pairing) goes through.
 func TestResolveActorUserID_PATPrincipalUsesOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "pat-resolve.db"))
 	require.NoError(t, err)

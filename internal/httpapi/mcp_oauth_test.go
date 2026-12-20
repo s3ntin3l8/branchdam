@@ -30,6 +30,7 @@ import (
 )
 
 func TestMCPOAuthResourceServer(t *testing.T) {
+	t.Parallel()
 	key := oauthTestKey(t)
 	const kid = "k1"
 	const audience = "https://dam.example.com/mcp"
@@ -218,6 +219,7 @@ func TestMCPOAuthResourceServer(t *testing.T) {
 }
 
 func TestMCPOAuthMetadataDisabledIs404(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), t.TempDir()+"/off.db")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })

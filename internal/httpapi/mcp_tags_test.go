@@ -15,6 +15,7 @@ import (
 )
 
 func TestMCPTagTools(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -164,6 +165,7 @@ func TestMCPTagTools(t *testing.T) {
 // assistant note, replaces its own earlier note, leaves a user note alone,
 // is audited with the PAT id, and needs mcp:enrich.
 func TestMCPSetNote(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

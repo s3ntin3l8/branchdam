@@ -298,9 +298,13 @@ func (d *DB) ExecInTx(ctx context.Context, query string, args ...any) (sql.Resul
 // collision-renamed copies in plain SQL, which cannot log (#1269).
 const ingestHashBackfillVersion = 97
 
+// gooseMu guards goose's package-level dialect and base filesystem.
+var gooseMu sync.Mutex
+
 // migrate applies pending goose migrations against db (the writer pool).
-// goose's package-level API carries global dialect/baseFS state, which is
-// fine here -- this process opens exactly one database.
+// goose's package-level API carries global dialect/baseFS state; gooseMu
+// serialises it so tests that open many databases in parallel do not race on
+// it (a real process opens exactly one database, so it never contends).
 //
 // When the ingest hash backfill (00097) is among the pending migrations it
 // returns how many nodes that migration gave an ingest hash, counted as the
@@ -312,6 +316,8 @@ const ingestHashBackfillVersion = 97
 // ran it on an existing database, with no done-flag. A database already at
 // 00097 or later has no recoverable "before" and reports nothing.
 func migrate(writerDB *sql.DB) (recovered int64, err error) {
+	gooseMu.Lock()
+	defer gooseMu.Unlock()
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
 

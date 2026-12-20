@@ -23,6 +23,7 @@ import (
 // rating filter and search follow the effective value; a Lightroom-style
 // XMP:Description is the embedded caption.
 func TestAssetFieldsPrecedence(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

@@ -174,6 +174,7 @@ func TestAgentTelemetry_MobileValidation(t *testing.T) {
 }
 
 func TestStorageHealth_PairedPhoneNeverReported(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	pairTestPhone(t, database, "pixel-9", "Anna's Pixel")
 	ctx := context.Background()
@@ -210,6 +211,7 @@ func TestStorageHealth_PairedPhoneNeverReported(t *testing.T) {
 }
 
 func TestStorageHealth_PhoneStaleAfter24h(t *testing.T) {
+	t.Parallel()
 	now := int64(1_800_000_000)
 	pairings := []sqlcgen.ListPhonePairingsRow{{AgentID: "a", FriendlyLabel: "A"}, {AgentID: "b", FriendlyLabel: "B"}}
 	reports := []sqlcgen.AgentMobileTelemetry{
@@ -226,6 +228,7 @@ func TestStorageHealth_PhoneStaleAfter24h(t *testing.T) {
 }
 
 func TestAgentHandshake_RecordsPairingLastSeen(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	pairTestPhone(t, database, "test-device", "Anna's Pixel")
 

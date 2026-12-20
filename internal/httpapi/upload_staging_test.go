@@ -58,6 +58,7 @@ func setupUploadTestArchive(t *testing.T) (*Server, *sqlcgen.StorageLocation, st
 }
 
 func TestUploadRoute_ClientDisconnectLeavesNoFinalOrPartFile(t *testing.T) {
+	t.Parallel()
 	for _, reset := range []bool{false, true} {
 		name := "graceful_FIN"
 		if reset {
@@ -156,6 +157,7 @@ func (h *uploadLogCaptureHandler) countLevel(level slog.Level) int {
 }
 
 func TestWriteUploadError_NonCancellationStillLogsError(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupUploadTestArchive(t)
 
 	for _, tc := range []struct {
@@ -233,6 +235,7 @@ func TestWriteUploadError_NonCancellationStillLogsError(t *testing.T) {
 }
 
 func TestTUSIngestError_CancellationVsServerErrorLogging(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupTUSUploadServer(t)
 
 	for _, tc := range []struct {
@@ -325,6 +328,7 @@ func TestUpload_StoresRealStatMtimeAfterRename(t *testing.T) {
 }
 
 func TestUpload_ExportNextToIndexedRAWGetsSameStemEdge(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 	srv.engine = graph.NewEngine(srv.db, nil, graph.FilenameStemResolver{})
 	ctx := context.Background()
@@ -394,6 +398,7 @@ func TestUpload_ExportNextToIndexedRAWGetsSameStemEdge(t *testing.T) {
 }
 
 func TestUpload_ReuploadToArchivedAndTrashedPath_CreatesFreshActiveNode(t *testing.T) {
+	t.Parallel()
 	srv, loc, _ := setupUploadTestArchive(t)
 	ctx := context.Background()
 
@@ -468,6 +473,7 @@ func TestUpload_ReuploadToArchivedAndTrashedPath_CreatesFreshActiveNode(t *testi
 }
 
 func TestUpload_RejectsPartFilename(t *testing.T) {
+	t.Parallel()
 	srv, _, archiveDir := setupUploadTestArchive(t)
 
 	for _, name := range []string{"photo.jpg.part", "PHOTO.PART"} {
@@ -493,6 +499,7 @@ func TestUpload_RejectsPartFilename(t *testing.T) {
 }
 
 func TestUpload_AgentRebaseMissingNodeRecordsCreator(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 	ctx := context.Background()
 
@@ -544,6 +551,7 @@ func TestUpload_AgentRebaseMissingNodeRecordsCreator(t *testing.T) {
 }
 
 func TestUpload_ConcurrentDestinationDoesNotOverwrite(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 
 	targetPath := filepath.Join(archiveDir, "race.jpg")
@@ -599,6 +607,7 @@ func (r *racingReader) Read(p []byte) (int, error) {
 }
 
 func TestUpload_StalePartFileDoesNotCollideFinalName(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 
 	// Simulate a leftover .part file from a killed upload process.
@@ -616,6 +625,7 @@ func TestUpload_StalePartFileDoesNotCollideFinalName(t *testing.T) {
 }
 
 func TestIsLinkUnsupportedErr(t *testing.T) {
+	t.Parallel()
 	assert.False(t, isLinkUnsupportedErr(nil))
 	assert.False(t, isLinkUnsupportedErr(os.ErrExist))
 	assert.False(t, isLinkUnsupportedErr(&storage.ErrReadOnlyTier{Path: "/ro/a", Location: "ro", Tier: "TIER3_MASTER_ARCHIVE"}))
@@ -629,6 +639,7 @@ func TestIsLinkUnsupportedErr(t *testing.T) {
 }
 
 func TestUpload_LongFilenameNearNameMaxSucceeds(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 
 	longName := strings.Repeat("a", 246) + ".jpg" // 250 bytes (< 255 NAME_MAX, > 233)
@@ -645,6 +656,7 @@ func TestUpload_LongFilenameNearNameMaxSucceeds(t *testing.T) {
 }
 
 func TestAgentUpload_ResolveNodeEdges_NoStemEdgeOrCycleWarning(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	// serverWithGuard builds a bare config, so defaulted-on settings are off here.
 	// Setting it this way works because its static provider returns the same pointer.

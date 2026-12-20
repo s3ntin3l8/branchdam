@@ -145,6 +145,7 @@ func (f groupsFixture) sections(query url.Values) []string {
 }
 
 func TestAssetGroupsByDate(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "undated1.jpg"},
 		{name: "aug16a.jpg", captured: "2026-08-16T10:00:00Z", cc: "PT", ctry: "Portugal", cty: "Porto"},
@@ -198,6 +199,7 @@ func TestAssetGroupsByDate(t *testing.T) {
 // A capture time SQLite cannot format groups as undated, and the list puts
 // it there too, so later offsets do not shift.
 func TestAssetGroupsOutOfRangeCapture(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "undated.jpg"},
 		{name: "millis.jpg"},
@@ -227,6 +229,7 @@ func TestAssetGroupsOutOfRangeCapture(t *testing.T) {
 }
 
 func TestAssetGroupsTimeZone(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "late.jpg", captured: "2025-12-31T23:30:00Z"},
 		{name: "early.jpg", captured: "2025-12-31T00:30:00Z"},
@@ -241,6 +244,7 @@ func TestAssetGroupsTimeZone(t *testing.T) {
 }
 
 func TestAssetGroupsByPlace(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "nowhere.jpg", captured: "2026-05-09T10:00:00Z"},
 		{name: "porto.jpg", captured: "2026-05-01T10:00:00Z", cc: "PT", ctry: "Portugal", cty: "Porto"},
@@ -267,6 +271,7 @@ func TestAssetGroupsByPlace(t *testing.T) {
 }
 
 func TestAssetGroupsByPlaceSpellings(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "old.jpg", captured: "2026-05-01T10:00:00Z", cc: "TR", ctry: "Turkey", cty: "Izmir"},
 		{name: "new.jpg", captured: "2026-05-02T10:00:00Z", cc: "TR", ctry: "Türkiye", cty: "Izmir"},
@@ -280,6 +285,7 @@ func TestAssetGroupsByPlaceSpellings(t *testing.T) {
 }
 
 func TestAssetGroupsByCamera(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "none.jpg", captured: "2026-05-09T10:00:00Z"},
 		// Both render as "DJI Pocket 3".
@@ -311,6 +317,7 @@ func TestAssetGroupsByCamera(t *testing.T) {
 // The list's media type and duration filters reach the groups through both id
 // queries, with and without a structural filter.
 func TestAssetGroupsMediaTypeAndDuration(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "photo.jpg", captured: "2026-05-01T10:00:00Z", model: "A"},
 		{name: "clip.mp4", captured: "2026-05-02T10:00:00Z", model: "A"},
@@ -331,6 +338,7 @@ func TestAssetGroupsMediaTypeAndDuration(t *testing.T) {
 }
 
 func TestAssetGroupsCollection(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "a.jpg", captured: "2026-05-01T10:00:00Z", make: "Sony"},
 		{name: "b.jpg", captured: "2026-05-02T10:00:00Z", make: "Sony"},
@@ -346,6 +354,7 @@ func TestAssetGroupsCollection(t *testing.T) {
 }
 
 func TestAssetGroupsErrors(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, nil)
 	assert.Equal(t, []assetGroupDTO{}, f.groups(url.Values{"groupBy": {"day"}}))
 	for _, path := range []string{
@@ -369,6 +378,7 @@ func TestAssetGroupsErrors(t *testing.T) {
 }
 
 func TestFoldAssetGroupsTruncates(t *testing.T) {
+	t.Parallel()
 	rows := make([]sqlcgen.CountAssetGroupsRow, maxAssetGroups+1)
 	for i := range rows {
 		rows[i] = sqlcgen.CountAssetGroupsRow{GroupOrder: fmt.Sprint(i), NodeCount: 1}
@@ -427,6 +437,7 @@ func (f groupsFixture) seedPeople(people map[string][]string, hidden ...string) 
 }
 
 func TestAssetGroupsByPerson(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{{name: "both.jpg"}, {name: "anna.jpg"}, {name: "nobody.jpg"}})
 	ids := f.seedPeople(map[string][]string{
 		"both.jpg": {"Anna", "Ben"},
@@ -473,6 +484,7 @@ func TestAssetGroupsByPerson(t *testing.T) {
 }
 
 func TestAssetGroupsByPersonTies(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{{name: "a.jpg"}, {name: "b.jpg"}})
 	f.seedPeople(map[string][]string{"a.jpg": {"Zed"}, "b.jpg": {"Amy"}}, "Zed")
 	groups := f.groups(url.Values{"groupBy": {"person"}})
@@ -486,6 +498,7 @@ func TestAssetGroupsByPersonTies(t *testing.T) {
 }
 
 func TestAssetGroupsByPersonNoPeople(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{{name: "a.jpg"}})
 	groups := f.groups(url.Values{"groupBy": {"person"}})
 	require.Len(t, groups, 1)
@@ -499,6 +512,7 @@ func off(v int64) *int64 { return &v }
 // count even where the offsets make the days interleave in capture order
 // (h, the 02:00 Aug 10 shot at +10:00, is older than c, the 23:30 Aug 9 one).
 func TestAssetGroupsByDateUseTheNodesOwnOffset(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "a.jpg", captured: "2026-08-07T22:00:00Z", offsetMin: off(420)}, // 05:00 Aug 8 in UTC+7
 		{name: "b.jpg", captured: "2026-08-08T21:00:00Z", offsetMin: off(480)}, // 05:00 Aug 9 in UTC+8

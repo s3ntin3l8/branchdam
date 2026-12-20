@@ -76,6 +76,7 @@ func settingsGetJSON(body map[string]any) []byte {
 }
 
 func TestNamingTemplatePreview(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	const route = "/api/v1/settings/naming-template/preview"
 	preview := func(template string) NamingTemplatePreviewOutput {
@@ -151,6 +152,7 @@ func TestNamingTemplatePreview(t *testing.T) {
 }
 
 func TestSettingsPutValidatesNamingTemplate(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	for _, tc := range []struct {
 		template string
@@ -190,6 +192,7 @@ func TestSettingsPutValidatesNamingTemplate(t *testing.T) {
 }
 
 func TestSettingsGetRequiresAdmin(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	t.Run("unauthenticated forbidden", func(t *testing.T) {
@@ -232,6 +235,7 @@ func TestSettingsGetRequiresAdmin(t *testing.T) {
 // have already proven nothing -- this test performs one first, then
 // re-asserts a non-admin is still forbidden afterward.
 func TestSettingsGroupGatingSurvivesAWrite(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -292,6 +296,7 @@ func findField(t *testing.T, body settingsFieldsBody, key string) SettingsFieldD
 }
 
 func TestSettingsGetListsRegisteredFields(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -327,6 +332,7 @@ func TestSettingsGetListsRegisteredFields(t *testing.T) {
 }
 
 func TestSettingsPutThenGetReflectsOverride(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	putBody := settingsGetJSON(map[string]any{
@@ -356,6 +362,7 @@ func TestSettingsPutThenGetReflectsOverride(t *testing.T) {
 }
 
 func TestSettingsPutUnsetReverts(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -381,6 +388,7 @@ func TestSettingsPutUnsetReverts(t *testing.T) {
 }
 
 func TestSettingsPutSecretNeverReturnsValue(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -410,6 +418,7 @@ func TestSettingsPutSecretNeverReturnsValue(t *testing.T) {
 }
 
 func TestSettingsPutRejectsNonEditableField(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -422,6 +431,7 @@ func TestSettingsPutRejectsNonEditableField(t *testing.T) {
 }
 
 func TestSettingsPutRejectsInvalidValue(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -434,6 +444,7 @@ func TestSettingsPutRejectsInvalidValue(t *testing.T) {
 }
 
 func TestSettingsPutSecretWithoutKeyReturns422(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, nil, []string{"dam-admins"}) // no secret box configured
 
 	rr := httptest.NewRecorder()
@@ -453,6 +464,7 @@ func TestSettingsPutSecretWithoutKeyReturns422(t *testing.T) {
 }
 
 func TestSettingsIntFieldAcceptsJSONNumber(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	// Marshaled through encoding/json, workers.hashWorkers arrives as a
@@ -486,6 +498,7 @@ func TestSettingsIntFieldAcceptsJSONNumber(t *testing.T) {
 }
 
 func TestSettingsPutBroadcastsOnSuccess(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	nudged, unsubscribe := srv.hub.Subscribe()
 	defer unsubscribe()
@@ -510,6 +523,7 @@ func TestSettingsPutBroadcastsOnSuccess(t *testing.T) {
 // reading s.cfg() must never race with a concurrent PUT rebuilding
 // Effective() underneath them. Run with -race.
 func TestSettingsConcurrentGetAndPut(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	handler := srv.Handler()
 
@@ -543,6 +557,7 @@ func TestSettingsConcurrentGetAndPut(t *testing.T) {
 }
 
 func TestSettingsPutPathRewrites(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	handler := srv.Handler()
 
@@ -660,6 +675,7 @@ func TestSettingsPutPathRewrites(t *testing.T) {
 }
 
 func TestSettingsPutCameraClockOffsets(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
 
@@ -736,6 +752,7 @@ func TestSettingsPutCameraClockOffsets(t *testing.T) {
 }
 
 func TestMapCSPDynamicHeader(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
 
@@ -816,6 +833,7 @@ func TestMapCSPDynamicHeader(t *testing.T) {
 }
 
 func TestMapCSPSubdomainAndDarkTiles(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
 
@@ -872,6 +890,7 @@ func TestMapCSPSubdomainAndDarkTiles(t *testing.T) {
 }
 
 func TestMapVectorRendererConfigAndCSP(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
 
@@ -959,6 +978,7 @@ func TestMapVectorRendererConfigAndCSP(t *testing.T) {
 }
 
 func TestMapTerrainCSP(t *testing.T) {
+	t.Parallel()
 	const terrain = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
@@ -1019,6 +1039,7 @@ func TestMapTerrainCSP(t *testing.T) {
 }
 
 func TestMapThreeDRoundTrip(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
 
@@ -1099,6 +1120,7 @@ func TestMapThreeDRoundTrip(t *testing.T) {
 }
 
 func TestMapboxRendererConfigAndCSP(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), nil)
 	handler := srv.Handler()
 	put := func(set map[string]any) int {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestListCameras(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	ctx := context.Background()
 
@@ -129,6 +130,7 @@ func equalCameras(a, b []CameraDTO) bool {
 }
 
 func TestListCamerasRequiresAdmin(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/cameras", nil)
 	req.Header.Set("X-Authentik-Username", "alice")
