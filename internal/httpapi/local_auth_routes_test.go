@@ -680,7 +680,7 @@ func TestLocalAuthAdminRevokeSessions_HappyPath(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		cid, _, err := usersSvc.MintCookieValue()
 		require.NoError(t, err)
-		_, err = usersSvc.CreateSession(context.Background(), 1, cid, "127.0.0.1", "test", now.Add(time.Hour), now.Add(time.Minute))
+		_, err = usersSvc.CreateSession(context.Background(), 1, cid, "127.0.0.1", "test", now.Add(time.Hour), now.Add(time.Hour))
 		require.NoError(t, err)
 	}
 
