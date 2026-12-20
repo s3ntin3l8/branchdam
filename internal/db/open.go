@@ -127,6 +127,13 @@ type DB struct {
 // migrations on the writer pool, and returns a ready DB. Callers must call
 // Close when done (see cmd/branchdam/main.go's shutdown sequence).
 func Open(ctx context.Context, path string) (*DB, error) {
+	if err := seedFromTemplate(path); err != nil {
+		return nil, err
+	}
+	return open(ctx, path)
+}
+
+func open(ctx context.Context, path string) (*DB, error) {
 	registerDrivers()
 
 	if dir := filepath.Dir(path); dir != "." {
