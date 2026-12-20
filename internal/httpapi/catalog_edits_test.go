@@ -32,6 +32,7 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 		for _, name := range []string{
 			"bare.jpg", "rejected-src.jpg", "rejected-out.jpg", "pending-src.jpg", "pending-out.jpg",
 			"exported-src.jpg", "exported-out.jpg", "unedited.jpg", "trashed-export-src.jpg", "trashed-export-out.jpg",
+			"retired-src.jpg", "retired-out.jpg",
 		} {
 			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 				NodeUuid: name, StorageLocationID: loc.ID, FilePath: loc.RootPath + "/" + name,
@@ -50,7 +51,7 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 			})
 			return err
 		}
-		for _, name := range []string{"bare.jpg", "rejected-src.jpg", "pending-src.jpg", "exported-src.jpg", "trashed-export-src.jpg"} {
+		for _, name := range []string{"bare.jpg", "rejected-src.jpg", "pending-src.jpg", "exported-src.jpg", "trashed-export-src.jpg", "retired-src.jpg"} {
 			if err := edit(name, `["AIEnhanceAdjustmentLayer","DefaultEffects"]`); err != nil {
 				return err
 			}
@@ -89,6 +90,18 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 		if _, err = link("trashed-export-src.jpg", "trashed-export-out.jpg", "CONFIRMED", "FINAL_EXPORT"); err != nil {
 			return err
 		}
+		// A retired (is_active = 0) export edge is not an export: the child stays
+		// live but the edit is still unexported.
+		retired, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: ids["retired-src.jpg"], TargetNodeID: ids["retired-out.jpg"], RelationshipType: "DERIVED_FROM",
+			Confidence: 0.5, Tier: 3, Resolver: "frame_set_result", EvidenceJson: "{}", ReviewState: "NEEDS_REVIEW",
+		})
+		if err != nil {
+			return err
+		}
+		if err = q.DeactivateFrameSetResultEdge(ctx, retired.ID); err != nil {
+			return err
+		}
 		return q.MarkNodeTrashed(ctx, ids["trashed-export-out.jpg"])
 	}))
 	require.NotZero(t, edgeRejected)
@@ -119,7 +132,7 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 			return got
 		}
 		// The trashed export does not count as an export.
-		want := []string{"bare.jpg", "rejected-src.jpg", "trashed-export-src.jpg"}
+		want := []string{"bare.jpg", "rejected-src.jpg", "retired-src.jpg", "trashed-export-src.jpg"}
 		assert.Equal(t, want, names("editedNotExported=true"))
 		assert.Equal(t, want, names("editedNotExported=true&lifecycleState=ACTIVE"))
 		assert.Contains(t, names(""), "pending-src.jpg")
@@ -130,6 +143,6 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 			[]byte(`{"name":"Edited, not exported","query":{"editedNotExported":true}}`)))
 		path := fmt.Sprintf("/api/v1/collections/%d", created.ID)
 		count := getJSON[collectionCountOut](t, handler, withSessionCookie(http.MethodGet, path+"/count", cookie, nil))
-		assert.Equal(t, int64(3), count.Total)
+		assert.Equal(t, int64(4), count.Total)
 	})
 }

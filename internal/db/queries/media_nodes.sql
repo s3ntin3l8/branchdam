@@ -172,6 +172,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -521,6 +522,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -822,6 +824,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -1047,6 +1050,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -1271,6 +1275,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -1504,6 +1509,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -1868,6 +1874,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -2184,6 +2191,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -2415,6 +2423,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -2653,6 +2662,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -4166,6 +4176,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
@@ -4418,6 +4429,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
          JOIN media_nodes xn ON xn.id = xe.target_node_id
          WHERE xe.source_node_id = media_nodes.id
            AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
