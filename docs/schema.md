@@ -453,7 +453,8 @@ from the panorama to the rest of its source frames (#1334).
 - **Panorama:** a still image export (not a camera RAW) whose file name without its extension ends,
   case-insensitively, in `_panorama`, `-pano`, ` panorama` or `_pano` (`panoramaMarkers`).
 - **Anchors:** the parents of the panorama's live `DERIVED_FROM` edges that are not `REJECTED`,
-  whichever resolver made them. With none, the one live node whose filename stem equals the
+  whichever resolver made them except `panorama_frames` itself (its own edges are never anchors, even
+  a confirmed one). With none, the one live node whose filename stem equals the
   panorama's name without the marker (`ByFilenameStem`; zero or several matches give no anchor).
   No anchor, no candidates.
 - **Run:** from each anchor, walk its neighbours in corrected capture-time order, both ways. A frame
