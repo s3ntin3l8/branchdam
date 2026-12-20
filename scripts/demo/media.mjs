@@ -204,7 +204,10 @@ export function generateMedia(roots) {
         const phone = path.join(roots.exports, "phone", "IMG_2041.jpg");
         mkdirSync(path.dirname(phone), { recursive: true });
         landscape(phone, shoot.palette, seed + 50, "scale=800:-1");
-        exif(phone, { "EXIF:Model": "Pixel 8", "EXIF:DateTimeOriginal": `${shoot.date} 17:10:00` });
+        // The explicit offset pins the instant: without it the capture zone is inferred from
+      // geotagged neighbours, which depends on scan order and can land on UTC, two hours
+      // from the frames the estimate needs.
+      exif(phone, { "EXIF:Model": "Pixel 8", "EXIF:DateTimeOriginal": `${shoot.date} 17:10:00`, "EXIF:OffsetTimeOriginal": "+02:00" });
         counts.review++;
       }
       // Renamed client delivery: only the body's serial and the capture time
