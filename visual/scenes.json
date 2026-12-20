@@ -578,6 +578,14 @@
       "padding": 24
     },
     {
+      "name": "settings-intelligence",
+      "path": "/settings/intelligence",
+      "tags": ["check"],
+      "settle": "[data-testid=\"intelligence-row-llm\"]",
+      "target": "[data-testid=\"intelligence-overview\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-faces",
       "path": "/settings/faces",
       "tags": ["check"],

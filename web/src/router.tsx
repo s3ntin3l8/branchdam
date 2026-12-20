@@ -23,6 +23,7 @@ const settingsPageComponents: Record<string, React.LazyExoticComponent<React.Com
   metadata: lazy(() => import("./pages/settings/MetadataPage")),
   places: lazy(() => import("./pages/settings/PlacesPage")),
   "tag-rules": lazy(() => import("./pages/settings/TagRulesPage")),
+  intelligence: lazy(() => import("./pages/settings/IntelligencePage")),
   faces: lazy(() => import("./pages/settings/FacesPage")),
   "smart-search": lazy(() => import("./pages/settings/SmartSearchPage")),
   transcription: lazy(() => import("./pages/settings/TranscriptionPage")),
