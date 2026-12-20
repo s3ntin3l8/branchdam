@@ -111,7 +111,7 @@ describe("ProcessingPage", () => {
         .getAllByRole("cell")
         .slice(0, 4)
         .map((c) => c.textContent);
-    await waitFor(() => expect(cells("faces")).toEqual(["51", "—", "53", "0"]));
+    await waitFor(() => expect(cells("faces")).toEqual(["51", "0", "53", "0"]));
     await waitFor(() => expect(cells("ocr")).toEqual(["21", "22", "23", "2"]));
     await waitFor(() => expect(cells("summaries")).toEqual(["41", "42", "—", "0"]));
     await waitFor(() => expect(cells("thumbnails")).toEqual(["61", "62", "63", "1"]));

@@ -64,6 +64,7 @@ function useWorkerFigures(enabled: boolean) {
     faces: faces.data && {
       done: faces.data.scans.DONE ?? 0,
       skipped: faces.data.scans.SKIPPED ?? 0,
+      backlog: faces.data.backlog,
       off: faces.data.enabled === false,
     },
     summaries: llm.data && {
