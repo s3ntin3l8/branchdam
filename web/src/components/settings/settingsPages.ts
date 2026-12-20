@@ -73,3 +73,16 @@ export const LEGACY_HASH_TO_PAGE: Record<string, string> = {
   maintenance: "ingest",
   appearance: "appearance",
 };
+
+// Registry keys with a dedicated editor; they never render as a plain field
+// row in their group card.
+export const DEDICATED_KEYS = new Set(["pathRewrites", "cameraClockOffsets", "cameraTimezones", "cameraNames"]);
+
+// Registry keys MapSettings renders by hand, with no `field-row-<key>` row.
+const HAND_RENDERED_KEYS = new Set(["map.enabled", "map.renderer", "map.threeD", "map.mapboxToken", "map.mapboxStyleUrl"]);
+
+// hasFieldRow reports whether a registry key renders a `field-row-<key>` row
+// that the filter can scroll to and focus.
+export function hasFieldRow(key: string): boolean {
+  return !DEDICATED_KEYS.has(key) && !HAND_RENDERED_KEYS.has(key);
+}

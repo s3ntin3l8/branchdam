@@ -1,12 +1,8 @@
 import { useMemo } from "react";
 import type { SettingsField } from "../../api/types";
 import { usePutSettings, useSettings } from "../../hooks/queries";
-import { FALLBACK_PAGE_ID, GROUP_TO_CATEGORY } from "./settingsPages";
+import { DEDICATED_KEYS, FALLBACK_PAGE_ID, GROUP_TO_CATEGORY } from "./settingsPages";
 import type { SaveCallbacks } from "./SettingsFieldEditor";
-
-// Registry keys with a dedicated editor; they never render as a plain field
-// row in their group card.
-const DEDICATED_KEYS = new Set(["pathRewrites", "cameraClockOffsets", "cameraTimezones", "cameraNames"]);
 
 type GroupEntry = [group: string, fields: SettingsField[]];
 

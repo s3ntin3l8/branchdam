@@ -376,6 +376,11 @@ async function holdScroll(page, scene, where) {
 }
 
 export async function settle({ page, scene }) {
+  if (scene.name === "settings-filter") {
+    // Type once the field rows are in (so the filter has registry fields to search); a repeat call refills the same text.
+    await page.locator('[data-testid="settings-page"] [data-testid^="field-row-"]').first().waitFor({ timeout: 10000 });
+    await page.getByRole("searchbox", { name: "Filter settings" }).fill("log");
+  }
   if (scene.name === "map-vector") {
     // The 3D button enables once the style has loaded; give the canvas a few frames to draw its layers.
     await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
