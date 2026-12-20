@@ -197,7 +197,8 @@ type ListLocationSuggestionsInput struct {
 	// it holds a handful of proposals a person works through.
 	Offset int64 `query:"offset" default:"0" minimum:"0"`
 	// Sort is "confidence" (default: newest first) or "delta" (smallest
-	// capture-time gap to the basis first, undated last). Pending
+	// capture-time gap to the basis first, undated last; for an
+	// interpolated proposal the closer of its two basis clips). Pending
 	// proposals stay ahead of decided ones either way.
 	Sort string `query:"sort" default:"confidence" enum:"confidence,delta"`
 }

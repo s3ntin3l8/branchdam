@@ -1057,9 +1057,13 @@ function BatchConfirmModal({
 // GPS-less clip, the point proposed for it and the clip that point came
 // from. A person confirms (the location is written onto the clip) or
 // rejects each one; a selection can be decided in bulk.
-// The review queues' sort select. "Confidence" is the default order; "Closest
-// in time" lists the pairs captured nearest each other first, so the likeliest
-// matches can be confirmed first. The choice lives in the URL (?sort=delta).
+// The review queues' sort select. The default order is per panel: "Confidence"
+// for the edge queues, "Closest in time" for location suggestions, whose
+// confidence option is relabelled via defaultLabel ("Newest first") because
+// those proposals carry no confidence. "Closest in time" lists the pairs
+// captured nearest each other first, so the likeliest matches can be confirmed
+// first. The choice lives in the URL (?sort=delta|confidence); a panel's own
+// default is the absent-param state.
 function sortFromUrl(param: string | null): ReviewSort {
   return param === "delta" ? "delta" : "confidence";
 }
