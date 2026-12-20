@@ -488,6 +488,7 @@ type Querier interface {
 	// changed. Guarded like StampReadyThumbVersion.
 	DelayReadyThumbRegeneration(ctx context.Context, arg DelayReadyThumbRegenerationParams) (int64, error)
 	DeleteAgentScratchTelemetry(ctx context.Context, agentID string) error
+	DeleteAllFaceAppearanceFrames(ctx context.Context) error
 	DeleteAllFaceAppearances(ctx context.Context) ([]int64, error)
 	DeleteAllFaceClusters(ctx context.Context) (int64, error)
 	DeleteAllFaceNameSuggestions(ctx context.Context) error
@@ -518,6 +519,8 @@ type Querier interface {
 	DeleteEmbeddedTag(ctx context.Context, arg DeleteEmbeddedTagParams) error
 	DeleteEmptyFaceClusters(ctx context.Context) (int64, error)
 	DeleteFaceAppearance(ctx context.Context, id int64) error
+	DeleteFaceAppearanceFrames(ctx context.Context, appearanceID int64) error
+	DeleteFaceAppearanceFramesForCluster(ctx context.Context, clusterID sql.NullInt64) error
 	DeleteFaceAppearancesForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	DeleteFaceCluster(ctx context.Context, id int64) (int64, error)
 	// A person's own reject or move took the last face of a cluster: remove
@@ -978,6 +981,7 @@ type Querier interface {
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
+	InsertFaceAppearanceFrame(ctx context.Context, arg InsertFaceAppearanceFrameParams) error
 	// All writes to face_clusters and face_appearances must go through
 	// internal/faces/store.go so the worker's clusterGen snapshot invalidation
 	// stays accurate.
@@ -1416,6 +1420,9 @@ type Querier interface {
 	// Every projected tag of a page of nodes; same -joined export order as the
 	// asset detail page (asset_tags.tag ASC).
 	ListExportTags(ctx context.Context, nodeIds string) ([]ListExportTagsRow, error)
+	// The sampled times (ms, ascending) of the listed appearances; appearance_ids
+	// is a JSON array.
+	ListFaceAppearanceFrameMs(ctx context.Context, appearanceIds string) ([]ListFaceAppearanceFrameMsRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
@@ -1445,6 +1452,9 @@ type Querier interface {
 	ListFaceRejectionsForNode(ctx context.Context, nodeID int64) ([]FaceRejection, error)
 	// Open proposals, highest similarity first, for live nodes only.
 	ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQueueParams) ([]ListFaceReviewQueueRow, error)
+	// The spacing (ms) between sampled frames of the scan that stored each node's
+	// faces; node_ids is a JSON array.
+	ListFaceSampleSteps(ctx context.Context, nodeIds string) ([]ListFaceSampleStepsRow, error)
 	// Originals the face worker still has to scan, in node-id order after
 	// after_id (keyset). An original is a live image or video that is not on an
 	// exports tier and is not the target of an active, accepted PROXY_OF or
@@ -2923,6 +2933,9 @@ type Querier interface {
 	// share a label; only agent_id is UNIQUE.
 	UpdateDevicePairingFriendlyLabel(ctx context.Context, arg UpdateDevicePairingFriendlyLabelParams) error
 	UpdateFaceAppearanceAssignment(ctx context.Context, arg UpdateFaceAppearanceAssignmentParams) error
+	// A kept face absorbing a fresh track: its time span, best frame and box
+	// follow the new scan.
+	UpdateFaceAppearanceSpan(ctx context.Context, arg UpdateFaceAppearanceSpanParams) error
 	UpdateFaceClusterSum(ctx context.Context, arg UpdateFaceClusterSumParams) error
 	// Compare-and-set: only advances the step. Zero rows affected means a
 	// concurrent request already consumed this (or a later) step, i.e. replay.

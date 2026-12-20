@@ -125,6 +125,7 @@ func (w *world) Detect(_ context.Context, data []byte) ([]Detection, error) {
 }
 
 type env struct {
+	path  string // the database file, for raw counts
 	t     *testing.T
 	db    *db.DB
 	world *world
@@ -138,12 +139,13 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	ctx := context.Background()
-	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "faces.db"))
+	path := filepath.Join(t.TempDir(), "faces.db")
+	database, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	e := &env{t: t, db: database, world: newWorld(), crops: NewCrops(t.TempDir()), cfg: Config{
+	e := &env{t: t, db: database, path: path, world: newWorld(), crops: NewCrops(t.TempDir()), cfg: Config{
 		Enabled: true, MLURL: "http://ml.invalid:3003", Model: "buffalo_l", MinScore: 0.7, AutoAssign: 0.6,
 		FrameIntervalSec: 10, MaxFramesPerClip: 20, FrameMaxPx: 1600,
 	}}
@@ -1566,10 +1568,10 @@ func TestSamplingChangeRescansVideosOnce(t *testing.T) {
 	if s := e.run(); s.Done != 2 {
 		t.Fatalf("first pass = %+v", s)
 	}
-	if st := e.scanState(clip); st.Sampling != "1:10:20" || st.Frames != 2 {
+	if st := e.scanState(clip); st.Sampling != "2:10:20" || st.Frames != 2 {
 		t.Fatalf("clip state = %+v", st)
 	}
-	if st := e.scanState(still); st.Sampling != "1:10:20" {
+	if st := e.scanState(still); st.Sampling != "2:10:20" {
 		t.Fatalf("still state = %+v", st)
 	}
 	if s := e.run(); s.Done+s.Skipped+s.Failed != 0 {
@@ -1593,10 +1595,10 @@ func TestSamplingChangeRescansVideosOnce(t *testing.T) {
 	if n := backlog(); n != 0 {
 		t.Fatalf("backlog after the rescan = %d", n)
 	}
-	if st := e.scanState(clip); st.Sampling != "1:5:20" || st.Frames != 4 {
+	if st := e.scanState(clip); st.Sampling != "2:5:20" || st.Frames != 4 {
 		t.Fatalf("clip state after interval change = %+v", st)
 	}
-	if st := e.scanState(still); st.Sampling != "1:10:20" {
+	if st := e.scanState(still); st.Sampling != "2:10:20" {
 		t.Fatalf("still was rescanned: %+v", st)
 	}
 	if s := e.run(); s.Done+s.Skipped+s.Failed != 0 {
@@ -1607,7 +1609,7 @@ func TestSamplingChangeRescansVideosOnce(t *testing.T) {
 	if s := e.run(); s.Done != 1 {
 		t.Fatalf("cap change should rescan the video: %+v", s)
 	}
-	if st := e.scanState(clip); st.Sampling != "1:5:3" || st.Frames != 3 {
+	if st := e.scanState(clip); st.Sampling != "2:5:3" || st.Frames != 3 {
 		t.Fatalf("clip state after cap change = %+v", st)
 	}
 	if s := e.run(); s.Done+s.Skipped+s.Failed != 0 {
@@ -1689,7 +1691,7 @@ func TestSamplingRescanKeepsUserDecisions(t *testing.T) {
 	if got := e.people(clip); got["Anna"] != "faces" || got["Cara"] != "" {
 		t.Fatalf("people after rescan = %v", got)
 	}
-	if st := e.scanState(clip); st.Sampling != "1:5:20" {
+	if st := e.scanState(clip); st.Sampling != "2:5:20" {
 		t.Fatalf("state = %+v", st)
 	}
 	for _, id := range []int64{anna, cara} {

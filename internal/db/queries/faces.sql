@@ -102,12 +102,16 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
        OR (s.state = 'FAILED' AND s.attempts < 3));
 
 -- name: UpsertFaceScanState :exec
-INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, sampling, frames, scanned_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
+INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, sampling, frames, sample_step_ms, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
     model = excluded.model, stamp = excluded.stamp, sampling = excluded.sampling,
-    frames = excluded.frames, scanned_at = unixepoch();
+    frames = excluded.frames,
+    -- A FAILED or SKIPPED pass keeps the faces and frame rows of the last
+    -- completed scan, so it keeps that scan's step too.
+    sample_step_ms = CASE WHEN excluded.state = 'DONE' THEN excluded.sample_step_ms ELSE face_scan_state.sample_step_ms END,
+    scanned_at = unixepoch();
 
 -- name: CountFaceScanStates :many
 SELECT state, COUNT(*) AS count FROM face_scan_state GROUP BY state ORDER BY state;
@@ -252,6 +256,41 @@ SET cluster_id = CAST(sqlc.arg('into_id') AS INTEGER),
     assigned_by = CASE WHEN state = 'NEEDS_REVIEW' THEN NULL
                        WHEN CAST(sqlc.arg('into_named') AS INTEGER) = 1 THEN coalesce(assigned_by, 'user') ELSE NULL END
 WHERE cluster_id = CAST(sqlc.arg('from_id') AS INTEGER);
+
+-- name: InsertFaceAppearanceFrame :exec
+INSERT INTO face_appearance_frames (appearance_id, frame_ms, x1, y1, x2, y2, score)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+ON CONFLICT (appearance_id, frame_ms) DO NOTHING;
+
+-- name: UpdateFaceAppearanceSpan :exec
+-- A kept face absorbing a fresh track: its time span, best frame and box
+-- follow the new scan.
+UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4,
+    best_frame_ms = ?5, best_score = ?6, x1 = ?7, y1 = ?8, x2 = ?9, y2 = ?10
+WHERE id = ?1;
+
+-- name: DeleteFaceAppearanceFrames :exec
+DELETE FROM face_appearance_frames WHERE appearance_id = ?1;
+
+-- name: DeleteFaceAppearanceFramesForCluster :exec
+DELETE FROM face_appearance_frames
+WHERE appearance_id IN (SELECT id FROM face_appearances WHERE cluster_id = ?1);
+
+-- name: DeleteAllFaceAppearanceFrames :exec
+DELETE FROM face_appearance_frames;
+
+-- name: ListFaceAppearanceFrameMs :many
+-- The sampled times (ms, ascending) of the listed appearances; appearance_ids
+-- is a JSON array.
+SELECT appearance_id, frame_ms FROM face_appearance_frames
+WHERE appearance_id IN (SELECT value FROM json_each(CAST(sqlc.arg('appearance_ids') AS TEXT)))
+ORDER BY appearance_id, frame_ms;
+
+-- name: ListFaceSampleSteps :many
+-- The spacing (ms) between sampled frames of the scan that stored each node's
+-- faces; node_ids is a JSON array.
+SELECT node_id, sample_step_ms FROM face_scan_state
+WHERE node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)));
 
 -- name: DeleteFaceAppearance :exec
 DELETE FROM face_appearances WHERE id = ?1;
@@ -571,7 +610,7 @@ SELECT CAST(EXISTS (
 -- The visible (named, not hidden, assigned) appearances of one person on the
 -- given nodes; node_ids is a JSON array. Backs the personMatch field of the
 -- asset list. Best-scoring appearance first within a node.
-SELECT a.node_id, a.best_frame_ms, a.first_ms, a.last_ms, a.frames
+SELECT a.id, a.node_id, a.best_frame_ms, a.first_ms, a.last_ms, a.frames
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
 WHERE c.person_name = sqlc.arg('person_name') AND c.hidden = 0

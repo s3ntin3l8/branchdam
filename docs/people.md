@@ -56,7 +56,7 @@ builds, and can be the one an existing Immich already runs.
      `faces.maxFramesPerClip` (default 200) spread evenly over the clip. Each frame is one
      ffmpeg seek. A clip shorter than the interval gets one frame, so a person in it has one
      point in time instead of a range. The scan records its sampling (`face_scan_state.sampling`,
-     `<scan version>:<interval>:<cap>`, e.g. `1:3:200`); a video whose recorded sampling differs
+     `<scan version>:<interval>:<cap>`, e.g. `2:3:200`); a video whose recorded sampling differs
      from the current one is scanned again in the background, once, after you change either
      setting (and once after upgrading from a version that recorded none). Until then its faces
      stay as they are. Still images are not rescanned for a sampling change. The scan version
@@ -68,7 +68,15 @@ builds, and can be the one an existing Immich already runs.
    *appearance*. Two faces in the same frame are never merged. An appearance keeps:
    - the mean fingerprint;
    - the best face (time and box) and a 256 px crop;
-   - the first and last time seen.
+   - the first and last time seen;
+   - every sampled time the face was found (`face_appearance_frames`: time, box and detection
+     score, one row per sampled frame; a still has one row at 0 ms), written in the same
+     transaction as the appearance and deleted with it. The assistant API reports them as
+     `seenMs` with `sampleStepMs`, the spacing between the clip's sampled frames
+     (`face_scan_state.sample_step_ms`). They are samples: a gap between two times is unseen,
+     not absent. Videos scanned before this was recorded gain the times when the background
+     rescan (scan version 2) reaches them; until then the fields are omitted. The web UI does
+     not show them.
 4. **Match.** Each appearance is compared with every known person (*cluster*), both by their
    average fingerprint and by their closest examples (the mean of the three most similar faces),
    whichever scores higher. Merging or assigning faces therefore widens what a person matches:

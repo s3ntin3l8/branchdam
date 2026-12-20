@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -143,6 +144,12 @@ type assetFaceDTO struct {
 	AssignedBy  string     `json:"assignedBy,omitempty"`
 	Similarity  float64    `json:"similarity"`
 	Box         [4]float64 `json:"box"` // x1, y1, x2, y2 as fractions of the frame
+	// SeenMs lists the sampled times (ms, ascending) at which this face was
+	// found; SampleStepMs is the spacing between sampled frames in the clip.
+	// Both are samples: a gap between two times is unseen, not absent. Omitted
+	// for a hidden person and for an appearance with no frame rows yet.
+	SeenMs       []int64 `json:"seenMs,omitempty"`
+	SampleStepMs int64   `json:"sampleStepMs,omitempty"`
 }
 
 type faceReviewDTO struct {
@@ -331,6 +338,16 @@ func (s *Server) handleAssetFaces(ctx context.Context, in *AssetPathInput) (*Ass
 	if err != nil {
 		return nil, huma.Error500InternalServerError("asset faces", err)
 	}
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		if r.Hidden == 0 {
+			ids = append(ids, r.ID)
+		}
+	}
+	seen, steps, err := s.faceSightings(ctx, ids, []int64{in.ID})
+	if err != nil {
+		return nil, err
+	}
 	out := &AssetFacesOutput{}
 	out.Body.Faces = make([]assetFaceDTO, len(rows))
 	for i, r := range rows {
@@ -344,8 +361,47 @@ func (s *Server) handleAssetFaces(ctx context.Context, in *AssetPathInput) (*Ass
 			State: r.State, AssignedBy: r.AssignedBy.String, Similarity: r.Similarity,
 			Box: [4]float64{r.X1, r.Y1, r.X2, r.Y2},
 		}
+		if ms := seen[r.ID]; r.Hidden == 0 && len(ms) > 0 {
+			out.Body.Faces[i].SeenMs, out.Body.Faces[i].SampleStepMs = ms, steps[in.ID]
+		}
 	}
 	return out, nil
+}
+
+// faceSightings reads the sampled times of the given appearances (ascending
+// per appearance) and the sample step of the given nodes' scans, in two
+// queries. Callers pass only appearances they already show.
+func (s *Server) faceSightings(ctx context.Context, appearanceIDs, nodeIDs []int64) (map[int64][]int64, map[int64]int64, error) {
+	seen, steps := map[int64][]int64{}, map[int64]int64{}
+	if len(appearanceIDs) == 0 {
+		return seen, steps, nil
+	}
+	rawA, err := json.Marshal(appearanceIDs)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("face sightings", err)
+	}
+	rows, err := s.db.Reader.ListFaceAppearanceFrameMs(ctx, string(rawA))
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("face sightings", err)
+	}
+	for _, r := range rows {
+		seen[r.AppearanceID] = append(seen[r.AppearanceID], r.FrameMs)
+	}
+	if len(seen) == 0 {
+		return seen, steps, nil
+	}
+	rawN, err := json.Marshal(nodeIDs)
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("face sightings", err)
+	}
+	st, err := s.db.Reader.ListFaceSampleSteps(ctx, string(rawN))
+	if err != nil {
+		return nil, nil, huma.Error500InternalServerError("face sightings", err)
+	}
+	for _, r := range st {
+		steps[r.NodeID] = r.SampleStepMs
+	}
+	return seen, steps, nil
 }
 
 type FaceReviewInput struct {

@@ -30,6 +30,14 @@ type NormBox struct {
 	X1, Y1, X2, Y2 float64
 }
 
+// Sighting is one sampled frame a track's face was found in: when, where in
+// the frame and how sure the detector was.
+type Sighting struct {
+	Ms    int64
+	Box   NormBox
+	Score float64
+}
+
 // Track is one person within one clip: the faces across frames that look
 // alike, reduced to a mean embedding and the best face.
 type Track struct {
@@ -41,6 +49,9 @@ type Track struct {
 	BestBox   NormBox
 	FirstMs   int64
 	LastMs    int64
+	// Sightings has one entry per sampled frame the track's face was found
+	// in, in frame order.
+	Sightings []Sighting
 }
 
 // Embedding is the track's normalised mean embedding.
@@ -71,6 +82,7 @@ func GroupTracks(frames []Frame) []Track {
 				tracks = append(tracks, Track{
 					Sum: face.Embedding.Add(nil), Frames: 1, BestScore: face.Score, BestMs: fr.Ms,
 					BestFrame: fi, BestBox: box, FirstMs: fr.Ms, LastMs: fr.Ms,
+					Sightings: []Sighting{{Ms: fr.Ms, Box: box, Score: face.Score}},
 				})
 				used[len(tracks)-1] = true
 				continue
@@ -79,6 +91,7 @@ func GroupTracks(frames []Frame) []Track {
 			t.Sum = t.Sum.Add(face.Embedding)
 			t.Frames++
 			t.LastMs = fr.Ms
+			t.Sightings = append(t.Sightings, Sighting{Ms: fr.Ms, Box: box, Score: face.Score})
 			if face.Score > t.BestScore {
 				t.BestScore, t.BestMs, t.BestFrame, t.BestBox = face.Score, fr.Ms, fi, box
 			}
@@ -86,6 +99,19 @@ func GroupTracks(frames []Frame) []Track {
 		}
 	}
 	return tracks
+}
+
+// SampleStepMs is the spacing between the sampled frames: the smallest gap
+// between two consecutive ones (a frame ffmpeg could not decode leaves a
+// double gap, which would overstate it). 0 for fewer than two frames.
+func SampleStepMs(frames []Frame) int64 {
+	var step int64
+	for i := 1; i < len(frames); i++ {
+		if gap := frames[i].Ms - frames[i-1].Ms; gap > 0 && (step == 0 || gap < step) {
+			step = gap
+		}
+	}
+	return step
 }
 
 func normalize(b Box, w, h int) NormBox {

@@ -157,6 +157,15 @@ func (q *Queries) CountUnnamedFaceClustersBelowMin(ctx context.Context, arg Coun
 	return count, err
 }
 
+const deleteAllFaceAppearanceFrames = `-- name: DeleteAllFaceAppearanceFrames :exec
+DELETE FROM face_appearance_frames
+`
+
+func (q *Queries) DeleteAllFaceAppearanceFrames(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteAllFaceAppearanceFrames)
+	return err
+}
+
 const deleteAllFaceAppearances = `-- name: DeleteAllFaceAppearances :many
 DELETE FROM face_appearances RETURNING id
 `
@@ -259,6 +268,25 @@ DELETE FROM face_appearances WHERE id = ?1
 
 func (q *Queries) DeleteFaceAppearance(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteFaceAppearance, id)
+	return err
+}
+
+const deleteFaceAppearanceFrames = `-- name: DeleteFaceAppearanceFrames :exec
+DELETE FROM face_appearance_frames WHERE appearance_id = ?1
+`
+
+func (q *Queries) DeleteFaceAppearanceFrames(ctx context.Context, appearanceID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteFaceAppearanceFrames, appearanceID)
+	return err
+}
+
+const deleteFaceAppearanceFramesForCluster = `-- name: DeleteFaceAppearanceFramesForCluster :exec
+DELETE FROM face_appearance_frames
+WHERE appearance_id IN (SELECT id FROM face_appearances WHERE cluster_id = ?1)
+`
+
+func (q *Queries) DeleteFaceAppearanceFramesForCluster(ctx context.Context, clusterID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, deleteFaceAppearanceFramesForCluster, clusterID)
 	return err
 }
 
@@ -724,6 +752,35 @@ func (q *Queries) InsertFaceAppearance(ctx context.Context, arg InsertFaceAppear
 	return id, err
 }
 
+const insertFaceAppearanceFrame = `-- name: InsertFaceAppearanceFrame :exec
+INSERT INTO face_appearance_frames (appearance_id, frame_ms, x1, y1, x2, y2, score)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+ON CONFLICT (appearance_id, frame_ms) DO NOTHING
+`
+
+type InsertFaceAppearanceFrameParams struct {
+	AppearanceID int64
+	FrameMs      int64
+	X1           float64
+	Y1           float64
+	X2           float64
+	Y2           float64
+	Score        float64
+}
+
+func (q *Queries) InsertFaceAppearanceFrame(ctx context.Context, arg InsertFaceAppearanceFrameParams) error {
+	_, err := q.db.ExecContext(ctx, insertFaceAppearanceFrame,
+		arg.AppearanceID,
+		arg.FrameMs,
+		arg.X1,
+		arg.Y1,
+		arg.X2,
+		arg.Y2,
+		arg.Score,
+	)
+	return err
+}
+
 const insertFaceCluster = `-- name: InsertFaceCluster :one
 
 INSERT INTO face_clusters (person_name, embedding_sum, n) VALUES (?1, ?2, ?3)
@@ -873,6 +930,42 @@ func (q *Queries) InsertMissingFacesProxyPeopleForMaster(ctx context.Context, ma
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listFaceAppearanceFrameMs = `-- name: ListFaceAppearanceFrameMs :many
+SELECT appearance_id, frame_ms FROM face_appearance_frames
+WHERE appearance_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY appearance_id, frame_ms
+`
+
+type ListFaceAppearanceFrameMsRow struct {
+	AppearanceID int64
+	FrameMs      int64
+}
+
+// The sampled times (ms, ascending) of the listed appearances; appearance_ids
+// is a JSON array.
+func (q *Queries) ListFaceAppearanceFrameMs(ctx context.Context, appearanceIds string) ([]ListFaceAppearanceFrameMsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceAppearanceFrameMs, appearanceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceAppearanceFrameMsRow{}
+	for rows.Next() {
+		var i ListFaceAppearanceFrameMsRow
+		if err := rows.Scan(&i.AppearanceID, &i.FrameMs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listFaceAppearanceIDsForCluster = `-- name: ListFaceAppearanceIDsForCluster :many
@@ -1469,6 +1562,41 @@ func (q *Queries) ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQue
 	return items, nil
 }
 
+const listFaceSampleSteps = `-- name: ListFaceSampleSteps :many
+SELECT node_id, sample_step_ms FROM face_scan_state
+WHERE node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+type ListFaceSampleStepsRow struct {
+	NodeID       int64
+	SampleStepMs int64
+}
+
+// The spacing (ms) between sampled frames of the scan that stored each node's
+// faces; node_ids is a JSON array.
+func (q *Queries) ListFaceSampleSteps(ctx context.Context, nodeIds string) ([]ListFaceSampleStepsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceSampleSteps, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceSampleStepsRow{}
+	for rows.Next() {
+		var i ListFaceSampleStepsRow
+		if err := rows.Scan(&i.NodeID, &i.SampleStepMs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceScanCandidates = `-- name: ListFaceScanCandidates :many
 SELECT n.id, n.node_uuid, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
@@ -1732,7 +1860,7 @@ func (q *Queries) ListPendingFaceNameSuggestions(ctx context.Context, arg ListPe
 }
 
 const listPersonAppearancesForNodes = `-- name: ListPersonAppearancesForNodes :many
-SELECT a.node_id, a.best_frame_ms, a.first_ms, a.last_ms, a.frames
+SELECT a.id, a.node_id, a.best_frame_ms, a.first_ms, a.last_ms, a.frames
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
 WHERE c.person_name = ?1 AND c.hidden = 0
@@ -1747,6 +1875,7 @@ type ListPersonAppearancesForNodesParams struct {
 }
 
 type ListPersonAppearancesForNodesRow struct {
+	ID          int64
 	NodeID      int64
 	BestFrameMs int64
 	FirstMs     int64
@@ -1767,6 +1896,7 @@ func (q *Queries) ListPersonAppearancesForNodes(ctx context.Context, arg ListPer
 	for rows.Next() {
 		var i ListPersonAppearancesForNodesRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.NodeID,
 			&i.BestFrameMs,
 			&i.FirstMs,
@@ -1919,6 +2049,43 @@ func (q *Queries) UpdateFaceAppearanceAssignment(ctx context.Context, arg Update
 	return err
 }
 
+const updateFaceAppearanceSpan = `-- name: UpdateFaceAppearanceSpan :exec
+UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4,
+    best_frame_ms = ?5, best_score = ?6, x1 = ?7, y1 = ?8, x2 = ?9, y2 = ?10
+WHERE id = ?1
+`
+
+type UpdateFaceAppearanceSpanParams struct {
+	ID          int64
+	FirstMs     int64
+	LastMs      int64
+	Frames      int64
+	BestFrameMs int64
+	BestScore   float64
+	X1          float64
+	Y1          float64
+	X2          float64
+	Y2          float64
+}
+
+// A kept face absorbing a fresh track: its time span, best frame and box
+// follow the new scan.
+func (q *Queries) UpdateFaceAppearanceSpan(ctx context.Context, arg UpdateFaceAppearanceSpanParams) error {
+	_, err := q.db.ExecContext(ctx, updateFaceAppearanceSpan,
+		arg.ID,
+		arg.FirstMs,
+		arg.LastMs,
+		arg.Frames,
+		arg.BestFrameMs,
+		arg.BestScore,
+		arg.X1,
+		arg.Y1,
+		arg.X2,
+		arg.Y2,
+	)
+	return err
+}
+
 const updateFaceClusterSum = `-- name: UpdateFaceClusterSum :exec
 UPDATE face_clusters SET embedding_sum = ?2, n = ?3, updated_at = unixepoch() WHERE id = ?1
 `
@@ -1935,23 +2102,28 @@ func (q *Queries) UpdateFaceClusterSum(ctx context.Context, arg UpdateFaceCluste
 }
 
 const upsertFaceScanState = `-- name: UpsertFaceScanState :exec
-INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, sampling, frames, scanned_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
+INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, sampling, frames, sample_step_ms, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
     model = excluded.model, stamp = excluded.stamp, sampling = excluded.sampling,
-    frames = excluded.frames, scanned_at = unixepoch()
+    frames = excluded.frames,
+    -- A FAILED or SKIPPED pass keeps the faces and frame rows of the last
+    -- completed scan, so it keeps that scan's step too.
+    sample_step_ms = CASE WHEN excluded.state = 'DONE' THEN excluded.sample_step_ms ELSE face_scan_state.sample_step_ms END,
+    scanned_at = unixepoch()
 `
 
 type UpsertFaceScanStateParams struct {
-	NodeID   int64
-	State    string
-	Reason   string
-	Attempts int64
-	Model    string
-	Stamp    string
-	Sampling string
-	Frames   int64
+	NodeID       int64
+	State        string
+	Reason       string
+	Attempts     int64
+	Model        string
+	Stamp        string
+	Sampling     string
+	Frames       int64
+	SampleStepMs int64
 }
 
 func (q *Queries) UpsertFaceScanState(ctx context.Context, arg UpsertFaceScanStateParams) error {
@@ -1964,6 +2136,7 @@ func (q *Queries) UpsertFaceScanState(ctx context.Context, arg UpsertFaceScanSta
 		arg.Stamp,
 		arg.Sampling,
 		arg.Frames,
+		arg.SampleStepMs,
 	)
 	return err
 }

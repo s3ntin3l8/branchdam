@@ -477,7 +477,7 @@ func (q *Queries) GetEnrichmentApplicability(ctx context.Context, arg GetEnrichm
 }
 
 const getFaceScanState = `-- name: GetFaceScanState :one
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, sampling
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, sampling, sample_step_ms
 FROM face_scan_state WHERE node_id = ?1
 `
 
@@ -494,6 +494,7 @@ func (q *Queries) GetFaceScanState(ctx context.Context, nodeID int64) (FaceScanS
 		&i.Frames,
 		&i.ScannedAt,
 		&i.Sampling,
+		&i.SampleStepMs,
 	)
 	return i, err
 }

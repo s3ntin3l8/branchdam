@@ -794,6 +794,12 @@ type personMatchDTO struct {
 	LastMs      int64 `json:"lastMs"`
 	BestFrameMs int64 `json:"bestFrameMs"`
 	Frames      int64 `json:"frames"`
+	// SeenMs lists the sampled times (ms, ascending, across the person's
+	// appearances in the clip) at which the person was found; SampleStepMs is
+	// the spacing between sampled frames in the clip. Samples: a gap between
+	// two times is unseen, not absent. Omitted when no frame rows exist yet.
+	SeenMs       []int64 `json:"seenMs,omitempty"`
+	SampleStepMs int64   `json:"sampleStepMs,omitempty"`
 }
 
 // personMatches reads, in one query for the page, the visible appearances of
@@ -813,17 +819,37 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list person appearances", err)
 	}
+	appearanceIDs := make([]int64, len(rows))
+	for i, r := range rows {
+		appearanceIDs[i] = r.ID
+	}
+	seen, steps, err := s.faceSightings(ctx, appearanceIDs, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[int64]personMatchDTO, len(rows))
 	for _, r := range rows {
 		m, ok := out[r.NodeID]
 		if !ok {
-			out[r.NodeID] = personMatchDTO{FirstMs: r.FirstMs, LastMs: r.LastMs, BestFrameMs: r.BestFrameMs, Frames: r.Frames}
-			continue
+			m = personMatchDTO{FirstMs: r.FirstMs, LastMs: r.LastMs, BestFrameMs: r.BestFrameMs, Frames: r.Frames}
+		} else {
+			m.FirstMs = min(m.FirstMs, r.FirstMs)
+			m.LastMs = max(m.LastMs, r.LastMs)
+			m.Frames += r.Frames
 		}
-		m.FirstMs = min(m.FirstMs, r.FirstMs)
-		m.LastMs = max(m.LastMs, r.LastMs)
-		m.Frames += r.Frames
+		m.SeenMs = append(m.SeenMs, seen[r.ID]...)
 		out[r.NodeID] = m
+	}
+	for id, m := range out {
+		// Several appearances of one person in a clip merge into one list.
+		slices.Sort(m.SeenMs)
+		m.SeenMs = slices.Compact(m.SeenMs)
+		if len(m.SeenMs) == 0 {
+			m.SeenMs = nil
+		} else {
+			m.SampleStepMs = steps[id]
+		}
+		out[id] = m
 	}
 	return out, nil
 }
