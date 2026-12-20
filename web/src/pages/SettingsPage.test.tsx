@@ -1329,6 +1329,61 @@ describe("SettingsPage: grouped pages and routing", () => {
     expect(screen.queryByText(/You have unsaved settings changes/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    {
+      editor: "camera clock offsets",
+      key: "cameraClockOffsets",
+      type: "cameraClockOffsetList" as const,
+      label: "Camera Clock Offsets",
+      fill: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(await screen.findByLabelText("New camera serial or model"), "X100V");
+        await user.click(screen.getByRole("button", { name: "Add Offset" }));
+      },
+    },
+    {
+      editor: "camera time zones",
+      key: "cameraTimezones",
+      type: "cameraTimezoneList" as const,
+      label: "Camera Time Zones",
+      fill: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(await screen.findByLabelText("New camera serial or model for time zone"), "EOS 600D");
+        await user.type(screen.getByLabelText("New camera time zone"), "Europe/Berlin");
+        await user.click(screen.getByRole("button", { name: "Add Time Zone" }));
+      },
+    },
+  ])("clears the $editor editor's unsaved mark once you leave its page", async ({ key, type, label, fill }) => {
+    const user = userEvent.setup();
+    vi.mocked(api.getSettings).mockResolvedValue({
+      ...settingsResponse(),
+      fields: [
+        ...settingsResponse().fields,
+        {
+          key,
+          type,
+          label,
+          group: "Cameras & time",
+          value: [],
+          source: "config",
+          applyMode: "live",
+          secret: false,
+          editable: true,
+        },
+      ],
+    });
+    const { router } = renderRoutes("/settings/cameras");
+    await fill(user);
+
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    await user.click(within(nav).getByRole("link", { name: "Server" }));
+    await user.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/server"));
+
+    // Unmounting the editor drops its dirty mark, so the next move is not blocked.
+    await user.click(within(nav).getByRole("link", { name: "Access & security" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/access"));
+    expect(screen.queryByText(/You have unsaved settings changes/)).not.toBeInTheDocument();
+  });
+
   it("renders every settings field exactly once across all pages", async () => {
     const make = (key: string, group: string, extra: Partial<SettingsField> = {}) =>
       field({ key, group, label: `Label ${key}`, type: "string", value: "x", editable: false, ...extra });
