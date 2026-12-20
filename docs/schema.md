@@ -1299,7 +1299,11 @@ awaiting review). `state=decided` returns reviewed proposals, ordered by
 review time in the default sort. `state=all` returns both groups with pending
 proposals first. The response total counts only the selected states.
 `GET /api/v1/assets/{id}/location-suggestion` returns one asset's pending
-proposal, or `null`. The confirm takes an optional body `{lat, lon}`: a point
+proposal, or `null`. Proposals whose asset, basis, or after-basis is
+`TRASHED` or `ARCHIVED` are hidden on read from the queue and its total,
+the asset-page hint, and the asset list's `suggestedPlace`; the suggestion
+rows are untouched, so restoring the node brings them back unchanged.
+`MISSING` stays listed, matching the edge audit queue. The confirm takes an optional body `{lat, lon}`: a point
 that differs from the proposal is written instead, and the row's evidence
 records `adjusted: true` with `originalLat`/`originalLon` and
 `adjustedLat`/`adjustedLon` (the row keeps the proposed point for the record).
@@ -1315,6 +1319,9 @@ transaction, and then stamps the confirmed asset's own file with the place
 (`pipeline.InheritMetadata`, as a manual location does). Kicking the worker
 is not a substitute: the location pass only re-nominates a node whose
 location row is stale, and a location a person set never is. A proposal
+whose asset, basis, or after-basis is `TRASHED` or `ARCHIVED` is refused
+with a conflict (409), re-checked inside the writer transaction; reject
+stays allowed. A proposal
 whose asset has been located since -- a scan found GPS in the file, or a
 person set the place by hand -- is stale too, and the confirm refuses it
 with a conflict rather than replacing the better point. The queue marks

@@ -1673,6 +1673,9 @@ type Querier interface {
 	// node_located says whether the asset carries a location now. A proposal
 	// whose asset was located since it was made is stale: the confirm would
 	// be refused, so the row offers only a rejection.
+	// Proposals whose asset, basis, or after-basis is trashed or archived are
+	// left out (a read-side hide: the rows are untouched, so a restore brings
+	// them back). MISSING stays listed, matching the edge audit queue.
 	ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error)
 	// Same live-node predicate as ListCountryFacets. Handles normal bboxes
 	// (min_lon <= max_lon) and antimeridian-crossing bboxes (min_lon > max_lon).

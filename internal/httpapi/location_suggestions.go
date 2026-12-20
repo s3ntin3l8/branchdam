@@ -350,6 +350,12 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64,
 		if err := checkSuggestionActive(ctx, q, row); err != nil {
 			return err
 		}
+		// A proposal whose asset, basis, or after-basis is trashed or
+		// archived is hidden from the queue and cannot be confirmed until
+		// it is restored.
+		if err := assertSuggestionNodesLive(ctx, q, row); err != nil {
+			return err
+		}
 		// A proposal whose asset has been located since is stale: a scan
 		// found GPS in the file, or a person set the place by hand.
 		// Confirming it would silently replace that point, so the
@@ -413,6 +419,26 @@ func checkSuggestionActive(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.
 			return err
 		}
 		return huma.Error409Conflict("the suggestion expired and is no longer open for review")
+	}
+	return nil
+}
+
+// assertSuggestionNodesLive refuses to confirm a proposal whose asset, basis,
+// or after-basis is TRASHED or ARCHIVED. MISSING stays confirmable, matching
+// the queue filter.
+func assertSuggestionNodesLive(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.NodeLocationSuggestion) error {
+	ids := []int64{row.NodeID, row.BasisNodeID}
+	if row.BasisAfterNodeID.Valid {
+		ids = append(ids, row.BasisAfterNodeID.Int64)
+	}
+	for _, nodeID := range ids {
+		node, err := q.GetMediaNodeByID(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		if node.LifecycleState == "TRASHED" || node.LifecycleState == "ARCHIVED" {
+			return huma.Error409Conflict("the asset or its basis is trashed or archived")
+		}
 	}
 	return nil
 }

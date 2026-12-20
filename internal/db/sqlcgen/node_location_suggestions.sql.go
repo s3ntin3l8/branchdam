@@ -33,8 +33,14 @@ const countLocationSuggestions = `-- name: CountLocationSuggestions :one
 WITH f(state) AS (SELECT CAST(?1 AS TEXT) AS state)
 SELECT COUNT(*)
 FROM node_location_suggestions s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN media_nodes b ON b.id = s.basis_node_id
+LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 CROSS JOIN f
 WHERE s.expired_at IS NULL
+  AND n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND b.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND (a.id IS NULL OR a.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
   AND (f.state = 'all'
        OR (f.state = 'pending' AND s.state = 'NEEDS_REVIEW')
        OR (f.state = 'decided' AND s.state IN ('CONFIRMED', 'REJECTED')))
@@ -139,6 +145,9 @@ LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 WHERE s.node_id = ?1
   AND s.state = 'NEEDS_REVIEW'
   AND s.expired_at IS NULL
+  AND n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND b.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND (a.id IS NULL OR a.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
 `
 
 type GetPendingLocationSuggestionForNodeRow struct {
@@ -281,8 +290,14 @@ func (q *Queries) InsertLocationSuggestion(ctx context.Context, arg InsertLocati
 const listAssetSuggestedPlaces = `-- name: ListAssetSuggestedPlaces :many
 SELECT s.node_id, s.lat, s.lon
 FROM node_location_suggestions s
+JOIN media_nodes n ON n.id = s.node_id
+JOIN media_nodes b ON b.id = s.basis_node_id
+LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 WHERE s.state = 'NEEDS_REVIEW'
   AND s.expired_at IS NULL
+  AND n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND b.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND (a.id IS NULL OR a.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
   AND NOT EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id)
   AND s.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 `
@@ -577,6 +592,9 @@ JOIN media_nodes b ON b.id = s.basis_node_id
 LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 CROSS JOIN f
 WHERE s.expired_at IS NULL
+  AND n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND b.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED')
+  AND (a.id IS NULL OR a.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
   AND (f.state = 'all'
        OR (f.state = 'pending' AND s.state = 'NEEDS_REVIEW')
        OR (f.state = 'decided' AND s.state IN ('CONFIRMED', 'REJECTED')))
@@ -656,6 +674,9 @@ type ListLocationSuggestionsRow struct {
 // node_located says whether the asset carries a location now. A proposal
 // whose asset was located since it was made is stale: the confirm would
 // be refused, so the row offers only a rejection.
+// Proposals whose asset, basis, or after-basis is trashed or archived are
+// left out (a read-side hide: the rows are untouched, so a restore brings
+// them back). MISSING stays listed, matching the edge audit queue.
 func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLocationSuggestions,
 		arg.Off,
