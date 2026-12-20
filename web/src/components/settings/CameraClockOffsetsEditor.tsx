@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CameraClockOffset, SettingsField } from "../../api/types";
 import { DirtyFormContext } from "../../hooks/useDirtyFormGuard";
 import { ACTION_BUTTON_SIZE_CLASS } from "../form/inputStyles";
@@ -40,6 +40,13 @@ export function CameraClockOffsetsEditor({
 }) {
   const { register } = useContext(DirtyFormContext);
   const { markDirty, markClean } = register(field?.key ?? "cameraClockOffsets");
+  // Leaving the page unmounts the editor; clear its dirty mark so the shared
+  // guard in the Settings layout does not block the next navigation.
+  const markCleanRef = useRef(markClean);
+  useEffect(() => {
+    markCleanRef.current = markClean;
+  });
+  useEffect(() => () => markCleanRef.current(), []);
   const currentOffsets = useMemo(() => {
     if (!field || !Array.isArray(field.value)) return [] as CameraClockOffset[];
     return field.value as CameraClockOffset[];

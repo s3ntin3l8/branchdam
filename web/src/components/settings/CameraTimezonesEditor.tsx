@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CameraTimezone, SettingsField } from "../../api/types";
 import { DirtyFormContext } from "../../hooks/useDirtyFormGuard";
 import { ACTION_BUTTON_SIZE_CLASS } from "../form/inputStyles";
@@ -28,6 +28,13 @@ export function CameraTimezonesEditor({
 }) {
   const { register } = useContext(DirtyFormContext);
   const { markDirty, markClean } = register(field?.key ?? "cameraTimezones");
+  // Leaving the page unmounts the editor; clear its dirty mark so the shared
+  // guard in the Settings layout does not block the next navigation.
+  const markCleanRef = useRef(markClean);
+  useEffect(() => {
+    markCleanRef.current = markClean;
+  });
+  useEffect(() => () => markCleanRef.current(), []);
   const current = useMemo(() => {
     if (!field || !Array.isArray(field.value)) return [] as CameraTimezone[];
     return field.value as CameraTimezone[];
