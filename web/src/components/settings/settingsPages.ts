@@ -21,6 +21,7 @@ export const CATEGORIES: SettingsCategory[] = [
   { id: "metadata", label: "Metadata & lineage", section: "Library" },
   { id: "places", label: "Places", section: "Library" },
   { id: "tag-rules", label: "Tag rules", section: "Library" },
+  { id: "intelligence", label: "Overview", section: "Intelligence" },
   { id: "faces", label: "Faces", section: "Intelligence" },
   { id: "smart-search", label: "Smart search", section: "Intelligence" },
   { id: "transcription", label: "Transcription", section: "Intelligence" },
