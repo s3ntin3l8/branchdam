@@ -70,7 +70,8 @@ type Lookup interface {
 	ByFileName(ctx context.Context, fileName string) ([]Node, error)
 	// DerivedParents returns the live parents of childID's active DERIVED_FROM
 	// edges whose review state is not REJECTED, whichever resolver made them
-	// except panorama_frames, whose own edges are never anchors.
+	// except panorama_frames, whose own edges are never anchors (even a
+	// CONFIRMED one is skipped).
 	DerivedParents(ctx context.Context, childID int64) ([]Node, error)
 }
 
