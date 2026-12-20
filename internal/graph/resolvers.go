@@ -219,6 +219,11 @@ const indexMatchConfidenceCap = 0.89
 // siblings to a shared stem is the resolver's original intended case, not
 // something #132 changes.
 //
+// Known limitation: when BOTH files carry a role marker and share a format
+// (IMG_1-HDR.jpg + IMG_1-Edit.jpg), neither marker is known to be newer, so
+// the pair resolves in opposite directions depending on which node is
+// resolved first. Both candidates are scored the same and land in review.
+//
 // Issue #228: a shared stem can also come from two bare, identically-named
 // files that differ only by extension, where one extension is a "known
 // proxy" (proxyExts, e.g. DJI's .lrf) with no content of its own worth
