@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import type { SettingsField } from "../../api/types";
+import { CATEGORIES } from "./settingsPages";
+import { focusSettingsField, searchSettings } from "./settingsSearch";
+
+const field = (key: string, label: string, group: string): SettingsField =>
+  ({ key, label, group, doc: "" }) as unknown as SettingsField;
+
+describe("searchSettings", () => {
+  it("lists fields without a focusable row but omits their fieldKey", () => {
+    const fields = [
+      field("cameraNames", "Camera Names", "Cameras"),
+      field("map.enabled", "Enable Map", "Map"),
+    ];
+    const res = searchSettings("camera names", CATEGORIES, fields).filter((r) =>
+      r.id.startsWith("field:"),
+    );
+    expect(res).toHaveLength(1);
+    expect(res[0].fieldKey).toBeUndefined();
+    const map = searchSettings("enable map", CATEGORIES, fields).filter((r) =>
+      r.id.startsWith("field:"),
+    );
+    expect(map[0]?.fieldKey).toBeUndefined();
+  });
+});
+
+describe("focusSettingsField", () => {
+  it("opens an enclosing details before focusing", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<details><summary>Advanced</summary><div data-testid="field-row-map.attribution"><input /></div></details>`;
+    document.body.appendChild(root);
+    expect(focusSettingsField(root, "map.attribution")).toBe(true);
+    expect(root.querySelector("details")!.open).toBe(true);
+    expect(document.activeElement).toBe(root.querySelector("input"));
+    root.remove();
+  });
+});

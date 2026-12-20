@@ -1,5 +1,10 @@
 import type { SettingsField } from "../../api/types";
-import { FALLBACK_PAGE_ID, GROUP_TO_CATEGORY, type SettingsCategory } from "./settingsPages";
+import {
+  FALLBACK_PAGE_ID,
+  GROUP_TO_CATEGORY,
+  hasFieldRow,
+  type SettingsCategory,
+} from "./settingsPages";
 
 // One filter hit: a whole page (matched by its title) or a registry field on a
 // page. `fieldKey` is the `field-row-<key>` the page renders, when it is a field.
@@ -24,13 +29,24 @@ export function searchSettings(
   const byId = new Map(categories.map((c) => [c.id, c]));
   const results: SettingsSearchResult[] = [];
   for (const page of categories) {
-    if (page.label.toLowerCase().includes(q)) results.push({ id: `page:${page.id}`, page });
+    if (page.label.toLowerCase().includes(q))
+      results.push({ id: `page:${page.id}`, page });
   }
   for (const f of fields) {
     const page = byId.get(GROUP_TO_CATEGORY[f.group] || FALLBACK_PAGE_ID);
     if (!page) continue;
-    const hay = [f.label, f.key, f.doc ?? ""].some((s) => s.toLowerCase().includes(q));
-    if (hay) results.push({ id: `field:${f.key}`, page, fieldKey: f.key, fieldLabel: f.label });
+    const hay = [f.label, f.key, f.doc ?? ""].some((s) =>
+      s.toLowerCase().includes(q),
+    );
+    if (hay) {
+      // A field without a focusable row still lists, but only navigates to its page.
+      results.push({
+        id: `field:${f.key}`,
+        page,
+        fieldKey: hasFieldRow(f.key) ? f.key : undefined,
+        fieldLabel: f.label,
+      });
+    }
   }
   return results;
 }
@@ -38,11 +54,23 @@ export function searchSettings(
 // focusSettingsField scrolls the `field-row-<key>` row inside `root` into view
 // and focuses its first control. Returns false while the row is not rendered.
 export function focusSettingsField(root: ParentNode, key: string): boolean {
-  const row = Array.from(root.querySelectorAll<HTMLElement>("[data-testid^='field-row-']")).find(
-    (el) => el.getAttribute("data-testid") === `field-row-${key}`,
-  );
+  const row = Array.from(
+    root.querySelectorAll<HTMLElement>("[data-testid^='field-row-']"),
+  ).find((el) => el.getAttribute("data-testid") === `field-row-${key}`);
   if (!row) return false;
+  // Open any enclosing disclosure (e.g. Map's Advanced fold) so the row has a
+  // layout box to scroll to and focus.
+  for (
+    let d = row.closest("details");
+    d;
+    d = d.parentElement?.closest("details") ?? null
+  )
+    d.open = true;
   row.scrollIntoView?.({ block: "center" });
-  row.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])")?.focus();
+  row
+    .querySelector<HTMLElement>(
+      "input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])",
+    )
+    ?.focus();
   return true;
 }

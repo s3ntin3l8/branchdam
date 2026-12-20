@@ -858,6 +858,7 @@
       "path": "/settings/server",
       "tags": ["check"],
       "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "viewports": ["desktop"],
       "target": "nav[aria-label=\"Settings\"]",
       "padding": 24
     },
