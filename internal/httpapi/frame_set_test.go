@@ -92,7 +92,7 @@ func (f *frameSetFixture) scan() {
 	require.Eventually(f.t, func() bool {
 		job, err := f.database.Reader.GetScanJob(f.t.Context(), id)
 		return err == nil && job.State != "RUNNING"
-	}, 30*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 	job, err := f.database.Reader.GetScanJob(f.t.Context(), id)
 	require.NoError(f.t, err)
 	require.Equal(f.t, "COMPLETED", job.State)

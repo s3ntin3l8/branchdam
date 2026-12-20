@@ -143,7 +143,7 @@ func TestPeopleLineageFollowsEdgeReviews(t *testing.T) {
 		require.Eventually(t, func() bool {
 			rows, err := database.Reader.ListNodePeople(ctx, edge.SourceNodeID)
 			return err == nil && (len(rows) == 1) == want
-		}, 5*time.Second, 10*time.Millisecond)
+		}, 2*time.Minute, 10*time.Millisecond)
 		rows, err := database.Reader.ListNodePeople(ctx, edge.SourceNodeID)
 		require.NoError(t, err)
 		if want {

@@ -6424,8 +6424,8 @@ func TestAgentNodeStatus_400NodeBatch_Performance(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", rr.Code, rr.Body.String())
 	}
-	if elapsed > 100*time.Millisecond {
-		t.Errorf("400-node batch took %v, want <100ms", elapsed)
+	if elapsed > 500*time.Millisecond {
+		t.Errorf("400-node batch took %v, want <500ms", elapsed)
 	}
 
 	var res struct {

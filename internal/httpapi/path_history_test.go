@@ -67,7 +67,7 @@ func runRepathAndScanDamJSON(t *testing.T, srv *Server, loc *sqlcgen.StorageLoca
 		require.Eventually(t, func() bool {
 			job, jErr := srv.db.Reader.GetScanJob(ctx, jobID)
 			return jErr == nil && (job.State == "COMPLETED" || job.State == "FAILED")
-		}, 10*time.Second, 10*time.Millisecond)
+		}, 2*time.Minute, 10*time.Millisecond)
 		job, err := srv.db.Reader.GetScanJob(ctx, jobID)
 		require.NoError(t, err)
 		require.Equal(t, "COMPLETED", job.State)

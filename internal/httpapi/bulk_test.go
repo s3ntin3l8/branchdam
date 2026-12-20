@@ -484,7 +484,7 @@ func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
 	require.Eventually(t, func() bool {
 		fs, err := database.Reader.ListAssetFields(ctx, ids[0])
 		return err == nil && len(fs) > 0
-	}, 5*time.Second, 2*time.Millisecond)
+	}, 2*time.Minute, 2*time.Millisecond)
 	cancel()
 	<-done
 

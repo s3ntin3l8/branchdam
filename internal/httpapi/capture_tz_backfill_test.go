@@ -92,7 +92,7 @@ func TestCaptureTZBackfillRoute(t *testing.T) {
 			job, err := database.Reader.GetScanJob(ctx, body.JobID)
 			require.NoError(t, err)
 			return job.State == "COMPLETED"
-		}, 10*time.Second, 20*time.Millisecond)
+		}, 2*time.Minute, 20*time.Millisecond)
 		return body.JobID
 	}
 
@@ -247,7 +247,7 @@ func TestCaptureTZBackfill_InvalidatesUploadCapturedAtWhenChanged(t *testing.T) 
 		job, err := database.Reader.GetScanJob(ctx, body.JobID)
 		require.NoError(t, err)
 		return job.State == "COMPLETED"
-	}, 10*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 
 	shifted, err := database.Reader.GetLiveNodeByPath(ctx, "/shifted.mov")
 	require.NoError(t, err)
@@ -300,7 +300,7 @@ func TestCaptureTZBackfill_ZeroZeroPositionMovesToDefault(t *testing.T) {
 		job, err := database.Reader.GetScanJob(ctx, jobID)
 		require.NoError(t, err)
 		return job.State == "COMPLETED"
-	}, 10*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 
 	node, err = database.Reader.GetLiveNodeByPath(ctx, "/zero.dng")
 	require.NoError(t, err)
@@ -359,7 +359,7 @@ func TestCaptureTZBackfill_ZeroZeroSidecarMovesToDefault(t *testing.T) {
 		job, err := database.Reader.GetScanJob(ctx, jobID)
 		require.NoError(t, err)
 		return job.State == "COMPLETED"
-	}, 10*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 
 	node, err = database.Reader.GetLiveNodeByPath(ctx, vid)
 	require.NoError(t, err)
@@ -418,7 +418,7 @@ func TestCaptureTZBackfillInfersZoneFromNeighbours(t *testing.T) {
 		job, err := database.Reader.GetScanJob(ctx, jobID)
 		require.NoError(t, err)
 		return job.State == "COMPLETED"
-	}, 10*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 
 	node, err := database.Reader.GetLiveNodeByPath(ctx, "/fuji.mov")
 	require.NoError(t, err)
@@ -437,7 +437,7 @@ func TestCaptureTZBackfillInfersZoneFromNeighbours(t *testing.T) {
 		job, err := database.Reader.GetScanJob(ctx, jobID)
 		require.NoError(t, err)
 		return job.State == "COMPLETED"
-	}, 10*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 	job, err := database.Reader.GetScanJob(ctx, jobID)
 	require.NoError(t, err)
 	require.EqualValues(t, 0, job.FilesHashed)

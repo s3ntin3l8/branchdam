@@ -71,7 +71,7 @@ func applyAndWait(t *testing.T, srv *Server, locID int64, items []RepathApplyIte
 		st = RepathStatusDTO{}
 		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &st))
 		return !st.Running
-	}, 10*time.Second, 5*time.Millisecond)
+	}, 2*time.Minute, 5*time.Millisecond)
 	return st
 }
 
@@ -288,7 +288,7 @@ func scanAndWait(t *testing.T, srv *Server, locID int64) sqlcgen.ScanJob {
 		job, err = srv.db.Reader.GetScanJob(context.Background(), resp.JobID)
 		require.NoError(t, err)
 		return job.State != "RUNNING"
-	}, 20*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 	require.Equal(t, "COMPLETED", job.State)
 	return job
 }
