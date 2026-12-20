@@ -3085,6 +3085,8 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	if createdEdge.Tier != 3 && pipeline.ValidParentRelationships[createdEdge.RelationshipType] {
 		s.autoInherit(ctx, in.Body.TargetNodeID)
 	}
+	// A manual DERIVED_FROM edge can be a panorama's anchor; see confirmEdge.
+	s.resolvePanoramaAfterEdgeConfirm(ctx, createdEdge, in.Body.TargetNodeID)
 	if s.hub != nil {
 		s.hub.Broadcast()
 	}
@@ -3544,10 +3546,34 @@ func (s *Server) confirmEdge(ctx context.Context, id int64, source string) error
 	if confirmedEdge.Tier != 3 && pipeline.ValidParentRelationships[confirmedEdge.RelationshipType] {
 		s.autoInherit(ctx, targetNodeID)
 	}
+	// A confirmed DERIVED_FROM edge can be the anchor graph.PanoramaFramesResolver
+	// walks from, so a stitched panorama is resolved again here (after the
+	// commit, on the request path, never inside the writer transaction) to
+	// propose its other source frames without waiting for a rescan.
+	s.resolvePanoramaAfterEdgeConfirm(ctx, afterEdge, targetNodeID)
 	if s.hub != nil {
 		s.hub.Broadcast()
 	}
 	return nil
+}
+
+// resolvePanoramaAfterEdgeConfirm re-runs lineage resolution for the child of
+// a just-confirmed DERIVED_FROM edge when that child is a stitched panorama.
+// Failures are logged, not returned: the confirmation itself has committed.
+func (s *Server) resolvePanoramaAfterEdgeConfirm(ctx context.Context, edge sqlcgen.MediaEdge, childID int64) {
+	if s.engine == nil || edge.RelationshipType != "DERIVED_FROM" || edge.ReviewState != "CONFIRMED" {
+		return
+	}
+	row, err := s.db.Reader.GetMediaNodeByID(ctx, childID)
+	if err != nil || !graph.IsPanoramaName(row.FileName, row.FileExt) {
+		return
+	}
+	if row.LifecycleState == "ARCHIVED" || row.LifecycleState == "TRASHED" {
+		return
+	}
+	if _, _, err := s.engine.ResolveAndCommit(ctx, graph.ToNode(row)); err != nil {
+		s.log.Warn("resolve panorama frames after edge confirm", "nodeID", childID, "err", err)
+	}
 }
 
 func (s *Server) handleRejectEdge(ctx context.Context, in *EdgeReviewInput) (*EdgeReviewOutput, error) {

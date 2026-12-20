@@ -96,6 +96,20 @@ func (e *Engine) ResolveAndCommit(ctx context.Context, child Node) ([]sqlcgen.Me
 	if err != nil {
 		return nil, 0, err
 	}
+	// resolveCandidates runs every resolver before it writes any edge, so a
+	// DERIVED_FROM anchor committed in this pass (an XMP match, say) is
+	// invisible to panorama_frames, which reads committed rows. Resolve a
+	// panorama once more so its frames are proposed in the same pass.
+	if IsPanoramaName(child.FileName, child.FileExt) && slices.ContainsFunc(committed, func(c sqlcgen.MediaEdge) bool {
+		return c.RelationshipType == "DERIVED_FROM" && c.TargetNodeID == child.ID && c.Resolver != panoramaFramesResolver
+	}) {
+		again, n, err := e.resolveCandidates(ctx, child)
+		if err != nil {
+			return nil, 0, err
+		}
+		committed = append(committed, again...)
+		created += n
+	}
 	if slices.ContainsFunc(e.resolvers, func(r Resolver) bool { return r.Name() == frameSetResolver }) {
 		frames, n, err := e.reconcileFrameSets(ctx, child.ID)
 		if err != nil {

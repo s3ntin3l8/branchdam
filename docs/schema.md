@@ -444,6 +444,34 @@ including over the same pair, cascades like any other.
 - A loose set gets no rendered-result link: `frame_set_result` needs a set folder. The face,
   text and smart-search workers already skip its frames while the edges wait for review.
 
+### Stitched panorama source frames (`panorama_frames`)
+
+A stitcher names a panorama after one of its shots, and a catalog or sidecar links only that one.
+`internal/graph.PanoramaFramesResolver` (Tier 3, `panorama_frames`) proposes `DERIVED_FROM` edges
+from the panorama to the rest of its source frames (#1334).
+
+- **Panorama:** a still image export (not a camera RAW) whose file name without its extension ends,
+  case-insensitively, in `_panorama`, `-pano`, ` panorama` or `_pano` (`panoramaMarkers`).
+- **Anchors:** the parents of the panorama's live `DERIVED_FROM` edges that are not `REJECTED`,
+  whichever resolver made them except `panorama_frames` itself (its own edges are never anchors, even
+  a confirmed one). With none, the one live node whose filename stem equals the
+  panorama's name without the marker (`ByFilenameStem`; zero or several matches give no anchor).
+  No anchor, no candidates.
+- **Run:** from each anchor, walk its neighbours in corrected capture-time order, both ways. A frame
+  counts if it is a live still in the anchor's directory and storage location, from the same camera
+  (the serial when both have one, else the same non-empty model), and not itself a panorama. Each
+  step is at most 15 s from the previous frame, the run spans at most 3 minutes, and it holds at
+  most 40 frames, the anchor included.
+- **Edge:** one `DERIVED_FROM` per frame except the anchors, `NEEDS_REVIEW` at confidence 0.80. That
+  is deliberately below the Tier-3 auto-accept threshold (0.85), so every frame waits in the audit
+  queue. Evidence: `match: "panorama_frames"`, `anchor_node_id`, `capture_delta_seconds` (to the
+  anchor), `sequence_index` (0-based position in the run) and `run_length`.
+- **Re-resolution:** the panorama is resolved again when an anchor appears, so frames are proposed
+  without a rescan: after the agent drainer applies an `EVENT_EDGE_ATTACHED` onto a panorama, and
+  after `POST /api/v1/edges/{id}/confirm` (and the MCP `confirm_edge`) confirms a `DERIVED_FROM`
+  edge into one.
+- A frame edge a person rejected is never proposed again (edge review precedence).
+
 ### Phase 7 (#53): `remote_sync_state`'s first write path
 - `remote_sync_state` is no longer DDL-only. Phase 7 landed its first write path (#53): the query surface + `internal/sync` push state machine — idempotent on the `(node_id, remote)` PK, per-remote-scoped, with an atomic claim.
 - Plus the `ListLiveNodesForSync` enqueue source (#55) and the `ListRemoteSyncStateByNode` sync-status read (#156).

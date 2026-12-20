@@ -412,9 +412,10 @@ func (d *Drainer) DrainAll(ctx context.Context) (DrainStats, error) {
 	return totalStats, nil
 }
 
-// applyEvent applies ev and returns the ID of a media_nodes row it freshly
-// inserted, if any -- 0 if the event didn't insert one (an idempotent
-// no-op, an edge/move/delete, or a rebase of an already-known node). The
+// applyEvent applies ev and returns the ID of a media_nodes row to resolve
+// after the commit: one it freshly inserted, or the panorama an edge was
+// attached to (applyEdgeAttached) -- 0 for anything else (an idempotent
+// no-op, a move/delete, or a rebase of an already-known node). The
 // caller (ProcessPending) uses that ID to resolve lineage edges through
 // graph.Engine after this transaction commits.
 func (d *Drainer) applyEvent(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) (int64, error) {
@@ -422,7 +423,7 @@ func (d *Drainer) applyEvent(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen
 	case EventNodeCreated:
 		return d.applyNodeCreated(ctx, q, ev)
 	case EventEdgeAttached:
-		return 0, d.applyEdgeAttached(ctx, q, ev)
+		return d.applyEdgeAttached(ctx, q, ev)
 	case EventNodeMoved:
 		return 0, d.applyNodeMoved(ctx, q, ev)
 	case EventNodeDeleted:
@@ -730,31 +731,31 @@ const agentMaxEdgeTier = 2
 //
 // An existing edge (including a human CONFIRMED/REJECTED one) is never
 // overwritten -- Invariant 6.
-func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) error {
+func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) (int64, error) {
 	var p EdgeAttachedPayload
 	if err := json.Unmarshal([]byte(ev.PayloadJson), &p); err != nil {
-		return fmt.Errorf("%w: unmarshal edge attached: %v", ErrMalformedPayload, err)
+		return 0, fmt.Errorf("%w: unmarshal edge attached: %v", ErrMalformedPayload, err)
 	}
 
 	// Validate the whole payload before touching the database.
 	if p.SourceNodeID != 0 || p.TargetNodeID != 0 {
-		return fmt.Errorf("%w: sourceNodeId/targetNodeId are not accepted, identify nodes by sourceNodeUuid/targetNodeUuid", ErrMalformedPayload)
+		return 0, fmt.Errorf("%w: sourceNodeId/targetNodeId are not accepted, identify nodes by sourceNodeUuid/targetNodeUuid", ErrMalformedPayload)
 	}
 	if p.SourceNodeUUID == "" {
-		return fmt.Errorf("%w: missing sourceNodeUuid in edge attached payload", ErrMalformedPayload)
+		return 0, fmt.Errorf("%w: missing sourceNodeUuid in edge attached payload", ErrMalformedPayload)
 	}
 	if p.TargetNodeUUID == "" {
-		return fmt.Errorf("%w: missing targetNodeUuid in edge attached payload", ErrMalformedPayload)
+		return 0, fmt.Errorf("%w: missing targetNodeUuid in edge attached payload", ErrMalformedPayload)
 	}
 	if !ValidNodeUUID(p.SourceNodeUUID) || !ValidNodeUUID(p.TargetNodeUUID) {
-		return fmt.Errorf("%w: malformed sourceNodeUuid/targetNodeUuid in edge attached payload", ErrInvalidNodeUUID)
+		return 0, fmt.Errorf("%w: malformed sourceNodeUuid/targetNodeUuid in edge attached payload", ErrInvalidNodeUUID)
 	}
 
 	if p.RelationshipType == "" {
 		p.RelationshipType = "DERIVED_FROM"
 	}
 	if !graph.IsValidRelationshipType(p.RelationshipType) {
-		return fmt.Errorf("%w: unknown relationshipType %q", ErrMalformedPayload, p.RelationshipType)
+		return 0, fmt.Errorf("%w: unknown relationshipType %q", ErrMalformedPayload, p.RelationshipType)
 	}
 	tier := p.Tier
 	if tier <= 0 {
@@ -776,7 +777,7 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	// make -- reject it loudly rather than let it silently fail the
 	// reviewed_at CHECK constraint as an opaque "constraint failed".
 	if p.ReviewState == "CONFIRMED" || p.ReviewState == "REJECTED" {
-		return fmt.Errorf("%w: reviewState %q is a human-only review decision, not settable by an agent event", ErrMalformedPayload, p.ReviewState)
+		return 0, fmt.Errorf("%w: reviewState %q is a human-only review decision, not settable by an agent event", ErrMalformedPayload, p.ReviewState)
 	}
 
 	// confidence and review_state are never taken from the payload as-is:
@@ -785,21 +786,21 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	// other resolver is held to. Require an explicit, in-range confidence
 	// and derive review_state exactly as graph.Engine does.
 	if p.Confidence <= 0 || p.Confidence > 1 {
-		return fmt.Errorf("%w: confidence must be in (0, 1], got %v", ErrMalformedPayload, p.Confidence)
+		return 0, fmt.Errorf("%w: confidence must be in (0, 1], got %v", ErrMalformedPayload, p.Confidence)
 	}
 	if p.Confidence < graph.NeedsReviewFloor {
-		return fmt.Errorf("%w: confidence %v is below needsReviewFloor %v, refusing to create edge", ErrMalformedPayload, p.Confidence, graph.NeedsReviewFloor)
+		return 0, fmt.Errorf("%w: confidence %v is below needsReviewFloor %v, refusing to create edge", ErrMalformedPayload, p.Confidence, graph.NeedsReviewFloor)
 	}
 
 	// An aliased UUID (content-deduplicated by this device's own
 	// EVENT_NODE_CREATED) attaches to the node it was aliased onto.
 	srcNode, _, err := LookupNodeByUUID(ctx, q, ev.AgentID, p.SourceNodeUUID)
 	if err != nil {
-		return fmt.Errorf("resolve source node %q: %w", p.SourceNodeUUID, err)
+		return 0, fmt.Errorf("resolve source node %q: %w", p.SourceNodeUUID, err)
 	}
 	tgtNode, _, err := LookupNodeByUUID(ctx, q, ev.AgentID, p.TargetNodeUUID)
 	if err != nil {
-		return fmt.Errorf("resolve target node %q: %w", p.TargetNodeUUID, err)
+		return 0, fmt.Errorf("resolve target node %q: %w", p.TargetNodeUUID, err)
 	}
 	sourceID, targetID := srcNode.ID, tgtNode.ID
 
@@ -811,7 +812,7 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	targetOwned := true
 	if err := RequireNodeOwner(ctx, q, ev.AgentID, tgtNode.NodeUuid); err != nil {
 		if !errors.Is(err, ErrNotNodeOwner) {
-			return err
+			return 0, err
 		}
 		targetOwned = false
 	}
@@ -833,10 +834,10 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 		ChildNodeID:  targetID,
 	})
 	if err != nil {
-		return fmt.Errorf("cycle check %d->%d: %w", sourceID, targetID, err)
+		return 0, fmt.Errorf("cycle check %d->%d: %w", sourceID, targetID, err)
 	}
 	if wouldCycle {
-		return fmt.Errorf("%w: %d->%d (%s)", ErrWouldCreateCycle, sourceID, targetID, p.RelationshipType)
+		return 0, fmt.Errorf("%w: %d->%d (%s)", ErrWouldCreateCycle, sourceID, targetID, p.RelationshipType)
 	}
 
 	// Create edge. CreateMediaEdge has no ON CONFLICT by design: a UNIQUE
@@ -861,7 +862,7 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	if err != nil {
 		// SQLite UNIQUE constraint violation -> already exists, treat as idempotent success.
 		if !isDuplicateEdgeError(err) {
-			return fmt.Errorf("insert media edge: %w", err)
+			return 0, fmt.Errorf("insert media edge: %w", err)
 		}
 	}
 
@@ -870,7 +871,17 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	// doc comment. Runs on both the fresh-insert and idempotent-duplicate
 	// paths so a target left UNLINKED by a pre-fix run of this code self-heals
 	// on the next retry of the same event.
-	return graph.RecomputeStatusFromPersistedEdges(ctx, q, targetID)
+	if err := graph.RecomputeStatusFromPersistedEdges(ctx, q, targetID); err != nil {
+		return 0, err
+	}
+	// A new anchor for a stitched panorama: report the panorama so
+	// ProcessPending re-resolves it after this commit, which lets
+	// graph.PanoramaFramesResolver propose the other source frames without
+	// waiting for a rescan. Nothing else gains from a re-resolve here.
+	if p.RelationshipType == "DERIVED_FROM" && graph.IsPanoramaName(tgtNode.FileName, tgtNode.FileExt) {
+		return targetID, nil
+	}
+	return 0, nil
 }
 
 func (d *Drainer) applyNodeMoved(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) error {
