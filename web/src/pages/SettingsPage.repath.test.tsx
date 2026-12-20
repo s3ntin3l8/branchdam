@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import SettingsPage from "./SettingsPage";
+import { settingsRoute } from "../router";
 import { ThemeProvider } from "../components/theme/ThemeProvider";
 import { api, ApiError } from "../api/client";
 import type { RepathPlanResponse, RepathStatus, SettingsResponse, StorageLocation } from "../api/types";
@@ -77,8 +77,8 @@ const scratchTier1: StorageLocation = {
 
 function renderSettings() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: "*", element: <SettingsPage /> }], {
-    initialEntries: ["/settings#maintenance"],
+  const router = createMemoryRouter([settingsRoute], {
+    initialEntries: ["/settings/ingest"],
   });
   return render(
     <ThemeProvider>
@@ -361,7 +361,7 @@ describe("SettingsPage: Re-organise archive", () => {
       skippedItems: [],
     });
 
-    renderSettings();
+    const first = renderSettings();
 
     const card = await screen.findByTestId("repath-card");
     await waitFor(() => {
@@ -391,10 +391,10 @@ describe("SettingsPage: Re-organise archive", () => {
     );
 
     const user = userEvent.setup();
+    first.unmount();
     renderSettings();
 
-    const cards = await screen.findAllByTestId("repath-card");
-    const secondCard = cards[1];
+    const secondCard = await screen.findByTestId("repath-card");
     await waitFor(() => {
       expect(within(secondCard).getByTestId("repath-status")).toHaveTextContent("Last run: moved 2 of 3, skipped 1");
     });

@@ -184,8 +184,8 @@ export function useStorageLocations() {
   return useQuery({ queryKey: ["storage-locations"], queryFn: api.listStorageLocations });
 }
 
-export function useSettings() {
-  return useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+export function useSettings(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: ["settings"], queryFn: api.getSettings, enabled: options.enabled ?? true });
 }
 
 // A settings write can change almost anything a request handler reads

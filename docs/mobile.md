@@ -137,7 +137,7 @@ either direction.
 
 ### 4.2. Pairing flow
 
-1. Open the branchDAM web UI at **Companion Pairing** (sidebar link under "Storage Health" and "Settings"; also reachable from the Settings page's "Companion Pairing" card).
+1. Open the branchDAM web UI at **Companion Pairing** (sidebar link under "Storage Health" and "Settings"; also reachable from the "Companion Pairing" card under Settings → Connections).
 2. Click **Pair new device**, enter a friendly label (e.g. "Björn's iPhone 16 Pro"), submit.
 3. The server mints a unique `agent_id` (e.g. `dev-abc12345`) and an initial API key. The create-success modal shows a QR code (scannable by the mobile app) and the plaintext key as a copy-to-clipboard widget (see below — credentials are not strictly show-once).
 4. In the mobile app, scan the QR or enter the server URL, agent ID, and API key manually. The app stores them in the OS keychain (iOS `AppleKeychain` / Android `EncryptedSharedPreferences`).

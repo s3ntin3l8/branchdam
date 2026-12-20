@@ -191,7 +191,7 @@ scans (a full scan and a differential sweep, say) is still processed once. Both 
 reported per stage by `GET /api/v1/progress` and `GET /api/v1/jobs` under `queues.hash` /
 `queues.probe` (`queued`, `inFlight`, `capacity`, `workers`).
 
-In **Settings → Maintenance → Naming**, build the naming template by dragging
+In **Settings → Ingest & naming**, build the naming template by dragging
 tokens, folder separators (`/`), hyphens, underscores, and free text into place. Click a palette
 chip to append it. Focus a layout chip and press Left or Right to move it, or Delete to remove
 it. **Edit as text** opens the same template as a raw string. The preview shows paths calculated
@@ -345,7 +345,7 @@ Spoken-word transcription of video and audio; see [transcription.md](transcripti
 
 ## `llm`
 
-The opt-in server-side language model; see [llm.md](llm.md). Off by default: nothing is sent unless `enabled` and the feature's own switch (`summaries.enabled`) are both on. One OpenAI-compatible `/v1/chat/completions` endpoint, local first (Ollama, llama.cpp server, vLLM). Every field is live-editable from Settings → Integrations → LLM; values here are the defaults underneath those overrides. Settings warns when `baseUrl` is not on a private network.
+The opt-in server-side language model; see [llm.md](llm.md). Off by default: nothing is sent unless `enabled` and the feature's own switch (`summaries.enabled`) are both on. One OpenAI-compatible `/v1/chat/completions` endpoint, local first (Ollama, llama.cpp server, vLLM). Every field is live-editable from Settings → LLM & summaries; values here are the defaults underneath those overrides. Settings warns when `baseUrl` is not on a private network.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
@@ -546,8 +546,8 @@ The zone and the step that chose it are recorded as `node_metadata` rows (`sourc
 `neighbours` or `default`). `capture_time_source` stays `exif_local`. A time read from an upload's file name (`capture_time_source = filename`; no offset either) is resolved through the GPS, camera and default steps (geotagged neighbours are not consulted) and records `capture_tz` the same way, but keeps its `filename` source. Times that carry an offset, `quicktime_utc` and
 the other sources are never touched.
 
-A scan applies the order to every file it probes. For files indexed earlier, **Settings → Capture-time
-zone backfill** (`POST /api/v1/metadata/capture-timezone/backfill`, admin only) starts a one-off job of
+A scan applies the order to every file it probes. For files indexed earlier, **Settings → Cameras & time →
+Capture-time zone backfill** (`POST /api/v1/metadata/capture-timezone/backfill`, admin only) starts a one-off job of
 kind `CAPTURE_TZ_BACKFILL`, listed under Ingest Jobs. It pages through the `exif_local` nodes in small
 writer transactions (50 rows at most, no file I/O inside; a row a scan changed in between is
 skipped), recovers the wall time through the zone already recorded so running it twice never shifts a
@@ -642,7 +642,7 @@ whole video when shorter). The asset list's peek plays it instead of the origina
 `preview_clip_state` is `NONE`, `PENDING`, `READY`, `UNSUPPORTED` (no `ffmpeg`, no video stream,
 or camera raw video `ffmpeg` cannot decode) or `FAILED` (five attempts failed). `UNSUPPORTED` and
 `FAILED` are retried after a restart once the clip version or the availability of `ffmpeg` or
-`ffprobe` differs, or through **Settings → Maintenance → Retry failed thumbnails**. Settings shows the
+`ffprobe` differs, or through **Settings → Processing & performance → Retry failed thumbnails**. Settings shows the
 counts for thumbnails and clips.
 
 ### Display LUTs
@@ -696,8 +696,8 @@ The default five attempts include the initial attempt and four retries, delayed 
 
 On startup the worker requeues `FAILED` and `UNSUPPORTED` thumbnails if their recorded
 decoder capability version or availability of `ffmpeg` or `exiftool` differs from the current
-installation. Admins can also reset both states through **Settings → Maintenance → Retry failed
-thumbnails**, which queues failed and unsupported preview clips again as well. The action reports
+installation. Admins can also reset both states through **Settings → Processing & performance →
+Retry failed thumbnails**, which queues failed and unsupported preview clips again as well. The action reports
 thumbnails eligible for the worker. Other reset rows wait until
 they become active or hidden in a server-readable storage tier.
 

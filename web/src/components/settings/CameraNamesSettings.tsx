@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { CameraName, CameraSummary, SettingsField } from "../../api/types";
@@ -60,6 +60,13 @@ export function CameraNamesSettings({
   const queryClient = useQueryClient();
   const { register } = useContext(DirtyFormContext);
   const { markDirty, markClean } = register("cameraNames");
+  // Leaving the page unmounts this editor; clear its dirty mark so the shared
+  // guard in the Settings layout does not block the next navigation.
+  const markCleanRef = useRef(markClean);
+  useEffect(() => {
+    markCleanRef.current = markClean;
+  });
+  useEffect(() => () => markCleanRef.current(), []);
   const cameras = useQuery({ queryKey: CAMERAS_QUERY_KEY, queryFn: () => api.getCameras() });
   const rows = useMemo(() => cameras.data?.cameras ?? [], [cameras.data]);
   const stored = useMemo(

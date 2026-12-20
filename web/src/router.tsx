@@ -1,7 +1,8 @@
 import { Suspense, lazy } from "react";
-import { createBrowserRouter, type RouteObject } from "react-router";
+import { Navigate, createBrowserRouter, useLocation, type RouteObject } from "react-router";
 import { Layout } from "./App";
 import NotFoundPage from "./pages/NotFoundPage";
+import { LEGACY_HASH_TO_PAGE, PERSONAL_PAGE_ID } from "./components/settings/settingsPages";
 
 const AssetListPage = lazy(() => import("./pages/AssetListPage"));
 const AssetDetailPage = lazy(() => import("./pages/AssetDetailPage"));
@@ -13,6 +14,55 @@ const PersonPage = lazy(() => import("./pages/PersonPage"));
 const IngestPage = lazy(() => import("./pages/IngestPage"));
 const IngestJobsPage = lazy(() => import("./pages/IngestJobsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+// One lazy chunk per Settings page; the keys are the CATEGORIES ids in
+// components/settings/settingsPages.ts (router.test.tsx checks they match).
+const settingsPageComponents: Record<string, React.LazyExoticComponent<React.ComponentType>> = {
+  appearance: lazy(() => import("./pages/settings/AppearancePage")),
+  ingest: lazy(() => import("./pages/settings/IngestPage")),
+  cameras: lazy(() => import("./pages/settings/CamerasPage")),
+  metadata: lazy(() => import("./pages/settings/MetadataPage")),
+  places: lazy(() => import("./pages/settings/PlacesPage")),
+  "tag-rules": lazy(() => import("./pages/settings/TagRulesPage")),
+  faces: lazy(() => import("./pages/settings/FacesPage")),
+  "smart-search": lazy(() => import("./pages/settings/SmartSearchPage")),
+  transcription: lazy(() => import("./pages/settings/TranscriptionPage")),
+  ocr: lazy(() => import("./pages/settings/OcrPage")),
+  llm: lazy(() => import("./pages/settings/LlmPage")),
+  "asset-list": lazy(() => import("./pages/settings/AssetListPage")),
+  map: lazy(() => import("./pages/settings/MapPage")),
+  server: lazy(() => import("./pages/settings/ServerPage")),
+  access: lazy(() => import("./pages/settings/AccessPage")),
+  connections: lazy(() => import("./pages/settings/ConnectionsPage")),
+  processing: lazy(() => import("./pages/settings/ProcessingPage")),
+  retention: lazy(() => import("./pages/settings/RetentionPage")),
+};
+
+const settingsFallback = <div className="p-6 text-neutral-400">Loading settings…</div>;
+
+// /settings has no page of its own: an old /settings#<section> link goes to
+// the page that now holds the section, anything else to Appearance.
+function SettingsIndexRedirect() {
+  const { hash } = useLocation();
+  const page = LEGACY_HASH_TO_PAGE[hash.replace(/^#/, "")] ?? PERSONAL_PAGE_ID;
+  return <Navigate to={`/settings/${page}`} replace />;
+}
+
+const settingsChildren: RouteObject[] = [
+  { index: true, element: <SettingsIndexRedirect /> },
+  ...Object.entries(settingsPageComponents).map(([path, Page]): RouteObject => ({
+    path,
+    element: <Suspense fallback={settingsFallback}><Page /></Suspense>,
+  })),
+  { path: "*", element: <NotFoundPage /> },
+];
+
+// Exported so the Settings tests can mount just this subtree.
+export const settingsRoute: RouteObject = {
+  path: "settings",
+  element: <Suspense fallback={settingsFallback}><SettingsPage /></Suspense>,
+  children: settingsChildren,
+};
+
 const StorageHealthPage = lazy(() => import("./pages/StorageHealthPage"));
 const CompanionPairingsPage = lazy(() => import("./pages/CompanionPairingsPage"));
 const ProcessingPage = lazy(() => import("./pages/ProcessingPage"));
@@ -87,7 +137,7 @@ export const routeConfig: RouteObject[] = [
       { path: "jobs", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading jobs…</div>}><IngestJobsPage /></Suspense> },
       { path: "processing", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading processing status…</div>}><ProcessingPage /></Suspense> },
       { path: "storage-health", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading storage health…</div>}><StorageHealthPage /></Suspense> },
-      { path: "settings", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading settings…</div>}><SettingsPage /></Suspense> },
+      settingsRoute,
       { path: "companion", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading pairings…</div>}><CompanionPairingsPage /></Suspense> },
       { path: "audit-log", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading audit log…</div>}><AuditLogPage /></Suspense> },
       { path: "users", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading users…</div>}><UsersPage /></Suspense> },

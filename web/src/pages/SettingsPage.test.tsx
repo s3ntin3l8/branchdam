@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryRouter, RouterProvider } from "react-router";
-import SettingsPage, { CATEGORIES, GROUP_TO_CATEGORY } from "./SettingsPage";
+import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router";
+import { settingsRoute } from "../router";
+import { CATEGORIES, GROUP_TO_CATEGORY } from "../components/settings/settingsPages";
 import { ThemeProvider } from "../components/theme/ThemeProvider";
 import { api, ApiError } from "../api/client";
 import type { SettingsField, SettingsResponse } from "../api/types";
@@ -28,7 +29,7 @@ vi.mock("../api/client", async (importOriginal) => {
         luts: [{ profile: "dlog_m", label: "D-Log M", configured: false }],
       }),
       runCaptureTimezoneBackfill: vi.fn(),
-      me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false }),
+      me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true }),
       revertAssistantTags: vi.fn(),
       listPlaces: vi.fn().mockResolvedValue({ places: [] }),
       getCameras: vi.fn().mockResolvedValue({ cameras: [] }),
@@ -134,12 +135,9 @@ function settingsResponse(overrides: Partial<SettingsResponse> = {}): SettingsRe
   };
 }
 
-function renderWithClient(ui: React.ReactElement) {
+function renderWithClient(path = "/settings/connections", extraRoutes: RouteObject[] = []) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter(
-    [{ path: "*", element: ui }],
-    { initialEntries: ["/settings"] },
-  );
+  const router = createMemoryRouter([settingsRoute, ...extraRoutes], { initialEntries: [path] });
   return render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
@@ -180,7 +178,7 @@ describe("SettingsPage", () => {
     });
 
     const user = userEvent.setup();
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/ingest");
     const row = within(await screen.findByTestId("field-row-ingest.namingTemplate"));
     const toggle = row.getByRole("button", { name: "Edit as text" });
     const save = row.getByRole("button", { name: "Save" });
@@ -243,7 +241,7 @@ describe("SettingsPage", () => {
       framePath: "2025/06/timelapse/timelapse_DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
     });
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/ingest");
     const row = within(await screen.findByTestId("field-row-ingest.namingTemplate"));
     expect(await row.findByText("Recent assets")).toBeInTheDocument();
     const recentList = row.getByTestId("naming-template-paths");
@@ -267,7 +265,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     const buildIdEl = await screen.findByTestId("spa-build-id");
     // Whatever the value is, it must not be the unknown-fallback.
@@ -290,7 +288,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     expect(await screen.findByTestId("spa-build-mismatch")).toHaveTextContent(
       "server embeds",
@@ -309,7 +307,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     await screen.findByTestId("spa-build-id");
     expect(screen.queryByTestId("spa-build-mismatch")).toBeNull();
@@ -331,7 +329,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     await screen.findByTestId("spa-build-id");
     expect(screen.queryByTestId("spa-build-mismatch")).toBeNull();
@@ -342,10 +340,12 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
-
+    const { unmount } = renderWithClient("/settings/server");
     expect(await screen.findByText("v1.2.3")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("D:\\Footage")).toBeInTheDocument();
+    unmount();
+
+    renderWithClient("/settings/connections");
+    expect(await screen.findByDisplayValue("D:\\Footage")).toBeInTheDocument();
     expect(screen.getByDisplayValue("/storage/footage")).toBeInTheDocument();
     expect(screen.getByDisplayValue("/Volumes/NAS")).toBeInTheDocument();
     expect(screen.getByDisplayValue("/storage/nas")).toBeInTheDocument();
@@ -356,12 +356,14 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
-
+    const { unmount } = renderWithClient("/settings/connections");
     expect(await screen.findByText("Immich")).toBeInTheDocument();
-    expect(screen.getByText("Hashing & indexing")).toBeInTheDocument();
     expect(screen.getByText("UI override")).toBeInTheDocument();
     expect(screen.getAllByText("from config.yaml / .env").length).toBeGreaterThan(0);
+    unmount();
+
+    renderWithClient("/settings/processing");
+    expect(await screen.findByText("Hashing & indexing")).toBeInTheDocument();
   });
 
   it("shows the pending-restart banner listing the affected keys", async () => {
@@ -369,7 +371,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ pendingRestart: ["workers.hashWorkers"] }));
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     expect(await screen.findByText(/Restart required/)).toBeInTheDocument();
     expect(screen.getByText(/workers.hashWorkers/)).toBeInTheDocument();
@@ -380,7 +382,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ secretsAvailable: false }));
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     expect(await screen.findByText(/Secret storage is unavailable/)).toBeInTheDocument();
     expect(screen.getByText("BRANCHDAM_SECRET_KEY")).toBeInTheDocument();
@@ -391,7 +393,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const secretInput = await screen.findByPlaceholderText("Set -- enter a new value to replace");
     expect(secretInput).toHaveValue("");
@@ -403,7 +405,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     expect(await screen.findByText("A running process cannot change its own listen address.")).toBeInTheDocument();
     expect(screen.getByText(":8080")).toBeInTheDocument();
@@ -414,23 +416,27 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    const { container } = renderWithClient(<SettingsPage />);
-
     // Non-editable string and stringList fields render a ReadOnlyValue,
-    // not a control, so their label must not point at an id.
-    for (const key of ["listenAddr", "authz.groups"]) {
-      const row = await screen.findByTestId(`field-row-${key}`);
-      expect(row.querySelector("label")).toBeNull();
-    }
-    expect(within(screen.getByTestId("field-row-listenAddr")).getByText("Listen Address").tagName).toBe("SPAN");
-    // An editable row keeps its association.
-    expect(screen.getByLabelText("Hash Workers")).toHaveValue(4);
-    // No <label for> anywhere on the page points at a missing element.
-    const labels = Array.from(container.querySelectorAll("label[for]"));
-    expect(labels.length).toBeGreaterThan(0);
-    for (const label of labels) {
-      expect(document.getElementById(label.getAttribute("for")!)).not.toBeNull();
-    }
+    // not a control, so their label must not point at an id. An editable row
+    // keeps its association, and no <label for> on a page points at a
+    // missing element.
+    const checkPage = async (path: string, plainKeys: string[], editableLabel?: [string, number]) => {
+      const { container, unmount } = renderWithClient(path);
+      for (const key of plainKeys) {
+        const row = await screen.findByTestId(`field-row-${key}`);
+        expect(row.querySelector("label")).toBeNull();
+      }
+      if (editableLabel) expect(await screen.findByLabelText(editableLabel[0])).toHaveValue(editableLabel[1]);
+      for (const label of Array.from(container.querySelectorAll("label[for]"))) {
+        expect(document.getElementById(label.getAttribute("for")!)).not.toBeNull();
+      }
+      unmount();
+    };
+    await checkPage("/settings/server", ["listenAddr"]);
+    await checkPage("/settings/access", ["authz.groups"]);
+    await checkPage("/settings/processing", [], ["Hash Workers", 4]);
+    renderWithClient("/settings/server");
+    expect(within(await screen.findByTestId("field-row-listenAddr")).getByText("Listen Address").tagName).toBe("SPAN");
   });
 
   it("does not claim there are no path rewrites while settings load or after a failed load", async () => {
@@ -438,14 +444,14 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     // Still loading: the fetch never settles.
     vi.mocked(api.getSettings).mockReturnValue(new Promise(() => {}));
-    const { unmount } = renderWithClient(<SettingsPage />);
+    const { unmount } = renderWithClient();
     expect(await screen.findByText("Loading path rewrites…")).toBeInTheDocument();
     expect(screen.queryByText("No operator path rewrites configured.")).not.toBeInTheDocument();
     unmount();
 
     // Failed load.
     vi.mocked(api.getSettings).mockRejectedValue(new ApiError(500, "boom"));
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
     expect(await screen.findByText("Failed to load settings.")).toBeInTheDocument();
     expect(screen.getByText("Path rewrites are unavailable because settings failed to load.")).toBeInTheDocument();
     expect(screen.queryByText("No operator path rewrites configured.")).not.toBeInTheDocument();
@@ -456,12 +462,12 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/appearance");
 
     // Sidebar nav entry
     expect(await screen.findByRole("link", { name: "Appearance" })).toBeInTheDocument();
     // Section heading
-    expect(screen.getByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
     // Theme switcher
     expect(screen.getByRole("radiogroup", { name: /color theme/i })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /^System theme/i })).toBeInTheDocument();
@@ -489,7 +495,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValue(mapResponse);
     vi.mocked(api.putSettings).mockClear().mockResolvedValue(mapResponse);
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/map");
 
     const picker = await screen.findByRole("combobox", { name: "Map style" });
     expect(picker).toHaveValue("osm");
@@ -513,7 +519,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const input = await screen.findByDisplayValue("http://immich:2283");
     await user.clear(input);
@@ -543,7 +549,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse()).mockResolvedValue(updated);
     vi.mocked(api.putSettings).mockResolvedValue(updated);
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const input = await screen.findByDisplayValue("http://immich:2283");
     await user.clear(input);
@@ -563,7 +569,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.putSettings).mockRejectedValue(new ApiError(422, "field \"immich.apiUrl\": must be a string"));
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const input = await screen.findByDisplayValue("http://immich:2283");
     await user.clear(input);
@@ -585,7 +591,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const secretInput = await screen.findByPlaceholderText("Set -- enter a new value to replace");
     await user.type(secretInput, "new-secret-value");
@@ -616,7 +622,7 @@ describe("SettingsPage", () => {
       })
     );
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const row = await screen.findByTestId("field-row-immich.apiKey");
     const generateButton = within(row).getByRole("button", { name: "Generate" });
@@ -634,7 +640,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const row = await screen.findByTestId("field-row-immich.apiKey");
     expect(within(row).queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
@@ -645,7 +651,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ secretsAvailable: false }));
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const secretInput = await screen.findByPlaceholderText("Set -- enter a new value to replace");
     expect(secretInput).toBeDisabled();
@@ -658,7 +664,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     const revertButton = await screen.findByRole("button", { name: "Revert to config" });
     await user.click(revertButton);
@@ -673,7 +679,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockRejectedValue(new ApiError(403, "admin authorization required"));
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     expect(await screen.findByText("Admin access is required to view settings.")).toBeInTheDocument();
   });
@@ -686,12 +692,12 @@ describe("SettingsPage", () => {
       fields: [field({ key: "thumbnails.enabled", group: "Thumbnails", label: "Thumbnails Enabled", type: "bool", value: true })],
     });
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/processing");
 
     expect(await screen.findByText("0 pending · 2 ready · 0 unsupported · 0 failed")).toBeInTheDocument();
   });
 
-  it("queues failed thumbnails from Maintenance and reports the count", async () => {
+  it("queues failed thumbnails from Processing & performance and reports the count", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
@@ -700,7 +706,7 @@ describe("SettingsPage", () => {
       .mockResolvedValueOnce({ requeued: 2 })
       .mockResolvedValueOnce({ requeued: 0 });
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/processing");
 
     const retry = await screen.findByRole("button", { name: "Retry failed thumbnails" });
     await user.click(retry);
@@ -718,7 +724,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.postRestart).mockClear();
     vi.mocked(api.postRestart).mockResolvedValue({ ok: true });
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     await user.click(await screen.findByRole("button", { name: "Restart server" }));
     expect(screen.getByText("Restart now?")).toBeInTheDocument();
@@ -737,7 +743,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.postRestart).mockClear();
     vi.mocked(api.postRestart).mockResolvedValue({ ok: true });
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     await user.click(await screen.findByRole("button", { name: "Restart server" }));
     await user.click(await screen.findByRole("button", { name: "Restart" }));
@@ -770,11 +776,13 @@ describe("SettingsPage", () => {
     };
     vi.mocked(api.getSettings).mockResolvedValue(responseWithNulls);
 
-    renderWithClient(<SettingsPage />);
-
+    const { unmount } = renderWithClient("/settings/access");
     expect(await screen.findByText("Admin Groups")).toBeInTheDocument();
     expect(screen.getByText("(empty -- every authenticated user is admin)")).toBeInTheDocument();
-    expect(screen.getByText("No operator path rewrites configured.")).toBeInTheDocument();
+    unmount();
+
+    renderWithClient("/settings/connections");
+    expect(await screen.findByText("No operator path rewrites configured.")).toBeInTheDocument();
   });
 
   it("supports adding, editing, deleting, saving, and reverting path rewrites", async () => {
@@ -799,7 +807,7 @@ describe("SettingsPage", () => {
       })
     );
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient();
 
     expect(await screen.findByDisplayValue("D:\\Footage")).toBeInTheDocument();
     expect(screen.getByDisplayValue("/storage/footage")).toBeInTheDocument();
@@ -867,7 +875,7 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockResolvedValue(response);
     vi.mocked(api.putSettings).mockResolvedValue(response);
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/smart-search");
 
     const select = await screen.findByLabelText("CLIP Model");
     await user.selectOptions(select, "Custom model name…");
@@ -912,7 +920,7 @@ describe("SettingsPage", () => {
       return modelField(curated);
     });
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/smart-search");
 
     const select = await screen.findByLabelText("CLIP Model");
     await user.selectOptions(select, "Custom model name…");
@@ -933,7 +941,7 @@ describe("SettingsPage", () => {
     expect(screen.getByLabelText("CLIP Model")).toHaveValue(curated);
   });
 
-  it("renders fields in the Metadata & lineage group under Workers & Indexing category", async () => {
+  it("renders fields in the Metadata & lineage group on its own page", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(
@@ -953,10 +961,10 @@ describe("SettingsPage", () => {
       })
     );
 
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/metadata");
 
     // Verify Metadata & lineage group and setting label are rendered
-    expect(await screen.findByRole("heading", { name: "Metadata & lineage" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Metadata & lineage", level: 3 })).toBeInTheDocument();
     expect(screen.getByText("Auto-Inherit Metadata")).toBeInTheDocument();
   });
 });
@@ -984,7 +992,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(proxies());
     vi.mocked(api.putSettings).mockResolvedValue(proxies());
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     const input = await screen.findByLabelText("Trusted Proxies");
     await user.type(input, "192.168.1.0/24{Enter}");
@@ -1007,7 +1015,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(proxies());
     vi.mocked(api.putSettings).mockRejectedValue(new ApiError(422, "entry 0 is not an IP or CIDR"));
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/server");
 
     await user.type(await screen.findByLabelText("Trusted Proxies"), "nope{Enter}");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -1026,10 +1034,10 @@ describe("SettingsPage: list editing, saved state and links", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const router = createMemoryRouter(
       [
-        { path: "/settings", element: <SettingsPage /> },
+        settingsRoute,
         { path: "/companion", element: <div>companion page</div> },
       ],
-      { initialEntries: ["/settings"] },
+      { initialEntries: ["/settings/connections"] },
     );
     render(
       <ThemeProvider>
@@ -1068,7 +1076,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
       ...settingsResponse(),
       fields: [],
     });
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/cameras");
 
     const camInput = await screen.findByLabelText("New camera serial or model");
     const offInput = screen.getByLabelText("New camera offset in seconds");
@@ -1107,7 +1115,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
       ...settingsResponse(),
       fields: [],
     });
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/cameras");
 
     const offInput = await screen.findByLabelText("Offset 1 seconds");
     expect((offInput as HTMLInputElement).value).toBe("3600");
@@ -1145,7 +1153,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
       ],
     });
     vi.mocked(api.putSettings).mockResolvedValue({ ...settingsResponse(), fields: [] });
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/cameras");
 
     await user.type(await screen.findByLabelText("New camera serial or model for time zone"), "EOS 600D");
     await user.type(screen.getByLabelText("New camera time zone"), "Europe/Berlin");
@@ -1161,7 +1169,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
   it("starts the capture-time zone backfill and links to the jobs list", async () => {
     const user = userEvent.setup();
     vi.mocked(api.runCaptureTimezoneBackfill).mockResolvedValue({ jobId: 17 });
-    renderWithClient(<SettingsPage />);
+    renderWithClient("/settings/cameras");
 
     await user.click(await screen.findByRole("button", { name: "Run capture-time backfill" }));
     expect(await screen.findByText(/Started job #17/)).toBeInTheDocument();
@@ -1176,10 +1184,10 @@ describe("SettingsPage: list editing, saved state and links", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const router = createMemoryRouter(
       [
-        { path: "/settings", element: <SettingsPage /> },
+        settingsRoute,
         { path: "/other", element: <div>other page</div> },
       ],
-      { initialEntries: ["/settings"] },
+      { initialEntries: ["/settings/connections"] },
     );
     render(
       <ThemeProvider>
@@ -1193,6 +1201,248 @@ describe("SettingsPage: list editing, saved state and links", () => {
     await user.type(input, "x");
     await router.navigate("/other");
     expect(await screen.findByText(/You have unsaved settings changes/)).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/settings");
+    expect(router.state.location.pathname).toBe("/settings/connections");
+  });
+});
+
+describe("SettingsPage: grouped pages and routing", () => {
+  const admin = { kind: "user" as const, authenticated: true, isAdmin: true };
+
+  function renderRoutes(path: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(
+      [settingsRoute, { path: "/other", element: <div>other page</div> }],
+      { initialEntries: [path] },
+    );
+    const view = render(
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ThemeProvider>,
+    );
+    return { router, ...view };
+  }
+
+  beforeEach(() => {
+    vi.mocked(api.me).mockResolvedValue(admin);
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    vi.mocked(api.getSettings).mockReset().mockResolvedValue(settingsResponse());
+  });
+
+  it.each([
+    ["server", "server"],
+    ["workers", "cameras"],
+    ["integrations", "connections"],
+    ["security", "access"],
+    ["places", "places"],
+    ["tag-rules", "tag-rules"],
+    ["maintenance", "ingest"],
+    ["appearance", "appearance"],
+  ])("redirects the old /settings#%s link to /settings/%s", async (hash, slug) => {
+    const { router } = renderRoutes(`/settings#${hash}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/settings/${slug}`));
+    expect(await screen.findByRole("heading", { level: 2, name: CATEGORIES.find((c) => c.id === slug)!.label })).toBeInTheDocument();
+  });
+
+  it("redirects /settings to /settings/appearance", async () => {
+    const { router } = renderRoutes("/settings");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/appearance"));
+    expect(await screen.findByRole("radiogroup", { name: /color theme/i })).toBeInTheDocument();
+  });
+
+  it("renders the not-found page for an unknown slug", async () => {
+    renderRoutes("/settings/nope");
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  });
+
+  it("shows the five sidebar groups in order and marks the active page", async () => {
+    renderRoutes("/settings/server");
+    const nav = await screen.findByRole("navigation", { name: "Settings" });
+    await waitFor(() =>
+      expect(within(nav).getAllByRole("heading").map((h) => h.textContent)).toEqual([
+        "Personal",
+        "Library",
+        "Intelligence",
+        "Display defaults",
+        "System",
+      ]),
+    );
+    expect(within(nav).getByRole("link", { name: "Server" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Appearance" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows the banners on every admin page", async () => {
+    vi.mocked(api.getSettings).mockResolvedValue(
+      settingsResponse({ pendingRestart: ["workers.hashWorkers"], secretsAvailable: false }),
+    );
+    const { router } = renderRoutes("/settings/appearance");
+    expect(await screen.findByText(/Restart required/)).toBeInTheDocument();
+    for (const slug of ["places", "access"]) {
+      await router.navigate(`/settings/${slug}`);
+      expect(await screen.findByText(/Restart required/)).toBeInTheDocument();
+      expect(screen.getByText(/Secret storage is unavailable/)).toBeInTheDocument();
+    }
+  });
+
+  it("shows a non-admin only the Personal group and never fetches settings", async () => {
+    vi.mocked(api.me).mockResolvedValue({ ...admin, isAdmin: false });
+    renderRoutes("/settings/appearance");
+    const nav = await screen.findByRole("navigation", { name: "Settings" });
+    expect(within(nav).getAllByRole("heading").map((h) => h.textContent)).toEqual(["Personal"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Appearance"]);
+    expect(await screen.findByRole("radiogroup", { name: /color theme/i })).toBeInTheDocument();
+    expect(api.getSettings).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Admin access is required/)).not.toBeInTheDocument();
+  });
+
+  it.each(["server", "connections", "tag-rules"])("sends a non-admin from /settings/%s to Appearance", async (slug) => {
+    vi.mocked(api.me).mockResolvedValue({ ...admin, isAdmin: false });
+    const { router } = renderRoutes(`/settings/${slug}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/appearance"));
+    expect(await screen.findByRole("radiogroup", { name: /color theme/i })).toBeInTheDocument();
+    expect(api.getSettings).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Admin access is required/)).not.toBeInTheDocument();
+  });
+
+  it("asks before leaving a settings page with unsaved changes for another one", async () => {
+    const user = userEvent.setup();
+    const { router } = renderRoutes("/settings/connections");
+    await user.type(await screen.findByDisplayValue("http://immich:2283"), "x");
+
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    await user.click(within(nav).getByRole("link", { name: "Server" }));
+    expect(await screen.findByText(/You have unsaved settings changes/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings/connections");
+
+    await user.click(screen.getByRole("button", { name: "Stay" }));
+    expect(router.state.location.pathname).toBe("/settings/connections");
+
+    await user.click(within(nav).getByRole("link", { name: "Server" }));
+    await user.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/server"));
+
+    // The abandoned edit no longer counts as unsaved.
+    await user.click(within(nav).getByRole("link", { name: "Access & security" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/access"));
+    expect(screen.queryByText(/You have unsaved settings changes/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      editor: "camera clock offsets",
+      key: "cameraClockOffsets",
+      type: "cameraClockOffsetList" as const,
+      label: "Camera Clock Offsets",
+      fill: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(await screen.findByLabelText("New camera serial or model"), "X100V");
+        await user.click(screen.getByRole("button", { name: "Add Offset" }));
+      },
+    },
+    {
+      editor: "camera time zones",
+      key: "cameraTimezones",
+      type: "cameraTimezoneList" as const,
+      label: "Camera Time Zones",
+      fill: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(await screen.findByLabelText("New camera serial or model for time zone"), "EOS 600D");
+        await user.type(screen.getByLabelText("New camera time zone"), "Europe/Berlin");
+        await user.click(screen.getByRole("button", { name: "Add Time Zone" }));
+      },
+    },
+  ])("clears the $editor editor's unsaved mark once you leave its page", async ({ key, type, label, fill }) => {
+    const user = userEvent.setup();
+    vi.mocked(api.getSettings).mockResolvedValue({
+      ...settingsResponse(),
+      fields: [
+        ...settingsResponse().fields,
+        {
+          key,
+          type,
+          label,
+          group: "Cameras & time",
+          value: [],
+          source: "config",
+          applyMode: "live",
+          secret: false,
+          editable: true,
+        },
+      ],
+    });
+    const { router } = renderRoutes("/settings/cameras");
+    await fill(user);
+
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    await user.click(within(nav).getByRole("link", { name: "Server" }));
+    await user.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/server"));
+
+    // Unmounting the editor drops its dirty mark, so the next move is not blocked.
+    await user.click(within(nav).getByRole("link", { name: "Access & security" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/access"));
+    expect(screen.queryByText(/You have unsaved settings changes/)).not.toBeInTheDocument();
+  });
+
+  it("renders every settings field exactly once across all pages", async () => {
+    const make = (key: string, group: string, extra: Partial<SettingsField> = {}) =>
+      field({ key, group, label: `Label ${key}`, type: "string", value: "x", editable: false, ...extra });
+    // MapSettings renders only the Map keys it knows, so the Map group uses a real one.
+    const keyFor = (group: string) => (group === "Map" ? "map.tileUrlDark" : `test.${group}`);
+    const grouped = Object.keys(GROUP_TO_CATEGORY).map((g) => make(keyFor(g), g));
+    const fields: SettingsField[] = [
+      ...grouped,
+      make("test.mystery", "A group nobody mapped"),
+      make("pathRewrites", "Path Resolution", { type: "pathRewriteList", value: [], editable: true }),
+      make("cameraClockOffsets", "Cameras & time", { type: "cameraClockOffsetList", value: [], editable: true }),
+      make("cameraNames", "Cameras & time", { type: "cameraNameList", value: [], editable: true }),
+      make("cameraTimezones", "Cameras & time", { type: "cameraTimezoneList", value: [], editable: true }),
+      make("metadata.defaultTimezone", "Cameras & time"),
+    ];
+    vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ fields }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { router } = renderRoutes("/settings/appearance");
+    const fieldCounts = new Map<string, number>();
+    const headingCounts = new Map<string, number>();
+    const dedicated: Record<string, RegExp> = {
+      pathRewrites: /path rewrites/i,
+      cameraClockOffsets: /^Camera Clock Offsets/,
+      cameraNames: /^Camera names/,
+      cameraTimezones: /^Camera Time Zones/,
+    };
+    const pageOf = new Map<string, string>();
+    for (const cat of CATEGORIES) {
+      await router.navigate(`/settings/${cat.id}`);
+      await screen.findByRole("heading", { level: 2, name: cat.label });
+      await waitFor(() => expect(screen.queryByText("Loading settings…")).not.toBeInTheDocument());
+      for (const row of Array.from(document.querySelectorAll('[data-testid^="field-row-"]'))) {
+        const key = row.getAttribute("data-testid")!.slice("field-row-".length);
+        fieldCounts.set(key, (fieldCounts.get(key) ?? 0) + 1);
+        pageOf.set(key, cat.id);
+      }
+      for (const [key, name] of Object.entries(dedicated)) {
+        const n = screen.queryAllByRole("heading", { level: 3, name }).length;
+        headingCounts.set(key, (headingCounts.get(key) ?? 0) + n);
+        if (n > 0) pageOf.set(key, cat.id);
+      }
+    }
+    for (const f of fields) {
+      const count = f.key in dedicated ? headingCounts.get(f.key) : fieldCounts.get(f.key);
+      expect(count, `field ${f.key} rendered ${count ?? 0} times`).toBe(1);
+    }
+    // Each registry group lands on the page GROUP_TO_CATEGORY names; an
+    // unmapped group falls back to the Server page.
+    for (const [group, page] of Object.entries(GROUP_TO_CATEGORY)) {
+      expect(pageOf.get(keyFor(group)), group).toBe(page);
+    }
+    expect(pageOf.get("test.mystery")).toBe("server");
+    expect(pageOf.get("pathRewrites")).toBe("connections");
+    expect(pageOf.get("cameraClockOffsets")).toBe("cameras");
+    expect(pageOf.get("cameraNames")).toBe("cameras");
+    expect(pageOf.get("cameraTimezones")).toBe("cameras");
+    expect(pageOf.get("metadata.defaultTimezone")).toBe("cameras");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("A group nobody mapped"));
+    warn.mockRestore();
   });
 });

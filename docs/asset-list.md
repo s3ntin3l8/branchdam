@@ -254,7 +254,7 @@ The trash view always lists every asset.
 
 ### Server defaults
 
-Settings -> Appearance -> Asset list, or `config.yaml`'s
+Settings -> Asset list, or `config.yaml`'s
 [`assetList`](configuration.md#assetlist). Each value is used only where
 nothing more specific is set:
 
@@ -325,7 +325,7 @@ server setting `assetList.defaultRowHeightPx` applies (default 180). Large rows 
 
 Thumbnails are 512 px on the long edge by default. For a 3:2 photo on a 2x screen, that is sharp
 up to a row height of about 170 px; larger rows look soft. To keep them sharp, raise
-`thumbnails.maxEdgePx` (Settings -> Thumbnails, for example to 1024) and restart. Existing
+`thumbnails.maxEdgePx` (Settings -> Processing & performance, for example to 1024) and restart. Existing
 thumbnails are regenerated in the background, at roughly 3-4x the disk space of 512
 (see [configuration.md](configuration.md#thumbnail-size)).
 
