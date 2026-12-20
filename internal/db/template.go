@@ -49,7 +49,7 @@ func seedFromTemplate(path string) error {
 	// read a template directory that cleanup just removed.
 	template.mu.Lock()
 	defer template.mu.Unlock()
-	if !template.enabled {
+	if !template.enabled || path == ":memory:" {
 		return nil
 	}
 	if _, err := os.Stat(path); err == nil {
@@ -64,6 +64,7 @@ func seedFromTemplate(path string) error {
 			template.err = err
 			return
 		}
+		template.dir = dir // so cleanup removes it even if the build fails below
 		file := filepath.Join(dir, "template.db")
 		d, err := open(context.Background(), file)
 		if err != nil {
@@ -80,7 +81,7 @@ func seedFromTemplate(path string) error {
 			template.err = fmt.Errorf("template database left a non-empty -wal file")
 			return
 		}
-		template.dir, template.file = dir, file
+		template.file = file
 	})
 	if template.err != nil {
 		return fmt.Errorf("build migrated database template: %w", template.err)
@@ -93,18 +94,23 @@ func seedFromTemplate(path string) error {
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src) //nolint:gosec // template path is created by this package
+	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // caller-chosen test database path
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		_ = out.Close()
+		_ = os.Remove(dst) // a partial copy must not look like a database next time
 		return err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return nil
 }

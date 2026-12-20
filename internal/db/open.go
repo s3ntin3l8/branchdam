@@ -125,7 +125,9 @@ type DB struct {
 
 // Open opens both pools against the same SQLite file at path, applies pending
 // migrations on the writer pool, and returns a ready DB. Callers must call
-// Close when done (see cmd/branchdam/main.go's shutdown sequence).
+// Close when done (see cmd/branchdam/main.go's shutdown sequence). Test
+// binaries may opt in to seeding a new file from a migrated template
+// (EnableMigratedTemplate); that is a no-op otherwise.
 func Open(ctx context.Context, path string) (*DB, error) {
 	if err := seedFromTemplate(path); err != nil {
 		return nil, err
