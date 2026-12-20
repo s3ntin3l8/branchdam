@@ -299,7 +299,10 @@ describe("Layout administration navigation group", () => {
     for (const name of ["Processing", "Audit Log", "Users"]) {
       expect(within(nav).queryByRole("link", { name })).not.toBeInTheDocument();
     }
-    expect(within(nav).getByRole("link", { name: "Ingest Jobs" })).toBeInTheDocument();
+    for (const name of working) {
+      expect(within(group).queryByRole("link", { name })).not.toBeInTheDocument();
+      expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
+    }
   });
 });
 
