@@ -1164,3 +1164,157 @@ func TestLocationSuggestionCarriesCaptureUtcOffset(t *testing.T) {
 	assert.EqualValues(t, 480, raw.Suggestions[0].Node["captureUtcOffsetMin"])
 	assert.NotContains(t, raw.Suggestions[0].BasisNode, "captureUtcOffsetMin")
 }
+
+// Trashed or archived assets, bases, and after-bases are hidden from the
+// location suggestions queue, total count, and asset-page hint without
+// mutating the suggestion rows; restoring brings them back. MISSING stays
+// listed. Confirming a hidden suggestion returns 409; rejecting succeeds.
+func TestLocationSuggestionsFilterTrashedAndArchivedNodes(t *testing.T) {
+	t.Parallel()
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")
+
+	setState := func(nodeID int64, state string) {
+		t.Helper()
+		_, err := database.ExecInTx(ctx, `UPDATE media_nodes SET lifecycle_state = ? WHERE id = ?`, state, nodeID)
+		require.NoError(t, err)
+	}
+
+	var locID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "suggest-lifecycle", RootPath: t.TempDir(), Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		locID = loc.ID
+		return nil
+	}))
+	nextUUID := 0
+	insertNode := func(name, state string) int64 {
+		t.Helper()
+		nextUUID++
+		var id int64
+		require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          fmt.Sprintf("0198ffee-0000-7000-8000-%012d", nextUUID),
+				StorageLocationID: locID,
+				FilePath:          "/archive/" + name,
+				FileName:          name,
+				FileExt:           "mp4",
+				IndexingStatus:    "INDEXED_FULL",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    state,
+			})
+			if err != nil {
+				return err
+			}
+			id = n.ID
+			return nil
+		}))
+		return id
+	}
+
+	activeBasis := insertNode("active_basis.mov", "ACTIVE")
+	activeNode := insertNode("active_asset.mp4", "ACTIVE")
+	trashedNode := insertNode("trashed_asset.mp4", "TRASHED")
+	afterNode := insertNode("after_asset.mp4", "ACTIVE")
+	trashedAfterBasis := insertNode("trashed_after.mov", "TRASHED")
+
+	activeSug := seedLocationSuggestion(t, database, activeNode, activeBasis, 38.7223, -9.1393)
+	trashedAssetSug := seedLocationSuggestion(t, database, trashedNode, activeBasis, 38.7223, -9.1393)
+	var trashedAfterSug int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		id, err := q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID:           afterNode,
+			Lat:              38.7223,
+			Lon:              -9.1393,
+			BasisNodeID:      activeBasis,
+			BasisAfterNodeID: sql.NullInt64{Int64: trashedAfterBasis, Valid: true},
+			EvidenceJson:     `{"windowMinutes":30,"neighbourCount":2,"spreadKm":1,"mode":"interpolated","fraction":0.5}`,
+		})
+		if err != nil {
+			return err
+		}
+		trashedAfterSug = id
+		return nil
+	}))
+
+	type listOut struct {
+		Suggestions []locationSuggestionDTO `json:"suggestions"`
+		Total       int64                   `json:"total"`
+	}
+	listIDs := func(query string) ([]int64, int64) {
+		t.Helper()
+		got := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions"+query, adminCookie, nil))
+		ids := make([]int64, len(got.Suggestions))
+		for i, s := range got.Suggestions {
+			ids[i] = s.ID
+		}
+		return ids, got.Total
+	}
+
+	// Only the active suggestion is listed, with total = 1.
+	ids, total := listIDs("")
+	assert.Equal(t, []int64{activeSug}, ids)
+	assert.Equal(t, int64(1), total)
+
+	// Asset-page hint is null for the trashed asset and the asset with a trashed after-basis.
+	for _, hiddenNodeID := range []int64{trashedNode, afterNode} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/location-suggestion", hiddenNodeID), adminCookie, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, "null", strings.TrimSpace(rr.Body.String()))
+	}
+
+	// Confirming the trashed-asset suggestion is refused with 409 and writes no location.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", trashedAssetSug), adminCookie, nil))
+	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), "trashed")
+	_, err := database.Reader.GetNodeLocation(ctx, trashedNode)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// Confirming the suggestion with a trashed after-basis is also refused.
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", trashedAfterSug), adminCookie, nil))
+	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	_, err = database.Reader.GetNodeLocation(ctx, afterNode)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// Restoring the trashed asset brings its suggestion back unchanged.
+	setState(trashedNode, "ACTIVE")
+	ids, total = listIDs("")
+	assert.ElementsMatch(t, []int64{activeSug, trashedAssetSug}, ids)
+	assert.Equal(t, int64(2), total)
+
+	// MISSING stays listed.
+	setState(activeNode, "MISSING")
+	ids, total = listIDs("")
+	assert.ElementsMatch(t, []int64{activeSug, trashedAssetSug}, ids)
+	assert.Equal(t, int64(2), total)
+
+	// ARCHIVED is hidden and confirm is refused.
+	setState(trashedNode, "ARCHIVED")
+	ids, total = listIDs("")
+	assert.Equal(t, []int64{activeSug}, ids)
+	assert.Equal(t, int64(1), total)
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/confirm", trashedAssetSug), adminCookie, nil))
+	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+
+	// Reject stays allowed on a trashed asset, and the decided row stays hidden while trashed.
+	setState(trashedNode, "TRASHED")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, fmt.Sprintf("/api/v1/location-suggestions/%d/reject", trashedAssetSug), adminCookie, nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	ids, total = listIDs("?state=decided")
+	assert.Empty(t, ids)
+	assert.Equal(t, int64(0), total)
+	ids, total = listIDs("?state=all")
+	assert.Equal(t, []int64{activeSug}, ids)
+	assert.Equal(t, int64(1), total)
+}
