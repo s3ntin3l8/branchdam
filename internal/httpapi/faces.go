@@ -168,7 +168,12 @@ type FaceStatusOutput struct {
 		// scans nothing until it is wiped (DELETE /api/v1/faces).
 		ModelMismatch bool             `json:"modelMismatch"`
 		Scans         map[string]int64 `json:"scans"`
-		Review        int64            `json:"review"`
+		// Backlog counts originals the worker still has to scan (0 while
+		// face recognition is off): new or
+		// changed files, retries, and videos waiting for a rescan after a
+		// sampling change.
+		Backlog int64 `json:"backlog"`
+		Review  int64 `json:"review"`
 	}
 }
 
@@ -198,6 +203,14 @@ func (s *Server) handleFaceStatus(ctx context.Context, _ *struct{}) (*FaceStatus
 	}
 	for _, r := range rows {
 		out.Body.Scans[r.State] = r.Count
+	}
+	if c := s.cfg(); c != nil && c.Faces.Enabled {
+		sampling := faces.Sampling(c.Faces.FrameIntervalSec, c.Faces.MaxFramesPerClip)
+		if out.Body.Backlog, err = s.db.Reader.CountFaceScanBacklog(ctx, sqlcgen.CountFaceScanBacklogParams{
+			Model: c.Faces.Model, Sampling: sampling,
+		}); err != nil {
+			return nil, huma.Error500InternalServerError("face status", err)
+		}
 	}
 	if out.Body.Review, err = s.db.Reader.CountFaceReviewQueue(ctx); err != nil {
 		return nil, huma.Error500InternalServerError("face status", err)

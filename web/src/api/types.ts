@@ -2420,6 +2420,8 @@ export interface FaceStatus {
   // Face data from another model exists; nothing is scanned until it is wiped.
   modelMismatch: boolean;
   scans: Record<string, number>;
+  /** Originals still to scan, videos waiting for a rescan after a sampling change included. */
+  backlog: number;
   review: number;
 }
 

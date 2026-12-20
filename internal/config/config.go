@@ -303,9 +303,11 @@ type Faces struct {
 	// AutoAssignPercent is the cosine similarity, 1-99, at or above which a
 	// face is tagged with a named person without review (default 60).
 	AutoAssignPercent int `yaml:"autoAssignPercent"`
-	// FrameIntervalSec is the spacing of sampled video frames (default 10).
+	// FrameIntervalSec is the spacing of sampled video frames (default 3).
+	// Changing it rescans existing videos in the background.
 	FrameIntervalSec int `yaml:"frameIntervalSec"`
-	// MaxFramesPerClip caps the frames sampled from one video (default 20).
+	// MaxFramesPerClip caps the frames sampled from one video (default 200).
+	// Changing it rescans existing videos in the background.
 	MaxFramesPerClip int `yaml:"maxFramesPerClip"`
 	// FrameMaxPx is the longest edge frames are scaled to before detection
 	// (default 1600).
@@ -990,8 +992,8 @@ func defaultConfig() Config {
 			Model:             "buffalo_l",
 			MinScorePercent:   70,
 			AutoAssignPercent: 60,
-			FrameIntervalSec:  10,
-			MaxFramesPerClip:  20,
+			FrameIntervalSec:  3,
+			MaxFramesPerClip:  200,
 			FrameMaxPx:        1600,
 			Concurrency:       1,
 		},

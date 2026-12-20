@@ -55,7 +55,7 @@ const llmStatus = {
 };
 const faceStatus = {
   enabled: true, configured: true, reachable: true, model: "m", modelMismatch: false,
-  scans: { DONE: 51, SKIPPED: 53 }, review: 0,
+  scans: { DONE: 51, SKIPPED: 53 }, backlog: 0, review: 0,
 };
 const thumbnailStatus = {
   thumbnails: { pending: 62, ready: 61, unsupported: 63, failed: 1 },
@@ -111,7 +111,7 @@ describe("ProcessingPage", () => {
         .getAllByRole("cell")
         .slice(0, 4)
         .map((c) => c.textContent);
-    await waitFor(() => expect(cells("faces")).toEqual(["51", "—", "53", "0"]));
+    await waitFor(() => expect(cells("faces")).toEqual(["51", "0", "53", "0"]));
     await waitFor(() => expect(cells("ocr")).toEqual(["21", "22", "23", "2"]));
     await waitFor(() => expect(cells("summaries")).toEqual(["41", "42", "—", "0"]));
     await waitFor(() => expect(cells("thumbnails")).toEqual(["61", "62", "63", "1"]));

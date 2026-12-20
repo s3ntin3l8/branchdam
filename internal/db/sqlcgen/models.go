@@ -293,6 +293,7 @@ type FaceScanState struct {
 	Stamp     string
 	Frames    int64
 	ScannedAt int64
+	Sampling  string
 }
 
 type FullHashProvenance struct {

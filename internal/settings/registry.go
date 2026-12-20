@@ -943,7 +943,7 @@ var facesFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Faces.FrameIntervalSec = v.(int); return nil },
 		Validate: positiveInt,
 		Editable: true,
-		Doc:      "Seconds between sampled video frames.",
+		Doc:      "Seconds between sampled video frames. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept while the rescan still finds them.",
 	},
 	{
 		Key:      "faces.maxFramesPerClip",
@@ -955,7 +955,7 @@ var facesFields = []Field{
 		Set:      func(cfg *config.Config, v any) error { cfg.Faces.MaxFramesPerClip = v.(int); return nil },
 		Validate: positiveInt,
 		Editable: true,
-		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly.",
+		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept while the rescan still finds them.",
 	},
 	{
 		Key:      "faces.frameMaxPx",

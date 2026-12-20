@@ -55,6 +55,10 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("SmartSearch sampling default = %d s, cap %d; want 5 s, cap 360",
 			cfg.SmartSearch.FrameIntervalSec, cfg.SmartSearch.MaxFramesPerClip)
 	}
+	if cfg.Faces.FrameIntervalSec != 3 || cfg.Faces.MaxFramesPerClip != 200 {
+		t.Errorf("Faces sampling default = %d s, cap %d; want 3 s, cap 200",
+			cfg.Faces.FrameIntervalSec, cfg.Faces.MaxFramesPerClip)
+	}
 }
 
 func TestLoadImmichAutoExportDisabled(t *testing.T) {

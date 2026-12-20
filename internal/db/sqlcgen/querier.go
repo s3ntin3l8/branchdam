@@ -157,6 +157,10 @@ type Querier interface {
 	// be compared, so the worker refuses to scan until it is wiped.
 	CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error)
 	CountFaceReviewQueue(ctx context.Context) (int64, error)
+	// How many originals ListFaceScanCandidates would still return (status):
+	// unscanned, changed, retryable, and videos waiting for a rescan because
+	// their recorded scan version or sampling differs from the current one.
+	CountFaceScanBacklog(ctx context.Context, arg CountFaceScanBacklogParams) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
 	// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
 	// not count as failures (CountFailedClip, ListFailedClip, RetryClip match
@@ -1445,7 +1449,10 @@ type Querier interface {
 	// a camera original, not an export, so that edge does not count. Rescanned
 	// when the file changed (stamp is mtime_unix:size_bytes) or the model
 	// changed; a FAILED scan is retried until it has failed 3 times for the same
-	// stamp and model. .lrf is a DJI
+	// stamp, model and sampling. A video is also rescanned when the scan version
+	// and frame sampling it was scanned with (s.sampling, see faces.Sampling)
+	// differ from the current one (sampling); a still image never is. Until the
+	// rescan replaces them, its faces stay as they are. .lrf is a DJI
 	// low-res proxy and is left out.
 	// Timelapse and panorama sets are left out whole (first frame and frames,
 	// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical

@@ -54,7 +54,7 @@ export default function FaceStatusCard() {
             <dd className="text-neutral-200">{status.model || "—"}</dd>
             <dt className="text-neutral-400">Scanned</dt>
             <dd className="text-neutral-200">
-              {scans.DONE ?? 0} done · {scans.SKIPPED ?? 0} skipped · {scans.FAILED ?? 0} failed
+              {scans.DONE ?? 0} done · {status.backlog ?? 0} to do · {scans.SKIPPED ?? 0} skipped · {scans.FAILED ?? 0} failed
             </dd>
             <dt className="text-neutral-400">To review</dt>
             <dd className="text-neutral-200">
