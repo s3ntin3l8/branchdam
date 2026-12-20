@@ -58,6 +58,31 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # File-size ratchet: runs the same check as the file-length pre-commit hook.
+  # The shared Go workflow does not run pre-commit, so this job is what keeps a
+  # PR from growing a baselined file or raising its baseline entry. Full
+  # history so -base can read the baseline as it is on main.
+  file-length:
+    name: File length (1200 code lines)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Fetch main for the baseline comparison
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags origin main:refs/remotes/origin/main
+      - name: Check file lengths
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'origin/main' || '' }}
+        run: go run ./scripts/filelength ${BASE:+-base "$BASE"}
+
   golangci-lint:
     name: golangci-lint
     runs-on: ubuntu-latest

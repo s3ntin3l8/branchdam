@@ -25,6 +25,10 @@ make check-web   # frontend: cd web && lint + typecheck + test + build
   `pre-push` adds `go test -tags sqlite_fts5 -race` and `govulncheck`. `make lint` (= `pre-commit run --all-files`) rewrites files in
   your working tree and does not run tests, `govulncheck` or golangci-lint. `govulncheck` is only in the pre-push hook
   and `make vulncheck`.
+- `file-length` (pre-commit hook and CI job) is a ratchet on file size: files over 1200 code lines are listed in
+  [`scripts/file-length-baseline.json`](scripts/file-length-baseline.json) and may only shrink; everything else must stay
+  at or under 1200. Put new code in a sibling file; after splitting a baselined file run
+  `go run ./scripts/filelength -update`. Details in AGENTS.md ("File size").
 - golangci-lint is pinned by the Makefile's `GOLANGCI_LINT_VERSION` (v2 module path, matching `.golangci.yml`'s
   `version: "2"`) and by `golangci/golangci-lint-action` in CI. Bump both together.
 - ExifTool is pinned in [`scripts/exiftool-version.env`](scripts/exiftool-version.env) (`EXIFTOOL_VERSION` and
