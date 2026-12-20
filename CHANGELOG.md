@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.40.0](https://github.com/s3ntin3l8/branchdam/compare/v0.39.0...v0.40.0) (2026-12-20)
+
+
+### Features
+
+* **agent:** accept catalog snapshots of ratings, picks, colour labels and edit state ([622d283](https://github.com/s3ntin3l8/branchdam/commit/622d28312f4a6fd62051c07bae593d1281e81908))
+* **api:** sample face frames more densely and rescan videos when sampling changes ([abf8c12](https://github.com/s3ntin3l8/branchdam/commit/abf8c12b93fa170d0826486d3e5c408063e11603))
+* **geotag:** estimate a suggested location between the clips shot before and after ([dd6fcd8](https://github.com/s3ntin3l8/branchdam/commit/dd6fcd85307a2b13309d94f4776dd9127004da91))
+* **graph:** link a stitched panorama to all its source frames, not only the one it is named after ([264b76c](https://github.com/s3ntin3l8/branchdam/commit/264b76c28dec0bad3a22743b67bda744ea214a39))
+* **graph:** link edited exports of phone photos to their original by capture time, model and look ([101c361](https://github.com/s3ntin3l8/branchdam/commit/101c361b2a9705b4cf34bc41f4163fcc8afbd88b))
+* **graph:** recognise editor suffixes like _panorama, _upscale, -Pano and -HDR in filename stem matching ([f152f38](https://github.com/s3ntin3l8/branchdam/commit/f152f38b3cb3594c6ae251e215dfca1177ee0d9d))
+* **mcp:** report every sampled time a person is seen in a clip ([cd5e6a3](https://github.com/s3ntin3l8/branchdam/commit/cd5e6a352227ef14b91f11f3902c275385378d14))
+* **web:** Mapbox GL as a third map provider, with access token and style presets ([91f0dd3](https://github.com/s3ntin3l8/branchdam/commit/91f0dd326ff64b01890cbf4f1807ccae89843b8d))
+* **web:** set an asset's capture date by hand, and move its file to the matching folder ([63adf2f](https://github.com/s3ntin3l8/branchdam/commit/63adf2f85372afa77b3d6bf4124231e3c24f22c0))
+* **web:** show catalog edits on the asset and filter edited assets with no export ([f536ec4](https://github.com/s3ntin3l8/branchdam/commit/f536ec45a4c2ac563a51a9415c8ddb1d813b3a00))
+* **web:** simplify the Map settings to provider cards, style presets and one 3D switch ([c1a0aa7](https://github.com/s3ntin3l8/branchdam/commit/c1a0aa7893f5d1d9d9e800fec6eab73024ee8649))
+* **web:** split Settings into grouped sub-pages with their own routes ([0ba536a](https://github.com/s3ntin3l8/branchdam/commit/0ba536a6b625786fb2c26b639cf7dd4ded9754fd))
+* **web:** taller map when picking an asset's location ([9e4705e](https://github.com/s3ntin3l8/branchdam/commit/9e4705e5e99949a6663fc0b2bf8b3a5c4a1e99f3))
+
+
+### Bug Fixes
+
+* **ci:** pin the demo phone photo's UTC offset so its location estimate renders ([#1398](https://github.com/s3ntin3l8/branchdam/issues/1398)) ([00ec56c](https://github.com/s3ntin3l8/branchdam/commit/00ec56c35ac9eb969d6dfce614b6931fa407c935))
+* **web:** keep the flight-path readout open so "Play from here" can be clicked ([ee371dd](https://github.com/s3ntin3l8/branchdam/commit/ee371ddcbfa9c6a48aa7ee29e5501073891e1ad5))
+* **web:** move the version badge into the grid tile's badge row and give companions a paperclip ([ad46ef8](https://github.com/s3ntin3l8/branchdam/commit/ad46ef8abe098165c544444da0d7ee9cb14293f2))
+* **web:** show capture times in the audit queue in the local time of the place of capture ([0ea5614](https://github.com/s3ntin3l8/branchdam/commit/0ea5614ae8c202d7e3f733e4c6dd4259ed3ccee0))
+* **web:** sort location suggestions by the closest clip and stop calling newest-first "Confidence" ([7754590](https://github.com/s3ntin3l8/branchdam/commit/7754590642f3a49147af9b5b9f497e8c14a0b15b))
+
+
+### Performance Improvements
+
+* **graph:** batch Software/CreatorTool lookups for editor-export candidates ([ef3cce6](https://github.com/s3ntin3l8/branchdam/commit/ef3cce6d2ab3e83fc61e0c157ffaa0a2a095ea53))
+
 ## [0.39.0](https://github.com/s3ntin3l8/branchdam/compare/v0.38.1...v0.39.0) (2026-12-19)
 
 
