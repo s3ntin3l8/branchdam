@@ -49,7 +49,7 @@ type Querier interface {
 	CaptureTimesStillAligned(ctx context.Context, arg CaptureTimesStillAlignedParams) (bool, error)
 	// A writer re-adding a tag held by a lower source takes the row. A person
 	// (source user) takes any non-user row; an assistant takes a projected one
-	// (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
+	// (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
@@ -502,6 +502,10 @@ type Querier interface {
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
 	DeleteAutoTag(ctx context.Context, arg DeleteAutoTagParams) error
 	DeleteCameraClockOffset(ctx context.Context, camera string) error
+	// Only the one catalog's rows, never another catalog's.
+	DeleteCatalogAnnotationsForNodes(ctx context.Context, arg DeleteCatalogAnnotationsForNodesParams) (int64, error)
+	DeleteCatalogAssetField(ctx context.Context, arg DeleteCatalogAssetFieldParams) error
+	DeleteCatalogTag(ctx context.Context, arg DeleteCatalogTagParams) error
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
 	DeleteClipScanState(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
@@ -698,6 +702,8 @@ type Querier interface {
 	// the zone and source recorded for a zone-less capture time, the offset the
 	// file itself states, and whether a camera clock offset applies.
 	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
+	// One catalog's annotation of one node, edit state included.
+	GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnotationParams) (CatalogAnnotation, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
 	// facts the ClipSimilarityResolver filters on, its candidate masters, and
 	// the writer-side re-check of a scored pair. All proposals land in review.
@@ -1232,6 +1238,17 @@ type Querier interface {
 	// own zone). exclude_id is the candidate itself (0 for none).
 	// Plain comparisons, not BETWEEN (sqlc drops later BETWEEN parameters).
 	ListCaptureZoneNeighbours(ctx context.Context, arg ListCaptureZoneNeighboursParams) ([]ListCaptureZoneNeighboursRow, error)
+	// The nodes one catalog annotates.
+	ListCatalogAnnotationNodes(ctx context.Context, arg ListCatalogAnnotationNodesParams) ([]int64, error)
+	// Every catalog's annotation of the given nodes (a JSON array of ids), most
+	// recently changed first (revision, not the second-granularity updated_at),
+	// so the first row with a value for a field wins.
+	ListCatalogAnnotationsForNodes(ctx context.Context, nodeIds string) ([]ListCatalogAnnotationsForNodesRow, error)
+	ListCatalogAssetFields(ctx context.Context, nodeIds string) ([]ListCatalogAssetFieldsRow, error)
+	// The pick or reject flags of the given nodes (a JSON array of ids), most
+	// recently changed first, so the first row of a node wins.
+	ListCatalogPicks(ctx context.Context, nodeIds string) ([]ListCatalogPicksRow, error)
+	ListCatalogTags(ctx context.Context, nodeIds string) ([]ListCatalogTagsRow, error)
 	ListCityFacets(ctx context.Context, lim int64) ([]ListCityFacetsRow, error)
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
@@ -1365,7 +1382,7 @@ type Querier interface {
 	// e.g. "+02:00"), the only zone marker a scan persists today. A node without
 	// one has no known local capture time.
 	ListExportCaptureOffsets(ctx context.Context, nodeIds string) ([]ListExportCaptureOffsetsRow, error)
-	// The effective (user > assistant > embedded) value of every asset field
+	// The effective (user > catalog > assistant > embedded) value of every asset field
 	// for a page of nodes, for GET /api/v1/export/metadata.*. node_ids is a JSON
 	// array; the view is migration 00067's single definition of "effective".
 	ListExportEffectiveFields(ctx context.Context, nodeIds string) ([]ListExportEffectiveFieldsRow, error)
@@ -1573,6 +1590,9 @@ type Querier interface {
 	// one candidate (other than childID), so truncating a larger group still
 	// leaves "more than one" and is treated as ambiguous.
 	ListLiveNodesByPreviousPath(ctx context.Context, arg ListLiveNodesByPreviousPathParams) ([]MediaNode, error)
+	// The live nodes (not archived, trashed or superseded) among the given UUIDs
+	// (a JSON array of strings).
+	ListLiveNodesByUUID(ctx context.Context, nodeUuids string) ([]ListLiveNodesByUUIDRow, error)
 	// #55: the sync worker's enqueue source -- live nodes under a path prefix
 	// (the Immich export mount) that have NO remote_sync_state row for the given
 	// remote yet. Once pushed, a row exists and the node drops out of this set.
@@ -1855,6 +1875,9 @@ type Querier interface {
 	// Match ListNodeFaceAppearances order for the public zero-based index.
 	ListNodeFaceAppearanceIDs(ctx context.Context, nodeID int64) ([]int64, error)
 	ListNodeFaceAppearances(ctx context.Context, nodeID int64) ([]ListNodeFaceAppearancesRow, error)
+	// Every node among the given UUIDs (a JSON array of strings), whatever its
+	// lifecycle state.
+	ListNodeIDsByUUID(ctx context.Context, nodeUuids string) ([]ListNodeIDsByUUIDRow, error)
 	// Backs tests and any future metadata inspector UI.
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error)
@@ -2963,14 +2986,22 @@ type Querier interface {
 	// embedded row, and never re-adds a tag a person removed.
 	UpsertAutoTag(ctx context.Context, arg UpsertAutoTagParams) (int64, error)
 	UpsertCameraClockOffset(ctx context.Context, arg UpsertCameraClockOffsetParams) error
+	// updated_at and revision move only when the content changes, so re-sending
+	// an unchanged snapshot does not make its catalog the most recent one.
+	// revision is the next number of the whole table (one writer, so no race).
+	UpsertCatalogAnnotation(ctx context.Context, arg UpsertCatalogAnnotationParams) (int64, error)
+	UpsertCatalogAssetField(ctx context.Context, arg UpsertCatalogAssetFieldParams) error
+	// A catalog pick or reject. Outranks embedded, auto and lineage, never user
+	// or assistant, and never re-adds a tag a person removed.
+	UpsertCatalogTag(ctx context.Context, arg UpsertCatalogTagParams) (int64, error)
 	UpsertClipScanState(ctx context.Context, arg UpsertClipScanStateParams) error
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
 	UpsertDuplicateCopy(ctx context.Context, arg UpsertDuplicateCopyParams) error
 	UpsertEmbeddedAssetField(ctx context.Context, arg UpsertEmbeddedAssetFieldParams) error
-	// A file keyword. Outranks auto and lineage, never user or assistant, and
-	// never re-adds a tag a person removed.
+	// A file keyword. Outranks auto and lineage, never user, assistant or
+	// catalog, and never re-adds a tag a person removed.
 	UpsertEmbeddedTag(ctx context.Context, arg UpsertEmbeddedTagParams) (int64, error)
 	UpsertFaceScanState(ctx context.Context, arg UpsertFaceScanStateParams) error
 	UpsertMFACredentials(ctx context.Context, arg UpsertMFACredentialsParams) error

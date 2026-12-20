@@ -345,6 +345,24 @@ func contractFixtures(t *testing.T) map[string]any {
 		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6,
 	}
 
+	fx["catalog_snapshot_request"] = CatalogSnapshotRequest{
+		Catalog:  CatalogRef{App: "luminar-neo", Key: "9f2c4d6e8a0b1c3d5e7f9a1b3c5d7e9f"},
+		Complete: true,
+		Items: []CatalogSnapshotItem{{
+			NodeUUID:   fxNodeUUID,
+			Rating:     ptr(5),
+			Pick:       ptr("pick"),
+			ColorLabel: ptr("Red"),
+			Edit: &CatalogSnapshotEdit{
+				EditedAt: ptr(int64(1797718673)),
+				Tools:    []string{"AIEnhanceAdjustmentLayer", "AIStructureEffect"},
+			},
+		}},
+	}
+	fx["catalog_snapshot_response"] = CatalogSnapshotResult{
+		Applied: 1, SkippedUnknownNode: 2, SkippedInvalid: 3, Removed: 4,
+	}
+
 	var tIn AgentTelemetryInput
 	tIn.Body.AgentID = fxAgentID
 	tIn.Body.ClientVersion = "0.9.0"
@@ -707,6 +725,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		rb  AgentRebaseInput
 		ns  AgentNodeStatusInput
 		rs  ResolveSnapshotInput
+		cs  CatalogSnapshotRequest
 		te  AgentTelemetryInput
 		imp AgentImportPutInput
 		ack AgentAckRemovalsInput
@@ -717,6 +736,7 @@ func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 		"rebase_request":             &rb.Body,
 		"node_status_request":        &ns.Body,
 		"resolve_snapshot_request":   &rs.Body,
+		"catalog_snapshot_request":   &cs,
 		"telemetry_request":          &te.Body,
 		"imports_request":            &imp.Body,
 		"removals_ack_request":       &ack.Body,
@@ -815,3 +835,5 @@ func queryParamName(f reflect.StructField) (string, bool) {
 	name, _, _ := strings.Cut(f.Tag.Get("query"), ",")
 	return name, name != ""
 }
+
+func ptr[T any](v T) *T { return &v }

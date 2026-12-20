@@ -24,6 +24,12 @@ function FieldSourceBadge({ source }: { source: AssetFieldSource }) {
           edited
         </span>
       );
+    case "catalog":
+      return (
+        <span className="text-[10px] text-neutral-400" title="Set in a desktop photo catalog; a value you set outranks it">
+          Catalog
+        </span>
+      );
     case "assistant":
       return (
         <span className="rounded border border-violet-800 bg-violet-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-violet-200">

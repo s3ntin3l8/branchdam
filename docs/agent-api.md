@@ -83,7 +83,7 @@ The constants live in `internal/apierr`.
 | `AUTH_FORBIDDEN` | 403 | Authenticated, but not as a paired agent device. | No |
 | `AGENT_ID_MISMATCH` | 403 | Body `agentId` is not the authenticated device's agent id. | No |
 | `NOT_NODE_OWNER` | 403 | The node exists but was not created by the calling device. | No |
-| `VALIDATION_FAILED` | 400, 422 | Malformed body, schema violation or an invalid field (UUID, hash, missing value, bad filename, ...). | No |
+| `VALIDATION_FAILED` | 400, 422 | Malformed body, schema violation or an invalid field (UUID, hash, missing value, bad filename, ...). On catalog-snapshot, a bad envelope: missing `catalog`, `complete` or `items`, a `catalog.app` not on the allow-list, or a `catalog.key` that is not 1 to 128 printable characters. | No |
 | `PATH_OUTSIDE_STORAGE` | 400, 409 | A path does not resolve to a configured storage location or escapes one (409 on resolve-snapshot: timeline path not in virtual storage). | No |
 | `READ_ONLY_TARGET` | 400, 403 | The target location is read-only (400 on rebase, 403 on upload). | No |
 | `ARCHIVE_FILE_NOT_PRESENT` | 400 | A Tier-3 rebase target has no file yet. | Yes, once the archive copy has finished |
@@ -92,7 +92,7 @@ The constants live in `internal/apierr`.
 | `HASH_CONFLICT` | 409 | The node already has a different `fullHash`, or (rebase of an unknown `nodeUuid`) another live node already holds that content; the body then also carries `existingNodeUuid`. | No -- adopt `existingNodeUuid` |
 | `EVENT_UUID_CONFLICT` | 409 | `eventUuid` was already used with a different `eventType`. | No |
 | `SNAPSHOT_CONFLICT` | 409 | A Resolve snapshot conflicts with existing graph state; nothing changed. | No (fix the snapshot) |
-| `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, or an upload over 50 GB. | No |
+| `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, a catalog snapshot over 50 000 items, or an upload over 50 GB. | No |
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
 | `STORAGE_FULL` | 507 | The server is out of disk space or quota: a write of `POST /api/v1/agent/upload`, a tus `PATCH`, the final ingest or staging hit `ENOSPC`/`EDQUOT`, or a tus create declared an `Upload-Length` that does not fit, with a 1 GiB margin, in both the ingest target and the `/data` staging volume. Nothing half-written stays live. On tus routes the plain-text body is `STORAGE_FULL: ...`. | No, until space is freed (check the handshake's `ingestTarget`) |
 | `STORAGE_NOT_CONFIGURED` | 409, 500, 503 | The server lacks storage configuration the request needs (no storage guard, no virtual location, no writable location). | Yes, later (server-side fix) |
@@ -357,6 +357,62 @@ that state; restoring a pre-migration backup is the safe rollback in that case.
 
 
 ---
+
+### 2.2. Catalog snapshot (`POST /api/v1/agent/catalog-snapshot`)
+
+A synchronous snapshot of what one desktop photo catalog (Luminar Neo first)
+says about the nodes the server knows: star ratings, pick and reject flags,
+colour labels and edit state. Agent auth, like the other `/api/v1/agent/*`
+routes: a browser session, a user token or a request without a valid
+`X-API-Key` gets `401 AUTH_INVALID_KEY`; any other principal that reaches the
+handler gets `403 AUTH_FORBIDDEN`. Everything commits in one transaction.
+
+```json
+{
+  "catalog": { "app": "luminar-neo", "key": "<stable hash of the catalog path>" },
+  "complete": true,
+  "items": [{
+    "nodeUuid": "<node UUID>",
+    "rating": 5,
+    "pick": "pick",
+    "colorLabel": "Red",
+    "edit": { "editedAt": 1797718673, "tools": ["AIEnhanceAdjustmentLayer"] }
+  }]
+}
+```
+
+Response (`200`): `{"applied": 1, "skippedUnknownNode": 0, "skippedInvalid": 0, "removed": 0}`.
+
+- `catalog.app` is on an allow-list (`luminar-neo`; `catalog.Apps`). `catalog.key`
+  is 1 to 128 printable characters; `(app, key)` identifies one catalog.
+- Every item field except `nodeUuid` is optional or null. `rating` is an
+  integer 0 to 5 (0 or absent is none). `pick` is `"pick"`, `"reject"` or null.
+  `colorLabel` is one of `Red`, `Yellow`, `Green`, `Blue`, `Purple` (any case).
+  `edit.editedAt` is unix seconds; `edit.tools` has at most 50 entries of 1 to
+  64 printable characters.
+- Item input is untrusted. An item whose `nodeUuid` is unknown, or names a node
+  that is archived, trashed or superseded, is counted in `skippedUnknownNode`.
+  An item with an invalid value, a bad UUID or a `nodeUuid` already seen in the
+  request (the first item wins) is counted in `skippedInvalid`. Neither fails
+  the request.
+- `complete: true` means the items are everything this catalog says: this
+  catalog's annotations of nodes the request does not name are removed
+  (`removed`), with their projected rows. A node named by a skipped item keeps
+  its existing annotation. `complete: false` only upserts the given items. Other
+  catalogs' annotations are never touched.
+- A malformed body or envelope is `400 VALIDATION_FAILED`; more than 50 000
+  items is `413 PAYLOAD_TOO_LARGE` and changes nothing.
+
+The server stores one `catalog_annotations` row per `(app, key, node)` and
+projects it: `rating` and `colorLabel` into the `rating` and `label` asset fields
+(source `catalog`, precedence user > catalog > assistant > embedded), a pick or
+reject into the tag `pick` or `reject` (source `catalog`, precedence user >
+assistant > catalog > embedded > auto > lineage; a tag the user removed is never
+projected back). When several catalogs annotate a node, the catalog whose
+annotation changed most recently and holds a non-empty value for a field wins
+that field: a catalog that clears a field (rating 0, no pick, no label) stops
+contributing it, so an older catalog's value for the node shows through. Edit state is kept in `catalog_annotations`
+only. See [schema.md](schema.md) "Tags and annotations".
 
 ## 3. Event Payloads (`payload` JSON)
 

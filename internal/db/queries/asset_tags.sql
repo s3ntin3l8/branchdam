@@ -20,7 +20,7 @@ DELETE FROM asset_tags WHERE node_id = ?1 AND tag = ?2;
 -- name: ClaimAssetTag :one
 -- A writer re-adding a tag held by a lower source takes the row. A person
 -- (source user) takes any non-user row; an assistant takes a projected one
--- (embedded, auto, lineage). pat_id follows the writer, so a revert deletes
+-- (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 -- only what an assistant wrote, and the projection columns are cleared.
 UPDATE asset_tags
 SET source = sqlc.arg('source'), created_by_user_id = sqlc.arg('created_by_user_id'), pat_id = sqlc.narg('pat_id'),
@@ -89,8 +89,8 @@ ORDER BY node_id;
 DELETE FROM asset_tags WHERE node_id = ?1 AND tag = ?2 AND source = 'embedded';
 
 -- name: UpsertEmbeddedTag :execrows
--- A file keyword. Outranks auto and lineage, never user or assistant, and
--- never re-adds a tag a person removed.
+-- A file keyword. Outranks auto and lineage, never user, assistant or
+-- catalog, and never re-adds a tag a person removed.
 INSERT INTO asset_tags (node_id, tag, source, created_by_user_id)
 SELECT sqlc.arg(node_id), sqlc.arg(tag), 'embedded', sqlc.arg(created_by_user_id)
 WHERE NOT EXISTS (SELECT 1 FROM asset_tags_hidden h WHERE h.node_id = sqlc.arg(node_id) AND h.tag = sqlc.arg(tag))

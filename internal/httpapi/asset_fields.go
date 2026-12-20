@@ -21,7 +21,7 @@ type fieldValueDTO struct {
 }
 
 // assetFieldDTO is one field: the effective value (the highest-precedence
-// source present, user > assistant > embedded; null when no source has
+// source present, user > catalog > assistant > embedded; null when no source has
 // one) and every source's value.
 type assetFieldDTO struct {
 	Field     string          `json:"field"`
@@ -92,7 +92,7 @@ type PutAssetFieldInput struct {
 	Body  struct {
 		// Value is the new user value as a string ("4" for a rating). An
 		// empty value clears the user override, so the next source
-		// (assistant, then the file's embedded value) becomes effective.
+		// (catalog, assistant, then the file's embedded value) becomes effective.
 		Value string `json:"value"`
 	}
 }

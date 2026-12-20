@@ -15,6 +15,8 @@ function SourceBadge({ source }: { source: AssetTag["source"] | AssetAnnotation[
 // tag copied down from the asset it derives from, or a machine tag.
 function TagProvenance({ tag }: { tag: AssetTag }) {
   switch (tag.source) {
+    case "catalog":
+      return <span className={provenanceClass} title="A pick or reject flag from a desktop photo catalog">Catalog</span>;
     case "embedded":
       return <span className={provenanceClass} title="A keyword embedded in the file">from file</span>;
     case "lineage":

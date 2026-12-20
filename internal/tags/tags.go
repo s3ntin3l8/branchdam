@@ -1,12 +1,13 @@
-// Package tags owns the projected asset_tags sources: embedded (keywords
+// Package tags owns the projected asset_tags sources: catalog (the pick and
+// reject flags of a desktop photo catalog, refreshCatalogTx), embedded (keywords
 // the file carries) and lineage (tags copied down the graph). Every function
 // here runs inside the caller's writer transaction and does no I/O.
 //
 // It also writes the auto rows (SetAutoTx) the smart-search tag rules
 // compute.
 //
-// One row per (node_id, tag) and precedence user > assistant > embedded >
-// auto > lineage: a projection never overwrites a higher source, and a tag in
+// One row per (node_id, tag) and precedence user > assistant > catalog >
+// embedded > auto > lineage: a projection never overwrites a higher source, and a tag in
 // asset_tags_hidden (a person removed it) is never projected back.
 package tags
 
@@ -22,6 +23,12 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+)
+
+// The tags a catalog's pick and reject flags project to.
+const (
+	TagPick   = "pick"
+	TagReject = "reject"
 )
 
 // MaxRunes is the longest tag asset_tags accepts.
@@ -65,18 +72,26 @@ func KeywordTags(key, value string) []string {
 	return out
 }
 
-// RefreshTx re-derives the embedded rows of nodeIDs, then the lineage rows
-// of nodeIDs and every node below them, so a write on a node reaches its
-// descendants in the same transaction. A descendant's rows also depend on
-// its other parents, so the lineage walk starts from every ancestor of that
-// scope (refreshLineageBelowTx), never from the whole graph.
+// RefreshTx re-derives the catalog rows of nodeIDs from catalog_annotations,
+// then the embedded rows, then the lineage rows of nodeIDs and every node
+// below them, so a write on a node reaches its descendants in the same
+// transaction. A descendant's rows also depend on its other parents, so the
+// lineage walk starts from every ancestor of that scope
+// (refreshLineageBelowTx), never from the whole graph.
+//
+// The catalog step is what brings a pick or reject back when a higher row
+// that held its tag (an assistant's) is deleted: the annotation still stands.
 func RefreshTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
+	catalog, err := refreshCatalogTx(ctx, q, nodeIDs)
+	if err != nil {
+		return false, err
+	}
 	embedded, err := RefreshEmbeddedTx(ctx, q, nodeIDs)
 	if err != nil {
 		return false, err
 	}
 	lineage, err := refreshLineageBelowTx(ctx, q, nodeIDs)
-	return embedded || lineage, err
+	return catalog || embedded || lineage, err
 }
 
 // RefreshEmbeddedTx makes the embedded rows of nodeIDs match the keywords
@@ -106,7 +121,7 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 	for _, row := range have {
 		key := lineageKey{row.NodeID, row.Tag}
 		switch row.Source {
-		case "user", "assistant":
+		case "user", "assistant", "catalog":
 			held[key] = true
 		case "embedded":
 			if slices.Contains(want[row.NodeID], row.Tag) {
@@ -141,6 +156,72 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 			// 0 when the tag is hidden on the node.
 			changed = changed || n > 0
 		}
+	}
+	return changed, nil
+}
+
+// refreshCatalogTx makes the catalog rows of nodeIDs match the pick and
+// reject flags catalog_annotations holds (the most recently changed catalog's
+// flag per node): a catalog row no longer wanted is deleted, a wanted tag is
+// written unless a person removed it (asset_tags_hidden) or a user or
+// assistant row holds it. Only catalog rows are deleted. Reports whether
+// anything changed.
+func refreshCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
+	if len(nodeIDs) == 0 {
+		return false, nil
+	}
+	ids, err := json.Marshal(nodeIDs)
+	if err != nil {
+		return false, err
+	}
+	picks, err := q.ListCatalogPicks(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	want := make(map[int64]string, len(picks))
+	for _, row := range picks {
+		if _, ok := want[row.NodeID]; ok {
+			continue // most recently changed first
+		}
+		tag := TagPick
+		if row.Pick.String == "reject" {
+			tag = TagReject
+		}
+		want[row.NodeID] = tag
+	}
+	have, err := q.ListCatalogTags(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	held := make(map[lineageKey]bool, len(have))
+	changed := false
+	for _, row := range have {
+		if want[row.NodeID] == row.Tag {
+			held[lineageKey{row.NodeID, row.Tag}] = true
+			continue
+		}
+		if err := q.DeleteCatalogTag(ctx, sqlcgen.DeleteCatalogTagParams(row)); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	var system int64
+	for _, id := range nodeIDs {
+		tag, ok := want[id]
+		if !ok || held[lineageKey{id, tag}] {
+			continue
+		}
+		if system == 0 {
+			if system, err = systemUserID(ctx, q); err != nil {
+				return false, err
+			}
+		}
+		n, err := q.UpsertCatalogTag(ctx, sqlcgen.UpsertCatalogTagParams{NodeID: id, Tag: tag, CreatedByUserID: system})
+		if err != nil {
+			return false, err
+		}
+		// 0 when the tag is hidden on the node or a higher source holds it.
+		changed = changed || n > 0
 	}
 	return changed, nil
 }

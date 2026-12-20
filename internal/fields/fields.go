@@ -2,11 +2,13 @@
 // (rating, label, title, caption, creator, copyright), one row per
 // (node, field, source).
 //
-// Precedence is user > assistant > embedded: the effective value is the
-// highest source present (v_asset_fields_effective in the schema, Effective
-// here). A scan only ever rewrites embedded rows, which are projected from
-// the file's own node_metadata (RefreshEmbeddedTx), so a value a person set
-// stays effective while the file's value updates underneath it.
+// Precedence is user > catalog > assistant > embedded: the effective value is
+// the highest source present (v_asset_fields_effective in the schema,
+// Effective here). A scan only ever rewrites embedded rows, which are
+// projected from the file's own node_metadata (RefreshEmbeddedTx), so a value
+// a person set stays effective while the file's value updates underneath it.
+// catalog rows are the rating and label a desktop photo catalog holds
+// (internal/catalog), projected by SetCatalogTx.
 //
 // Every function here runs inside the caller's writer transaction and does
 // no I/O.
@@ -43,6 +45,7 @@ var Names = []string{Rating, Label, Title, Caption, Creator, Copyright}
 // Sources, highest precedence first.
 const (
 	SourceUser      = "user"
+	SourceCatalog   = "catalog"
 	SourceAssistant = "assistant"
 	SourceEmbedded  = "embedded"
 )
@@ -130,10 +133,12 @@ func Rank(source string) int {
 	switch source {
 	case SourceUser:
 		return 0
-	case SourceAssistant:
+	case SourceCatalog:
 		return 1
-	default:
+	case SourceAssistant:
 		return 2
+	default:
+		return 3
 	}
 }
 
@@ -249,6 +254,48 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 			return false, err
 		}
 		changed = true
+	}
+	return changed, nil
+}
+
+// SetCatalogTx makes the catalog rows of nodeIDs match want (node, then
+// field, to value): a field missing from want loses its catalog row, a
+// changed value is updated in place (an unchanged one is a no-op in SQL). Only catalog rows are touched, never
+// user, assistant or embedded ones. Reports whether anything was written.
+func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want map[int64]map[string]string) (bool, error) {
+	if len(nodeIDs) == 0 {
+		return false, nil
+	}
+	ids, err := json.Marshal(nodeIDs)
+	if err != nil {
+		return false, err
+	}
+	have, err := q.ListCatalogAssetFields(ctx, string(ids))
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	for _, row := range have {
+		if _, ok := want[row.NodeID][row.Field]; ok {
+			continue
+		}
+		if err := q.DeleteCatalogAssetField(ctx, sqlcgen.DeleteCatalogAssetFieldParams{NodeID: row.NodeID, Field: row.Field}); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	// Write in (node, field) order so row ids are deterministic.
+	for _, id := range nodeIDs {
+		for _, field := range Names {
+			v, ok := want[id][field]
+			if !ok {
+				continue
+			}
+			if err := q.UpsertCatalogAssetField(ctx, sqlcgen.UpsertCatalogAssetFieldParams{NodeID: id, Field: field, Value: v}); err != nil {
+				return false, err
+			}
+			changed = true
+		}
 	}
 	return changed, nil
 }

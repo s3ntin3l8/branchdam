@@ -275,6 +275,7 @@ Every migration after `00001_init.sql`, in order:
 | `00105_device_removals.sql` | `device_removals(id, agent_id, node_id -> media_nodes, device_node_uuid, created_at, state, resolved_at)`, FK `RESTRICT`; partial unique index on `(agent_id, node_id) WHERE state = 'pending'` | Removals queued to devices when a server trash applies everywhere (#1261). One `pending` row per active pairing that created the node or holds an alias for it, written in the trash's own transaction; `device_node_uuid` is the uuid that device knows the node by. `state` is `pending`, then one of `removed`, `declined`, `not_found`, `kept_modified` (the device's report) or `cancelled` (a server restore). Rows are never deleted. |
 | `00106_event_queue_node_restored.sql` | `event_queue.event_type` CHECK expanded (+`EVENT_NODE_RESTORED`) | A device restore event; the table is rebuilt as in 00024. Down drops queued restore events. |
 | `00107_node_location_suggestions_basis_after.sql` | `node_location_suggestions.basis_after_node_id INTEGER REFERENCES media_nodes(id)` | The clip shot after the asset, for a proposal interpolated between two clips (`basis_node_id` stays the clip before it); NULL for a nearest-clip proposal. Down drops the column |
+| `00108_catalog_annotations.sql` | `catalog_annotations` (`app`, `catalog_key` 1-128 characters, `node_id` FK RESTRICT, `rating` 1-5 or NULL, `pick` `pick`/`reject` or NULL, `color_label`, `edited_at`, `edit_tools_json` valid JSON, `updated_at`, `revision` (table-wide, bumped on every content change: the recency order between catalogs), UNIQUE `(app, catalog_key, node_id)`, indexes on `node_id` and `revision`); `asset_tags` (source gains `catalog`) and `asset_fields` (source gains `catalog`, `user_id` NULL for `embedded` and `catalog`) rebuilt (00057 recipe, `NO TRANSACTION`, `legacy_alter_table` on during the renames); `v_asset_fields_effective` and the `asset_tags_fts_*`/`asset_fields_fts_*` triggers recreated | Catalog snapshots (`POST /api/v1/agent/catalog-snapshot`, see "Tags and annotations" and "Asset fields"). The effective view ranks user > catalog > assistant > embedded; nodes with no catalog row keep their old effective value. Auxiliary table: a complete snapshot deletes the rows of nodes it no longer names. Down deletes the `catalog` rows, drops the table and restores the narrower CHECKs |
 
 ### Camera names
 
@@ -913,12 +914,24 @@ an exact tag filter on top of the other list filters, over every source.
 archived, trashed, or superseded). `POST /api/v1/tags/revert` deletes
 assistant rows (optional `patId` and `since`) and is admin-only.
 
-Since 00057 a tag has one of five sources. There is one row per
-`(node_id, tag)`, and a higher source wins:
-`user` > `assistant` > `embedded` > `auto` > `lineage`.
+Since 00057 a tag has one of five sources, and since 00108 a sixth. There
+is one row per `(node_id, tag)`, and a higher source wins:
+`user` > `assistant` > `catalog` > `embedded` > `auto` > `lineage`.
 
 - `user`, `assistant`: written through the tag routes and MCP
   `tag_assets` (`source` follows the caller, see `enrichmentActor`).
+- `catalog`: the tags `pick` and `reject`, from the pick flag of a desktop
+  photo catalog (`POST /api/v1/agent/catalog-snapshot`, `internal/catalog`).
+  `catalog_annotations` is the source of truth; `tags.RefreshTx` derives
+  the row from it in the snapshot's transaction, and again after any later
+  tag write on the node (the catalog that changed most recently and holds a
+  pick wins when several annotate a node; a catalog that clears its pick
+  stops contributing it). It replaces only an
+  `embedded`, `auto` or `lineage` row and skips a hidden tag. Removing the
+  annotation deletes only the `catalog` row, then the embedded and lineage
+  refresh re-derives what it displaced. Edit state (`edited_at`,
+  `edit_tools_json`) has no projection and stays in `catalog_annotations`.
+  Sidecar write-back never writes `catalog` tags.
 - `embedded`: a keyword in the file (`XMP:Subject`,
   `XMP:HierarchicalSubject`, `IPTC:Keywords`, stored as a JSON array and read by
   `probe.ParseKeywords`). A hierarchical keyword contributes its leaf
@@ -989,8 +1002,13 @@ lifecycle changes no tag write saw.
 `asset_fields` (migration 00067) holds six descriptive fields, one row per
 `(node_id, field, source)`: `rating`, `label`, `title`, `caption`, `creator`
 and `copyright`. The effective value is the highest source present,
-`user` > `assistant` > `embedded` (`v_asset_fields_effective`, mirrored by
-`fields.Effective`). The rating and label filters and the FTS `meta` column
+`user` > `catalog` > `assistant` > `embedded` (`v_asset_fields_effective`,
+mirrored by `fields.Rank` and `fields.Effective`). `catalog` rows (since
+00108, `user_id` NULL) are the rating and colour label a desktop photo
+catalog holds, projected from `catalog_annotations` by `fields.SetCatalogTx`
+in the snapshot's transaction (per field, the most recently changed catalog
+with a non-empty value wins); a user value outranks them, and removing the
+annotation removes the row. The rating and label filters and the FTS `meta` column
 (title, caption, creator, copyright) read the effective value only.
 
 - `embedded`: projected from the file's own `exiftool` `node_metadata` by

@@ -62,8 +62,9 @@ func isEnrichmentAPI(path string) bool {
 	}
 }
 
-// tagDTO is one asset_tags row. Source is user, assistant, embedded (a
-// keyword in the file), lineage (copied from sourceNodeId) or auto (a
+// tagDTO is one asset_tags row. Source is user, assistant, catalog (a pick
+// or reject flag from a desktop photo catalog), embedded (a keyword in the
+// file), lineage (copied from sourceNodeId) or auto (a
 // machine tag with confidence and model).
 type tagDTO struct {
 	ID              int64    `json:"id"`
@@ -741,8 +742,8 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	}
 	s.markSidecars(revertedNodes...)
 	// A reverted tag an enabled tag rule assigns comes back as auto with
-	// the next rule sweep (the refresh above only re-derives embedded and
-	// lineage rows).
+	// the next rule sweep (the refresh above only re-derives catalog, embedded
+	// and lineage rows).
 	if tagsRemoved > 0 && s.tagRules != nil {
 		s.tagRules.RequestRuleSweep()
 	}

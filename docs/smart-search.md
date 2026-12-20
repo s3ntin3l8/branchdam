@@ -259,8 +259,8 @@ is indexed, and loses it when it stops matching. Code: `internal/smartsearch/rul
   - **Proxies.** Proxies are never embedded, so they are not scored. An `auto` tag on a master
     reaches its proxies (and renders and exports) as a `lineage` copy, like any other tag
     ([schema.md](schema.md) "Tags and annotations").
-- **Precedence and removed tags.** `auto` ranks below `user`, `assistant` and `embedded` and
-  above `lineage`. A rule never touches a tag a person, an assistant or the file's keywords
+- **Precedence and removed tags.** `auto` ranks below `user`, `assistant`, `catalog` and `embedded` and
+  above `lineage`. A rule never touches a tag a person, an assistant, a catalog or the file's keywords
   already set on the asset, and removing the rule leaves those rows alone. When a person
   removes an auto tag from an asset, the tag is hidden there (`asset_tags_hidden`): no rule
   adds it back, and lineage does not copy it to that asset or below it. Adding the tag by

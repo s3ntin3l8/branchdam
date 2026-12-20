@@ -247,6 +247,14 @@ func (s *Server) registerRoutes(api huma.API) {
 	}, s.handleResolveSnapshot)
 	huma.Register(api, huma.Operation{
 		Method:        http.MethodPost,
+		Path:          "/api/v1/agent/catalog-snapshot",
+		OperationID:   "agentCatalogSnapshot",
+		Summary:       "Synchronously apply one desktop photo catalog's ratings, picks, colour labels and edit state",
+		DefaultStatus: http.StatusOK,
+		MaxBodyBytes:  MaxCatalogSnapshotBodyBytes,
+	}, s.handleCatalogSnapshot)
+	huma.Register(api, huma.Operation{
+		Method:        http.MethodPost,
 		Path:          "/api/v1/agent/rebase",
 		OperationID:   "agentRebasePath",
 		Summary:       "Rebase staged media node path",
