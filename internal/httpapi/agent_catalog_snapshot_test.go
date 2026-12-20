@@ -327,6 +327,11 @@ func TestCatalogSnapshotUnchangedRequestsNoSweep(t *testing.T) {
 	require.Equal(t, 1, sweeps.n)
 	f.snapshot(t, "k1", true, item)
 	require.Equal(t, 1, sweeps.n)
+	// A rating, colour label or edit change moves no tag row: no sweep.
+	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeA.NodeUuid, "rating": 4, "pick": "pick", "colorLabel": "Red", "edit": map[string]any{"editedAt": 1797718673, "tools": []string{"AIEnhanceAdjustmentLayer"}}})
+	require.Equal(t, 1, sweeps.n)
+	f.snapshot(t, "k1", true, item)
+	require.Equal(t, 1, sweeps.n)
 	f.snapshot(t, "k1", true)
 	require.Equal(t, 2, sweeps.n)
 }

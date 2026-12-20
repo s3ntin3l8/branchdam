@@ -76,6 +76,11 @@ func TestMigration00108CatalogAnnotations(t *testing.T) {
 			t.Errorf("node %d %s = %q, want %q", c.node, c.field, got, c.want)
 		}
 	}
+	// The revision index keeps the MAX(revision) subqueries of the upsert a lookup.
+	var idx string
+	if err := database.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'ix_catalog_annotations_revision'`).Scan(&idx); err != nil {
+		t.Fatalf("ix_catalog_annotations_revision missing: %v", err)
+	}
 	var n int
 	if err := database.QueryRow(`SELECT count(*) FROM asset_tags`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("asset_tags rows = %d, %v", n, err)

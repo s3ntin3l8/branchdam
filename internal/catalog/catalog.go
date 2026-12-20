@@ -130,7 +130,10 @@ type Result struct {
 	Applied int
 	// Changed is true when any annotation row was inserted, updated or
 	// removed (an unchanged re-send leaves it false).
-	Changed            bool
+	Changed bool
+	// TagsChanged is true when the tag refresh inserted, deleted or replaced
+	// a tag row, so only then does the auto-tag rule sweep have work to do.
+	TagsChanged        bool
 	SkippedUnknownNode int
 	Removed            int
 }
@@ -212,7 +215,8 @@ func ApplyTx(ctx context.Context, q *sqlcgen.Queries, app, key string, complete 
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	return res, projectTx(ctx, q, ids)
+	res.TagsChanged, err = projectTx(ctx, q, ids)
+	return res, err
 }
 
 func uuidsOf(items []Annotation) []string {
@@ -266,17 +270,17 @@ func removeUnnamedTx(ctx context.Context, q *sqlcgen.Queries, app, key string, n
 // recently changed catalog with a non-empty value wins: a catalog that clears
 // a field (rating 0, no pick) stops contributing it, so an older catalog's
 // value for the node can show through.
-func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) error {
+func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, error) {
 	if len(nodeIDs) == 0 {
-		return nil
+		return false, nil
 	}
 	b, err := json.Marshal(nodeIDs)
 	if err != nil {
-		return err
+		return false, err
 	}
 	rows, err := q.ListCatalogAnnotationsForNodes(ctx, string(b))
 	if err != nil {
-		return err
+		return false, err
 	}
 	wantFields := make(map[int64]map[string]string)
 	set := func(id int64, field, value string) {
@@ -297,10 +301,9 @@ func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) error {
 		}
 	}
 	if _, err := fields.SetCatalogTx(ctx, q, nodeIDs, wantFields); err != nil {
-		return err
+		return false, err
 	}
 	// The pick and reject tags are derived from catalog_annotations by the
 	// shared tag refresh, which every tag write also runs.
-	_, err = tags.RefreshTx(ctx, q, nodeIDs)
-	return err
+	return tags.RefreshTx(ctx, q, nodeIDs)
 }
