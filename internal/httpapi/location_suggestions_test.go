@@ -1262,6 +1262,32 @@ func TestLocationSuggestionsFilterTrashedAndArchivedNodes(t *testing.T) {
 	assert.Equal(t, []int64{activeSug}, ids)
 	assert.Equal(t, int64(1), total)
 
+	// suggestedPlace on the asset list tracks the basis lifecycle too:
+	// present while the basis is ACTIVE, gone when TRASHED, back on restore.
+	suggestedPlaceFor := func(nodeID int64) string {
+		t.Helper()
+		type assetListOut struct {
+			Assets []struct {
+				ID             int64  `json:"id"`
+				SuggestedPlace string `json:"suggestedPlace"`
+			} `json:"assets"`
+		}
+		got := getJSON[assetListOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?limit=50", adminCookie, nil))
+		for _, a := range got.Assets {
+			if a.ID == nodeID {
+				return a.SuggestedPlace
+			}
+		}
+		t.Fatalf("asset %d missing from /api/v1/assets", nodeID)
+		return ""
+	}
+	assert.NotEmpty(t, suggestedPlaceFor(activeNode))
+	assert.Empty(t, suggestedPlaceFor(afterNode))
+	setState(activeBasis, "TRASHED")
+	assert.Empty(t, suggestedPlaceFor(activeNode))
+	setState(activeBasis, "ACTIVE")
+	assert.NotEmpty(t, suggestedPlaceFor(activeNode))
+
 	// Asset-page hint is null for the trashed asset and the asset with a trashed after-basis.
 	for _, hiddenNodeID := range []int64{trashedNode, afterNode} {
 		rr := httptest.NewRecorder()
