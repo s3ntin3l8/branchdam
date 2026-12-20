@@ -280,3 +280,46 @@ func TestPanoramaFrames_EngineProposesForReviewAndKeepsRejected(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 }
+
+func TestPanoramaFrames_EngineRepeatedResolutionDoesNotGrow(t *testing.T) {
+	ctx := context.Background()
+	database := openTestDB(t)
+	loc := seedLocation(t, database)
+	mk := func(name, ext string, d time.Duration) sqlcgen.MediaNode {
+		v := panoT0.Add(d)
+		return seedNode(t, database, loc, nodeFixture{
+			Path: "/shoot/" + name, FileName: name, FileExt: ext,
+			CameraSerial: "SN1", CameraModel: "FC3582", CapturedAt: &v,
+		})
+	}
+	// A 10 s stepped burst running 6 minutes back from the anchor.
+	var anchor sqlcgen.MediaNode
+	for i := 36; i >= 0; i-- {
+		n := mk(fmt.Sprintf("DJI_%04d_D.JPG", 100-i), "JPG", -time.Duration(i)*10*time.Second)
+		if i == 0 {
+			anchor = n
+		}
+	}
+	pano := mk("DJI_0100_D_PANORAMA.tiff", "tiff", 0)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.CreateManualMediaEdge(ctx, sqlcgen.CreateManualMediaEdgeParams{
+			SourceNodeID: anchor.ID, TargetNodeID: pano.ID, RelationshipType: "DERIVED_FROM",
+			ReviewedBy: sql.NullString{String: "u", Valid: true}, ReviewSource: sql.NullString{String: "human", Valid: true},
+		})
+		return err
+	}))
+
+	engine := NewEngine(database, nil, PanoramaFramesResolver{})
+	count := func() int {
+		edges, err := database.Reader.ListEdgesByTarget(ctx, pano.ID)
+		require.NoError(t, err)
+		return len(edges)
+	}
+	_, _, err := engine.ResolveAndCommit(ctx, ToNode(pano))
+	require.NoError(t, err)
+	first := count()
+	require.Greater(t, first, 1)
+	_, _, err = engine.ResolveAndCommit(ctx, ToNode(pano))
+	require.NoError(t, err)
+	assert.Equal(t, first, count(), "frame edges must not become anchors of the next resolution")
+}

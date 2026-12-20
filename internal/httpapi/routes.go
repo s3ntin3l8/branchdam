@@ -3078,6 +3078,8 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	if createdEdge.Tier != 3 && pipeline.ValidParentRelationships[createdEdge.RelationshipType] {
 		s.autoInherit(ctx, in.Body.TargetNodeID)
 	}
+	// A manual DERIVED_FROM edge can be a panorama's anchor; see confirmEdge.
+	s.resolvePanoramaAfterEdgeConfirm(ctx, createdEdge, in.Body.TargetNodeID)
 	if s.hub != nil {
 		s.hub.Broadcast()
 	}

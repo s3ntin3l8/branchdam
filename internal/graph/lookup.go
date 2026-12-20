@@ -209,7 +209,9 @@ func (l *dbLookup) DerivedParents(ctx context.Context, childID int64) ([]Node, e
 	}
 	var out []Node
 	for _, e := range edges {
-		if e.RelationshipType != "DERIVED_FROM" || e.ReviewState == "REJECTED" {
+		// This resolver's own frame edges are never anchors: feeding them
+		// back would widen the walk on every resolution.
+		if e.RelationshipType != "DERIVED_FROM" || e.ReviewState == "REJECTED" || e.Resolver == panoramaFramesResolver {
 			continue
 		}
 		row, err := l.q.GetMediaNodeByID(ctx, e.SourceNodeID)
