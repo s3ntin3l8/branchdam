@@ -286,6 +286,7 @@ describe("CollectionsPage", () => {
       label: "Red",
       minQuality: 80,
       hasMetadataConflicts: true,
+      editedNotExported: true,
       minAltitude: "0",
       maxAltitude: "120",
       hdr: "hlg",

@@ -637,6 +637,15 @@ check on the same table, applied on every list path.
 between embedded and sidecar metadata. Run a full scan of each storage location
 after upgrading to populate conflicts for previously indexed assets.
 
+`editedNotExported=true` keeps live nodes (not `ARCHIVED`, `TRASHED` or
+superseded) that have a `catalog_annotations` row with `edited_at` set and no
+live child linked from them by a `FINAL_EXPORT` or `DERIVED_FROM` edge whose
+`review_state` is not `REJECTED` (so `NEEDS_REVIEW` counts as an export). It is
+a pair of `EXISTS`/`NOT EXISTS` checks applied on every list path. The asset
+detail lists the edit state as `catalogEdits` (`app`, `editedAt` in unix
+seconds, raw `tools`), one entry per catalog row with `edited_at` set, most
+recently changed first.
+
 `minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
 row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
 through the same `EXISTS` shape on `node_metadata`; an unscored node never
@@ -1503,7 +1512,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `editedNotExported`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

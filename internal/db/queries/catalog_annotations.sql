@@ -102,3 +102,10 @@ WHERE asset_tags.source IN ('embedded', 'auto', 'lineage');
 
 -- name: DeleteCatalogTag :exec
 DELETE FROM asset_tags WHERE node_id = ?1 AND tag = ?2 AND source = 'catalog';
+
+-- name: ListCatalogEditsForNode :many
+-- Every catalog's edit state of one node (only rows with edited_at), most
+-- recently changed first (revision, not the second-granularity updated_at).
+SELECT app, edited_at, edit_tools_json FROM catalog_annotations
+WHERE node_id = sqlc.arg(node_id) AND edited_at IS NOT NULL
+ORDER BY revision DESC, id DESC;

@@ -457,6 +457,12 @@
       "settle": "text=DSC01101.ARW"
     },
     {
+      "name": "assets-edited-not-exported",
+      "path": "/assets?editedNotExported=true",
+      "tags": ["check", "audit"],
+      "settle": "text=DSC01106.ARW"
+    },
+    {
       "name": "assets-undescribed",
       "path": "/assets?undescribed=true",
       "tags": ["check", "audit"],

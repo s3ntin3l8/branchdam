@@ -298,6 +298,7 @@ function AssetList() {
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const label = searchParams.get("label") || "";
   const hasMetadataConflicts = searchParams.get("hasMetadataConflicts") === "true";
+  const editedNotExported = searchParams.get("editedNotExported") === "true";
   // ?smart= is a "Describe it" search (docs/smart-search.md): the server
   // scores footage by what it shows and orders it by relevance by default.
   const smart = searchParams.get("smart") || "";
@@ -442,6 +443,7 @@ function AssetList() {
     maxAltitude: maxAltitude !== undefined ? Number(maxAltitude) : undefined,
     label: label || undefined,
     hasMetadataConflicts: hasMetadataConflicts || undefined,
+    editedNotExported: editedNotExported || undefined,
     hdr,
     colorProfile,
     fps,
@@ -1276,6 +1278,7 @@ function AssetList() {
   addFilter(minAltitude, "min altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"], true);
   addFilter(maxAltitude, "max altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"], true);
   addFilter(hasMetadataConflicts, "metadata conflicts", "Has metadata conflicts", ["hasMetadataConflicts"], true);
+  addFilter(editedNotExported, "edited, not exported", "Edited, not exported", ["editedNotExported"], true);
   addFilter(unlinkedOnly, "unlinked only", "Unlinked only", ["unlinkedOnly"], true);
   addFilter(includeCompanions, "companions", "Including companions", ["includeCompanions"], true);
   addFilter(undescribed, "undescribed", "Undescribed", ["undescribed"], true);
@@ -1805,6 +1808,16 @@ function AssetList() {
             className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
           />
           Has metadata conflicts
+        </label>
+
+        <label className="flex items-center gap-2 pb-2 font-medium text-neutral-300 select-none cursor-pointer">
+          <input
+            type="checkbox"
+            checked={editedNotExported}
+            onChange={(e) => updateFilters({ editedNotExported: e.target.checked ? "true" : null })}
+            className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+          />
+          Edited, not exported
         </label>
 
         {/* Unlinked Only Checkbox */}

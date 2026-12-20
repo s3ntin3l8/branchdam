@@ -40,6 +40,7 @@ const asset: AssetDetail = {
   capturedAtUnix: 1_760_000_000,
   duplicateCopies: [],
   metadataConflicts: [],
+  catalogEdits: [],
 };
 
 describe("AssetCaptureTime", () => {

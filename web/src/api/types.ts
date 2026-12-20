@@ -326,6 +326,15 @@ export interface DisplayLut {
   etag: string;
 }
 
+export interface CatalogEdit {
+  // The catalog application's key, e.g. "luminar-neo".
+  app: string;
+  // Unix seconds.
+  editedAt: number;
+  // Raw tool names, as the catalog recorded them (see lib/catalogEdits.ts).
+  tools: string[];
+}
+
 export interface AssetDetail extends Asset {
   captureTz?: string;
   captureTzSource?: string;
@@ -338,6 +347,8 @@ export interface AssetDetail extends Asset {
     place: string;
   };
   metadataConflicts: MetadataConflict[];
+  // One entry per desktop photo catalog that marks the asset as edited.
+  catalogEdits: CatalogEdit[];
   duplicateCopies: {
     storageLocation: string;
     path: string;
@@ -1449,6 +1460,9 @@ export interface AssetQueryParams {
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
   hasMetadataConflicts?: boolean;
+  // editedNotExported keeps live assets a desktop photo catalog marks as edited
+  // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected).
+  editedNotExported?: boolean;
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
   minQuality?: number;
@@ -1752,6 +1766,9 @@ export interface CollectionQuery {
   label?: string;
   minQuality?: number;
   hasMetadataConflicts?: boolean;
+  // editedNotExported keeps live assets a desktop photo catalog marks as edited
+  // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected).
+  editedNotExported?: boolean;
   minAltitude?: string;
   maxAltitude?: string;
   hdr?: VideoHDR;

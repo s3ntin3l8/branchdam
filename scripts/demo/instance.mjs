@@ -9,7 +9,7 @@ import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
 import { SEEDED_AT, seedFaces } from "./faces.mjs";
 import { DEMO_CLIP_MODEL, seedSmartSearch, startMlStub } from "./smartsearch.mjs";
-import { DEMO_TRASHED_FILE, FRAME_SETS, FRAME_SETS_DIR, OLDER_SHOOT_SLUGS, generateMedia } from "./media.mjs";
+import { DEMO_CATALOG_EDITS, DEMO_TRASHED_FILE, FRAME_SETS, FRAME_SETS_DIR, OLDER_SHOOT_SLUGS, generateMedia } from "./media.mjs";
 import { DEMO_TAG_RULE } from "./tagrules.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
 
@@ -220,6 +220,39 @@ async function seedTranscripts(dbPath) {
       for (const segment of segments) insertSegment.run(id, ...segment);
       insertTranscript.run(id, language, DEMO_TRANSCRIBE_MODEL, `${mtime_unix}:${size_bytes}`, SEEDED_AT);
     }
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
+}
+
+// Edit state a desktop photo catalog reports (catalog_annotations): one edited photo that has an
+// export and two that have none, for the asset detail's "Edited in" line and the "Edited, not
+// exported" filter. No rating or pick, so no tag or field projection is needed.
+async function seedCatalogEdits(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    // The visual base uses this demo harness too. Older server builds may
+    // predate the catalog tables.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'catalog_annotations'").get()) return;
+    db.exec("BEGIN IMMEDIATE");
+    const findNode = db.prepare(
+      "SELECT id FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
+    );
+    const insert = db.prepare(
+      `INSERT INTO catalog_annotations (app, catalog_key, node_id, edited_at, edit_tools_json, updated_at, revision)
+       VALUES ('luminar-neo', 'demo-catalog', ?, ?, ?, ?, ?)`,
+    );
+    DEMO_CATALOG_EDITS.forEach(({ file, editedAt, tools }, i) => {
+      const rows = findNode.all(file);
+      if (rows.length !== 1) throw new Error(`demo catalog edits: ${rows.length} live assets named ${file}, want 1`);
+      insert.run(rows[0].id, editedAt, JSON.stringify(tools), SEEDED_AT, i + 1);
+    });
     db.exec("COMMIT");
   } catch (err) {
     if (db.isTransaction) db.exec("ROLLBACK");
@@ -565,6 +598,7 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
+    await seedCatalogEdits(cfg.database.path);
     await seedIngestBatches(cfg.database.path);
     await seedPhones(cfg.database.path, uploadUnix);
     // Smart collections (saved searches), including one shared with every user.

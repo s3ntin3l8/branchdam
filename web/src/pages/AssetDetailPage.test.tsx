@@ -61,6 +61,7 @@ vi.mock("../api/client", () => ({
 const asset: AssetDetail = {
   duplicateCopies: [],
   metadataConflicts: [],
+  catalogEdits: [],
   id: 42,
   nodeUuid: "uuid-42",
   filePath: "/mnt/scratch/proxy.jpg",

@@ -20,6 +20,7 @@ import {
 } from "../hooks/queries";
 import AssetGraphCanvas from "../components/AssetGraphCanvas";
 import AssetCaptureTime from "../components/AssetCaptureTime";
+import AssetCatalogEdits from "../components/AssetCatalogEdits";
 import AssetMediaPreview from "../components/AssetMediaPreview";
 import FrameSetPreview from "../components/FrameSetPreview";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -822,6 +823,8 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
       <AssetEnrichmentStatus assetId={asset.id} />
 
       <AssetProcessingPanel assetId={asset.id} />
+
+      <AssetCatalogEdits asset={asset} />
 
       <AssetFieldsPanel assetId={asset.id} />
 

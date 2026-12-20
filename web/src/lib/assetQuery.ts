@@ -44,6 +44,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.label?.trim()) qs.set("label", params.label.trim());
   if (params.undescribed) qs.set("undescribed", "true");
   if (params.hasMetadataConflicts) qs.set("hasMetadataConflicts", "true");
+  if (params.editedNotExported) qs.set("editedNotExported", "true");
   if (params.minQuality) qs.set("minQuality", String(params.minQuality));
   if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
     qs.set("minAltitude", String(params.minAltitude));
@@ -86,6 +87,7 @@ const ASSET_FILTER_KEYS = [
   "label",
   "undescribed",
   "hasMetadataConflicts",
+  "editedNotExported",
   "minQuality",
   "minAltitude",
   "maxAltitude",
@@ -142,6 +144,7 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (label) filters.label = label;
   if (searchParams.get("undescribed") === "true") filters.undescribed = true;
   if (searchParams.get("hasMetadataConflicts") === "true") filters.hasMetadataConflicts = true;
+  if (searchParams.get("editedNotExported") === "true") filters.editedNotExported = true;
   const minQuality = minQualityFromParams(searchParams);
   if (minQuality !== undefined) filters.minQuality = minQuality;
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");
@@ -192,6 +195,7 @@ export function countAssetFilters(filters: LocationPointFilters): number {
   if (filters.label) count++;
   if (filters.undescribed) count++;
   if (filters.hasMetadataConflicts) count++;
+  if (filters.editedNotExported) count++;
   if (filters.minQuality !== undefined) count++;
   if (filters.minAltitude !== undefined) count++;
   if (filters.maxAltitude !== undefined) count++;
