@@ -7747,7 +7747,7 @@ type ListTier3CandidatesParams struct {
 
 // Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 // a camera serial, or a model when one serial is missing, within the
-// corrected capture-time window. Model lookup is enabled only for video.
+// corrected capture-time window. Model lookup is enabled for video and for editor-export stills.
 func (q *Queries) ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error) {
 	rows, err := q.db.QueryContext(ctx, listTier3Candidates,
 		arg.Serial,

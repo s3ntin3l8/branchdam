@@ -71,6 +71,46 @@ func (q *Queries) InsertNodeMetadata(ctx context.Context, arg InsertNodeMetadata
 	return err
 }
 
+const listEditorTagsByNodes = `-- name: ListEditorTagsByNodes :many
+SELECT node_id, key, value
+FROM node_metadata
+WHERE source = 'exiftool'
+  AND key IN ('EXIF:Software', 'XMP:CreatorTool')
+  AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+type ListEditorTagsByNodesRow struct {
+	NodeID int64
+	Key    string
+	Value  string
+}
+
+// The exiftool EXIF:Software and XMP:CreatorTool values of the given nodes in
+// one read; node_ids is a JSON array. Backs the editor-export still path of the
+// Tier-3 spatial-temporal resolver (#1332), which names the editor in these tags.
+func (q *Queries) ListEditorTagsByNodes(ctx context.Context, nodeIds string) ([]ListEditorTagsByNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEditorTagsByNodes, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEditorTagsByNodesRow{}
+	for rows.Next() {
+		var i ListEditorTagsByNodesRow
+		if err := rows.Scan(&i.NodeID, &i.Key, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeMetadata = `-- name: ListNodeMetadata :many
 SELECT node_id, source, key, value
 FROM node_metadata

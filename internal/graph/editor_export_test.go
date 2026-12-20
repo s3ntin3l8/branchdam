@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
 // spatialLookup returns a fixed parent set for BySpatialTemporal.
@@ -205,5 +207,67 @@ func TestEditorExportStillLeavesSameSerialRawPairToExistingPath(t *testing.T) {
 	parent.PHash = &far
 	if got := resolveEditor(t, child, parent); len(got) != 0 {
 		t.Errorf("Hamming 11 same-serial RAW pair = %+v, want none", got)
+	}
+}
+
+// countingSpatialLookup counts BySpatialTemporal calls.
+type countingSpatialLookup struct {
+	spatialLookup
+	calls *int
+}
+
+func (l countingSpatialLookup) BySpatialTemporal(ctx context.Context, a, b string, c time.Time, d time.Duration, e int64) ([]Node, error) {
+	*l.calls++
+	return l.spatialLookup.BySpatialTemporal(ctx, a, b, c, d, e)
+}
+
+func TestEditorExportResolveReadsSpatialTemporalOnce(t *testing.T) {
+	child, parent := editorTestNodes()
+	var calls int
+	lk := countingSpatialLookup{spatialLookup: spatialLookup{parents: []Node{parent}}, calls: &calls}
+	got, err := HeuristicSpatialTemporalResolver{}.Resolve(context.Background(), child, lk)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Resolve = %v, %v; want one candidate", got, err)
+	}
+	if calls != 1 {
+		t.Errorf("BySpatialTemporal calls = %d, want 1", calls)
+	}
+}
+
+// countingTagQuerier answers ListEditorTagsByNodes from rows and counts reads.
+type countingTagQuerier struct {
+	sqlcgen.Querier
+	rows  []sqlcgen.ListEditorTagsByNodesRow
+	calls int
+}
+
+func (q *countingTagQuerier) ListEditorTagsByNodes(_ context.Context, _ string) ([]sqlcgen.ListEditorTagsByNodesRow, error) {
+	q.calls++
+	return q.rows, nil
+}
+
+func TestLoadEditorTagsBatchesOneReadForAllNodes(t *testing.T) {
+	q := &countingTagQuerier{rows: []sqlcgen.ListEditorTagsByNodesRow{
+		{NodeID: 1, Key: "EXIF:Software", Value: "Luminar Neo"},
+		{NodeID: 2, Key: "XMP:CreatorTool", Value: "Adobe Lightroom"},
+		{NodeID: 2, Key: "EXIF:Software", Value: "Apple Photos"},
+	}}
+	nodes := []Node{{ID: 1}, {ID: 2}, {ID: 3}}
+	loadEditorTags(context.Background(), q, &nodes[0], &nodes[1], &nodes[2])
+	if q.calls != 1 {
+		t.Errorf("reads = %d, want 1", q.calls)
+	}
+	if nodes[0].Software != "Luminar Neo" || nodes[0].CreatorTool != "" ||
+		nodes[1].Software != "Apple Photos" || nodes[1].CreatorTool != "Adobe Lightroom" ||
+		nodes[2].Software != "" || nodes[2].CreatorTool != "" {
+		t.Errorf("tags = %+v", nodes)
+	}
+
+	// Nothing left to fill: no read at all.
+	q.calls = 0
+	full := Node{ID: 9, Software: "a", CreatorTool: "b"}
+	loadEditorTags(context.Background(), q, &full)
+	if q.calls != 0 {
+		t.Errorf("reads for a fully tagged node = %d, want 0", q.calls)
 	}
 }

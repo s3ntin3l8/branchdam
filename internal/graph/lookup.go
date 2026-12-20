@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -56,6 +57,7 @@ type querier interface {
 	ListLiveNodesByPreviousPath(ctx context.Context, arg sqlcgen.ListLiveNodesByPreviousPathParams) ([]sqlcgen.MediaNode, error)
 	ListLiveNodesByFileName(ctx context.Context, arg sqlcgen.ListLiveNodesByFileNameParams) ([]sqlcgen.MediaNode, error)
 	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
+	ListEditorTagsByNodes(ctx context.Context, nodeIds string) ([]sqlcgen.ListEditorTagsByNodesRow, error)
 	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]sqlcgen.MediaEdge, error)
 	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
@@ -137,11 +139,13 @@ func (l *dbLookup) BySpatialTemporal(ctx context.Context, cameraSerial, cameraMo
 	if cameraModel != "" {
 		// The editor-export path compares the editors named in the files'
 		// own tags; read them for the still candidates only.
+		var stills []*Node
 		for i := range nodes {
 			if mediatype.IsImage(nodes[i].FileExt) {
-				loadEditorTags(ctx, l.q, &nodes[i])
+				stills = append(stills, &nodes[i])
 			}
 		}
+		loadEditorTags(ctx, l.q, stills...)
 	}
 	return nodes, nil
 }
@@ -282,29 +286,54 @@ func ToNode(r sqlcgen.MediaNode) Node {
 	return n
 }
 
-// metadataReader is the one query loadEditorTags needs.
-type metadataReader interface {
-	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
+// editorTagReader is the one query loadEditorTags needs.
+type editorTagReader interface {
+	ListEditorTagsByNodes(ctx context.Context, nodeIds string) ([]sqlcgen.ListEditorTagsByNodesRow, error)
 }
 
-// loadEditorTags fills n.Software and n.CreatorTool from node_metadata. A
-// missing row or a read error leaves the field empty, which the editor-export
-// path treats as "no editor named".
-func loadEditorTags(ctx context.Context, q metadataReader, n *Node) {
-	get := func(key string) string {
-		v, err := q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
-			NodeID: n.ID, Source: "exiftool", Key: key,
-		})
-		if err != nil {
-			return ""
+// loadEditorTags fills Software and CreatorTool of the given nodes from
+// node_metadata with one batched read, however many nodes there are. A node
+// with a missing row, or a failed read, keeps the field empty, which the
+// editor-export path treats as "no editor named". Fields already set are kept.
+func loadEditorTags(ctx context.Context, q editorTagReader, nodes ...*Node) {
+	byID := make(map[int64]*Node, len(nodes))
+	ids := make([]int64, 0, len(nodes))
+	for _, n := range nodes {
+		if n.Software != "" && n.CreatorTool != "" {
+			continue
 		}
-		return v
+		if _, dup := byID[n.ID]; dup {
+			continue
+		}
+		byID[n.ID] = n
+		ids = append(ids, n.ID)
 	}
-	if n.Software == "" {
-		n.Software = get("EXIF:Software")
+	if len(ids) == 0 {
+		return
 	}
-	if n.CreatorTool == "" {
-		n.CreatorTool = get("XMP:CreatorTool")
+	payload, err := json.Marshal(ids)
+	if err != nil {
+		return
+	}
+	rows, err := q.ListEditorTagsByNodes(ctx, string(payload))
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		n := byID[r.NodeID]
+		if n == nil {
+			continue
+		}
+		switch r.Key {
+		case "EXIF:Software":
+			if n.Software == "" {
+				n.Software = r.Value
+			}
+		case "XMP:CreatorTool":
+			if n.CreatorTool == "" {
+				n.CreatorTool = r.Value
+			}
+		}
 	}
 }
 

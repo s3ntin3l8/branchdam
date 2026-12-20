@@ -1375,6 +1375,10 @@ type Querier interface {
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
 	// Every edge, in any state, from or to one of node_ids (a JSON array).
 	ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]MediaEdge, error)
+	// The exiftool EXIF:Software and XMP:CreatorTool values of the given nodes in
+	// one read; node_ids is a JSON array. Backs the editor-export still path of the
+	// Tier-3 spatial-temporal resolver (#1332), which names the editor in these tags.
+	ListEditorTagsByNodes(ctx context.Context, nodeIds string) ([]ListEditorTagsByNodesRow, error)
 	ListEmbeddedAssetFields(ctx context.Context, nodeIds string) ([]ListEmbeddedAssetFieldsRow, error)
 	// Every node the embedded projection could touch: it carries keyword
 	// metadata or an embedded row. Used by the one-time global backfill
@@ -2200,7 +2204,7 @@ type Querier interface {
 	ListTagRules(ctx context.Context) ([]TagRule, error)
 	// Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 	// a camera serial, or a model when one serial is missing, within the
-	// corrected capture-time window. Model lookup is enabled only for video.
+	// corrected capture-time window. Model lookup is enabled for video and for editor-export stills.
 	ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error)
 	// Spoken-word transcription (internal/transcribe, docs/transcription.md):
 	// the worker's candidates and bookkeeping, the transcript rows, and the

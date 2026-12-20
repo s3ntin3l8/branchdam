@@ -2868,7 +2868,7 @@ ORDER BY m.id DESC;
 -- name: ListTier3Candidates :many
 -- Tier-3 spatial-temporal resolver candidate lookup: live nodes sharing
 -- a camera serial, or a model when one serial is missing, within the
--- corrected capture-time window. Model lookup is enabled only for video.
+-- corrected capture-time window. Model lookup is enabled for video and for editor-export stills.
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
        size_bytes, mtime_unix, fast_hash, full_hash, phash,
        indexing_status, graph_status, lifecycle_state, superseded_by,

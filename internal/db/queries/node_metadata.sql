@@ -33,6 +33,16 @@ SELECT value
 FROM node_metadata
 WHERE node_id = ?1 AND source = ?2 AND key = ?3;
 
+-- name: ListEditorTagsByNodes :many
+-- The exiftool EXIF:Software and XMP:CreatorTool values of the given nodes in
+-- one read; node_ids is a JSON array. Backs the editor-export still path of the
+-- Tier-3 spatial-temporal resolver (#1332), which names the editor in these tags.
+SELECT node_id, key, value
+FROM node_metadata
+WHERE source = 'exiftool'
+  AND key IN ('EXIF:Software', 'XMP:CreatorTool')
+  AND node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
+
 -- name: PruneArchivedNodeMetadata :execrows
 -- Phase 1 (#89): remove node_metadata rows whose owning media_nodes row is
 -- a SUPERSEDED version (ARCHIVED with superseded_by set). Superseded versions
