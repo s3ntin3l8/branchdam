@@ -642,10 +642,147 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 			bestDeltaSec = deltaSec
 		}
 	}
+
+	editor, editorHamming, editorDelta, err := bestEditorExportParent(ctx, child, lookup)
+	if err != nil {
+		return nil, err
+	}
+	if editor != nil {
+		if best == nil ||
+			editor.Confidence > best.Confidence ||
+			(editor.Confidence == best.Confidence && editorHamming < bestHamming) ||
+			(editor.Confidence == best.Confidence && editorHamming == bestHamming && editorDelta < bestDeltaSec) ||
+			(editor.Confidence == best.Confidence && editorHamming == bestHamming && editorDelta == bestDeltaSec && editor.ParentID < best.ParentID) {
+			best = editor
+		}
+	}
 	if best == nil {
 		return nil, nil
 	}
 	return []Candidate{*best}, nil
+}
+
+// editorSoftware lists the photo editors whose name in EXIF:Software or
+// XMP:CreatorTool marks a file as an export. Matched case-insensitively, by
+// substring.
+var editorSoftware = []string{
+	"luminar", "lightroom", "photoshop", "capture one", "affinity photo",
+	"pixelmator", "darktable", "rawtherapee", "dxo", "on1", "snapseed", "vsco",
+}
+
+// editorStillExts are the still formats an editor export can have.
+var editorStillExts = map[string]bool{
+	"jpg": true, "jpeg": true, "tif": true, "tiff": true, "png": true,
+	"heic": true, "heif": true,
+}
+
+// editorOf returns the Software or CreatorTool string of n that names a known
+// photo editor, or "" when neither does.
+func editorOf(n Node) string {
+	for _, tool := range []string{n.Software, n.CreatorTool} {
+		lower := strings.ToLower(tool)
+		for _, name := range editorSoftware {
+			if strings.Contains(lower, name) {
+				return tool
+			}
+		}
+	}
+	return ""
+}
+
+const (
+	editorExportWindow     = time.Second
+	editorExportMaxHamming = 12
+	editorExportConfidence = 0.75
+	editorExportCap        = 0.84
+)
+
+// bestEditorExportParent is the still-image path for an export made in a photo
+// editor (#1332): a phone original has no RAW format and usually no serial, so
+// the camera model, the same capture second and a near pHash stand in. The
+// direction is fixed by the editor tag: the child names an editor, the parent
+// does not, so an export never becomes a parent. The confidence is capped
+// below the auto-accept line; the candidate stays in the audit queue unless a
+// stem or document-id match corroborates it. Returns the single best parent by
+// confidence, Hamming distance, time delta, then lowest id, with the last two.
+func bestEditorExportParent(ctx context.Context, child Node, lookup Lookup) (*Candidate, int, float64, error) {
+	if child.CapturedAt == nil || child.PHash == nil || child.CameraModel == "" ||
+		!editorStillExts[strings.ToLower(strings.TrimPrefix(child.FileExt, "."))] {
+		return nil, 0, 0, nil
+	}
+	editor := editorOf(child)
+	if editor == "" {
+		return nil, 0, 0, nil
+	}
+	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, child.CameraModel, *child.CapturedAt, editorExportWindow, child.ID)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+
+	var best *Candidate
+	bestHamming := math.MaxInt
+	bestDelta := math.MaxFloat64
+	for _, parent := range parents {
+		if parent.ID == child.ID || parent.CapturedAt == nil || parent.PHash == nil ||
+			!mediatype.IsImage(parent.FileExt) || editorOf(parent) != "" ||
+			parent.CameraModel == "" || parent.CameraModel != child.CameraModel {
+			continue
+		}
+		if child.CameraSerial != "" && parent.CameraSerial != "" && child.CameraSerial != parent.CameraSerial {
+			continue
+		}
+		// A RAW parent that shares the export's serial belongs to the
+		// existing serial/lens/pHash path, which this one must not replace.
+		if child.CameraSerial != "" && child.CameraSerial == parent.CameraSerial && mediatype.IsRaw(parent.FileExt) {
+			continue
+		}
+		deltaSec := math.Abs(child.CapturedAt.Sub(*parent.CapturedAt).Seconds())
+		if deltaSec > editorExportWindow.Seconds() {
+			continue
+		}
+		dist := hashing.HammingDistance(*child.PHash, *parent.PHash)
+		if dist > editorExportMaxHamming {
+			continue
+		}
+
+		confidence := editorExportConfidence
+		evidence := map[string]any{
+			"editor":                editor,
+			"camera_model":          child.CameraModel,
+			"capture_delta_seconds": deltaSec,
+			"hamming_distance":      dist,
+			"match":                 "editor_export_still",
+		}
+		if dist <= 6 {
+			confidence += 0.05
+		}
+		if child.LensModel != "" && child.LensModel == parent.LensModel {
+			confidence += 0.04
+			evidence["lens_model"] = child.LensModel
+		}
+		confidence = math.Round(math.Min(confidence, editorExportCap)*100) / 100
+
+		better := best == nil ||
+			confidence > best.Confidence ||
+			(confidence == best.Confidence && dist < bestHamming) ||
+			(confidence == best.Confidence && dist == bestHamming && deltaSec < bestDelta) ||
+			(confidence == best.Confidence && dist == bestHamming && deltaSec == bestDelta && parent.ID < best.ParentID)
+		if better {
+			best = &Candidate{
+				ParentID:          parent.ID,
+				ChildID:           child.ID,
+				Rel:               inferRelationship(child.FileName, child.FileExt, parent.FileExt),
+				Confidence:        confidence,
+				Tier:              3,
+				Resolver:          "heuristic_spatial_temporal",
+				Evidence:          evidence,
+				checkCaptureTimes: true,
+			}
+			bestHamming = dist
+			bestDelta = deltaSec
+		}
+	}
+	return best, bestHamming, bestDelta, nil
 }
 
 func sameCaptureDay(a, b *time.Time) bool {

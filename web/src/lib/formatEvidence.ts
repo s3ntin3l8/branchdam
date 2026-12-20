@@ -60,6 +60,7 @@ export const SIGNAL_LABELS: Readonly<Record<string, string>> = {
   lens_model: "Lens model",
   hamming_distance: "pHash distance (at match)",
   phash_missing: "pHash missing",
+  editor: "Editor",
   // project_sidecar
   project_file_path: "Project file",
   raw_reference: "Raw reference",

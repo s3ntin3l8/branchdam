@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // filenameStemCandidateCap bounds ListLiveNodesByFilenameStem's result set --
@@ -130,7 +131,17 @@ func (l *dbLookup) BySpatialTemporal(ctx context.Context, cameraSerial, cameraMo
 	if err != nil {
 		return nil, err
 	}
-	return toNodes(rows), nil
+	nodes := toNodes(rows)
+	if cameraModel != "" {
+		// The editor-export path compares the editors named in the files'
+		// own tags; read them for the still candidates only.
+		for i := range nodes {
+			if mediatype.IsImage(nodes[i].FileExt) {
+				loadEditorTags(ctx, l.q, &nodes[i])
+			}
+		}
+	}
+	return nodes, nil
 }
 
 func (l *dbLookup) ByPath(ctx context.Context, filePath string) (*Node, error) {
@@ -240,6 +251,32 @@ func ToNode(r sqlcgen.MediaNode) Node {
 		n.LensModel = r.LensModel.String
 	}
 	return n
+}
+
+// metadataReader is the one query loadEditorTags needs.
+type metadataReader interface {
+	GetNodeMetadataValue(ctx context.Context, arg sqlcgen.GetNodeMetadataValueParams) (string, error)
+}
+
+// loadEditorTags fills n.Software and n.CreatorTool from node_metadata. A
+// missing row or a read error leaves the field empty, which the editor-export
+// path treats as "no editor named".
+func loadEditorTags(ctx context.Context, q metadataReader, n *Node) {
+	get := func(key string) string {
+		v, err := q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
+			NodeID: n.ID, Source: "exiftool", Key: key,
+		})
+		if err != nil {
+			return ""
+		}
+		return v
+	}
+	if n.Software == "" {
+		n.Software = get("EXIF:Software")
+	}
+	if n.CreatorTool == "" {
+		n.CreatorTool = get("XMP:CreatorTool")
+	}
 }
 
 func (l *dbLookup) populatePHashSource(ctx context.Context, n *Node) {

@@ -142,6 +142,9 @@ func (e *Engine) resolveCandidates(ctx context.Context, child Node) ([]sqlcgen.M
 			child.PHashSource = src
 		}
 	}
+	if e.db != nil && mediatype.IsImage(child.FileExt) {
+		loadEditorTags(ctx, e.db.Reader, &child)
+	}
 	var all []Candidate
 	var extractedRefs []projectfile.Reference
 	var refsParsed bool
