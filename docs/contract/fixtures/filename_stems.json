@@ -130,5 +130,9 @@
   {
     "fileName": "IMG_1.jpg",
     "stem": "img_1"
-  }
+  },
+  {"fileName": "-pano.jpg", "stem": "-pano"},
+  {"fileName": "_hdr.jpg", "stem": "_hdr"},
+  {"fileName": "_panorama.jpg", "stem": "_panorama"},
+  {"fileName": "_upscale.jpg", "stem": "_upscale"}
 ]

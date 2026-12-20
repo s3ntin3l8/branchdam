@@ -161,8 +161,8 @@ func analyze(fileName string) (string, SuffixKind, bool) {
 			kind = SuffixIndex
 			continue
 		}
-		if stripped := roleSuffixRe.ReplaceAllString(stem, ""); stripped != stem {
-			stem = stripped
+		if match := roleSuffixRe.FindStringIndex(stem); match != nil && match[0] > 0 {
+			stem = stem[:match[0]]
 			if kind == SuffixNone {
 				kind = SuffixRole
 			}
@@ -195,7 +195,7 @@ func SpaceIndexedBase(fileName string) (string, SuffixKind) {
 	kind := SuffixNone
 	for {
 		match := roleSuffixRe.FindStringIndex(roleBase)
-		if match == nil {
+		if match == nil || match[0] == 0 {
 			break
 		}
 		base = roleBase[:match[0]]

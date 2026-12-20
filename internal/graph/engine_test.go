@@ -3398,6 +3398,8 @@ func TestFilenameStemEditorSuffixDirection(t *testing.T) {
 		{"IMG_1.dng", "IMG_1-Enhanced-NR.dng", "DERIVED_FROM"},
 		{"IMG_1.dng", "IMG_1-Enhanced-SR.dng", "DERIVED_FROM"},
 		{"IMG_1.dng", "IMG_1-Edit.jpg", "FINAL_EXPORT"},
+		{"IMG_2.jpg", "IMG_2-HDR.dng", "DERIVED_FROM"},
+		{"IMG_3.jpg", "IMG_3-Enhanced-NR.dng", "DERIVED_FROM"},
 	} {
 		t.Run(tc.derived, func(t *testing.T) {
 			database := openTestDB(t)

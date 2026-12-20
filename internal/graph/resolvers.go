@@ -423,7 +423,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
 			childNode, parentNode = parent, child
-		} else if !isProxy(parent) && !isProxy(child) && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
+		} else if !isProxy(parent) && !isProxy(child) && parentKind != naming.SuffixRole && childKind != naming.SuffixRole && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}
