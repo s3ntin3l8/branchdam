@@ -7,21 +7,21 @@ import (
 )
 
 // Every registry group must have a category in the web settings page
-// (web/src/pages/SettingsPage.tsx GROUP_TO_CATEGORY); an unmapped group
-// renders under the wrong heading and logs a warning on every load.
+// (web/src/components/settings/settingsPages.ts GROUP_TO_CATEGORY); an
+// unmapped group falls back to the Server page and logs a warning on every load.
 func TestEveryGroupHasAWebCategory(t *testing.T) {
-	src, err := os.ReadFile("../../web/src/pages/SettingsPage.tsx")
+	src, err := os.ReadFile("../../web/src/components/settings/settingsPages.ts")
 	if err != nil {
 		t.Skipf("web source not available: %v", err)
 	}
 	m := regexp.MustCompile(`(?s)GROUP_TO_CATEGORY[^{]*\{(.*?)\n\};`).FindSubmatch(src)
 	if m == nil {
-		t.Fatal("GROUP_TO_CATEGORY not found in SettingsPage.tsx")
+		t.Fatal("GROUP_TO_CATEGORY not found in settingsPages.ts")
 	}
-	// CATEGORIES ids: { id: "server", label: ... }.
+	// CATEGORIES ids: { id: "server", label: ..., section: ... }.
 	cats := regexp.MustCompile(`(?s)CATEGORIES[^\[]*\[(.*?)\n\];`).FindSubmatch(src)
 	if cats == nil {
-		t.Fatal("CATEGORIES not found in SettingsPage.tsx")
+		t.Fatal("CATEGORIES not found in settingsPages.ts")
 	}
 	validCategory := map[string]bool{}
 	for _, c := range regexp.MustCompile(`id:\s*"([^"]+)"`).FindAllSubmatch(cats[1], -1) {
@@ -31,7 +31,7 @@ func TestEveryGroupHasAWebCategory(t *testing.T) {
 	for _, k := range regexp.MustCompile(`(?m)^\s*(?:"([^"]+)"|([A-Za-z]+))\s*:\s*"([^"]+)"`).FindAllSubmatch(m[1], -1) {
 		group, cat := string(k[1])+string(k[2]), string(k[3])
 		mapped[group] = true
-		// An unknown category id silently falls back to Server & Storage.
+		// An unknown page id silently falls back to the Server page.
 		if !validCategory[cat] {
 			t.Errorf("GROUP_TO_CATEGORY maps %q to unknown category %q", group, cat)
 		}

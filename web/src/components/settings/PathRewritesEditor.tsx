@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { SettingsField } from "../../api/types";
 import { DirtyFormContext } from "../../hooks/useDirtyFormGuard";
 import { ACTION_BUTTON_SIZE_CLASS } from "../form/inputStyles";
@@ -25,6 +25,13 @@ export function PathRewritesEditor({
 }) {
   const { register } = useContext(DirtyFormContext);
   const { markDirty, markClean } = register(field?.key ?? "pathRewrites");
+  // Leaving the page unmounts the editor; clear its dirty mark so the shared
+  // guard in the Settings layout does not block the next navigation.
+  const markCleanRef = useRef(markClean);
+  useEffect(() => {
+    markCleanRef.current = markClean;
+  });
+  useEffect(() => () => markCleanRef.current(), []);
   const currentRules = useMemo(() => {
     if (!field || !Array.isArray(field.value)) return [] as Array<{ from: string; to: string }>;
     return field.value as Array<{ from: string; to: string }>;

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routeConfig } from "./router";
+import { CATEGORIES } from "./components/settings/settingsPages";
 
 // The asset list fires a dozen queries of its own; these tests are about the
 // shell around it, so a stub keeps the fetch fake below small.
@@ -37,6 +38,15 @@ describe("routeConfig", () => {
     const layoutRoute = routeConfig.find((route) => route.path === "/");
     const last = layoutRoute?.children?.[layoutRoute.children.length - 1];
     expect(last?.path).toBe("*");
+  });
+
+  it("makes settings a layout route with one child per Settings page, an index redirect and a catch-all", () => {
+    const layoutRoute = routeConfig.find((route) => route.path === "/");
+    const settings = layoutRoute?.children?.find((route) => route.path === "settings");
+    const children = settings?.children ?? [];
+    expect(children.filter((r) => r.path && r.path !== "*").map((r) => r.path)).toEqual(CATEGORIES.map((c) => c.id));
+    expect(children.some((r) => r.index)).toBe(true);
+    expect(children[children.length - 1]?.path).toBe("*");
   });
 
   it("marks only /, /assets and /map as fullWidth in routeConfig", () => {

@@ -376,7 +376,7 @@
     },
     {
       "name": "settings-camera-clock",
-      "path": "/settings#workers",
+      "path": "/settings/cameras",
       "tags": ["check"],
       "settle": "[aria-label=\"New camera offset in seconds\"]",
       "target": "div:has(> div > div > h3:text-matches(\"^Camera Clock Offsets\"))",
@@ -384,7 +384,7 @@
     },
     {
       "name": "settings-camera-names",
-      "path": "/settings#workers",
+      "path": "/settings/cameras",
       "tags": ["check"],
       "settle": "[aria-label=\"Show SONY ILCE-7RM5 as\"]",
       "target": "div:has(> div > h3:text-matches(\"^Camera names\"))",
@@ -392,7 +392,7 @@
     },
     {
       "name": "settings-thumbnail-luts",
-      "path": "/settings#workers",
+      "path": "/settings/processing",
       "tags": ["check"],
       "settle": "[aria-labelledby=\"thumbnail-luts-heading\"]",
       "target": "section[aria-labelledby=\"thumbnail-luts-heading\"]",
@@ -579,7 +579,7 @@
     },
     {
       "name": "settings-faces",
-      "path": "/settings#integrations",
+      "path": "/settings/faces",
       "tags": ["check"],
       "settle": "#face-status-heading",
       "target": "section[aria-labelledby=\"face-status-heading\"]",
@@ -587,7 +587,7 @@
     },
     {
       "name": "settings-smart-search",
-      "path": "/settings#integrations",
+      "path": "/settings/smart-search",
       "tags": ["check", "audit"],
       "settle": "#smart-search-status-heading",
       "target": "section[aria-labelledby=\"smart-search-status-heading\"]",
@@ -595,7 +595,7 @@
     },
     {
       "name": "settings-transcription",
-      "path": "/settings#integrations",
+      "path": "/settings/transcription",
       "tags": ["check", "audit"],
       "settle": "section[aria-labelledby=\"transcribe-status-heading\"] dl",
       "target": "section[aria-labelledby=\"transcribe-status-heading\"]",
@@ -603,7 +603,7 @@
     },
     {
       "name": "settings-llm",
-      "path": "/settings#integrations",
+      "path": "/settings/llm",
       "tags": ["check", "audit"],
       "settle": "section[aria-labelledby=\"llm-status-heading\"] dl",
       "target": "section[aria-labelledby=\"llm-status-heading\"]",
@@ -611,7 +611,7 @@
     },
     {
       "name": "settings-ocr",
-      "path": "/settings#integrations",
+      "path": "/settings/ocr",
       "tags": ["check"],
       "settle": "[data-testid=\"field-row-ocr.enabled\"]",
       "target": "[data-testid=\"field-row-ocr.enabled\"]",
@@ -619,7 +619,7 @@
     },
     {
       "name": "settings-naming-template",
-      "path": "/settings#maintenance",
+      "path": "/settings/ingest",
       "tags": ["check"],
       "settle": "[data-testid=\"naming-template-paths\"] li",
       "target": "[data-testid=\"field-row-ingest.namingTemplate\"]",
@@ -627,15 +627,15 @@
     },
     {
       "name": "settings-maintenance",
-      "path": "/settings#maintenance",
+      "path": "/settings/ingest",
       "tags": ["check"],
-      "settle": "section#maintenance > div",
-      "target": "section#maintenance",
+      "settle": "[data-testid=\"repath-card\"]",
+      "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
     {
       "name": "repath",
-      "path": "/settings#maintenance",
+      "path": "/settings/ingest",
       "tags": ["check", "audit"],
       "steps": [
         { "click": "[data-testid=\"repath-card\"] button:has-text(\"Preview\")" }
@@ -646,15 +646,15 @@
     },
     {
       "name": "settings-tag-rules",
-      "path": "/settings#tag-rules",
+      "path": "/settings/tag-rules",
       "tags": ["check", "audit"],
       "settle": "#tag-rule-suggestions-title",
-      "target": "section#tag-rules",
+      "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
     {
       "name": "settings-smart-search-model",
-      "path": "/settings#integrations",
+      "path": "/settings/smart-search",
       "tags": ["check"],
       "settle": "[data-testid=\"field-row-smartSearch.model\"]",
       "target": "[data-testid=\"field-row-smartSearch.model\"]",
@@ -846,14 +846,63 @@
       "mask": ["[data-testid=\"location-server-data-values\"]"]
     },
     {
+      "name": "settings-appearance",
+      "path": "/settings/appearance",
+      "tags": ["check"],
+      "settle": "[data-testid=\"settings-page\"] h2",
+      "target": "[data-testid=\"settings-page\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-server",
+      "path": "/settings/server",
+      "tags": ["check"],
+      "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "target": "[data-testid=\"settings-page\"]",
+      "padding": 24,
+      "mask": ["[data-testid=\"server-info\"]"]
+    },
+    {
+      "name": "settings-access",
+      "path": "/settings/access",
+      "tags": ["check"],
+      "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "target": "[data-testid=\"settings-page\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-connections",
+      "path": "/settings/connections",
+      "tags": ["check"],
+      "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "target": "[data-testid=\"settings-page\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-processing",
+      "path": "/settings/processing",
+      "tags": ["check"],
+      "settle": "[aria-labelledby=\"thumbnail-luts-heading\"]",
+      "target": "[data-testid=\"settings-page\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-retention",
+      "path": "/settings/retention",
+      "tags": ["check"],
+      "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "target": "[data-testid=\"settings-page\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-places",
-      "path": "/settings#places",
+      "path": "/settings/places",
       "tags": ["presentation", "check", "audit"],
       "settle": "ul[aria-label=\"Named places\"], p:has-text(\"Failed to load places.\"), p:has-text(\"No named places yet.\")"
     },
     {
       "name": "settings-asset-list",
-      "path": "/settings#appearance",
+      "path": "/settings/asset-list",
       "tags": ["check"],
       "settle": "[data-testid=\"field-row-assetList.defaultRowHeightPx\"]",
       "target": "div:has(> div > [data-testid=\"field-row-assetList.defaultView\"])",
@@ -861,7 +910,7 @@
     },
     {
       "name": "settings-map",
-      "path": "/settings#appearance",
+      "path": "/settings/map",
       "tags": ["check"],
       "settle": "[data-testid=\"map-settings\"]",
       "target": "div:has(> [data-testid=\"map-settings\"])",
@@ -869,7 +918,7 @@
     },
     {
       "name": "settings-map-vector",
-      "path": "/settings#appearance",
+      "path": "/settings/map",
       "tags": ["check"],
       "settle": "[data-testid=\"map-settings\"] canvas.maplibregl-canvas, [data-testid=\"map-settings\"] .leaflet-container",
       "target": "div:has(> [data-testid=\"map-settings\"])",
@@ -877,11 +926,11 @@
     },
     {
       "name": "tag-rules",
-      "path": "/settings#tag-rules",
+      "path": "/settings/tag-rules",
       "tags": ["check", "audit"],
       "steps": [{ "click": "[aria-label^=\"Edit rule mountains \"]" }],
       "settle": "ul[aria-label=\"Preview matches\"]",
-      "target": "section#tag-rules",
+      "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
     {

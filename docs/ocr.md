@@ -29,7 +29,7 @@ client (`internal/ocr/client.go`) speaks PaddleX basic serving's
 `POST /ocr` JSON API and is tested against responses recorded from that
 container (`internal/ocr/testdata/README.md`).
 
-Then either edit `config.yaml` or set the values in Settings -> OCR:
+Then either edit `config.yaml` or set the values in Settings -> On-screen text:
 
 ```yaml
 ocr:

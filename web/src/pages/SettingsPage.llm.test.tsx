@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import SettingsPage from "./SettingsPage";
+import { settingsRoute } from "../router";
 import { ThemeProvider } from "../components/theme/ThemeProvider";
 import { api } from "../api/client";
 import type { LLMStatus, SettingsField, SettingsResponse } from "../api/types";
@@ -67,7 +67,7 @@ const status: LLMStatus = {
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: "*", element: <SettingsPage /> }], { initialEntries: ["/settings"] });
+  const router = createMemoryRouter([settingsRoute], { initialEntries: ["/settings/llm"] });
   return render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>

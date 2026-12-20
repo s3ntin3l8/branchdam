@@ -167,7 +167,7 @@ test.
 
 ## Settings
 
-Group **LLM** (Settings → Integrations). Every field is editable and applies
+Group **LLM** (Settings → LLM & summaries). Every field is editable and applies
 live, with no `config.yaml` edit or restart; `config.yaml` keys under `llm:`
 are the defaults underneath ([configuration.md](configuration.md#llm)).
 
