@@ -1133,10 +1133,10 @@ export function useLocationSuggestions(
   params: import("../api/types").LocationSuggestionListParams = {}
 ) {
   return useQuery({
-    queryKey: ["location-suggestions", params],
+    queryKey: ["location-suggestions", params] as const,
     queryFn: () => api.listLocationSuggestions(params),
-    // Keep the current page on screen while the next one loads.
-    placeholderData: keepPreviousData,
+    // Keep the current page on screen while paging within the same filter.
+    placeholderData: (previous, query) => query?.queryKey[1].state === params.state ? previous : undefined,
   });
 }
 

@@ -614,6 +614,7 @@ export const api = {
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
     if (params.offset !== undefined) qs.set("offset", String(params.offset));
     if (params.sort) qs.set("sort", params.sort);
+    if (params.state) qs.set("state", params.state);
     const query = qs.toString();
     return request<LocationSuggestionListResponse>(
       `/api/v1/location-suggestions${query ? `?${query}` : ""}`

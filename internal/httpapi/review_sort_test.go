@@ -205,6 +205,71 @@ func TestLocationSuggestionsSortByCaptureGap(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
 }
 
+func TestLocationSuggestionsFilterByState(t *testing.T) {
+	t.Parallel()
+	srv, database, _ := newReviewTestServer(t)
+	locID := seedAuditLocation(t, database)
+	ctx := context.Background()
+
+	var ids []int64
+	for _, row := range []struct {
+		gap        int64
+		state      string
+		reviewedAt *int64
+	}{
+		{30, "NEEDS_REVIEW", nil},
+		{20, "CONFIRMED", int64p(2000)},
+		{10, "NEEDS_REVIEW", nil},
+		{5, "REJECTED", int64p(1000)},
+		{50, "NEEDS_REVIEW", nil},
+		{40, "CONFIRMED", int64p(2000)},
+	} {
+		parent, child, _ := seedAuditQueueEntry(t, database, locID, 0.5, 2, "stem")
+		setCapturedAt(t, database, parent, int64p(2_000_000))
+		setCapturedAt(t, database, child, int64p(2_000_000+row.gap))
+		id := seedLocationSuggestion(t, database, child, parent, 38.7, -9.1)
+		_, err := database.ExecInTx(ctx, `UPDATE node_location_suggestions
+			SET state = ?1, reviewed_at = ?2, created_at = 100 + id,
+			    reviewed_by_user_id = CASE WHEN ?2 IS NOT NULL THEN ?3 END
+			WHERE id = ?4`, row.state, row.reviewedAt, srv.attribution.SystemUserID(), id)
+		require.NoError(t, err)
+		ids = append(ids, id)
+	}
+
+	for _, tc := range []struct {
+		query string
+		want  []int64
+		total int64
+	}{
+		{"sort=delta&limit=2", []int64{ids[2], ids[0]}, 3},
+		{"sort=delta&limit=2&offset=2", []int64{ids[4]}, 3},
+		{"state=pending&sort=delta", []int64{ids[2], ids[0], ids[4]}, 3},
+		{"state=decided", []int64{ids[5], ids[1], ids[3]}, 3},
+		{"state=decided&sort=delta", []int64{ids[3], ids[1], ids[5]}, 3},
+		{"state=all", []int64{ids[4], ids[2], ids[0], ids[5], ids[3], ids[1]}, 6},
+		{"state=all&sort=delta", []int64{ids[2], ids[0], ids[4], ids[3], ids[1], ids[5]}, 6},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			rr := serve(srv, adminReq(http.MethodGet, "/api/v1/location-suggestions?"+tc.query, nil))
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var body struct {
+				Suggestions []locationSuggestionDTO `json:"suggestions"`
+				Total       int64                   `json:"total"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			got := make([]int64, 0, len(body.Suggestions))
+			for _, row := range body.Suggestions {
+				got = append(got, row.ID)
+			}
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.total, body.Total)
+		})
+	}
+
+	rr := serve(srv, adminReq(http.MethodGet, "/api/v1/location-suggestions?state=bogus", nil))
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
+}
+
 // TestAuditQueueOffsetPaging: offset returns the slice of the queue's own
 // order, a page past the end is empty but still reports the total, and
 // offset together with beforeId is a 422.

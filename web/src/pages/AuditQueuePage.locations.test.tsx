@@ -209,6 +209,37 @@ describe("AuditQueuePage location suggestions", () => {
     expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
   });
 
+  it("requests only non-default Show states and starts each filter on page one", async () => {
+    vi.mocked(api.listLocationSuggestions).mockImplementation(async (params) =>
+      params?.state === "decided"
+        ? { suggestions: [suggestion({ id: 43, state: "CONFIRMED" })], total: 1 }
+        : { suggestions: [suggestion()], total: 60 },
+    );
+    const user = userEvent.setup();
+    const router = renderPage(undefined, "/audit?tab=locations&sort=confidence&page=2");
+    const show = await screen.findByLabelText("Show");
+    await screen.findByText("Page 2 of 2");
+    expect(show).toHaveValue("pending");
+    expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 50 });
+
+    await user.selectOptions(show, "decided");
+    expect(await screen.findByText("1 suggestion in the queue · showing 1–1")).toBeInTheDocument();
+    expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 0, state: "decided" });
+    expect(router.state.location.search).toBe("?tab=locations&sort=confidence&state=decided");
+
+    await user.selectOptions(show, "all");
+    await waitFor(() => {
+      expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 0, state: "all" });
+    });
+    expect(router.state.location.search).toContain("state=all");
+
+    await user.selectOptions(show, "pending");
+    await waitFor(() => {
+      expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 0 });
+    });
+    expect(router.state.location.search).toBe("?tab=locations&sort=confidence");
+  });
+
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
       suggestions: [suggestion({ frameSet: { kind: "timelapse", frameCount: 312, foldedCount: 311 } })],
@@ -283,14 +314,11 @@ describe("AuditQueuePage location suggestions", () => {
   });
 
   it("offers no decision on a suggestion that was already reviewed", async () => {
-    // The queue lists the decided proposals too. They carry no buttons:
-    // the backend answers a second decision with a conflict, which the
-    // row would render as a failure.
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({
       suggestions: [suggestion({ id: 42, state: "CONFIRMED" }), suggestion({ id: 43, state: "REJECTED" })],
       total: 2,
     });
-    await openLocationsTab();
+    renderPage(undefined, "/audit?tab=locations&state=decided");
 
     const confirmed = await screen.findByTestId("location-suggestion-row-42");
     expect(within(confirmed).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
@@ -318,7 +346,8 @@ describe("AuditQueuePage location suggestions", () => {
       rejected: 0,
       failed: 0,
     });
-    const user = await openLocationsTab();
+    const user = userEvent.setup();
+    renderPage(undefined, "/audit?tab=locations&state=all");
 
     await screen.findByTestId("location-suggestion-row-42");
     await user.click(screen.getByRole("checkbox", { name: "Select this page" }));

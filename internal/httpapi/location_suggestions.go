@@ -196,7 +196,10 @@ type ListLocationSuggestionsInput struct {
 	// Offset is the page start. The queue is ordered, not keyset-paged:
 	// it holds a handful of proposals a person works through.
 	Offset int64 `query:"offset" default:"0" minimum:"0"`
-	// Sort is "confidence" (default: newest first) or "delta" (smallest
+	// State selects pending proposals, reviewed proposals, or both.
+	State string `query:"state" default:"pending" enum:"pending,decided,all"`
+	// Sort is "confidence" (default: newest first, by review time for
+	// state=decided) or "delta" (smallest
 	// capture-time gap to the basis first, undated last; for an
 	// interpolated proposal the closer of its two basis clips). Pending
 	// proposals stay ahead of decided ones either way.
@@ -211,18 +214,23 @@ type ListLocationSuggestionsOutput struct {
 	}
 }
 
-// handleListLocationSuggestions returns the proposals awaiting review
-// first, then the ones already decided.
+// handleListLocationSuggestions returns a page and total for the selected state.
 func (s *Server) handleListLocationSuggestions(ctx context.Context, in *ListLocationSuggestionsInput) (*ListLocationSuggestionsOutput, error) {
-	rows, err := s.db.Reader.ListLocationSuggestions(ctx, sqlcgen.ListLocationSuggestionsParams{
-		Lim: in.Limit, Off: in.Offset, Sort: in.Sort,
+	var rows []sqlcgen.ListLocationSuggestionsRow
+	var total int64
+	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		rows, err = q.ListLocationSuggestions(ctx, sqlcgen.ListLocationSuggestionsParams{
+			Lim: in.Limit, Off: in.Offset, Sort: in.Sort, State: in.State,
+		})
+		if err != nil {
+			return err
+		}
+		total, err = q.CountLocationSuggestions(ctx, in.State)
+		return err
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list location suggestions", err)
-	}
-	total, err := s.db.Reader.CountLocationSuggestions(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("count location suggestions", err)
 	}
 	out := &ListLocationSuggestionsOutput{}
 	out.Body.Suggestions = make([]locationSuggestionDTO, len(rows))

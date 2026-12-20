@@ -30,11 +30,18 @@ func (q *Queries) ConfirmLocationSuggestion(ctx context.Context, arg ConfirmLoca
 }
 
 const countLocationSuggestions = `-- name: CountLocationSuggestions :one
-SELECT COUNT(*) FROM node_location_suggestions WHERE expired_at IS NULL
+WITH f(state) AS (SELECT CAST(?1 AS TEXT) AS state)
+SELECT COUNT(*)
+FROM node_location_suggestions s
+CROSS JOIN f
+WHERE s.expired_at IS NULL
+  AND (f.state = 'all'
+       OR (f.state = 'pending' AND s.state = 'NEEDS_REVIEW')
+       OR (f.state = 'decided' AND s.state IN ('CONFIRMED', 'REJECTED')))
 `
 
-func (q *Queries) CountLocationSuggestions(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countLocationSuggestions)
+func (q *Queries) CountLocationSuggestions(ctx context.Context, state string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLocationSuggestions, state)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -553,7 +560,9 @@ func (q *Queries) ListLocationSuggestionNeighbours(ctx context.Context, arg List
 }
 
 const listLocationSuggestions = `-- name: ListLocationSuggestions :many
-WITH f(sort) AS (SELECT CAST(?3 AS TEXT) AS sort)
+WITH f(sort, state) AS (
+    SELECT CAST(?3 AS TEXT) AS sort, CAST(?4 AS TEXT) AS state
+)
 SELECT s.id, s.node_id, s.lat, s.lon, s.basis_node_id, s.basis_after_node_id, s.state, s.evidence_json,
        s.reviewed_by_user_id, s.reviewed_at, s.created_at,
        n.file_name, n.file_path, n.thumb_state, n.thumb_version, n.updated_at AS node_updated_at, n.captured_at_corrected_unix AS captured_at_unix, n.capture_utc_offset_min, n.camera_model,
@@ -568,6 +577,9 @@ JOIN media_nodes b ON b.id = s.basis_node_id
 LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
 CROSS JOIN f
 WHERE s.expired_at IS NULL
+  AND (f.state = 'all'
+       OR (f.state = 'pending' AND s.state = 'NEEDS_REVIEW')
+       OR (f.state = 'decided' AND s.state IN ('CONFIRMED', 'REJECTED')))
 ORDER BY (s.state = 'NEEDS_REVIEW') DESC,
          CASE WHEN f.sort = 'delta'
               THEN min(COALESCE(abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix),
@@ -581,15 +593,18 @@ ORDER BY (s.state = 'NEEDS_REVIEW') DESC,
                        COALESCE(abs(n.captured_at_corrected_unix - a.captured_at_corrected_unix),
                             abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix)))
               END ASC,
-         CASE WHEN f.sort = 'delta' THEN 0 ELSE s.created_at END DESC,
+         CASE WHEN f.sort = 'delta' THEN NULL
+              WHEN f.state = 'decided' THEN s.reviewed_at
+              ELSE s.created_at END DESC,
          s.id DESC
 LIMIT ?2 OFFSET ?1
 `
 
 type ListLocationSuggestionsParams struct {
-	Off  int64
-	Lim  int64
-	Sort string
+	Off   int64
+	Lim   int64
+	Sort  string
+	State string
 }
 
 type ListLocationSuggestionsRow struct {
@@ -629,8 +644,9 @@ type ListLocationSuggestionsRow struct {
 	NodeLocated                   bool
 }
 
-// The review queue: the proposals awaiting review first, then the ones
-// already decided, newest first. sort = 'delta' orders each group by the
+// The review queue defaults to pending proposals. The decided filter
+// sorts by review time, and all keeps pending proposals first and sorts
+// each group by creation time. sort = 'delta' orders each group by the
 // capture-time gap between the asset and its basis instead, smallest
 // first, with an undated pair last and id DESC as the tie-break. An
 // interpolated proposal uses the smaller of its two gaps (before and
@@ -641,7 +657,12 @@ type ListLocationSuggestionsRow struct {
 // whose asset was located since it was made is stale: the confirm would
 // be refused, so the row offers only a rejection.
 func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationSuggestionsParams) ([]ListLocationSuggestionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLocationSuggestions, arg.Off, arg.Lim, arg.Sort)
+	rows, err := q.db.QueryContext(ctx, listLocationSuggestions,
+		arg.Off,
+		arg.Lim,
+		arg.Sort,
+		arg.State,
+	)
 	if err != nil {
 		return nil, err
 	}

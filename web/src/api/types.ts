@@ -773,11 +773,12 @@ export interface LocationSuggestion {
   frameSet?: FrameSet;
 }
 
-// GET /api/v1/location-suggestions?limit=&offset=
+// GET /api/v1/location-suggestions?limit=&offset=&sort=&state=
 export interface LocationSuggestionListParams {
   limit?: number;
   offset?: number;
   sort?: ReviewSort;
+  state?: "pending" | "decided" | "all";
 }
 
 export interface LocationSuggestionListResponse {

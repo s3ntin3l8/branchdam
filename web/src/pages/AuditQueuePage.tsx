@@ -1103,13 +1103,14 @@ function LocationSuggestionsPanel() {
   // here; ?sort=confidence (newest first) stays a valid link.
   const sortParam = searchParams.get("sort");
   const sort: ReviewSort = sortParam === "confidence" ? "confidence" : "delta";
+  const stateParam = searchParams.get("state");
+  const state = stateParam === "decided" || stateParam === "all" ? stateParam : "pending";
   const [page, setPage] = usePageParam();
   const offset = (page - 1) * PAGE_SIZE;
-  const changeSort = (next: ReviewSort) => {
+  const changeFilter = (key: "sort" | "state", value: string | undefined) => {
     const params = new URLSearchParams(searchParams);
-    if (next === "delta") params.delete("sort");
-    else params.set("sort", next);
-    // A new order starts again from the first page.
+    if (value === undefined) params.delete(key);
+    else params.set(key, value);
     params.delete("page");
     setSearchParams(params, { replace: true });
   };
@@ -1117,6 +1118,7 @@ function LocationSuggestionsPanel() {
     limit: PAGE_SIZE,
     offset,
     sort: sort === "delta" ? sort : undefined,
+    ...(state === "pending" ? {} : { state }),
   });
   const [selected, setSelected] = useState<Map<number, LocationSuggestion>>(() => new Map());
   const bulk = useBulkLocationSuggestions();
@@ -1128,10 +1130,11 @@ function LocationSuggestionsPanel() {
   const pageCount = Math.ceil(total / PAGE_SIZE);
   // Deciding the last items of the last page empties it: step back to the
   // last page that still has suggestions instead of showing an empty page.
-  const pastEnd = !isFetching && suggestions.length === 0 && total > 0 && page > pageCount;
+  const lastPage = Math.max(1, pageCount);
+  const pastEnd = !isFetching && !isLoading && !isError && suggestions.length === 0 && page > lastPage;
   useEffect(() => {
-    if (pastEnd) setPage(pageCount, { replace: true });
-  }, [pastEnd, pageCount, setPage]);
+    if (pastEnd) setPage(lastPage, { replace: true });
+  }, [pastEnd, lastPage, setPage]);
   // Only a proposal that still awaits a decision can be decided, so only
   // those are selectable. The queue lists the decided ones too, and they
   // would be answered with a conflict. A proposal whose clip carries a
@@ -1187,9 +1190,6 @@ function LocationSuggestionsPanel() {
     );
   };
 
-  if (isLoading) return <div className="text-neutral-400">Loading…</div>;
-  if (isError) return <div className="text-red-400">Failed to load location suggestions.</div>;
-
   const firstOnPage = total === 0 ? 0 : offset + 1;
   const lastOnPage = offset + suggestions.length;
 
@@ -1199,12 +1199,28 @@ function LocationSuggestionsPanel() {
         <ReviewSortSelect
           id="location-sort"
           value={sort}
-          onChange={changeSort}
+          onChange={(next) => changeFilter("sort", next === "delta" ? undefined : next)}
           defaultLabel="Newest first"
         />
+        <div>
+          <label htmlFor="location-state" className="block text-neutral-400 mb-1">Show</label>
+          <select
+            id="location-state"
+            value={state}
+            onChange={(e) => {
+              const next = e.target.value;
+              changeFilter("state", next === "pending" ? undefined : next);
+            }}
+            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none"
+          >
+            <option value="pending">Needs review</option>
+            <option value="decided">Reviewed</option>
+            <option value="all">All</option>
+          </select>
+        </div>
       </div>
 
-      {decidableSuggestions.length > 0 && (
+      {!isError && decidableSuggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 text-xs">
           <label className="flex items-center gap-2 text-neutral-300">
             <input
@@ -1251,8 +1267,15 @@ function LocationSuggestionsPanel() {
         <p className="text-xs text-red-400">Bulk action failed: {String(bulk.error)}</p>
       )}
 
-      {suggestions.length === 0 ? (
-        <p className="text-neutral-500">No location suggestions awaiting review.</p>
+      {isLoading ? (
+        <div className="text-neutral-400">Loading…</div>
+      ) : isError ? (
+        <div className="text-red-400">Failed to load location suggestions.</div>
+      ) : suggestions.length === 0 ? (
+        <p className="text-neutral-500">
+          {state === "pending" ? "No location suggestions awaiting review."
+            : state === "decided" ? "No reviewed location suggestions." : "No location suggestions."}
+        </p>
       ) : (
         <div className={`space-y-4 ${isFetching && isPlaceholderData ? "opacity-70" : ""}`}>
           {suggestions.map((s) => (
@@ -1266,20 +1289,22 @@ function LocationSuggestionsPanel() {
         </div>
       )}
 
-      <div className="mt-4 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
-        <div>
-          {total} suggestion{total === 1 ? "" : "s"} in the queue
-          {suggestions.length > 0 && ` · showing ${firstOnPage}–${lastOnPage}`}
+      {!isLoading && !isError && (
+        <div className="mt-4 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
+          <div>
+            {total} suggestion{total === 1 ? "" : "s"} in the queue
+            {suggestions.length > 0 && ` · showing ${firstOnPage}–${lastOnPage}`}
+          </div>
+          <Pagination
+            page={page}
+            pageCount={pageCount}
+            onPage={setPage}
+            disabled={isFetching && isPlaceholderData}
+          />
         </div>
-        <Pagination
-          page={page}
-          pageCount={pageCount}
-          onPage={setPage}
-          disabled={isFetching && isPlaceholderData}
-        />
-      </div>
+      )}
 
-      {bulkRejectOpen && (
+      {bulkRejectOpen && !isError && selectedIds.length > 0 && (
         <ConfirmDialog
           titleId="bulk-reject-location-suggestions-title"
           title={`Reject ${selectedIds.length} Location Suggestion${selectedIds.length === 1 ? "" : "s"}`}
