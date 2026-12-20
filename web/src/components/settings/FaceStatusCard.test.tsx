@@ -18,6 +18,7 @@ const STATUS: FaceStatus = {
   model: "buffalo_l",
   modelMismatch: false,
   scans: { DONE: 14, SKIPPED: 2, FAILED: 1 },
+  backlog: 5,
   review: 3,
 };
 
@@ -41,7 +42,7 @@ describe("FaceStatusCard", () => {
     renderCard(false);
     expect(await screen.findByText("Reachable")).toBeInTheDocument();
     expect(screen.getByText("buffalo_l")).toBeInTheDocument();
-    expect(screen.getByText("14 done · 2 skipped · 1 failed")).toBeInTheDocument();
+    expect(screen.getByText("14 done · 5 to do · 2 skipped · 1 failed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "3 faces" })).toHaveAttribute("href", "/audit?tab=faces");
   });
 

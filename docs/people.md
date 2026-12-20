@@ -52,8 +52,15 @@ builds, and can be the one an existing Immich already runs.
      even to a named person. A frame rejected from its set is scanned again, and that scan (like
      any later one of a file that has been in a set) keeps those faces.
 2. **Frames.** No transaction is open while this runs.
-   - **Videos:** a frame every `faces.frameIntervalSec` seconds, at most
-     `faces.maxFramesPerClip` spread evenly over the clip. Each frame is one ffmpeg seek.
+   - **Videos:** a frame every `faces.frameIntervalSec` seconds (default 3), at most
+     `faces.maxFramesPerClip` (default 200) spread evenly over the clip. Each frame is one
+     ffmpeg seek. A clip shorter than the interval gets one frame, so a person in it has one
+     point in time instead of a range. The scan records its sampling (`face_scan_state.sampling`,
+     `<scan version>:<interval>:<cap>`, e.g. `1:3:200`); a video whose recorded sampling differs
+     from the current one is scanned again in the background, once, after you change either
+     setting (and once after upgrading from a version that recorded none). Until then its faces
+     stay as they are. Still images are not rescanned for a sampling change. The scan version
+     (`faces.ScanVersion`) is bumped when a change to what a scan stores should rescan videos.
    - **Stills:** decoded like thumbnails, including RAW and HEIC embedded previews.
    - Frames are scaled to `faces.frameMaxPx` and sent to `POST /predict` (faces at or above
      `faces.minScorePercent`).
@@ -186,8 +193,9 @@ faces:
 - **Reusing an existing Immich:** `mlUrl` can point at the `immich-machine-learning` service
   an Immich already runs, as long as branchDAM can reach it on a private network.
 - **CPU defaults:** a frame takes roughly 0.2–1 s, so a large backlog takes days in the
-  background. Settings → Faces shows progress and the review count (`GET
-  /api/v1/faces/status`).
+  background. Settings → Faces shows progress, the review count and how many originals are
+  still to scan (`GET /api/v1/faces/status`: `scans`, `backlog`, `review`); videos waiting for a
+  rescan after a sampling change count in `backlog`.
 - **With a GPU:** use a `-cuda`/`-openvino`/`-rocm`/`-armnn` image tag, and raise
   `faces.maxFramesPerClip` and `faces.concurrency`.
 
@@ -203,7 +211,10 @@ faces:
   appearances.
 - **Rejections and rescans.** A rescan (file changed, admin rescan) replaces an asset's
   appearances. A "not this person" is carried over to the new face that is the same person
-  on that asset (similarity ≥ 0.5).
+  on that asset (similarity ≥ 0.5). So is a face a person assigned (moved to a person, named,
+  or a confirmed proposal): the new face that is the same person stays in that cluster,
+  `ASSIGNED` by `user`, never auto, a proposal or a new unnamed person. An assigned face no
+  new face matches is not kept. A named person is never removed by a rescan.
 - **Switching models means starting over.** Fingerprints from two models cannot be compared.
   While face data from another model exists, the worker scans nothing, and Settings → Faces
   says so (`modelMismatch`). To switch: wipe face data (`DELETE /api/v1/faces`), change

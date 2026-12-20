@@ -300,8 +300,8 @@ Face recognition on originals; see [people.md](people.md). Off by default, becau
 | `model` | string | `buffalo_l` | Facial-recognition model the service runs (Immich's default). Fingerprints of two models are not comparable: while face data from another model exists, nothing is scanned. To switch, wipe face data (`DELETE /api/v1/faces`) first. |
 | `minScorePercent` | int | `70` | Minimum face-detection confidence, 1–99. |
 | `autoAssignPercent` | int | `60` | Similarity, 1–99, at or above which a face is tagged with a named person without review. From 45 up to this value it is proposed for review. |
-| `frameIntervalSec` | int | `10` | Seconds between sampled video frames. |
-| `maxFramesPerClip` | int | `20` | Most frames sampled from one video; longer clips are sampled evenly. |
+| `frameIntervalSec` | int | `3` | Seconds between sampled video frames. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept. |
+| `maxFramesPerClip` | int | `200` | Most frames sampled from one video; longer clips are sampled evenly. Changing it rescans existing videos in the background. |
 | `frameMaxPx` | int | `1600` | Longest edge frames are scaled to before detection. |
 | `concurrency` | int | `1` | Assets sampled and detected at once. Applies on restart. |
 

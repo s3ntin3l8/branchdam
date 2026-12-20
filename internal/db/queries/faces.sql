@@ -7,7 +7,10 @@
 -- a camera original, not an export, so that edge does not count. Rescanned
 -- when the file changed (stamp is mtime_unix:size_bytes) or the model
 -- changed; a FAILED scan is retried until it has failed 3 times for the same
--- stamp and model. .lrf is a DJI
+-- stamp, model and sampling. A video is also rescanned when the scan version
+-- and frame sampling it was scanned with (s.sampling, see faces.Sampling)
+-- differ from the current one (sampling); a still image never is. Until the
+-- rescan replaces them, its faces stay as they are. .lrf is a DJI
 -- low-res proxy and is left out.
 -- Timelapse and panorama sets are left out whole (first frame and frames,
 -- any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
@@ -16,6 +19,9 @@ SELECT n.id, n.node_uuid, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN s.state = 'FAILED' AND s.model = sqlc.arg('model')
                       AND s.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+                      AND NOT COALESCE((lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+                           AND s.sampling <> sqlc.arg('sampling')), 0)
                  THEN s.attempts ELSE 0 END AS INTEGER) AS attempts
 FROM media_nodes n
 JOIN storage_locations l ON l.id = n.storage_location_id
@@ -48,17 +54,60 @@ WHERE n.id > sqlc.arg('after_id')
   AND (s.node_id IS NULL
        OR s.model <> sqlc.arg('model')
        OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+           AND s.sampling <> sqlc.arg('sampling'))
        OR (s.state = 'FAILED' AND s.attempts < 3))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
+-- name: CountFaceScanBacklog :one
+-- How many originals ListFaceScanCandidates would still return (status):
+-- unscanned, changed, retryable, and videos waiting for a rescan because
+-- their recorded scan version or sampling differs from the current one.
+SELECT COUNT(*)
+FROM media_nodes n
+JOIN storage_locations l ON l.id = n.storage_location_id
+LEFT JOIN face_scan_state s ON s.node_id = n.id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND l.tier <> 'TIER2_EXPORTS'
+  AND lower(ltrim(n.file_ext, '.')) IN (
+      'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
+      'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
+      'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges e
+      WHERE e.target_node_id = n.id AND e.is_active = 1
+        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+        AND e.relationship_type IN ('PROXY_OF', 'FINAL_EXPORT')
+        AND e.resolver <> 'frame_set_result')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.target_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM media_edges f
+      WHERE f.source_node_id = n.id AND f.is_active = 1
+        AND f.review_state <> 'REJECTED'
+        AND f.relationship_type = 'FRAME_OF')
+  AND (s.node_id IS NULL
+       OR s.model <> sqlc.arg('model')
+       OR s.stamp <> CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
+       OR (lower(ltrim(n.file_ext, '.')) IN ('mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
+      '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+           AND s.sampling <> sqlc.arg('sampling'))
+       OR (s.state = 'FAILED' AND s.attempts < 3));
+
 -- name: UpsertFaceScanState :exec
-INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, frames, scanned_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+INSERT INTO face_scan_state (node_id, state, reason, attempts, model, stamp, sampling, frames, scanned_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
-    model = excluded.model, stamp = excluded.stamp, frames = excluded.frames,
-    scanned_at = unixepoch();
+    model = excluded.model, stamp = excluded.stamp, sampling = excluded.sampling,
+    frames = excluded.frames, scanned_at = unixepoch();
 
 -- name: CountFaceScanStates :many
 SELECT state, COUNT(*) AS count FROM face_scan_state GROUP BY state ORDER BY state;

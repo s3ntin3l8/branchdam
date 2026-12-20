@@ -55,7 +55,7 @@ const llmStatus = {
 };
 const faceStatus = {
   enabled: true, configured: true, reachable: true, model: "m", modelMismatch: false,
-  scans: { DONE: 51, SKIPPED: 53 }, review: 0,
+  scans: { DONE: 51, SKIPPED: 53 }, backlog: 0, review: 0,
 };
 const thumbnailStatus = {
   thumbnails: { pending: 62, ready: 61, unsupported: 63, failed: 1 },

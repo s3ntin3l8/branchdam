@@ -37,6 +37,22 @@ const DefaultBatchSize = 32
 // maxAttempts matches ListFaceScanCandidates' retry bound for FAILED scans.
 const maxAttempts = 3
 
+// ScanVersion identifies what a scan stores about a video. It is part of the
+// sampling signature (face_scan_state.sampling), so bumping it after a change
+// to what a scan stores (how frames are chosen, grouped into tracks or
+// recorded) rescans every video once in the background.
+const ScanVersion = 1
+
+// Sampling is the signature recorded with a scan (face_scan_state.sampling):
+// "<scan version>:<interval>:<cap>", for example "1:3:200". A video whose
+// recorded signature differs from the current one is scanned again.
+func Sampling(intervalSec, maxFrames int) string {
+	return fmt.Sprintf("%d:%d:%d", ScanVersion, intervalSec, maxFrames)
+}
+
+// Sampling is c's frame-sampling signature.
+func (c Config) Sampling() string { return Sampling(c.FrameIntervalSec, c.MaxFramesPerClip) }
+
 // Config is the live configuration the worker reads before every pass.
 type Config struct {
 	Enabled          bool
@@ -275,7 +291,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListFaceScanCandidates(ctx, sqlcgen.ListFaceScanCandidatesParams{
-			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
+			AfterID: after, Model: cfg.Model, Sampling: cfg.Sampling(), Lim: int64(w.batchSize),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list face candidates: %w", err)
@@ -405,7 +421,7 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 			}
 			if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
 				NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
-				Model: cfg.Model, Stamp: row.Stamp, Frames: int64(len(res.frames)),
+				Model: cfg.Model, Stamp: row.Stamp, Sampling: cfg.Sampling(), Frames: int64(len(res.frames)),
 			}); err != nil {
 				return err
 			}

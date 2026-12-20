@@ -430,6 +430,11 @@ func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // A "not this person" on an old face carries over to the new face that is
 // the same person (similarity >= TrackSimilarity on the same node): the
 // matcher skips that cluster for it, and the rejection is kept.
+//
+// A face a person assigned (assigned_by user, which a confirmed proposal
+// also is) carries over the same way: the new track that is the same person
+// goes into that cluster as ASSIGNED by user, never as auto, a proposal or a
+// new unnamed person. An assigned old face no new track matches is not kept.
 func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
 	bumpClusterGen()
 	clusters, err := loadClustersForRescan(ctx, q, nodeID)
@@ -440,10 +445,14 @@ func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Tr
 	if err != nil {
 		return nil, nil, err
 	}
+	assigned, err := carriedAssignments(ctx, q, nodeID, tracks)
+	if err != nil {
+		return nil, nil, err
+	}
 	if removed, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
 		return nil, nil, err
 	}
-	added, _, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
+	added, _, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, assigned)
 	return removed, added, err
 }
 
@@ -470,11 +479,15 @@ func (w *Worker) rescanWithSnapshotTx(ctx context.Context, q *sqlcgen.Queries, n
 	if err != nil {
 		return nil, nil, err
 	}
+	assigned, err := carriedAssignments(ctx, q, nodeID, tracks)
+	if err != nil {
+		return nil, nil, err
+	}
 	if removed, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
 		return nil, nil, err
 	}
 	var additions []addedMember
-	added, additions, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
+	added, additions, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, assigned)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -514,6 +527,46 @@ func carriedRejections(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tr
 	return out, nil
 }
 
+// carriedAssignments maps each track index to the cluster of the old face of
+// the same node a person assigned (assigned_by user) that the track matches
+// best at or above TrackSimilarity, or 0 for none. A track is the same
+// person as that old face, so it stays with them.
+func carriedAssignments(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track) ([]int64, error) {
+	out := make([]int64, len(tracks))
+	old, err := q.ListFaceAppearanceOwnershipForNode(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	type assigned struct {
+		cluster int64
+		emb     Vec
+	}
+	var mine []assigned
+	for _, a := range old {
+		if a.AssignedBy != (sql.NullString{String: "user", Valid: true}) || a.State != StateAssigned || !a.ClusterID.Valid {
+			continue
+		}
+		v, err := Decode(a.Embedding)
+		if err != nil {
+			continue
+		}
+		mine = append(mine, assigned{cluster: a.ClusterID.Int64, emb: v})
+	}
+	if len(mine) == 0 {
+		return out, nil
+	}
+	for i := range tracks {
+		t := tracks[i].Embedding()
+		best := TrackSimilarity
+		for _, m := range mine {
+			if sim := m.emb.Dot(t); sim >= best {
+				best, out[i] = sim, m.cluster
+			}
+		}
+	}
+	return out, nil
+}
+
 type addedMember struct {
 	clusterID  int64
 	newCluster bool
@@ -522,14 +575,16 @@ type addedMember struct {
 }
 
 func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, error) {
-	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected)
+	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, nil)
 	return ids, err
 }
 
 // saveTracksDetailTx matches each track against clusters (the matcher's view;
 // updated in memory as tracks are added) and stores it as an appearance of
-// nodeID, in track order.
-func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, []addedMember, error) {
+// nodeID, in track order. assigned (index-aligned with tracks, or nil) names a
+// cluster a person already put that track's face into: the track goes there
+// as ASSIGNED by user and skips the matcher, as long as the cluster exists.
+func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64) ([]int64, []addedMember, error) {
 	var err error
 	ids := make([]int64, len(tracks))
 	var additions []addedMember
@@ -540,33 +595,56 @@ func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, t
 		if i < len(rejected) {
 			rej = rejected[i]
 		}
-		d := Match(emb, clusters, rej, autoAssign)
 		var clusterID int64
 		var isNewCluster bool
 		state, by := StateUnnamed, sql.NullString{}
-		switch d.Outcome {
-		case Assign:
-			clusterID, state, by = d.ClusterID, StateAssigned, sql.NullString{String: "auto", Valid: true}
-		case Review:
-			clusterID, state = d.ClusterID, StateNeedsReview
-		case Join:
-			clusterID = d.ClusterID
-			// A hidden named person absorbs their face as theirs, so it
-			// tags their asset again once they are unhidden.
-			for _, c := range clusters {
-				if c.ID == clusterID && c.Named {
-					state, by = StateAssigned, sql.NullString{String: "auto", Valid: true}
-				}
-			}
-		case NewCluster:
-			clusterID, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
-				EmbeddingSum: Zero().Encode(), N: 0,
-			})
-			if err != nil {
+		keep := int64(0)
+		if i < len(assigned) && assigned[i] > 0 {
+			if _, err := q.GetFaceCluster(ctx, assigned[i]); err == nil {
+				keep = assigned[i]
+			} else if !errors.Is(err, sql.ErrNoRows) {
 				return nil, nil, err
 			}
-			isNewCluster = true
-			clusters = append(clusters, Cluster{ID: clusterID, Sum: Zero()})
+		}
+		var d Decision
+		if keep > 0 {
+			// A person's own decision outranks the matcher.
+			d = Decision{Outcome: Assign, ClusterID: keep}
+			for _, c := range clusters {
+				if c.ID == keep {
+					d.Similarity = ClusterSimilarity(c, emb)
+				}
+			}
+			clusterID, state, by = keep, StateAssigned, sql.NullString{String: "user", Valid: true}
+			delete(rej, keep)
+		} else {
+			d = Match(emb, clusters, rej, autoAssign)
+		}
+		if keep == 0 {
+			switch d.Outcome {
+			case Assign:
+				clusterID, state, by = d.ClusterID, StateAssigned, sql.NullString{String: "auto", Valid: true}
+			case Review:
+				clusterID, state = d.ClusterID, StateNeedsReview
+			case Join:
+				clusterID = d.ClusterID
+				// A hidden named person absorbs their face as theirs, so it
+				// tags their asset again once they are unhidden.
+				for _, c := range clusters {
+					if c.ID == clusterID && c.Named {
+						state, by = StateAssigned, sql.NullString{String: "auto", Valid: true}
+					}
+				}
+			case NewCluster:
+				clusterID, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+					EmbeddingSum: Zero().Encode(), N: 0,
+				})
+				if err != nil {
+					return nil, nil, err
+				}
+				isNewCluster = true
+				clusters = append(clusters, Cluster{ID: clusterID, Sum: Zero()})
+			}
 		}
 		id, err := q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
 			NodeID: nodeID, ClusterID: sql.NullInt64{Int64: clusterID, Valid: true},
