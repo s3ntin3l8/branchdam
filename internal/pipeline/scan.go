@@ -1626,3 +1626,37 @@ func (d ScanDeps) cameraNames() *cameramodel.Names {
 	}
 	return d.CameraNames()
 }
+
+// stemReresolveBatchSize is how many nodes ResolveStemChangedNodes resolves
+// between context checks and progress logs.
+const stemReresolveBatchSize = 100
+
+// ResolveStemChangedNodes resolves lineage edges again for nodes whose stored
+// filename stem was rewritten (db.BackfillFilenameStemsChanged): a node may now
+// share a stem with a file it never matched. Each node goes through the same
+// path as a scan (ResolveNodeEdges), so reads run off the writer and only each
+// edge commit takes it, and a human CONFIRMED/REJECTED edge still wins. A node no
+// longer live is skipped by resolveNodeEdges. Stops early when ctx is done. Returns how many
+// edges were newly created.
+func ResolveStemChangedNodes(ctx context.Context, deps ScanDeps, ids []int64) int {
+	log := deps.logOrDiscard()
+	revisited := make(map[int64]struct{})
+	created := 0
+	for i, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		node, err := deps.DB.Reader.GetMediaNodeByID(ctx, id)
+		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				log.Warn("pipeline: re-resolve stem-changed node: fetch", "node_id", id, "err", err)
+			}
+			continue
+		}
+		created += resolveNodeEdges(ctx, deps, node.FilePath, log, revisited)
+		if (i+1)%stemReresolveBatchSize == 0 {
+			log.Info("re-resolving nodes with changed filename stems", "done", i+1, "total", len(ids))
+		}
+	}
+	return created
+}

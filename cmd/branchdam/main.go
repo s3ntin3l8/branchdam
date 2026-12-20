@@ -241,7 +241,8 @@ func main() {
 
 	// Finish normalization before any resolver can query a mix of old and
 	// new stems. The signal context also cancels this synchronous startup step.
-	updatedStems, err := database.BackfillFilenameStems(ctx)
+	changedStemIDs, err := database.BackfillFilenameStemsChanged(ctx)
+	updatedStems := len(changedStemIDs)
 	if ctx.Err() != nil {
 		closeDatabase(log, database, false)
 		return
@@ -673,6 +674,14 @@ func main() {
 		DB: database, Guard: guard, Prober: prober, Engine: engine, Log: log,
 		AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
 		CameraNames:   cameraNames,
+	}
+	// Nodes whose stem the startup backfill rewrote may now match a parent by
+	// name (an editor suffix newly recognised), so resolve them again now the
+	// engine exists. Each node is the scan's own resolve, so a human edge
+	// review still wins.
+	if len(changedStemIDs) > 0 {
+		created := pipeline.ResolveStemChangedNodes(ctx, tzBackfillDeps, changedStemIDs)
+		log.Info("re-resolved nodes with changed filename stems", "nodes", len(changedStemIDs), "edges", created)
 	}
 	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
 		tzbackfill.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),

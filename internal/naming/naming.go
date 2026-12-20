@@ -81,8 +81,10 @@ const (
 	// SuffixIndex means the stripped suffix was a "-N", "(N)", or " N" duplicate
 	// index (OS auto-rename, or an unpadded camera/human counter).
 	SuffixIndex
-	// SuffixRole means the stripped suffix was an "_edit", "_edit_N",
-	// "_proxy", "_vN", or " copy" derivation-role marker.
+	// SuffixRole means the stripped suffix was a derivation-role marker:
+	// "_edit", "_edit_N", "-edit", "_proxy", "_vN", " copy", an editor's
+	// "_panorama"/"_pano"/"-pano", "_upscale"/"_upscaled", "_hdr"/"-hdr", or
+	// Lightroom's "-enhanced", "-enhanced-nr", "-enhanced-sr", "-enhanced-rd".
 	SuffixRole
 )
 
@@ -91,8 +93,15 @@ const (
 // such as DSC-0001 and names with years such as Photo 2026.
 var indexSuffixRe = regexp.MustCompile(`(?i)(-\d{1,2}|\(\d+\)| \d{1,2})$`)
 
-// roleSuffixRe matches a single trailing derivation-role marker.
-var roleSuffixRe = regexp.MustCompile(`(?i)(_edit(_\d+)?|_proxy|_v\d+| copy)$`)
+// roleSuffixRe matches a single trailing derivation-role marker: "_edit",
+// "_edit_N", "-edit", "_proxy", "_vN", " copy", plus the names editors give a
+// new file made from a source (Luminar Neo "_panorama"/"_upscale", Lightroom
+// "-Pano"/"-HDR"/"-Enhanced-NR"/"-Enhanced-SR"/"-Enhanced-RD", "_pano",
+// "_hdr", "_upscaled"). Stacked markers ("-HDR-Pano") are stripped one at a
+// time by Analyze. A marker is only a marker after other characters, so a
+// bare "pano.jpg" or "hdr.jpg" keeps its name. The agent's port of Stem and
+// docs/contract/fixtures/filename_stems.json must follow any change here.
+var roleSuffixRe = regexp.MustCompile(`(?i)(_edit(_\d+)?|-edit|_proxy|_v\d+| copy|_panorama|[_-]pano|_upscaled?|[_-]hdr|-enhanced(-(nr|sr|rd))?)$`)
 
 // pixelRawBurstRe matches the marker a Google Pixel appends to a RAW+JPEG
 // pair: ".RAW-NN", optionally followed by ".COVER", ".ORIGINAL", ".MP" or

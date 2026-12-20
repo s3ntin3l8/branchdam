@@ -1,6 +1,8 @@
 package naming
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -388,6 +390,72 @@ func TestPixelRawBurstStem(t *testing.T) {
 		}
 		if IsPixelRawBurst(name) {
 			t.Errorf("IsPixelRawBurst(%q) = true", name)
+		}
+	}
+}
+
+func TestStemEditorSuffixes(t *testing.T) {
+	cases := map[string]string{
+		"X_0008_D_PANORAMA.tiff": "x_0008_d",
+		"IMG_1_panorama.tif":     "img_1",
+		"IMG_1_pano.tif":         "img_1",
+		"IMG_1-Pano.dng":         "img_1",
+		"IMG_1_upscale.jpg":      "img_1",
+		"IMG_1_Upscaled.jpg":     "img_1",
+		"IMG_1-HDR.dng":          "img_1",
+		"IMG_1_hdr.jpg":          "img_1",
+		"IMG_1-HDR-Pano.dng":     "img_1",
+		"IMG_1-Enhanced.dng":     "img_1",
+		"IMG_1-Enhanced-NR.dng":  "img_1",
+		"IMG_1-Enhanced-SR.dng":  "img_1",
+		"IMG_1-Enhanced-RD.dng":  "img_1",
+		"IMG_1-Edit.tif":         "img_1",
+		// A marker must be preceded by other characters, and be the whole suffix.
+		"DSC-0001.jpg":          "dsc-0001",
+		"Photo 2026.jpg":        "photo 2026",
+		"pano.jpg":              "pano",
+		"hdr.jpg":               "hdr",
+		"IMG_1_panoramic.jpg":   "img_1_panoramic",
+		"IMG_1_upscaler.jpg":    "img_1_upscaler",
+		"IMG_1-Enhanced-XX.jpg": "img_1-enhanced-xx",
+	}
+	for name, want := range cases {
+		if got := Stem(name); got != want {
+			t.Errorf("Stem(%q) = %q, want %q", name, got, want)
+		}
+	}
+	for _, name := range []string{"X_pano.jpg", "X-HDR-Pano.dng", "X-Enhanced-NR.dng", "X_upscale.jpg"} {
+		if got := Kind(name); got != SuffixRole {
+			t.Errorf("Kind(%q) = %v, want SuffixRole", name, got)
+		}
+	}
+	for _, name := range []string{"pano.jpg", "hdr.jpg", "DSC-0001.jpg"} {
+		if got := Kind(name); got != SuffixNone {
+			t.Errorf("Kind(%q) = %v, want SuffixNone", name, got)
+		}
+	}
+}
+
+// TestStemContractFixture runs every case of the fixture branchdam-agent's
+// port of Stem is tested against.
+func TestStemContractFixture(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/contract/fixtures/filename_stems.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		FileName string `json:"fileName"`
+		Stem     string `json:"stem"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("fixture has no cases")
+	}
+	for _, c := range cases {
+		if got := Stem(c.FileName); got != c.Stem {
+			t.Errorf("Stem(%q) = %q, fixture says %q", c.FileName, got, c.Stem)
 		}
 	}
 }

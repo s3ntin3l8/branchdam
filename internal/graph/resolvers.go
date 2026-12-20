@@ -213,8 +213,9 @@ const indexMatchConfidenceCap = 0.89
 // direction, and scoring. Only the extension and trailing role suffixes
 // are removed for this comparison, so the number remains part of the name.
 //
-// A shared stem from stripping a "role" suffix (_edit, _edit_N, _proxy,
-// _vN, " copy") is unaffected by any of this: collapsing role-suffixed
+// A shared stem from stripping a "role" suffix (_edit, _edit_N, -edit, _proxy,
+// _vN, " copy", _panorama, _pano, -pano, _upscale, _upscaled, _hdr, -hdr,
+// -enhanced, -enhanced-nr/-sr/-rd) is unaffected by any of this: collapsing role-suffixed
 // siblings to a shared stem is the resolver's original intended case, not
 // something #132 changes.
 //

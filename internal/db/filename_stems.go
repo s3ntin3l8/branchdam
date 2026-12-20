@@ -15,7 +15,18 @@ const filenameStemBatchSize = 256
 // normalization run outside the writer transaction. Each committed batch
 // survives cancellation and a later run skips the rows it already corrected.
 func (d *DB) BackfillFilenameStems(ctx context.Context) (int64, error) {
-	var afterID, updated int64
+	ids, err := d.BackfillFilenameStemsChanged(ctx)
+	return int64(len(ids)), err
+}
+
+// BackfillFilenameStemsChanged is BackfillFilenameStems returning the IDs of
+// the nodes whose stored stem it rewrote, in ID order, so the caller can
+// resolve their lineage edges again: a node whose stem changed may now share
+// a stem with a parent it never matched. On error or cancellation it returns
+// the IDs corrected so far.
+func (d *DB) BackfillFilenameStemsChanged(ctx context.Context) ([]int64, error) {
+	var afterID int64
+	var updated []int64
 	for {
 		rows, err := d.Reader.ListFilenameStemsForBackfill(ctx, sqlcgen.ListFilenameStemsForBackfillParams{
 			AfterID:   afterID,
@@ -44,20 +55,23 @@ func (d *DB) BackfillFilenameStems(ctx context.Context) (int64, error) {
 			continue
 		}
 
-		n, err := d.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
-			var written int64
+		var written []int64
+		err = d.InTx(ctx, func(q *sqlcgen.Queries) error {
+			written = written[:0] // a retried transaction starts over
 			for _, change := range changes {
 				n, err := q.UpdateBackfilledFilenameStem(ctx, change)
 				if err != nil {
-					return 0, fmt.Errorf("update filename stem for node %d: %w", change.ID, err)
+					return fmt.Errorf("update filename stem for node %d: %w", change.ID, err)
 				}
-				written += n
+				if n > 0 {
+					written = append(written, change.ID)
+				}
 			}
-			return written, nil
+			return nil
 		})
 		if err != nil {
 			return updated, err
 		}
-		updated += n
+		updated = append(updated, written...)
 	}
 }

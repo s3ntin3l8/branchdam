@@ -635,6 +635,10 @@ func encodeFixture(t *testing.T, v any) []byte {
 	return append(b, '\n')
 }
 
+// handWrittenFixtures are fixtures that are not generated from a DTO; their
+// own package's test reads them (filename_stems: internal/naming).
+var handWrittenFixtures = map[string]bool{"filename_stems": true}
+
 // TestContractFixtures pins docs/contract/fixtures to the server DTOs.
 func TestContractFixtures(t *testing.T) {
 	fx := contractFixtures(t)
@@ -685,7 +689,7 @@ func TestContractFixtures(t *testing.T) {
 	}
 	for _, e := range entries {
 		stem := strings.TrimSuffix(e.Name(), ".json")
-		if _, ok := fx[stem]; !ok && strings.HasSuffix(e.Name(), ".json") {
+		if _, ok := fx[stem]; !ok && strings.HasSuffix(e.Name(), ".json") && !handWrittenFixtures[stem] {
 			if *updateContract {
 				if err := os.Remove(filepath.Join(contractFixtureDir, e.Name())); err != nil {
 					t.Fatal(err)
