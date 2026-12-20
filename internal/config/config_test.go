@@ -677,3 +677,20 @@ func TestDefaultMapThreeDOn(t *testing.T) {
 		t.Fatal("default map.threeD = false, want true")
 	}
 }
+
+func TestDefaultMapboxStyle(t *testing.T) {
+	m := defaultConfig().Map
+	if m.MapboxStyleURL != "mapbox://styles/mapbox/standard" || m.MapboxToken != "" {
+		t.Fatalf("default mapbox = %q / %q", m.MapboxStyleURL, m.MapboxToken)
+	}
+}
+
+func TestLoadRefusesSecretMapboxToken(t *testing.T) {
+	if _, err := Load(writeConfig(t, "map:\n  mapboxToken: sk.abc\n")); err == nil {
+		t.Fatal("Load accepted a secret sk. map token")
+	}
+	cfg, err := Load(writeConfig(t, "map:\n  mapboxToken: pk.abc\n"))
+	if err != nil || cfg.Map.MapboxToken != "pk.abc" {
+		t.Fatalf("public token: %v / %q", err, cfg.Map.MapboxToken)
+	}
+}

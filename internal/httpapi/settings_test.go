@@ -1097,3 +1097,85 @@ func TestMapThreeDRoundTrip(t *testing.T) {
 		t.Errorf("PUT map.threeD=\"yes\" status = %d, want 422", code)
 	}
 }
+
+func TestMapboxRendererConfigAndCSP(t *testing.T) {
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+	put := func(set map[string]any) int {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{"set": set})))
+		return rr.Code
+	}
+	csp := func() string {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		return rr.Header().Get("Content-Security-Policy")
+	}
+	getMap := func() MapConfigDTO {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/config", nil))
+		var body struct {
+			Map MapConfigDTO `json:"map"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Map
+	}
+	mapbox := []string{"https://api.mapbox.com", "https://events.mapbox.com"}
+
+	if code := put(map[string]any{"map.enabled": true, "map.tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png"}); code != http.StatusOK {
+		t.Fatalf("PUT map status = %d", code)
+	}
+	if m := getMap(); m.MapboxToken != "" {
+		t.Errorf("default mapbox config = %+v", m)
+	}
+	// raster and vector never name a Mapbox origin.
+	for _, renderer := range []string{"raster", "vector"} {
+		if code := put(map[string]any{"map.renderer": renderer, "map.mapboxToken": "pk.abc"}); code != http.StatusOK {
+			t.Fatalf("PUT renderer=%s status = %d", renderer, code)
+		}
+		for _, o := range mapbox {
+			if strings.Contains(csp(), o) {
+				t.Errorf("%s CSP names %s: %q", renderer, o, csp())
+			}
+		}
+	}
+
+	if code := put(map[string]any{"map.renderer": "mapbox", "map.mapboxStyleUrl": "mapbox://styles/mapbox/light-v11"}); code != http.StatusOK {
+		t.Fatalf("PUT renderer=mapbox status = %d", code)
+	}
+	m := getMap()
+	if m.Renderer != "mapbox" || m.MapboxToken != "pk.abc" || m.MapboxStyleURL != "mapbox://styles/mapbox/light-v11" {
+		t.Errorf("mapbox map config = %+v", m)
+	}
+	got := csp()
+	for _, want := range []string{
+		"img-src 'self' data: blob: https://tile.openstreetmap.org https://api.mapbox.com;",
+		"connect-src 'self' https://api.mapbox.com https://events.mapbox.com;",
+		"worker-src 'self' blob:;",
+		"child-src 'self' blob:;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("mapbox CSP = %q, missing %q", got, want)
+		}
+	}
+	if strings.Contains(got, "openfreemap") || strings.Contains(got, "amazonaws") || strings.Contains(got, "*") {
+		t.Errorf("mapbox CSP = %q names a MapLibre origin or a wildcard", got)
+	}
+
+	// A disabled map drops the Mapbox origins.
+	if code := put(map[string]any{"map.enabled": false}); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if got := csp(); strings.Contains(got, "mapbox") {
+		t.Errorf("disabled-map CSP = %q names Mapbox", got)
+	}
+
+	if code := put(map[string]any{"map.mapboxToken": "sk.abc"}); code != http.StatusUnprocessableEntity {
+		t.Errorf("PUT sk. token status = %d, want 422", code)
+	}
+	if code := put(map[string]any{"map.mapboxStyleUrl": "https://example.com/style.json"}); code != http.StatusUnprocessableEntity {
+		t.Errorf("PUT https style status = %d, want 422", code)
+	}
+}

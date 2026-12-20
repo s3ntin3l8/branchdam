@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import TrackMap from "../components/TrackMap";
 import type { VectorMapProps } from "../components/VectorMap";
 import { formatBoundsBBox, type Viewport } from "../lib/mapViewport";
+import { vectorChoice } from "../hooks/useMapRenderer";
 import { useEffectiveTheme } from "../hooks/useEffectiveTheme";
 import { tileUrlForTheme } from "../lib/mapTilePresets";
 import { collectionSearchParams } from "../lib/collectionParams";
@@ -79,7 +80,8 @@ export default function MapPage() {
   const effectiveTheme = useEffectiveTheme();
   const tileUrl = tileUrlForTheme(mapConfig, effectiveTheme);
   const attribution = mapConfig?.attribution;
-  const wantsVector = mapConfig?.renderer === "vector" && !!mapConfig.styleUrl;
+  const vector = vectorChoice(mapConfig);
+  const wantsVector = !!vector.styleUrl;
   const [vectorFailed, setVectorFailed] = useState(false);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const useVector = wantsVector && !vectorFailed;
@@ -353,8 +355,8 @@ export default function MapPage() {
           }
         >
           <VectorMap
-            styleUrl={mapConfig!.styleUrl!}
-            terrainUrl={mapConfig!.terrainUrl || undefined}
+            styleUrl={vector.styleUrl!}
+            terrainUrl={vector.terrainUrl}
             threeD={mapConfig!.threeD !== false}
             points={points}
             selectedAssetId={selectedAssetId}

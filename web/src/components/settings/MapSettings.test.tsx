@@ -43,6 +43,8 @@ function fields(over: Record<string, unknown> = {}): SettingsField[] {
     "map.styleUrl": LIBERTY,
     "map.terrainUrl": "https://dem.example/{z}/{x}/{y}.png",
     "map.threeD": true,
+    "map.mapboxToken": "",
+    "map.mapboxStyleUrl": "mapbox://styles/mapbox/standard",
     "map.attribution": "© OpenStreetMap contributors",
     ...over,
   };
@@ -54,6 +56,8 @@ function fields(over: Record<string, unknown> = {}): SettingsField[] {
     field("map.styleUrl", "Vector style URL", v["map.styleUrl"]),
     field("map.terrainUrl", "Terrain tile URL", v["map.terrainUrl"]),
     field("map.threeD", "3D buildings & terrain", v["map.threeD"], "bool"),
+    field("map.mapboxToken", "Mapbox access token", v["map.mapboxToken"]),
+    field("map.mapboxStyleUrl", "Mapbox style URL", v["map.mapboxStyleUrl"]),
     field("map.attribution", "Attribution", v["map.attribution"]),
   ];
 }
@@ -157,15 +161,72 @@ describe("MapSettings", () => {
 
   it("moves focus between the provider cards with the arrow keys", async () => {
     renderSettings();
-    const [leaflet, maplibre] = screen.getAllByRole("radio");
+    const [leaflet, maplibre, mapbox] = screen.getAllByRole("radio");
     expect(screen.getByRole("radiogroup", { name: "Map provider" })).toBeInTheDocument();
     leaflet!.focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(maplibre).toHaveFocus();
-    await userEvent.keyboard("{ArrowLeft}");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(mapbox).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
     expect(leaflet).toHaveFocus();
     await userEvent.keyboard("{ArrowLeft}");
-    expect(maplibre).toHaveFocus();
+    expect(mapbox).toHaveFocus();
+  });
+
+  it("selecting Mapbox GL saves map.renderer mapbox", async () => {
+    const onSave = renderSettings();
+    expect(screen.getByRole("radio", { name: /Mapbox GL/ })).toHaveTextContent("Vector tiles, 3D buildings & terrain, needs a token");
+    await userEvent.click(screen.getByRole("radio", { name: /Mapbox GL/ }));
+    expect(onSave.mock.calls[0][0]).toEqual({ "map.renderer": "mapbox" });
+  });
+
+  it("asks for a token while the Mapbox renderer has none, and saves a pasted one", async () => {
+    const onSave = renderSettings({ "map.renderer": "mapbox" });
+    expect(screen.getByText("Add a Mapbox token to use Mapbox GL")).toBeInTheDocument();
+    expect(screen.getByText(/Public token \(pk\.…\) from mapbox\.com/)).toBeInTheDocument();
+    expect(screen.getByText(/Mapbox bills per map load/)).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save token" });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Mapbox access token"), "pk.abc");
+    await userEvent.click(save);
+    expect(onSave.mock.calls[0][0]).toEqual({ "map.mapboxToken": "pk.abc" });
+  });
+
+  it("lists the Mapbox style presets with their tags and saves the chosen one", async () => {
+    const onSave = renderSettings({ "map.renderer": "mapbox", "map.mapboxToken": "pk.abc" });
+    expect(screen.queryByText("Add a Mapbox token to use Mapbox GL")).not.toBeInTheDocument();
+    const select = screen.getByRole("combobox", { name: "Map style" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Standard (3D)",
+      "Streets",
+      "Outdoors (Terrain)",
+      "Light (Minimal)",
+      "Dark (Minimal)",
+      "Satellite Streets",
+      "Custom",
+    ]);
+    expect(screen.getByLabelText("Mapbox style URL")).toHaveValue("mapbox://styles/mapbox/standard");
+    await userEvent.selectOptions(select, "Light (Minimal)");
+    expect(onSave.mock.calls[0][0]).toEqual({ "map.mapboxStyleUrl": "mapbox://styles/mapbox/light-v11" });
+  });
+
+  it("selects Custom when a style URL of one's own is typed, and saves it", async () => {
+    const onSave = renderSettings({ "map.renderer": "mapbox", "map.mapboxToken": "pk.abc" });
+    const url = screen.getByLabelText("Mapbox style URL");
+    await userEvent.clear(url);
+    await userEvent.type(url, "mapbox://styles/me/abc123");
+    expect(screen.getByRole("combobox", { name: "Map style" })).toHaveValue("custom");
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(onSave.mock.calls[0][0]).toEqual({ "map.mapboxStyleUrl": "mapbox://styles/me/abc123" });
+  });
+
+  it("does not offer to save a style URL that is not a mapbox:// style", async () => {
+    renderSettings({ "map.renderer": "mapbox", "map.mapboxToken": "pk.abc" });
+    const url = screen.getByLabelText("Mapbox style URL");
+    await userEvent.clear(url);
+    await userEvent.type(url, "https://example.com/style.json");
+    expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
   });
 
   it("shows the server's message when a save fails", async () => {

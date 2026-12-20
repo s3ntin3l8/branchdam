@@ -383,7 +383,7 @@ func TestValidateMapRendererAndStyleURL(t *testing.T) {
 			style = f
 		}
 	}
-	for _, v := range []string{"raster", "vector"} {
+	for _, v := range []string{"raster", "vector", "mapbox"} {
 		if err := renderer.Validate(v); err != nil {
 			t.Errorf("map.renderer %q rejected: %v", v, err)
 		}
@@ -432,6 +432,51 @@ func TestValidateMapTerrainURL(t *testing.T) {
 	} {
 		if err := terrain.Validate(v); err == nil {
 			t.Errorf("map.terrainUrl %v accepted", v)
+		}
+	}
+}
+
+func mapField(t *testing.T, key string) Field {
+	t.Helper()
+	for _, f := range mapFields {
+		if f.Key == key {
+			return f
+		}
+	}
+	t.Fatalf("no field %s", key)
+	return Field{}
+}
+
+func TestValidateMapboxToken(t *testing.T) {
+	f := mapField(t, "map.mapboxToken")
+	if f.Secret {
+		t.Error("map.mapboxToken must not be Secret: a public token reaches every browser")
+	}
+	for _, v := range []string{"", "pk.abc", "pk.eyJ1IjoiYSIsImEiOiJiIn0.x-y_z"} {
+		if err := f.Validate(v); err != nil {
+			t.Errorf("token %q rejected: %v", v, err)
+		}
+	}
+	for _, v := range []any{"sk.abc", "pk.a b", "pk.", "abc", " pk.abc", "pk.abc\n", 1} {
+		if err := f.Validate(v); err == nil {
+			t.Errorf("token %v accepted", v)
+		}
+	}
+	if err := f.Validate("sk.abc"); err == nil || !strings.Contains(err.Error(), "Use a public token") {
+		t.Errorf("sk. token error = %v, want the public-token hint", err)
+	}
+}
+
+func TestValidateMapboxStyleURL(t *testing.T) {
+	f := mapField(t, "map.mapboxStyleUrl")
+	for _, v := range []string{"mapbox://styles/mapbox/light-v11", "mapbox://styles/mapbox/standard", "mapbox://styles/me/cl_x9"} {
+		if err := f.Validate(v); err != nil {
+			t.Errorf("style %q rejected: %v", v, err)
+		}
+	}
+	for _, v := range []any{"https://api.mapbox.com/styles/v1/mapbox/light-v11", "", "mapbox://styles/mapbox", "mapbox://styles/a/b/c", "mapbox://styles/a/b c", 2} {
+		if err := f.Validate(v); err == nil {
+			t.Errorf("style %v accepted", v)
 		}
 	}
 }

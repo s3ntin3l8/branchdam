@@ -51,6 +51,17 @@ vi.mock("maplibre-gl", () => ({
   }),
 }));
 vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
+vi.mock("mapbox-gl/dist/mapbox-gl.css", () => ({}));
+// Mapbox GL is a default export; the same fake map stands behind it.
+vi.mock("mapbox-gl", () => ({
+  default: {
+    accessToken: "",
+    Map: vi.fn(function (opts: unknown) {
+      h.constructed.push(opts);
+      return mapInstance;
+    }),
+  },
+}));
 
 vi.mock("leaflet", () => {
   const layer = { addTo: vi.fn(() => layer), clearLayers: vi.fn(), remove: vi.fn() };
@@ -115,7 +126,7 @@ function stubWebGL(available: boolean) {
     available ? {} : null) as unknown as HTMLCanvasElement["getContext"]);
 }
 
-function configure(renderer: "raster" | "vector", terrainUrl?: string, threeD?: boolean) {
+function configure(renderer: "raster" | "vector" | "mapbox", terrainUrl?: string, threeD?: boolean, mapboxToken?: string) {
   vi.mocked(api.config).mockResolvedValue({
     version: "v1",
     map: {
@@ -125,6 +136,8 @@ function configure(renderer: "raster" | "vector", terrainUrl?: string, threeD?: 
       styleUrl: STYLE,
       terrainUrl,
       threeD,
+      mapboxToken,
+      mapboxStyleUrl: "mapbox://styles/mapbox/light-v11",
       attribution: "© Test",
     },
   });
@@ -169,6 +182,23 @@ describe("MapPage vector renderer", () => {
     await waitFor(() => expect(L.map).toHaveBeenCalled());
     expect(h.constructed).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "3D" })).not.toBeInTheDocument();
+  });
+
+  it("renders VectorMap with Mapbox GL, the token and the Mapbox style", async () => {
+    stubWebGL(true);
+    configure("mapbox", undefined, undefined, "pk.abc");
+    renderMapPage();
+    await waitFor(() => expect(h.handlers.load).toBeDefined());
+    expect(h.constructed).toEqual([expect.objectContaining({ style: "mapbox://styles/mapbox/light-v11", accessToken: "pk.abc" })]);
+    expect(L.map).not.toHaveBeenCalled();
+  });
+
+  it("renders the raster map for the mapbox renderer without a token", async () => {
+    stubWebGL(true);
+    configure("mapbox", undefined, undefined, "");
+    renderMapPage();
+    await waitFor(() => expect(L.map).toHaveBeenCalled());
+    expect(h.constructed).toHaveLength(0);
   });
 
   it("renders VectorMap with the vector renderer and the configured style", async () => {

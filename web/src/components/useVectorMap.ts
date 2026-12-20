@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap, MapOptions } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-// Vite bundles the worker (with the shared code it imports) into the build
-// and gives its URL; maplibre-gl's default URL is a sibling file Vite never
-// emits.
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { addExtrudedBuildings } from "../lib/vectorBuildings";
 import { setTerrainEnabled } from "../lib/vectorTerrain";
+import { createMap, loadMapLib, type MapLibreModule } from "../lib/mapEngine";
 import { webglAvailable } from "../lib/webgl";
 
 const TILTED_PITCH = 60;
 
-export type MapLibreModule = typeof import("maplibre-gl");
+export type { MapLibreModule };
 
 interface Options {
   styleUrl: string;
@@ -32,7 +28,7 @@ interface Options {
 }
 
 /**
- * Creates and owns one MapLibre map for the vector track and location maps.
+ * Creates and owns one MapLibre (or, for a mapbox:// style, Mapbox GL) map for the vector track and location maps.
  * maplibre-gl is imported here, so a component that uses this hook only ever
  * loads in the lazy chunk.
  */
@@ -64,8 +60,7 @@ export function useVectorMap({ styleUrl, terrainUrl, threeD = true, interactive,
     void (async () => {
       let maplibre: MapLibreModule;
       try {
-        maplibre = await import("maplibre-gl");
-        maplibre.setWorkerUrl(workerUrl);
+        maplibre = await loadMapLib(styleUrl);
       } catch {
         if (!cancelled) latest.current.onUnavailable();
         return;
@@ -73,9 +68,8 @@ export function useVectorMap({ styleUrl, terrainUrl, threeD = true, interactive,
       if (cancelled) return;
 
       try {
-        map = new maplibre.Map({
+        map = createMap(maplibre, styleUrl, {
           container,
-          style: styleUrl,
           center: latest.current.initialView?.center ?? [0, 20],
           zoom: latest.current.initialView?.zoom ?? 1,
           interactive,

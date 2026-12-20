@@ -339,9 +339,10 @@ type Map struct {
 	// instead of TileURL while it is in dark theme (default empty: TileURL
 	// in both themes). The host may contain {s} like TileURL.
 	TileURLDark string `yaml:"tileUrlDark"`
-	// Renderer is "raster" (Leaflet, the default) or "vector" (MapLibre GL
-	// with tilted 3D buildings, drawn from StyleURL; browsers without WebGL
-	// fall back to raster).
+	// Renderer is "raster" (Leaflet, the default), "vector" (MapLibre GL
+	// with tilted 3D buildings, drawn from StyleURL) or "mapbox" (Mapbox GL
+	// with MapboxToken and MapboxStyleURL); browsers without WebGL fall back
+	// to raster.
 	Renderer string `yaml:"renderer"`
 	// StyleURL is the HTTPS MapLibre style JSON the vector renderer loads
 	// (default OpenFreeMap "liberty", no token needed).
@@ -350,6 +351,13 @@ type Map struct {
 	// the vector maps draw 3D terrain from while the 3D toggle is on. Empty
 	// turns terrain off. Default: the free AWS open elevation tiles.
 	TerrainURL string `yaml:"terrainUrl"`
+	// MapboxToken is a public Mapbox access token (pk.…) for the "mapbox"
+	// renderer; sent to every browser, so never a secret token. Empty: the
+	// SPA falls back to the raster map.
+	MapboxToken string `yaml:"mapboxToken"`
+	// MapboxStyleURL is the mapbox://styles/USER/ID style the "mapbox"
+	// renderer loads (default Mapbox Standard).
+	MapboxStyleURL string `yaml:"mapboxStyleUrl"`
 	// ThreeD turns the vector maps' "3D" button (tilt, terrain, flight
 	// paths at their real height) on or off (default true). It has no
 	// effect on the raster maps.
@@ -1009,6 +1017,8 @@ func defaultConfig() Config {
 			StyleURL:    "https://tiles.openfreemap.org/styles/liberty",
 			TerrainURL:  "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
 			ThreeD:      true,
+
+			MapboxStyleURL: "mapbox://styles/mapbox/standard",
 		},
 	}
 }
@@ -1094,6 +1104,11 @@ func Load(path string) (Config, error) {
 
 	if err := validateCaptureTimezones(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
+	// The map token is served to every browser, so a secret one is refused.
+	if strings.HasPrefix(strings.TrimSpace(cfg.Map.MapboxToken), "sk.") {
+		return cfg, fmt.Errorf("config validation: map.mapboxToken: use a public token (pk.…); a secret token would be exposed to every browser")
 	}
 
 	if err := ValidateCameraNames(cfg.CameraNames); err != nil {

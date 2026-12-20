@@ -139,3 +139,24 @@ export function translateMatrix(m: ArrayLike<number>, x: number, y: number): num
   for (let r = 0; r < 4; r++) out[12 + r] = m[r] * x + m[4 + r] * y + m[12 + r];
   return out;
 }
+
+/**
+ * Mapbox GL's custom-layer matrix, rewritten to the camera matrix MapLibre
+ * hands a custom layer. Mapbox's takes mercator units on all three axes
+ * (heights as `metres * meterInMercatorCoordinateUnits`); MapLibre's takes
+ * world pixels (the mercator square scaled by `scale`) for x and y and metres
+ * for z, which is what the 3D flight path's vertices and shaders use. So the
+ * first two columns shrink by `scale` and the third turns metres into mercator
+ * units at the latitude of mercator `originY`.
+ */
+export function mapboxCameraMatrix(m: ArrayLike<number>, scale: number, originY: number): number[] {
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * originY)));
+  const metreInMercator = 1 / (40075016.68557849 * Math.cos(lat));
+  const out = Array.from(m);
+  for (let r = 0; r < 4; r++) {
+    out[r] = m[r] / scale;
+    out[4 + r] = m[4 + r] / scale;
+    out[8 + r] = m[8 + r] * metreInMercator;
+  }
+  return out;
+}
