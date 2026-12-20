@@ -115,7 +115,7 @@ describe("AuditQueuePage location suggestions", () => {
     expect(within(row).getByText("Lisbon, Portugal")).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "IMG_0042.MOV" })).toHaveAttribute("href", "/assets/12");
     expect(within(row).getByText("10 min apart")).toBeInTheDocument();
-    expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
+    expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0, sort: "delta" });
   });
 
   it("shows capture times at the place of capture when the node has an offset", async () => {
@@ -178,6 +178,35 @@ describe("AuditQueuePage location suggestions", () => {
     expect(within(row).getByText("8 min after")).toBeInTheDocument();
     expect(within(row).getAllByText(/\(UTC\+8\)/)).toHaveLength(1);
     expect(within(row).getAllByText(/\(UTC\+1\)/)).toHaveLength(1);
+    // The same gap the API sorts by.
+    expect(within(row).getByText("Closest clip:")).toBeInTheDocument();
+    expect(within(row).getByText("10 min apart")).toBeInTheDocument();
+  });
+
+  it("defaults the sort to the closest clip and calls the other order newest first", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    const user = await openLocationsTab();
+
+    const select = await screen.findByLabelText("Sort");
+    expect(select).toHaveValue("delta");
+    expect(within(select).getByRole("option", { name: "Closest in time" })).toBeInTheDocument();
+    expect(within(select).getByRole("option", { name: "Newest first" })).toBeInTheDocument();
+    expect(within(select).queryByRole("option", { name: "Confidence" })).not.toBeInTheDocument();
+
+    await user.selectOptions(select, "confidence");
+    await waitFor(() =>
+      expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 0 }),
+    );
+  });
+
+  it("keeps an existing ?sort=confidence link on newest first", async () => {
+    vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
+    const user = userEvent.setup();
+    renderPage(undefined, "/audit?sort=confidence");
+    await user.click(await screen.findByRole("tab", { name: "Locations" }));
+
+    expect(await screen.findByLabelText("Sort")).toHaveValue("confidence");
+    expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
   });
 
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {

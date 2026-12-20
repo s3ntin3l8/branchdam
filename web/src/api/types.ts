@@ -733,8 +733,10 @@ export interface LocationSuggestion {
   // (shot after it).
   mode: "nearest" | "interpolated";
   basisAfterNode?: LocationSuggestionNode;
-  // Absolute difference in capture time between the two clips, in
-  // seconds. Absent when one of them has no capture time.
+  // Absolute difference in capture time between the asset and its closest
+  // basis clip, in seconds: the smaller of the before and after gaps for
+  // an interpolated proposal. The review queue's "Closest in time" sort
+  // uses the same number. Absent when no clip pair is dated.
   captureDeltaSeconds?: number;
   state: LocationSuggestionState;
   // True when the asset carries a location now. A proposal whose asset was

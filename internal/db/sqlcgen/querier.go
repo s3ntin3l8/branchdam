@@ -1620,7 +1620,11 @@ type Querier interface {
 	// The review queue: the proposals awaiting review first, then the ones
 	// already decided, newest first. sort = 'delta' orders each group by the
 	// capture-time gap between the asset and its basis instead, smallest
-	// first, with an undated pair last and id DESC as the tie-break.
+	// first, with an undated pair last and id DESC as the tie-break. An
+	// interpolated proposal uses the smaller of its two gaps (before and
+	// after). The COALESCEs make an undated side drop out (a bare scalar min()
+	// returns NULL when any argument is NULL), and a pair with no dated side
+	// sorts last.
 	// node_located says whether the asset carries a location now. A proposal
 	// whose asset was located since it was made is stale: the confirm would
 	// be refused, so the row offers only a rejection.

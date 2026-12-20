@@ -182,7 +182,11 @@ LIMIT sqlc.arg('lim');
 -- The review queue: the proposals awaiting review first, then the ones
 -- already decided, newest first. sort = 'delta' orders each group by the
 -- capture-time gap between the asset and its basis instead, smallest
--- first, with an undated pair last and id DESC as the tie-break.
+-- first, with an undated pair last and id DESC as the tie-break. An
+-- interpolated proposal uses the smaller of its two gaps (before and
+-- after). The COALESCEs make an undated side drop out (a bare scalar min()
+-- returns NULL when any argument is NULL), and a pair with no dated side
+-- sorts last.
 -- node_located says whether the asset carries a location now. A proposal
 -- whose asset was located since it was made is stale: the confirm would
 -- be refused, so the row offers only a rejection.
@@ -203,10 +207,16 @@ CROSS JOIN f
 WHERE s.expired_at IS NULL
 ORDER BY (s.state = 'NEEDS_REVIEW') DESC,
          CASE WHEN f.sort = 'delta'
-              THEN abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix) IS NULL
+              THEN min(COALESCE(abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix),
+                            abs(n.captured_at_corrected_unix - a.captured_at_corrected_unix)),
+                       COALESCE(abs(n.captured_at_corrected_unix - a.captured_at_corrected_unix),
+                            abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix))) IS NULL
               ELSE 0 END ASC,
          CASE WHEN f.sort = 'delta'
-              THEN abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix)
+              THEN min(COALESCE(abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix),
+                            abs(n.captured_at_corrected_unix - a.captured_at_corrected_unix)),
+                       COALESCE(abs(n.captured_at_corrected_unix - a.captured_at_corrected_unix),
+                            abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix)))
               END ASC,
          CASE WHEN f.sort = 'delta' THEN 0 ELSE s.created_at END DESC,
          s.id DESC

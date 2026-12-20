@@ -89,21 +89,26 @@ describe("review queue sort select", () => {
     );
   });
 
-  it("sorts the Locations tab by capture-time gap and keeps the choice in the URL", async () => {
+  it("sorts the Locations tab by the closest clip by default and keeps the choice in the URL", async () => {
     const user = userEvent.setup();
     const router = renderPage("/audit?tab=locations");
     const select = await screen.findByLabelText("Sort");
-    expect(select).toHaveValue("confidence");
-    expect(vi.mocked(api.listLocationSuggestions).mock.calls[0][0]).toMatchObject({ offset: 0 });
+    expect(select).toHaveValue("delta");
+    expect(vi.mocked(api.listLocationSuggestions).mock.calls[0][0]).toMatchObject({
+      sort: "delta",
+      offset: 0,
+    });
+
+    await user.selectOptions(select, "confidence");
+    await waitFor(() => {
+      const last = vi.mocked(api.listLocationSuggestions).mock.calls.at(-1)?.[0];
+      expect(last).toMatchObject({ offset: 0 });
+      expect(last?.sort).toBeUndefined();
+    });
+    expect(router.state.location.search).toContain("tab=locations");
+    expect(router.state.location.search).toContain("sort=confidence");
 
     await user.selectOptions(select, "delta");
-    await waitFor(() =>
-      expect(vi.mocked(api.listLocationSuggestions).mock.calls.at(-1)?.[0]).toMatchObject({
-        sort: "delta",
-        offset: 0,
-      }),
-    );
-    expect(router.state.location.search).toContain("tab=locations");
-    expect(router.state.location.search).toContain("sort=delta");
+    await waitFor(() => expect(router.state.location.search).not.toContain("sort="));
   });
 });

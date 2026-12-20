@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -261,4 +262,70 @@ func TestAuditQueueCarriesCaptureUtcOffset(t *testing.T) {
 	require.NotNil(t, e.SourceNode.CaptureUtcOffsetMin)
 	assert.Equal(t, int64(480), *e.SourceNode.CaptureUtcOffsetMin)
 	assert.Nil(t, e.TargetNode.CaptureUtcOffsetMin)
+}
+
+// TestLocationSuggestionsSortInterpolatedUsesCloserClip: sort=delta ranks an
+// interpolated proposal by the smaller of its before and after gaps, and the
+// card's captureDeltaSeconds reports the same number.
+func TestLocationSuggestionsSortInterpolatedUsesCloserClip(t *testing.T) {
+	srv, database, _ := newReviewTestServer(t)
+	locID := seedAuditLocation(t, database)
+	ctx := context.Background()
+
+	const base = int64(2_000_000)
+	// (a) nearest mode, 10 min gap.
+	pa, ca, _ := seedAuditQueueEntry(t, database, locID, 0.5, 2, "stem")
+	setCapturedAt(t, database, ca, int64p(base))
+	setCapturedAt(t, database, pa, int64p(base+600))
+	a := seedLocationSuggestion(t, database, ca, pa, 38.7, -9.1)
+	// (b) interpolated: before 2 h away, after 1 min away.
+	pb, cb, _ := seedAuditQueueEntry(t, database, locID, 0.5, 2, "stem")
+	_, afterB, _ := seedAuditQueueEntry(t, database, locID, 0.5, 2, "stem")
+	setCapturedAt(t, database, cb, int64p(base))
+	setCapturedAt(t, database, pb, int64p(base-7200))
+	setCapturedAt(t, database, afterB, int64p(base+60))
+	b := seedLocationSuggestion(t, database, cb, pb, 38.7, -9.1)
+	_, err := database.ExecInTx(ctx,
+		`UPDATE node_location_suggestions SET basis_after_node_id = ? WHERE id = ?`, afterB, b)
+	require.NoError(t, err)
+	// (c) nearest mode, 30 min gap.
+	pc, cc, _ := seedAuditQueueEntry(t, database, locID, 0.5, 2, "stem")
+	setCapturedAt(t, database, cc, int64p(base))
+	setCapturedAt(t, database, pc, int64p(base+1800))
+	c := seedLocationSuggestion(t, database, cc, pc, 38.7, -9.1)
+
+	page := func(offset int) []locationSuggestionDTO {
+		q := fmt.Sprintf("/api/v1/location-suggestions?sort=delta&limit=2&offset=%d", offset)
+		rr := serve(srv, adminReq(http.MethodGet, q, nil))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var body struct {
+			Suggestions []locationSuggestionDTO `json:"suggestions"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		return body.Suggestions
+	}
+	p1, p2 := page(0), page(2)
+	require.Len(t, p1, 2)
+	require.Len(t, p2, 1)
+	assert.Equal(t, []int64{b, a}, []int64{p1[0].ID, p1[1].ID})
+	assert.Equal(t, c, p2[0].ID)
+	require.NotNil(t, p1[0].CaptureDeltaSeconds)
+	assert.EqualValues(t, 60, *p1[0].CaptureDeltaSeconds)
+	assert.EqualValues(t, 600, *p1[1].CaptureDeltaSeconds)
+}
+
+func TestCaptureDeltaSeconds(t *testing.T) {
+	nv := func(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
+	none := sql.NullInt64{}
+	got := func(p *int64) any {
+		if p == nil {
+			return nil
+		}
+		return *p
+	}
+	assert.Nil(t, captureDeltaSeconds(none, nv(5), nv(6)))
+	assert.Nil(t, captureDeltaSeconds(nv(100), none, none))
+	assert.EqualValues(t, 40, got(captureDeltaSeconds(nv(100), nv(60), none)))
+	assert.EqualValues(t, 10, got(captureDeltaSeconds(nv(100), nv(0), nv(110))))
+	assert.EqualValues(t, 110, got(captureDeltaSeconds(nv(100), none, nv(210))))
 }
