@@ -257,6 +257,16 @@ type FaceAppearance struct {
 	CreatedAt   int64
 }
 
+type FaceAppearanceFrame struct {
+	AppearanceID int64
+	FrameMs      int64
+	X1           float64
+	Y1           float64
+	X2           float64
+	Y2           float64
+	Score        float64
+}
+
 type FaceCluster struct {
 	ID           int64
 	PersonName   sql.NullString
@@ -285,15 +295,16 @@ type FaceRejection struct {
 }
 
 type FaceScanState struct {
-	NodeID    int64
-	State     string
-	Reason    string
-	Attempts  int64
-	Model     string
-	Stamp     string
-	Frames    int64
-	ScannedAt int64
-	Sampling  string
+	NodeID       int64
+	State        string
+	Reason       string
+	Attempts     int64
+	Model        string
+	Stamp        string
+	Frames       int64
+	ScannedAt    int64
+	Sampling     string
+	SampleStepMs int64
 }
 
 type FullHashProvenance struct {

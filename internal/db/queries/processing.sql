@@ -633,7 +633,7 @@ FROM (
 ) x;
 
 -- name: GetFaceScanState :one
-SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, sampling
+SELECT node_id, state, reason, attempts, model, stamp, frames, scanned_at, sampling, sample_step_ms
 FROM face_scan_state WHERE node_id = ?1;
 
 -- name: GetClipScanState :one

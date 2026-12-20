@@ -392,6 +392,9 @@ func removeAppearanceTx(ctx context.Context, q *sqlcgen.Queries, id int64, clust
 	if err := q.DeleteFaceNameSuggestionsForAppearance(ctx, id); err != nil {
 		return err
 	}
+	if err := q.DeleteFaceAppearanceFrames(ctx, id); err != nil {
+		return err
+	}
 	return q.DeleteFaceAppearance(ctx, id)
 }
 
@@ -657,6 +660,14 @@ func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, t
 			return nil, nil, err
 		}
 		ids[i] = id
+		for _, sg := range t.Sightings {
+			if err := q.InsertFaceAppearanceFrame(ctx, sqlcgen.InsertFaceAppearanceFrameParams{
+				AppearanceID: id, FrameMs: sg.Ms,
+				X1: sg.Box.X1, Y1: sg.Box.Y1, X2: sg.Box.X2, Y2: sg.Box.Y2, Score: sg.Score,
+			}); err != nil {
+				return nil, nil, err
+			}
+		}
 		for cid := range rej {
 			// Keep the decision for clusters that still exist.
 			if _, err := q.GetFaceCluster(ctx, cid); err == nil {
@@ -995,6 +1006,9 @@ func ForgetClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64) ([]int64
 	if err := q.DeleteFaceNameSuggestionsForClusterMembers(ctx, cid); err != nil {
 		return nil, err
 	}
+	if err := q.DeleteFaceAppearanceFramesForCluster(ctx, cid); err != nil {
+		return nil, err
+	}
 	ids, err := q.DeleteFaceAppearancesForCluster(ctx, cid)
 	if err != nil {
 		return nil, err
@@ -1147,6 +1161,9 @@ func WipeTx(ctx context.Context, q *sqlcgen.Queries) ([]int64, error) {
 		return nil, err
 	}
 	if err := q.DeleteAllFaceNameSuggestions(ctx); err != nil {
+		return nil, err
+	}
+	if err := q.DeleteAllFaceAppearanceFrames(ctx); err != nil {
 		return nil, err
 	}
 	ids, err := q.DeleteAllFaceAppearances(ctx)

@@ -41,7 +41,7 @@ const maxAttempts = 3
 // sampling signature (face_scan_state.sampling), so bumping it after a change
 // to what a scan stores (how frames are chosen, grouped into tracks or
 // recorded) rescans every video once in the background.
-const ScanVersion = 1
+const ScanVersion = 2
 
 // Sampling is the signature recorded with a scan (face_scan_state.sampling):
 // "<scan version>:<interval>:<cap>", for example "1:3:200". A video whose
@@ -421,7 +421,7 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 			}
 			if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
 				NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
-				Model: cfg.Model, Stamp: row.Stamp, Sampling: cfg.Sampling(), Frames: int64(len(res.frames)),
+				Model: cfg.Model, Stamp: row.Stamp, Sampling: cfg.Sampling(), Frames: int64(len(res.frames)), SampleStepMs: SampleStepMs(res.frames),
 			}); err != nil {
 				return err
 			}

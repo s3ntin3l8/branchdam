@@ -466,6 +466,11 @@ export interface PersonMatch {
   lastMs: number;
   bestFrameMs: number;
   frames: number;
+  // Sampled times (ms, ascending) the person was found, and the spacing
+  // between sampled frames in the clip. Samples: a gap is unseen, not absent.
+  // Absent when the clip has no frame rows yet. Not shown in the UI.
+  seenMs?: number[];
+  sampleStepMs?: number;
 }
 
 // GET /api/v1/assets/{id}/ocr. A proxy returns its master's lines and
@@ -2390,6 +2395,11 @@ export interface AssetFace {
   similarity: number;
   // x1, y1, x2, y2 as fractions of the frame.
   box: [number, number, number, number];
+  // Sampled times (ms, ascending) this face was found, and the spacing between
+  // sampled frames in the clip. Absent for a hidden person or when the
+  // appearance has no frame rows yet. Not shown in the UI.
+  seenMs?: number[];
+  sampleStepMs?: number;
 }
 
 export interface FaceReviewItem {
