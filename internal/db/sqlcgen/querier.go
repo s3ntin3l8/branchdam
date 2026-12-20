@@ -191,7 +191,7 @@ type Querier interface {
 	// ever claim, including the ones waiting out a retry -- they block pruning
 	// just the same.
 	CountHashBackfillBacklog(ctx context.Context, allTiers int64) (int64, error)
-	CountLocationSuggestions(ctx context.Context) (int64, error)
+	CountLocationSuggestions(ctx context.Context, state string) (int64, error)
 	// Counterpart to ListLoginAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows.
 	CountLoginAudit(ctx context.Context, arg CountLoginAuditParams) (int64, error)
@@ -1661,8 +1661,9 @@ type Querier interface {
 	// Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
 	// BETWEEN in one statement (see ListLocatedNodesInBox).
 	ListLocationSuggestionNeighbours(ctx context.Context, arg ListLocationSuggestionNeighboursParams) ([]ListLocationSuggestionNeighboursRow, error)
-	// The review queue: the proposals awaiting review first, then the ones
-	// already decided, newest first. sort = 'delta' orders each group by the
+	// The review queue defaults to pending proposals. The decided filter
+	// sorts by review time, and all keeps pending proposals first and sorts
+	// each group by creation time. sort = 'delta' orders each group by the
 	// capture-time gap between the asset and its basis instead, smallest
 	// first, with an undated pair last and id DESC as the tie-break. An
 	// interpolated proposal uses the smaller of its two gaps (before and

@@ -75,7 +75,7 @@ func itoa(n int) string {
 func (e *env) suggestions(nodeID int64) []sqlcgen.NodeLocationSuggestion {
 	e.t.Helper()
 	rows, err := e.db.Reader.ListLocationSuggestions(context.Background(), sqlcgen.ListLocationSuggestionsParams{
-		Lim: 100, Off: 0,
+		Lim: 100, Off: 0, State: "all",
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -326,7 +326,7 @@ func TestIdlePassWritesNoSuggestion(t *testing.T) {
 	if s.Candidates != 0 {
 		t.Fatalf("candidates = %d, want 0", s.Candidates)
 	}
-	total, err := e.db.Reader.CountLocationSuggestions(context.Background())
+	total, err := e.db.Reader.CountLocationSuggestions(context.Background(), "all")
 	if err != nil {
 		t.Fatal(err)
 	}

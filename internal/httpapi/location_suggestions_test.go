@@ -133,7 +133,7 @@ func TestLocationSuggestionsReviewQueue(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, "reject body: %s", rr.Body.String())
 
 	// The rejection is remembered and the asset is still unlocated.
-	after := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions", adminCookie, nil))
+	after := getJSON[listOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/location-suggestions?state=decided", adminCookie, nil))
 	require.Len(t, after.Suggestions, 1)
 	assert.Equal(t, "REJECTED", after.Suggestions[0].State)
 	_, err = database.Reader.GetNodeLocation(ctx, nodeID)

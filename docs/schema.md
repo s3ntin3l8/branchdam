@@ -1294,8 +1294,10 @@ pending (`NEEDS_REVIEW`, non-expired) proposals whose node now has a
 `node_locations` row are also expired (`expired_at` set). Reviewed proposals
 (`CONFIRMED` and `REJECTED`) are never expired and remain in the history.
 
-`GET /api/v1/location-suggestions` returns the queue (the proposals
-awaiting review first, then the ones already decided).
+`GET /api/v1/location-suggestions` defaults to `state=pending` (proposals
+awaiting review). `state=decided` returns reviewed proposals, ordered by
+review time in the default sort. `state=all` returns both groups with pending
+proposals first. The response total counts only the selected states.
 `GET /api/v1/assets/{id}/location-suggestion` returns one asset's pending
 proposal, or `null`. The confirm takes an optional body `{lat, lon}`: a point
 that differs from the proposal is written instead, and the row's evidence
