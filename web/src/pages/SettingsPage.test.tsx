@@ -1446,3 +1446,76 @@ describe("SettingsPage: grouped pages and routing", () => {
     warn.mockRestore();
   });
 });
+
+describe("SettingsPage: filter box", () => {
+  const admin = { kind: "user" as const, authenticated: true, isAdmin: true };
+
+  function renderRoutes(path: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter([settingsRoute], { initialEntries: [path] });
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ThemeProvider>,
+    );
+    return router;
+  }
+
+  beforeEach(() => {
+    vi.mocked(api.me).mockResolvedValue(admin);
+    vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
+    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
+    vi.mocked(api.getSettings).mockReset().mockResolvedValue(
+      settingsResponse({
+        fields: [
+          field({ key: "logLevel", label: "Log Level", group: "Server", doc: "One of debug/info/warn/error." }),
+          field({ key: "listenAddr", label: "Listen Address", group: "Server" }),
+        ],
+      }),
+    );
+  });
+
+  it("finds Log Level, navigates to its page and focuses the input", async () => {
+    const router = renderRoutes("/settings/appearance");
+    const box = await screen.findByRole("searchbox", { name: "Filter settings" });
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    await userEvent.type(box, "log level");
+    const hit = await screen.findByRole("button", { name: "Log Level — Server" });
+    await userEvent.click(hit);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/server"));
+    const row = await screen.findByTestId("field-row-logLevel");
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+    expect(box).toHaveValue("");
+  });
+
+  it("matches page titles, key and doc, and Esc clears the filter", async () => {
+    renderRoutes("/settings/appearance");
+    const box = await screen.findByRole("searchbox", { name: "Filter settings" });
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    await userEvent.type(box, "tag rules");
+    expect(await screen.findByRole("button", { name: "Tag rules" })).toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, "DEBUG/info");
+    expect(await screen.findByRole("button", { name: "Log Level — Server" })).toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, "zzzz");
+    expect(screen.getByText("No settings match")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(box).toHaveValue("");
+    expect(screen.queryByText("No settings match")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Server" })).toBeInTheDocument();
+  });
+
+  it("never lists an admin page for a non-admin", async () => {
+    vi.mocked(api.me).mockResolvedValue({ ...admin, isAdmin: false });
+    renderRoutes("/settings/appearance");
+    const box = await screen.findByRole("searchbox", { name: "Filter settings" });
+    await userEvent.type(box, "server");
+    expect(screen.getByText("No settings match")).toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, "appearance");
+    expect(screen.getByRole("button", { name: "Appearance" })).toBeInTheDocument();
+  });
+});

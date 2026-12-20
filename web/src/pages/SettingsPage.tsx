@@ -47,7 +47,7 @@ export default function SettingsPage() {
           </div>
         )}
 
-        <SettingsLayout categories={categories}>{meLoading ? null : <Outlet />}</SettingsLayout>
+        <SettingsLayout categories={categories} fields={isAdmin ? settings?.fields : undefined}>{meLoading ? null : <Outlet />}</SettingsLayout>
       </div>
       {blocker.state === "blocked" && (
         <Dialog

@@ -1,0 +1,48 @@
+import type { SettingsField } from "../../api/types";
+import { FALLBACK_PAGE_ID, GROUP_TO_CATEGORY, type SettingsCategory } from "./settingsPages";
+
+// One filter hit: a whole page (matched by its title) or a registry field on a
+// page. `fieldKey` is the `field-row-<key>` the page renders, when it is a field.
+export interface SettingsSearchResult {
+  id: string;
+  page: SettingsCategory;
+  fieldKey?: string;
+  fieldLabel?: string;
+}
+
+// searchSettings matches `query` (case-insensitive) against page titles and,
+// for each registry field on a page in `categories`, its label, key and doc.
+// Only pages in `categories` are searched, so a non-admin never gets a hit on
+// a page they cannot open. Pages come first, in sidebar order, then fields.
+export function searchSettings(
+  query: string,
+  categories: SettingsCategory[],
+  fields: SettingsField[],
+): SettingsSearchResult[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const results: SettingsSearchResult[] = [];
+  for (const page of categories) {
+    if (page.label.toLowerCase().includes(q)) results.push({ id: `page:${page.id}`, page });
+  }
+  for (const f of fields) {
+    const page = byId.get(GROUP_TO_CATEGORY[f.group] || FALLBACK_PAGE_ID);
+    if (!page) continue;
+    const hay = [f.label, f.key, f.doc ?? ""].some((s) => s.toLowerCase().includes(q));
+    if (hay) results.push({ id: `field:${f.key}`, page, fieldKey: f.key, fieldLabel: f.label });
+  }
+  return results;
+}
+
+// focusSettingsField scrolls the `field-row-<key>` row inside `root` into view
+// and focuses its first control. Returns false while the row is not rendered.
+export function focusSettingsField(root: ParentNode, key: string): boolean {
+  const row = Array.from(root.querySelectorAll<HTMLElement>("[data-testid^='field-row-']")).find(
+    (el) => el.getAttribute("data-testid") === `field-row-${key}`,
+  );
+  if (!row) return false;
+  row.scrollIntoView?.({ block: "center" });
+  row.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])")?.focus();
+  return true;
+}

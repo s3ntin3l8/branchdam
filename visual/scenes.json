@@ -854,6 +854,14 @@
       "padding": 24
     },
     {
+      "name": "settings-filter",
+      "path": "/settings/server",
+      "tags": ["check"],
+      "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "target": "nav[aria-label=\"Settings\"]",
+      "padding": 24
+    },
+    {
       "name": "settings-server",
       "path": "/settings/server",
       "tags": ["check"],
