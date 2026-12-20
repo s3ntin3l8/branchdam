@@ -86,7 +86,7 @@ function settingsResponse(overrides: Partial<SettingsResponse> = {}): SettingsRe
         key: "workers.hashWorkers",
         type: "int",
         label: "Hash Workers",
-        group: "Workers",
+        group: "Hashing & indexing",
         value: 4,
         source: "config",
         applyMode: "restart",
@@ -162,7 +162,7 @@ describe("SettingsPage", () => {
       fields: [field({
         key: "ingest.namingTemplate",
         label: "Naming Template",
-        group: "Ingest & Archive",
+        group: "Naming",
         value,
       })],
     });
@@ -229,7 +229,7 @@ describe("SettingsPage", () => {
       fields: [field({
         key: "ingest.namingTemplate",
         label: "Naming Template",
-        group: "Ingest & Archive",
+        group: "Naming",
         value,
       })],
     });
@@ -359,7 +359,7 @@ describe("SettingsPage", () => {
     renderWithClient(<SettingsPage />);
 
     expect(await screen.findByText("Immich")).toBeInTheDocument();
-    expect(screen.getByText("Workers")).toBeInTheDocument();
+    expect(screen.getByText("Hashing & indexing")).toBeInTheDocument();
     expect(screen.getByText("UI override")).toBeInTheDocument();
     expect(screen.getAllByText("from config.yaml / .env").length).toBeGreaterThan(0);
   });
@@ -933,7 +933,7 @@ describe("SettingsPage", () => {
     expect(screen.getByLabelText("CLIP Model")).toHaveValue(curated);
   });
 
-  it("renders fields in the Metadata group under Workers & Indexing category", async () => {
+  it("renders fields in the Metadata & lineage group under Workers & Indexing category", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
     vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(
@@ -943,7 +943,7 @@ describe("SettingsPage", () => {
             key: "metadata.autoInherit",
             type: "bool",
             label: "Auto-Inherit Metadata",
-            group: "Metadata",
+            group: "Metadata & lineage",
             value: true,
             source: "config",
             applyMode: "live",
@@ -955,8 +955,8 @@ describe("SettingsPage", () => {
 
     renderWithClient(<SettingsPage />);
 
-    // Verify Metadata group and setting label are rendered
-    expect(await screen.findByRole("heading", { name: "Metadata" })).toBeInTheDocument();
+    // Verify Metadata & lineage group and setting label are rendered
+    expect(await screen.findByRole("heading", { name: "Metadata & lineage" })).toBeInTheDocument();
     expect(screen.getByText("Auto-Inherit Metadata")).toBeInTheDocument();
   });
 });
@@ -1055,7 +1055,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
           key: "cameraClockOffsets",
           type: "cameraClockOffsetList",
           label: "Camera Clock Offsets",
-          group: "Metadata",
+          group: "Cameras & time",
           value: [],
           source: "config",
           applyMode: "live",
@@ -1094,7 +1094,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
           key: "cameraClockOffsets",
           type: "cameraClockOffsetList",
           label: "Camera Clock Offsets",
-          group: "Metadata",
+          group: "Cameras & time",
           value: [{ camera: "X100V", offsetSeconds: 3600 }],
           source: "override",
           applyMode: "live",
@@ -1135,7 +1135,7 @@ describe("SettingsPage: list editing, saved state and links", () => {
           key: "cameraTimezones",
           type: "cameraTimezoneList",
           label: "Camera Time Zones",
-          group: "Metadata",
+          group: "Cameras & time",
           value: [],
           source: "config",
           applyMode: "live",

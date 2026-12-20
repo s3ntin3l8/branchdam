@@ -22,7 +22,7 @@ function namesField(value: { camera: string; name: string }[]): SettingsField {
     key: "cameraNames",
     type: "cameraNameList",
     label: "Camera Names",
-    group: "Metadata",
+    group: "Cameras & time",
     value,
     source: "config",
     apply: "live",
