@@ -3339,3 +3339,56 @@ func TestResolveNodeEdges_AutoInheritParentOnlyNoErrorLog(t *testing.T) {
 		t.Errorf("expected debug log for expected auto-inherit skip, got:\n%s", logs)
 	}
 }
+
+// TestResolveStemChangedNodes: a node stored with the stem from before an
+// editor suffix was recognised is corrected by the startup backfill, and
+// resolving it again links it to its source.
+func TestResolveStemChangedNodes(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedPipelineLocation(t, database, "/archive")
+	insert := func(i int, name, stem, ext string) {
+		t.Helper()
+		if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			_, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: fmt.Sprintf("00000000-0000-7000-8000-%012d", i), StorageLocationID: locationID,
+				FileName: name, FilePath: "/archive/" + name, FilenameStem: sql.NullString{String: stem, Valid: true},
+				FileExt: ext, IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			return err
+		}); err != nil {
+			t.Fatalf("seed %s: %v", name, err)
+		}
+	}
+	insert(1, "X_0008_D.JPG", "x_0008_d", "JPG")
+	insert(2, "X_0008_D_PANORAMA.tiff", "x_0008_d_panorama", "tiff")
+	insert(3, "unrelated.jpg", "unrelated", "jpg")
+
+	ids, err := database.BackfillFilenameStemsChanged(ctx)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("backfill = %v, %v, want exactly the panorama", ids, err)
+	}
+	pano, err := database.Reader.GetLiveNodeByPath(ctx, "/archive/X_0008_D_PANORAMA.tiff")
+	if err != nil || pano.ID != ids[0] || pano.FilenameStem.String != "x_0008_d" {
+		t.Fatalf("panorama = %+v, %v, want stem x_0008_d and id %v", pano, err, ids)
+	}
+	if edges, err := database.Reader.ListEdgesByMultipleTargets(ctx, fmt.Sprintf("[%d]", pano.ID)); err != nil || len(edges) != 0 {
+		t.Fatalf("edges before re-resolve = %v, %v, want none", edges, err)
+	}
+
+	deps := ScanDeps{DB: database, Engine: graph.NewEngine(database, nil, graph.FilenameStemResolver{})}
+	if n := ResolveStemChangedNodes(ctx, deps, ids); n != 1 {
+		t.Fatalf("ResolveStemChangedNodes created %d edges, want 1", n)
+	}
+	jpg, err := database.Reader.GetLiveNodeByPath(ctx, "/archive/X_0008_D.JPG")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := database.Reader.ListEdgesByMultipleTargets(ctx, fmt.Sprintf("[%d]", pano.ID))
+	if err != nil || len(edges) != 1 {
+		t.Fatalf("edges after re-resolve = %v, %v, want one", edges, err)
+	}
+	if e := edges[0]; e.SourceNodeID != jpg.ID || e.TargetNodeID != pano.ID || e.RelationshipType != "DERIVED_FROM" {
+		t.Errorf("edge = %+v, want DERIVED_FROM %d -> %d", e, jpg.ID, pano.ID)
+	}
+}

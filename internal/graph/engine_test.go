@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -3337,5 +3338,102 @@ func TestFilenameStemPixelPairKeepsPhoneEdge(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].Resolver != "android_camera_pair" {
 		t.Errorf("edges = %+v, want only the android_camera_pair edge", rows)
+	}
+}
+
+// TestFilenameStemEditorSuffixPanorama: an editor-suffixed file is the child
+// of the bare file whichever of the two is resolved, with the usual scoring
+// (0.60, +0.15 same day, +0.10 same camera model, +0.10 same directory, 0.90 cap).
+func TestFilenameStemEditorSuffixPanorama(t *testing.T) {
+	day := time.Date(2026, time.August, 24, 17, 5, 3, 0, time.UTC)
+	otherDay := day.AddDate(0, 0, 3)
+	for _, tc := range []struct {
+		name       string
+		parentDir  string
+		childDay   *time.Time
+		childModel string
+		want       float64
+	}{
+		{"all corroborated", "/shoot", &day, "M3", 0.90},
+		{"name only", "/other", &otherDay, "", 0.60},
+	} {
+		for _, parentFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/parentFirst=%t", tc.name, parentFirst), func(t *testing.T) {
+				database := openTestDB(t)
+				locationID := seedLocation(t, database)
+				parent := seedNode(t, database, locationID, nodeFixture{
+					Path: tc.parentDir + "/X_0008_D.JPG", FileName: "X_0008_D.JPG", FileExt: "JPG",
+					CapturedAt: &day, CameraModel: "M3",
+				})
+				child := seedNode(t, database, locationID, nodeFixture{
+					Path: "/shoot/X_0008_D_PANORAMA.tiff", FileName: "X_0008_D_PANORAMA.tiff", FileExt: "tiff",
+					CapturedAt: tc.childDay, CameraModel: tc.childModel,
+				})
+				order := []sqlcgen.MediaNode{child, parent}
+				if parentFirst {
+					order = []sqlcgen.MediaNode{parent, child}
+				}
+				engine := newEngine(database)
+				for _, row := range order {
+					cands, err := FilenameStemResolver{}.Resolve(t.Context(), asGraphNode(row), engine.lookup)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(cands) != 1 {
+						t.Fatalf("Resolve(%s) = %d candidates, want 1: %+v", row.FileName, len(cands), cands)
+					}
+					c := cands[0]
+					if c.Resolver != "filename_stem" || c.ParentID != parent.ID || c.ChildID != child.ID ||
+						c.Rel != "DERIVED_FROM" || math.Abs(c.Confidence-tc.want) > 1e-9 {
+						t.Errorf("Resolve(%s) = %+v, want filename_stem DERIVED_FROM %d -> %d at %.2f", row.FileName, c, parent.ID, child.ID, tc.want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestFilenameStemEditorSuffixDirection: every new marker makes its file the
+// child, and a RAW parent with an export child is FINAL_EXPORT as for _edit.
+func TestFilenameStemEditorSuffixDirection(t *testing.T) {
+	for _, tc := range []struct{ source, derived, rel string }{
+		{"IMG_1.jpg", "IMG_1_pano.jpg", "DERIVED_FROM"},
+		{"IMG_1.jpg", "IMG_1-Pano.jpg", "DERIVED_FROM"},
+		{"IMG_1.jpg", "IMG_1_upscale.tiff", "DERIVED_FROM"},
+		{"IMG_1.jpg", "IMG_1_Upscaled.png", "DERIVED_FROM"},
+		{"IMG_1.dng", "IMG_1-HDR.dng", "DERIVED_FROM"},
+		{"IMG_1.dng", "IMG_1_hdr.jpg", "FINAL_EXPORT"},
+		{"IMG_1.dng", "IMG_1-HDR-Pano.jpg", "FINAL_EXPORT"},
+		{"IMG_1.dng", "IMG_1-Enhanced-NR.dng", "DERIVED_FROM"},
+		{"IMG_1.dng", "IMG_1-Enhanced-SR.dng", "DERIVED_FROM"},
+		{"IMG_1.dng", "IMG_1-Edit.jpg", "FINAL_EXPORT"},
+		{"IMG_2.jpg", "IMG_2-HDR.dng", "DERIVED_FROM"},
+		{"IMG_3.jpg", "IMG_3-Enhanced-NR.dng", "DERIVED_FROM"},
+		// Both sides role-marked: raw stays the parent in either resolve order.
+		{"IMG_1-HDR.dng", "IMG_1-Edit.jpg", "FINAL_EXPORT"},
+		{"IMG_1-HDR.dng", "IMG_1_edit.jpg", "FINAL_EXPORT"},
+	} {
+		t.Run(tc.source+"_"+tc.derived, func(t *testing.T) {
+			database := openTestDB(t)
+			locationID := seedLocation(t, database)
+			day := time.Date(2026, time.August, 24, 10, 0, 0, 0, time.UTC)
+			seed := func(name string) sqlcgen.MediaNode {
+				return seedNode(t, database, locationID, nodeFixture{
+					Path: "/p/" + name, FileName: name, FileExt: strings.TrimPrefix(filepath.Ext(name), "."),
+					CapturedAt: &day, CameraModel: "cam",
+				})
+			}
+			source, derived := seed(tc.source), seed(tc.derived)
+			engine := newEngine(database)
+			for _, row := range []sqlcgen.MediaNode{derived, source} {
+				cands, err := FilenameStemResolver{}.Resolve(t.Context(), asGraphNode(row), engine.lookup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(cands) != 1 || cands[0].ParentID != source.ID || cands[0].ChildID != derived.ID || cands[0].Rel != tc.rel {
+					t.Errorf("Resolve(%s) = %+v, want %s %d -> %d", row.FileName, cands, tc.rel, source.ID, derived.ID)
+				}
+			}
+		})
 	}
 }

@@ -319,8 +319,12 @@ touched by a rename.
   (any digit count). These matches are capped at `0.89`, below Tier 2's `0.90` auto-accept
   threshold, unless corroborated by another resolver. Pairs that share a ` N` basename
   (case-insensitive, excluding the extension and trailing role suffixes) use ordinary direction
-  and scoring because they retain the same number. Role suffixes (`_edit`, `_edit_N`, `_proxy`,
-  `_vN`, ` copy`) can match on the shared stem.
+  and scoring because they retain the same number. Role suffixes (`_edit`, `_edit_N`, `-edit`, `_proxy`,
+  `_vN`, ` copy`, and the editor markers `_panorama`, `_pano`, `-pano`, `_upscale`, `_upscaled`,
+  `_hdr`, `-hdr`, `-enhanced`, `-enhanced-nr`, `-enhanced-sr`, `-enhanced-rd`; stacked ones such as
+  `-HDR-Pano` are stripped one at a time) can match on the shared stem. The file carrying the marker
+  is the child, the bare file the parent. `docs/contract/fixtures/filename_stems.json` lists the
+  expected stem per file name; branchdam-agent's port of `naming.Stem` is tested against it.
 - A Google Pixel's RAW+JPEG pair (`PXL_*.RAW-01.COVER.jpg`, `.RAW-01.MP.COVER.jpg`, `.RAW-01.jpg`,
   `PXL_*.RAW-02.ORIGINAL.dng`) shares one stem: for names starting `PXL_`, a trailing `.RAW-NN`
   with an optional `.COVER`, `.ORIGINAL`, `.MP` or `.MP.COVER` is dropped before the index/role

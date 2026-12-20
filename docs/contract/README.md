@@ -21,6 +21,7 @@ parameters) of every `/api/v1/agent/*` route, generated from the server's own DT
 | `catalog_snapshot_request` / `catalog_snapshot_response` | `POST /api/v1/agent/catalog-snapshot` |
 | `telemetry_request` / `telemetry_response` | `POST /api/v1/agent/telemetry` |
 | `imports_request` | `PUT /api/v1/agent/imports/{runId}` request body |
+| `filename_stems` | Not a DTO: hand-written `{fileName, stem}` cases for `naming.Stem` (`internal/naming`). branchdam-agent's byte-for-byte port must return the same stem for every case |
 | `upload_request_headers` / `upload_response` | `POST /api/v1/agent/upload` headers (the body is the raw file) and response |
 
 The fixtures pin bodies and query parameters, plus the upload route's own

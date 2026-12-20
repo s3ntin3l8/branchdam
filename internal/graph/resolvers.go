@@ -213,10 +213,16 @@ const indexMatchConfidenceCap = 0.89
 // direction, and scoring. Only the extension and trailing role suffixes
 // are removed for this comparison, so the number remains part of the name.
 //
-// A shared stem from stripping a "role" suffix (_edit, _edit_N, _proxy,
-// _vN, " copy") is unaffected by any of this: collapsing role-suffixed
+// A shared stem from stripping a "role" suffix (_edit, _edit_N, -edit, _proxy,
+// _vN, " copy", _panorama, _pano, -pano, _upscale, _upscaled, _hdr, -hdr,
+// -enhanced, -enhanced-nr/-sr/-rd) is unaffected by any of this: collapsing role-suffixed
 // siblings to a shared stem is the resolver's original intended case, not
 // something #132 changes.
+//
+// Known limitation: when BOTH files carry a role marker and share a format
+// (IMG_1-HDR.jpg + IMG_1-Edit.jpg), neither marker is known to be newer, so
+// the pair resolves in opposite directions depending on which node is
+// resolved first. Both candidates are scored the same and land in review.
 //
 // Issue #228: a shared stem can also come from two bare, identically-named
 // files that differ only by extension, where one extension is a "known
@@ -422,7 +428,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
 			childNode, parentNode = parent, child
-		} else if !isProxy(parent) && !isProxy(child) && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
+		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}
