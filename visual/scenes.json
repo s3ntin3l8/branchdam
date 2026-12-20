@@ -581,7 +581,7 @@
       "name": "settings-intelligence",
       "path": "/settings/intelligence",
       "tags": ["check"],
-      "settle": "[data-testid=\"intelligence-row-llm\"]",
+      "settle": "[data-testid=\"intelligence-summary-llm\"]",
       "target": "[data-testid=\"intelligence-overview\"]",
       "padding": 24
     },

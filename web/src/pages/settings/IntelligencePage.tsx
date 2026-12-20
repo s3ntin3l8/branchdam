@@ -1,6 +1,12 @@
 import { Link } from "react-router";
 import { SettingsPageTitle } from "../../components/settings/SettingsPageParts";
-import { useFaceStatus, useLLMStatus, useOcrStatus, useSmartSearchStatus, useTranscribeStatus } from "../../hooks/queries";
+import {
+  useFaceStatus,
+  useLLMStatus,
+  useOcrStatus,
+  useSmartSearchStatus,
+  useTranscribeStatus,
+} from "../../hooks/queries";
 
 interface EngineState {
   enabled: boolean;
@@ -37,11 +43,12 @@ function summarize(row: Row): { text: string; tone: string } {
 // and a one-line health or progress summary, from the same query hooks the
 // feature's own status card uses. Switching a feature on or off stays on its page.
 export default function IntelligencePage() {
+  // Poll like the feature status cards: the workers only nudge SSE when a scan ends DONE.
   const faces = useFaceStatus();
-  const smart = useSmartSearchStatus();
-  const transcribe = useTranscribeStatus();
-  const ocr = useOcrStatus();
-  const llm = useLLMStatus();
+  const smart = useSmartSearchStatus({ refetchInterval: 5_000 });
+  const transcribe = useTranscribeStatus({ refetchInterval: 5_000 });
+  const ocr = useOcrStatus({ refetchInterval: 5_000 });
+  const llm = useLLMStatus({ refetchInterval: 5_000 });
 
   const rows: Row[] = [
     {
@@ -53,7 +60,9 @@ export default function IntelligencePage() {
       progress: faces.data
         ? `${faces.data.scans?.DONE ?? 0} scanned · ${faces.data.backlog ?? 0} to do · ${faces.data.scans?.FAILED ?? 0} failed`
         : undefined,
-      warning: faces.data?.modelMismatch ? "Face data from another model exists" : undefined,
+      warning: faces.data?.modelMismatch
+        ? "Face data from another model exists"
+        : undefined,
     },
     {
       id: "smart-search",
@@ -61,8 +70,12 @@ export default function IntelligencePage() {
       path: "/settings/smart-search",
       loading: smart.isLoading,
       state: smart.data,
-      progress: smart.data ? `${smart.data.indexed} indexed · ${smart.data.backlog} to do · ${smart.data.failed} failed` : undefined,
-      warning: smart.data?.reindexing ? "Re-indexing for the configured model" : undefined,
+      progress: smart.data
+        ? `${smart.data.indexed} indexed · ${smart.data.backlog} to do · ${smart.data.failed} failed`
+        : undefined,
+      warning: smart.data?.reindexing
+        ? "Re-indexing for the configured model"
+        : undefined,
     },
     {
       id: "transcription",
@@ -80,7 +93,9 @@ export default function IntelligencePage() {
       path: "/settings/ocr",
       loading: ocr.isLoading,
       state: ocr.data,
-      progress: ocr.data ? `${ocr.data.scanned} scanned · ${ocr.data.backlog} to do · ${ocr.data.failed} failed` : undefined,
+      progress: ocr.data
+        ? `${ocr.data.scanned} scanned · ${ocr.data.backlog} to do · ${ocr.data.failed} failed`
+        : undefined,
     },
     {
       id: "llm",
@@ -105,15 +120,32 @@ export default function IntelligencePage() {
         {rows.map((row) => {
           const summary = summarize(row);
           return (
-            <li key={row.id} data-testid={`intelligence-row-${row.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4 text-sm">
-              <span className="w-44 font-medium text-neutral-100">{row.name}</span>
+            <li
+              key={row.id}
+              data-testid={`intelligence-row-${row.id}`}
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4 text-sm"
+            >
+              <span className="w-44 font-medium text-neutral-100">
+                {row.name}
+              </span>
               <span
                 className={`w-10 text-xs font-semibold uppercase tracking-wider ${row.state?.enabled ? "text-emerald-300" : "text-neutral-500"}`}
               >
                 {row.state ? (row.state.enabled ? "On" : "Off") : ""}
               </span>
-              <span className={`min-w-0 flex-1 ${summary.tone}`}>{summary.text}</span>
-              <Link to={row.path} aria-label={`Open ${row.name} settings`} className="text-indigo-400 hover:underline">
+              <span
+                data-testid={
+                  row.loading ? undefined : `intelligence-summary-${row.id}`
+                }
+                className={`min-w-0 flex-1 ${summary.tone}`}
+              >
+                {summary.text}
+              </span>
+              <Link
+                to={row.path}
+                aria-label={`Open ${row.name} settings`}
+                className="text-indigo-400 hover:underline"
+              >
                 Open
               </Link>
             </li>

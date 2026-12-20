@@ -84,6 +84,8 @@ describe("Settings > Intelligence overview", () => {
     expect((await row("faces")).getByText("On")).toBeInTheDocument();
     expect((await row("smart-search")).getByText("Unreachable")).toBeInTheDocument();
     expect((await row("smart-search")).getByText("On")).toBeInTheDocument();
+    expect((await row("ocr")).getByText("On")).toBeInTheDocument();
+    expect((await row("llm")).getByText("On")).toBeInTheDocument();
     expect((await row("transcription")).getByText("Off")).toBeInTheDocument();
     expect((await row("transcription")).getByText("Not running")).toBeInTheDocument();
     expect((await row("ocr")).getByText("Not configured")).toBeInTheDocument();
