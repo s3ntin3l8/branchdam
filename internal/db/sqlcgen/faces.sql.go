@@ -2050,23 +2050,38 @@ func (q *Queries) UpdateFaceAppearanceAssignment(ctx context.Context, arg Update
 }
 
 const updateFaceAppearanceSpan = `-- name: UpdateFaceAppearanceSpan :exec
-UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4 WHERE id = ?1
+UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4,
+    best_frame_ms = ?5, best_score = ?6, x1 = ?7, y1 = ?8, x2 = ?9, y2 = ?10
+WHERE id = ?1
 `
 
 type UpdateFaceAppearanceSpanParams struct {
-	ID      int64
-	FirstMs int64
-	LastMs  int64
-	Frames  int64
+	ID          int64
+	FirstMs     int64
+	LastMs      int64
+	Frames      int64
+	BestFrameMs int64
+	BestScore   float64
+	X1          float64
+	Y1          float64
+	X2          float64
+	Y2          float64
 }
 
-// A kept face absorbing a fresh track: its time span follows the new frames.
+// A kept face absorbing a fresh track: its time span, best frame and box
+// follow the new scan.
 func (q *Queries) UpdateFaceAppearanceSpan(ctx context.Context, arg UpdateFaceAppearanceSpanParams) error {
 	_, err := q.db.ExecContext(ctx, updateFaceAppearanceSpan,
 		arg.ID,
 		arg.FirstMs,
 		arg.LastMs,
 		arg.Frames,
+		arg.BestFrameMs,
+		arg.BestScore,
+		arg.X1,
+		arg.Y1,
+		arg.X2,
+		arg.Y2,
 	)
 	return err
 }

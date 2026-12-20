@@ -263,8 +263,11 @@ VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 ON CONFLICT (appearance_id, frame_ms) DO NOTHING;
 
 -- name: UpdateFaceAppearanceSpan :exec
--- A kept face absorbing a fresh track: its time span follows the new frames.
-UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4 WHERE id = ?1;
+-- A kept face absorbing a fresh track: its time span, best frame and box
+-- follow the new scan.
+UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4,
+    best_frame_ms = ?5, best_score = ?6, x1 = ?7, y1 = ?8, x2 = ?9, y2 = ?10
+WHERE id = ?1;
 
 -- name: DeleteFaceAppearanceFrames :exec
 DELETE FROM face_appearance_frames WHERE appearance_id = ?1;

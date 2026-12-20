@@ -252,6 +252,39 @@ func TestRescanKeepingDecidedFaceRewritesFrames(t *testing.T) {
 	if st := e.scanState(clip); st.SampleStepMs != 5000 {
 		t.Fatalf("sample step = %d", st.SampleStepMs)
 	}
+	seen := false
+	for _, ms := range rows {
+		seen = seen || ms == after[0].BestFrameMs
+	}
+	if !seen {
+		t.Fatalf("best frame %d is not one of the sightings %v", after[0].BestFrameMs, rows)
+	}
+	if n := e.orphanFrameRows(); n != 0 {
+		t.Fatalf("%d orphan rows", n)
+	}
+}
+
+// A kept face no track matches keeps no sightings: they were sampled at the
+// previous spacing, so seenMs is omitted rather than reported against the new step.
+func TestRescanKeepingDecidedFaceWithoutTrackDropsFrames(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	clip, _ := e.node(".mp4", e.locID, []int{1}, []int{1})
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, e.clusterOf(clip, 0), "Anna")
+		return err
+	})
+	if len(e.frameRows(clip)) != 1 {
+		t.Fatalf("setup: frame rows %v", e.frameRows(clip))
+	}
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, _, err := rescanKeepingDecidedTx(ctx, q, clip, []Track{track(9, 0)}, e.cfg.Model, e.cfg.AutoAssign)
+		return err
+	})
+	if rows := e.frameRows(clip); len(rows) != 0 {
+		t.Fatalf("kept face without a track still has frame rows %v", rows)
+	}
 	if n := e.orphanFrameRows(); n != 0 {
 		t.Fatalf("%d orphan rows", n)
 	}
