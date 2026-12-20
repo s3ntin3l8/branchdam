@@ -269,8 +269,17 @@ describe("Layout map navigation entry", () => {
 });
 
 describe("Layout administration navigation group", () => {
-  const working = ["Assets", "Collections", "Audit Queue", "Ingest", "Ingest Jobs"];
+  const working = ["Assets", "Collections", "Audit Queue", "Map", "People", "Ingest", "Ingest Jobs"];
   const names = (el: HTMLElement) => within(el).getAllByRole("link").map((a) => a.textContent?.replace(/\d+$/, ""));
+
+  beforeEach(() => {
+    // Earlier describes leave map.enabled=false / people hidden behind mockReturnValue,
+    // which vi.clearAllMocks() does not reset; pin both on so every working entry renders.
+    (useConfig as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { version: "v1.0.0", map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" } },
+    });
+    (usePeopleNavVisible as ReturnType<typeof vi.fn>).mockReturnValue(true);
+  });
 
   it("lists every admin page under the Administration heading for an admin", () => {
     renderLayout({ kind: "user", authenticated: true, isAdmin: true });
