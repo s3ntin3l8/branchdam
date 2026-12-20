@@ -299,13 +299,21 @@ export default function TrackMap({
     setActivePoint(allPoints[nextIdx]);
   };
 
+  // Escape closes the readout even when it is only being hovered (focus on body).
+  const hasActivePoint = activePoint !== null;
+  useEffect(() => {
+    if (!hasActivePoint) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActivePoint(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [hasActivePoint]);
+
   return (
     <div
       className={`relative overflow-hidden ${className}`}
       onMouseLeave={() => setActivePoint(null)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setActivePoint(null);
-      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setActivePoint(null);

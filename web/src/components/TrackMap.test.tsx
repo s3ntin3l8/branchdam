@@ -274,6 +274,22 @@ describe("TrackMap", () => {
     expect(screen.queryByTestId("track-point-details")).toBeNull();
   });
 
+  it("hides the readout on Escape while the pointer only hovers the path (focus on body)", () => {
+    render(
+      <TrackMap
+        tileUrl="https://tiles.example.com/{z}/{x}/{y}.png"
+        track={trackWithYaw}
+        label="Flight path map"
+        className="h-48"
+        onSeek={vi.fn()}
+      />,
+    );
+    emitMapEvent("mousemove", { latlng: { lat: 46.55, lng: 12.15 } });
+    expect(screen.getByTestId("track-point-details")).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByTestId("track-point-details")).toBeNull();
+  });
+
   it("renders no position marker when currentTimeMs is omitted", () => {
     render(
       <TrackMap
