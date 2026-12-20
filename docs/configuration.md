@@ -191,7 +191,7 @@ scans (a full scan and a differential sweep, say) is still processed once. Both 
 reported per stage by `GET /api/v1/progress` and `GET /api/v1/jobs` under `queues.hash` /
 `queues.probe` (`queued`, `inFlight`, `capacity`, `workers`).
 
-In **Settings → Maintenance → Ingest & Archive**, build the naming template by dragging
+In **Settings → Maintenance → Naming**, build the naming template by dragging
 tokens, folder separators (`/`), hyphens, underscores, and free text into place. Click a palette
 chip to append it. Focus a layout chip and press Left or Right to move it, or Delete to remove
 it. **Edit as text** opens the same template as a raw string. The preview shows paths calculated
