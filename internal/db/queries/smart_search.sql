@@ -39,6 +39,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
@@ -141,6 +142,21 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  AND (NOT p.edited_not_exported OR (
+       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+       AND media_nodes.superseded_by IS NULL
+       AND EXISTS (
+         SELECT 1 FROM catalog_annotations ca
+         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
+       AND NOT EXISTS (
+         SELECT 1 FROM media_edges xe
+         JOIN media_nodes xn ON xn.id = xe.target_node_id
+         WHERE xe.source_node_id = media_nodes.id
+           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
+           AND xe.review_state <> 'REJECTED'
+           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+           AND xn.superseded_by IS NULL)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -222,6 +238,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
@@ -310,6 +327,21 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  AND (NOT p.edited_not_exported OR (
+       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+       AND media_nodes.superseded_by IS NULL
+       AND EXISTS (
+         SELECT 1 FROM catalog_annotations ca
+         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
+       AND NOT EXISTS (
+         SELECT 1 FROM media_edges xe
+         JOIN media_nodes xn ON xn.id = xe.target_node_id
+         WHERE xe.source_node_id = media_nodes.id
+           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
+           AND xe.review_state <> 'REJECTED'
+           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+           AND xn.superseded_by IS NULL)))
   AND (p.hdr_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nh
        WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'
@@ -378,6 +410,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
@@ -498,6 +531,21 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  AND (NOT p.edited_not_exported OR (
+       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+       AND media_nodes.superseded_by IS NULL
+       AND EXISTS (
+         SELECT 1 FROM catalog_annotations ca
+         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
+       AND NOT EXISTS (
+         SELECT 1 FROM media_edges xe
+         JOIN media_nodes xn ON xn.id = xe.target_node_id
+         WHERE xe.source_node_id = media_nodes.id
+           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
+           AND xe.review_state <> 'REJECTED'
+           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+           AND xn.superseded_by IS NULL)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -579,6 +627,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('color_profiles') AS TEXT) AS color_profiles,
                    CAST(sqlc.narg('fps') AS REAL) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
                    CAST(sqlc.narg('collection') AS INTEGER) AS collection_id,
@@ -676,6 +725,21 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
+  AND (NOT p.edited_not_exported OR (
+       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+       AND media_nodes.superseded_by IS NULL
+       AND EXISTS (
+         SELECT 1 FROM catalog_annotations ca
+         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
+       AND NOT EXISTS (
+         SELECT 1 FROM media_edges xe
+         JOIN media_nodes xn ON xn.id = xe.target_node_id
+         WHERE xe.source_node_id = media_nodes.id
+           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+           AND xe.is_active = 1
+           AND xe.review_state <> 'REJECTED'
+           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+           AND xn.superseded_by IS NULL)))
   AND (p.hdr_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nh
        WHERE nh.node_id = media_nodes.id AND nh.source = 'ffprobe'

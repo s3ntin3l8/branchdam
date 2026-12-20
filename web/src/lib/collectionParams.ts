@@ -98,6 +98,7 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (params.get("includeCompanions") === "true") query.includeCompanions = true;
   if (params.get("undescribed") === "true") query.undescribed = true;
   if (params.get("hasMetadataConflicts") === "true") query.hasMetadataConflicts = true;
+  if (params.get("editedNotExported") === "true") query.editedNotExported = true;
   const uploadedBy = params.get("myUploads") === "true" && myUserId > 0 ? myUserId : positiveInt(params.get("uploadedByUserId"));
   if (uploadedBy) query.uploadedByUserId = uploadedBy;
   // The page's capture days are inclusive local dates; the API (and so the
@@ -151,6 +152,7 @@ export function collectionSearchParams(id: number, query: CollectionQuery): URLS
   if (query.includeCompanions) params.set("includeCompanions", "true");
   if (query.undescribed) params.set("undescribed", "true");
   if (query.hasMetadataConflicts) params.set("hasMetadataConflicts", "true");
+  if (query.editedNotExported) params.set("editedNotExported", "true");
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
   const { from, to } = collectionCaptureDays(query);
   if (from) params.set("capturedFrom", localDay(from));

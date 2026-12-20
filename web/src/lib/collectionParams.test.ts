@@ -74,6 +74,7 @@ describe("collectionHref", () => {
       minRating: 4,
       minQuality: 73,
       hasMetadataConflicts: true,
+      editedNotExported: true,
       minAltitude: "15.5",
       maxAltitude: "120",
       hdr: "hlg",
@@ -91,6 +92,15 @@ describe("collectionHref", () => {
     expect(back.get("undescribed")).toBe("true");
     expect(collectionQueryFromParams(back, 0)).toEqual(query);
     expect(collectionQueryFromParams(new URLSearchParams("undescribed=false"), 0)).toEqual({});
+  });
+
+  it("round-trips the edited-not-exported filter", () => {
+    const query = collectionQueryFromParams(new URLSearchParams("editedNotExported=true&tag=boat"), 0);
+    expect(query).toEqual({ tag: "boat", editedNotExported: true });
+    const back = new URLSearchParams(collectionHref(5, query).slice("/assets?".length));
+    expect(back.get("editedNotExported")).toBe("true");
+    expect(collectionQueryFromParams(back, 0)).toEqual(query);
+    expect(collectionQueryFromParams(new URLSearchParams("editedNotExported=false"), 0)).toEqual({});
   });
 
   it("round-trips capture days, rating, label, minimum quality and altitude", () => {

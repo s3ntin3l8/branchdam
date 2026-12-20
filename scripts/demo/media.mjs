@@ -41,6 +41,16 @@ export const OLDER_SHOOT_SLUGS = ["lisbon-coast", "atacama", "midsummer"];
 // export, review copy, project reference, GPS, face or smart-search seed (media.test.mjs).
 export const DEMO_TRASHED_FILE = "DSC01305.ARW";
 
+// Edit state a desktop photo catalog (Luminar Neo) reports, seeded after the scan (instance.mjs)
+// so asset-detail shows "Edited in Luminar Neo" and "Edited, not exported" lists two photos. The
+// first original has a graded export (frame index < 2); the other two are leaves (frame index >= 4:
+// no camera JPEG, export, review copy or client copy), so nothing links to them as an export.
+export const DEMO_CATALOG_EDITS = [
+  { file: "DSC01101.ARW", editedAt: Date.UTC(2026, 11, 19, 12) / 1000, tools: ["DefaultEffectsRAW", "AIEnhanceAdjustmentLayer", "AIStructureEffect", "DenoiseAIRaw"] },
+  { file: "DSC01105.ARW", editedAt: Date.UTC(2026, 11, 11, 12) / 1000, tools: ["DefaultEffects", "LandscapeEnhancerAdjustmentLayer", "WaterAIEffect"] },
+  { file: "DSC01106.ARW", editedAt: Date.UTC(2026, 10, 29, 12) / 1000, tools: ["DefaultEffectsRAW", "FaceEnhancer_vn0_EffectNew", "ColorEnhancerAdjustmentLayer", "SkyEnhancerAdjustmentLayer"] },
+];
+
 const BODIES = [
   { make: "SONY", model: "ILCE-7RM5", serial: "4521337", lens: "FE 24-70mm F2.8 GM II", ext: "ARW" },
   { make: "FUJIFILM", model: "X-T5", serial: "2KQ04117", lens: "XF16-55mmF2.8 R LM WR", ext: "RAF" },

@@ -208,6 +208,43 @@ func (q *Queries) ListCatalogAssetFields(ctx context.Context, nodeIds string) ([
 	return items, nil
 }
 
+const listCatalogEditsForNode = `-- name: ListCatalogEditsForNode :many
+SELECT app, edited_at, edit_tools_json FROM catalog_annotations
+WHERE node_id = ?1 AND edited_at IS NOT NULL
+ORDER BY revision DESC, id DESC
+`
+
+type ListCatalogEditsForNodeRow struct {
+	App           string
+	EditedAt      sql.NullInt64
+	EditToolsJson sql.NullString
+}
+
+// Every catalog's edit state of one node (only rows with edited_at), most
+// recently changed first (revision, not the second-granularity updated_at).
+func (q *Queries) ListCatalogEditsForNode(ctx context.Context, nodeID int64) ([]ListCatalogEditsForNodeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCatalogEditsForNode, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCatalogEditsForNodeRow{}
+	for rows.Next() {
+		var i ListCatalogEditsForNodeRow
+		if err := rows.Scan(&i.App, &i.EditedAt, &i.EditToolsJson); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCatalogPicks = `-- name: ListCatalogPicks :many
 SELECT node_id, pick FROM catalog_annotations
 WHERE pick IS NOT NULL

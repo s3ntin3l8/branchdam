@@ -1245,6 +1245,9 @@ type Querier interface {
 	// so the first row with a value for a field wins.
 	ListCatalogAnnotationsForNodes(ctx context.Context, nodeIds string) ([]ListCatalogAnnotationsForNodesRow, error)
 	ListCatalogAssetFields(ctx context.Context, nodeIds string) ([]ListCatalogAssetFieldsRow, error)
+	// Every catalog's edit state of one node (only rows with edited_at), most
+	// recently changed first (revision, not the second-granularity updated_at).
+	ListCatalogEditsForNode(ctx context.Context, nodeID int64) ([]ListCatalogEditsForNodeRow, error)
 	// The pick or reject flags of the given nodes (a JSON array of ids), most
 	// recently changed first, so the first row of a node wins.
 	ListCatalogPicks(ctx context.Context, nodeIds string) ([]ListCatalogPicksRow, error)

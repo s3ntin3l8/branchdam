@@ -103,6 +103,7 @@ vi.mock("../api/client", () => ({
 const videoAsset: AssetDetail = {
   duplicateCopies: [],
   metadataConflicts: [],
+  catalogEdits: [],
   id: 42,
   nodeUuid: "uuid-42",
   filePath: "/mnt/scratch/DJI_0001.mp4",
