@@ -548,6 +548,14 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 	if mediatype.IsVideo(child.FileExt) {
 		model = child.CameraModel
 	}
+	// An editor-export still needs the camera model in the lookup too. One
+	// read serves both paths: the serial/lens path below needs a matching
+	// serial for a still, so the extra model matches drop out there, and the
+	// editor path re-checks its own, narrower window.
+	editorPath := editorExportEligible(child)
+	if editorPath {
+		model = child.CameraModel
+	}
 	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, model, *child.CapturedAt, 2*time.Second, child.ID)
 	if err != nil {
 		return nil, err
@@ -649,9 +657,11 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 		}
 	}
 
-	editor, editorHamming, editorDelta, err := bestEditorExportParent(ctx, child, lookup)
-	if err != nil {
-		return nil, err
+	var editor *Candidate
+	var editorHamming int
+	var editorDelta float64
+	if editorPath {
+		editor, editorHamming, editorDelta = bestEditorExportParent(child, parents)
 	}
 	if editor != nil {
 		if best == nil ||
@@ -703,6 +713,15 @@ const (
 	editorExportCap        = 0.84
 )
 
+// editorExportEligible reports whether child can be an export made in a photo
+// editor: a still with a capture time, a pHash, a camera model and an editor
+// named in its own tags.
+func editorExportEligible(child Node) bool {
+	return child.CapturedAt != nil && child.PHash != nil && child.CameraModel != "" &&
+		editorStillExts[strings.ToLower(strings.TrimPrefix(child.FileExt, "."))] &&
+		editorOf(child) != ""
+}
+
 // bestEditorExportParent is the still-image path for an export made in a photo
 // editor (#1332): a phone original has no RAW format and usually no serial, so
 // the camera model, the same capture second and a near pHash stand in. The
@@ -711,19 +730,12 @@ const (
 // below the auto-accept line; the candidate stays in the audit queue unless a
 // stem or document-id match corroborates it. Returns the single best parent by
 // confidence, Hamming distance, time delta, then lowest id, with the last two.
-func bestEditorExportParent(ctx context.Context, child Node, lookup Lookup) (*Candidate, int, float64, error) {
-	if child.CapturedAt == nil || child.PHash == nil || child.CameraModel == "" ||
-		!editorStillExts[strings.ToLower(strings.TrimPrefix(child.FileExt, "."))] {
-		return nil, 0, 0, nil
-	}
+//
+// parents are the candidates of a lookup that includes the child's camera model
+// over a window at least editorExportWindow wide; the one in Resolve is shared
+// with the serial path. Candidates outside editorExportWindow are skipped here.
+func bestEditorExportParent(child Node, parents []Node) (*Candidate, int, float64) {
 	editor := editorOf(child)
-	if editor == "" {
-		return nil, 0, 0, nil
-	}
-	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, child.CameraModel, *child.CapturedAt, editorExportWindow, child.ID)
-	if err != nil {
-		return nil, 0, 0, err
-	}
 
 	var best *Candidate
 	bestHamming := math.MaxInt
@@ -788,7 +800,7 @@ func bestEditorExportParent(ctx context.Context, child Node, lookup Lookup) (*Ca
 			bestDelta = deltaSec
 		}
 	}
-	return best, bestHamming, bestDelta, nil
+	return best, bestHamming, bestDelta
 }
 
 func sameCaptureDay(a, b *time.Time) bool {
