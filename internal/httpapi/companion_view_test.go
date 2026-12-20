@@ -20,6 +20,7 @@ import (
 // companion only while a parent is live, the map and location facets hide it
 // whatever its parent's state.
 func TestCompanionRuleAcrossSurfaces(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	handler := srv.Handler()
 	cookie, adminID := mintSessionForUser(t, database, srv.localAuth.users, "admin", true, "local")

@@ -17,6 +17,7 @@ import (
 // producer actually enforces. Before the split the panel read a single pool,
 // so a scan whose bottleneck was the probe stage looked idle.
 func TestStorageHealthReportsProbeStageAndReadLimits(t *testing.T) {
+	t.Parallel()
 	srv, database := fullTestServer(t)
 	ctx := context.Background()
 

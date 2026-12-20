@@ -30,6 +30,7 @@ import (
 )
 
 func TestBulkAssets_ByIDsAndFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -222,6 +223,7 @@ func TestBulkAssets_ByIDsAndFilter(t *testing.T) {
 }
 
 func TestBulkAssets_BatchesOver200Nodes(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -285,6 +287,7 @@ func TestBulkAssets_BatchesOver200Nodes(t *testing.T) {
 }
 
 func TestBulkAssets_UndescribedFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -350,6 +353,7 @@ func TestBulkAssets_UndescribedFilter(t *testing.T) {
 }
 
 func TestBulkAssets_FilterCursorPaginationAndInheritCap(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -430,6 +434,7 @@ func TestBulkAssets_FilterCursorPaginationAndInheritCap(t *testing.T) {
 }
 
 func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -479,7 +484,7 @@ func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
 	require.Eventually(t, func() bool {
 		fs, err := database.Reader.ListAssetFields(ctx, ids[0])
 		return err == nil && len(fs) > 0
-	}, 5*time.Second, 2*time.Millisecond)
+	}, 2*time.Minute, 2*time.Millisecond)
 	cancel()
 	<-done
 
@@ -499,6 +504,7 @@ func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
 }
 
 func TestBulkAssets_ExplicitNodeIDsCursorPagination(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -582,6 +588,7 @@ func TestBulkAssets_ExplicitNodeIDsCursorPagination(t *testing.T) {
 }
 
 func TestBulkAssets_InheritTimeBudgetPagination(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	srv.bulkInheritTimeBudget = time.Nanosecond
 	ctx := context.Background()
@@ -823,6 +830,7 @@ exit 0
 }
 
 func TestBulkAssets_HasMetadataConflictsFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -921,6 +929,7 @@ func TestBulkAssets_HasMetadataConflictsFilter(t *testing.T) {
 }
 
 func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
+	t.Parallel()
 	listOnly := map[string]bool{
 		"limit":  true,
 		"offset": true,
@@ -962,6 +971,7 @@ func TestBulkAssetFilter_ParityWithListAssetsInput(t *testing.T) {
 }
 
 func TestBulkAssets_TextFields(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

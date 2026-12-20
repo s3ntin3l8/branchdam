@@ -67,7 +67,7 @@ func runRepathAndScanDamJSON(t *testing.T, srv *Server, loc *sqlcgen.StorageLoca
 		require.Eventually(t, func() bool {
 			job, jErr := srv.db.Reader.GetScanJob(ctx, jobID)
 			return jErr == nil && (job.State == "COMPLETED" || job.State == "FAILED")
-		}, 10*time.Second, 10*time.Millisecond)
+		}, 2*time.Minute, 10*time.Millisecond)
 		job, err := srv.db.Reader.GetScanJob(ctx, jobID)
 		require.NoError(t, err)
 		require.Equal(t, "COMPLETED", job.State)
@@ -123,6 +123,7 @@ func runRepathAndScanDamJSON(t *testing.T, srv *Server, loc *sqlcgen.StorageLoca
 }
 
 func TestRepathApply_ProjectFileMatchesPreRepathPath(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	preRepath := filepath.Join(dir, "inbox", "DJI_0001.MP4")
 
@@ -133,6 +134,7 @@ func TestRepathApply_ProjectFileMatchesPreRepathPath(t *testing.T) {
 }
 
 func TestRepathApply_ProjectFileMatchesPreRepathPathViaRewrites(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	rawScratch := `D:\scratch\inbox\DJI_0001.MP4`
 	rewrites := []config.PathRewrite{
@@ -146,6 +148,7 @@ func TestRepathApply_ProjectFileMatchesPreRepathPathViaRewrites(t *testing.T) {
 }
 
 func TestAgentRebase_RecordsPathHistoryAndNoOpSkips(t *testing.T) {
+	t.Parallel()
 	srv, database, _, staging, exports, _ := serverWithGuard(t)
 	ctx := context.Background()
 

@@ -82,6 +82,7 @@ func seedOCR(t *testing.T, database *db.DB) ocrSeed {
 }
 
 func TestOcrReadPATScope(t *testing.T) {
+	t.Parallel()
 	if scope, ok := enrichmentPATScope(http.MethodGet, "/api/v1/assets/7/ocr"); !ok || scope != "tags-read" {
 		t.Fatalf("GET ocr scope = %q, %v; want tags-read, true", scope, ok)
 	}
@@ -91,6 +92,7 @@ func TestOcrReadPATScope(t *testing.T) {
 }
 
 func TestListAssetsOcrMatch(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedOCR(t, database)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "ocr-user", false, "local")
@@ -143,6 +145,7 @@ func TestListAssetsOcrMatch(t *testing.T) {
 }
 
 func TestAssetOcrRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedOCR(t, database)
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "ocr-user", false, "local")
@@ -182,6 +185,7 @@ func TestAssetOcrRoute(t *testing.T) {
 }
 
 func TestOcrStatusRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seedOCR(t, database)
 	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{OCR: config.OCR{

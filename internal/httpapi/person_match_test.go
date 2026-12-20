@@ -15,6 +15,7 @@ import (
 )
 
 func TestPersonMatchOnAssetList(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

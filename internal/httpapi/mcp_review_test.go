@@ -60,6 +60,7 @@ func newMCPReviewServer(t *testing.T) (*Server, *db.DB, *auth.PATService, *audit
 }
 
 func TestMCPReviewTools(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, auditSvc := newMCPReviewServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)

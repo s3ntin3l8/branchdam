@@ -19,6 +19,7 @@ import (
 // comes from the TRASHED refusal (the same answer as for ARCHIVED), not
 // from the ownership check.
 func TestAgentRebase_RefusesTrashedNode(t *testing.T) {
+	t.Parallel()
 	srv, database, _, staging, exports, _ := serverWithGuard(t)
 	ctx := context.Background()
 
@@ -68,6 +69,7 @@ func TestAgentRebase_RefusesTrashedNode(t *testing.T) {
 }
 
 func TestAgentRebase_LinksCreatedNodeToExistingMaster(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, exports, _ := serverWithGuard(t)
 	srv.engine = graph.NewEngine(database, nil,
 		graph.NewProjectSidecarResolver(nil),

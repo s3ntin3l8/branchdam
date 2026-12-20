@@ -33,6 +33,7 @@ type summaryOut struct {
 }
 
 func TestTranscriptSummaryRoutes(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	seed := seedTranscript(t, database)
 	ctx := context.Background()
@@ -112,6 +113,7 @@ func TestTranscriptSummaryRoutes(t *testing.T) {
 
 // The summary actions are not MCP read routes.
 func TestTranscriptSummaryIsNotAnEnrichmentRead(t *testing.T) {
+	t.Parallel()
 	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		assert.False(t, isTranscriptReadAPI(m, "/api/v1/assets/7/transcript/summary"), m)
 	}
@@ -165,6 +167,7 @@ func putSettings(t *testing.T, handler http.Handler, cookie string, set map[stri
 // Every llm.* value set through the settings API is used by the very next
 // client call, with no restart; the key is stored but never echoed back.
 func TestLLMSettingsAreLiveAndKeyIsNotEchoed(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	admin, _ := mintSessionForUser(t, database, srv.localAuth.users, "llm-admin", true, "local")
 	handler := srv.Handler()
@@ -250,6 +253,7 @@ func TestLLMSettingsAreLiveAndKeyIsNotEchoed(t *testing.T) {
 }
 
 func TestLLMStatusWarnsForPublicEndpoint(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	admin, _ := mintSessionForUser(t, database, srv.localAuth.users, "llm-admin", true, "local")
 	handler := srv.Handler()
@@ -268,6 +272,7 @@ func TestLLMStatusWarnsForPublicEndpoint(t *testing.T) {
 }
 
 func TestLLMRoutesRequireAdmin(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	reader, _ := mintSessionForUser(t, database, srv.localAuth.users, "llm-reader", false, "local")
 	for _, req := range []*http.Request{
@@ -287,6 +292,7 @@ type llmModelsOut struct {
 }
 
 func TestLLMModelsRoute(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	admin, _ := mintSessionForUser(t, database, srv.localAuth.users, "llm-admin", true, "local")
 	handler := srv.Handler()

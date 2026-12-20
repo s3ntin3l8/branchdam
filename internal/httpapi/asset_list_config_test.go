@@ -17,6 +17,7 @@ import (
 )
 
 func TestConfigReportsAssetListDefaults(t *testing.T) {
+	t.Parallel()
 	// Load fills in the real defaults, which a hand-built Config lacks.
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("authz:\n  groups: [dam-admins]\n"), 0o600))
@@ -47,6 +48,7 @@ func TestConfigReportsAssetListDefaults(t *testing.T) {
 }
 
 func TestConfigReportsTrashRemoveFromDevicesDefault(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("authz:\n  groups: [dam-admins]\n"), 0o600))
 	base, err := config.Load(path)

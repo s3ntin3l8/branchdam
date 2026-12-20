@@ -32,6 +32,7 @@ import (
 )
 
 func TestMCPReadTools(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc, cache := newMCPReadServer(t, true)
 	ctx := context.Background()
 
@@ -191,6 +192,7 @@ func TestMCPReadTools(t *testing.T) {
 }
 
 func TestMCPDisabledIs404(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "claude", []string{"mcp:read"}, 0)
 	require.NoError(t, err)
@@ -415,6 +417,7 @@ func structuredSlice(t *testing.T, res *sdkmcp.CallToolResult, key string) []map
 // names the active smart search model and what a query may be written in,
 // and follows a live model change.
 func TestMCPSearchDescriptionNamesModelLanguages(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
 	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
 	token, _, err := patSvc.Mint(context.Background(), bobID, "claude", []string{"mcp:read"}, 0)
@@ -450,6 +453,7 @@ func TestMCPSearchDescriptionNamesModelLanguages(t *testing.T) {
 }
 
 func TestMCPFindMoments(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
 	ctx := context.Background()
 	_, userID := mintSessionForUser(t, database, userSvc, "moments", false, "local")
@@ -540,6 +544,7 @@ func TestMCPFindMoments(t *testing.T) {
 
 // TestMCPGroupAssets drives group_assets through the real MCP entry point.
 func TestMCPGroupAssets(t *testing.T) {
+	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{
 		{name: "a1.jpg", captured: "2025-06-01T10:00:00Z", make: "Fuji", model: "X-T5", cc: "ID", ctry: "Indonesia", cty: "Ubud"},
 		{name: "a2.mp4", captured: "2025-06-01T12:00:00Z", make: "DJI", model: "Mini 4", cc: "ID", ctry: "Indonesia", cty: "Ubud"},
@@ -636,6 +641,7 @@ func seedMCPFramesMedia(t *testing.T, database *db.DB, guard *storage.Guard) (vi
 }
 
 func TestMCPViewFrames(t *testing.T) {
+	t.Parallel()
 	guard := storage.NewGuard(nil)
 	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true, func(d *Deps) {
 		d.Prober = probe.New()
@@ -768,6 +774,7 @@ func TestMCPViewFrames(t *testing.T) {
 // TestMCPViewFramesWithoutFFmpeg: a server with no prober answers with a
 // tool error, not a transport error.
 func TestMCPViewFramesWithoutFFmpeg(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc, cache := newMCPReadServer(t, true)
 	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
 	readToken, _, err := patSvc.Mint(context.Background(), bobID, "claude", []string{"mcp:read"}, 0)

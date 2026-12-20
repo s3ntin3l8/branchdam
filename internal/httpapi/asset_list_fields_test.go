@@ -32,6 +32,7 @@ func (c countingDB) QueryRowContext(ctx context.Context, query string, args ...a
 }
 
 func TestListAssetsColumnFields(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	cookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "columnuser", false, "local")

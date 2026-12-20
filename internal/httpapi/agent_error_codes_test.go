@@ -152,6 +152,7 @@ func seedAgentNode(t *testing.T, database *db.DB, nodeUUID, path, lifecycle stri
 // chain is problem+json with a stable code, at the same HTTP status the
 // earlier text/plain responses used.
 func TestAgentErrorCodes_AuthMiddleware(t *testing.T) {
+	t.Parallel()
 	t.Run("AUTH_NOT_CONFIGURED", func(t *testing.T) {
 		database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "nolookup.db"))
 		require.NoError(t, err)
@@ -214,6 +215,7 @@ func TestAgentErrorCodes_AuthMiddleware(t *testing.T) {
 // raise themselves, plus Huma's own request validation (coded by
 // agentErrorCodeTransformer).
 func TestAgentErrorCodes_Handlers(t *testing.T) {
+	t.Parallel()
 	h, database, staging, readonly, archive := errorCodeServer(t, true)
 
 	t.Run("VALIDATION_FAILED handler check", func(t *testing.T) {
@@ -322,6 +324,7 @@ func TestAgentErrorCodes_Handlers(t *testing.T) {
 // need a server without storage, and the raw upload endpoint, whose body
 // keeps the legacy "error" field next to the envelope.
 func TestAgentErrorCodes_StorageNotConfiguredAndUpload(t *testing.T) {
+	t.Parallel()
 	srv, _ := fullTestServer(t) // no storage guard, no writable location
 	h := srv.Handler()
 
@@ -367,6 +370,7 @@ func TestAgentErrorCodes_StorageNotConfiguredAndUpload(t *testing.T) {
 // TestAgentErrorCodes_BrowserRoutesUnchanged: the envelope's code is an
 // agent-API contract; browser routes keep Huma's plain error model.
 func TestAgentErrorCodes_BrowserRoutesUnchanged(t *testing.T) {
+	t.Parallel()
 	srv, _ := fullTestServer(t)
 	rec := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/assets?limit=-5", nil)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())

@@ -75,6 +75,7 @@ func newPATTestServer(t *testing.T) (*Server, *db.DB, *auth.PATService, int64) {
 // HTTP API authenticated by the Bearer token alone (no session cookie,
 // no forward-auth headers).
 func TestPAT_EndpointsViaBearerToken(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -138,6 +139,7 @@ func TestPAT_EndpointsViaBearerToken(t *testing.T) {
 // agent chain -- a 200 here would mean the PAT bypass reached an agent
 // handler.
 func TestPAT_AgentPathNotBypassed(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "bootstrap", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -156,6 +158,7 @@ func TestPAT_AgentPathNotBypassed(t *testing.T) {
 // TestPAT_AgentAssetsRejectsUserToken pins that a real user PAT cannot read
 // the device asset list: the agent chain answers 401, never the handler.
 func TestPAT_AgentAssetsRejectsUserToken(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "assets", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -171,6 +174,7 @@ func TestPAT_AgentAssetsRejectsUserToken(t *testing.T) {
 // a PAT header still get the unauthenticated-browser treatment (403
 // from RequireAdmin on the gated write path, not a PAT 401).
 func TestPAT_NoTokenFallsThroughToExistingChains(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _ := newPATTestServer(t)
 	handler := srv.Handler()
 
@@ -190,6 +194,7 @@ func TestPAT_NoTokenFallsThroughToExistingChains(t *testing.T) {
 // is 403'd at the PAT-management group, and vice versa for a
 // "pats:write" token.
 func TestPAT_ScopeEnforcementPerRouteGroup(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -238,6 +243,7 @@ func TestPAT_ScopeEnforcementPerRouteGroup(t *testing.T) {
 // a silent false success that would leave an operator believing a
 // token was dead. Today the handler must 404.
 func TestPAT_RevokeUnknownID404(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "bootstrap", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -256,6 +262,7 @@ func TestPAT_RevokeUnknownID404(t *testing.T) {
 // while admin must 401 after the demotion, exactly like a revoked
 // token.
 func TestPAT_DemotedOwnerFailsClosed(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userID := newPATTestServer(t)
 	ctx := context.Background()
 	token, _, err := patSvc.Mint(ctx, userID, "bootstrap", []string{"*"}, 0)
@@ -286,6 +293,7 @@ func TestPAT_DemotedOwnerFailsClosed(t *testing.T) {
 // scoped grant a full-admin credential in disguise. A PAT caller may
 // only mint scopes it itself carries (unless it is the wildcard).
 func TestPAT_MintScopeCap(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -328,6 +336,7 @@ func TestPAT_MintScopeCap(t *testing.T) {
 // 401s on first use -- the silent-dead-credential shape. Reject with
 // 400 at the boundary.
 func TestPAT_MintExpiresAtPast(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "bootstrap", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -347,6 +356,7 @@ func TestPAT_MintExpiresAtPast(t *testing.T) {
 // route group consults would mint a token that authenticates but
 // passes no scope gate. The handler must 400 with the allowed set.
 func TestPAT_MintUnknownScope400(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "bootstrap", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -366,6 +376,7 @@ func TestPAT_MintUnknownScope400(t *testing.T) {
 // 403s on every route group -- the silent-dead-credential shape.
 // 400 at the boundary.
 func TestPAT_MintEmptyScopes400(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "bootstrap", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -385,6 +396,7 @@ func TestPAT_MintEmptyScopes400(t *testing.T) {
 // string[] on the wire, so an empty, "null" or corrupt scopes_json must
 // still encode as [] rather than null.
 func TestDecodeScopesFromJSONNeverNil(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{"", "null", "[]", "not json"} {
 		got, _ := decodeScopesFromJSON(in)
 		if got == nil || len(got) != 0 {
@@ -443,6 +455,7 @@ func mintPATViaAPI(t *testing.T, handler http.Handler, cookie, body string) *htt
 // general admin routes stay closed. Tag routes are the enrichment
 // exception (see enrichmentPATScope). A disabled owner fails closed.
 func TestMCPPAT_NonAdminScopes(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc := newMCPPATTestServer(t)
 	handler := srv.Handler()
 	ctx := context.Background()
@@ -549,6 +562,7 @@ func TestMCPPAT_NonAdminScopes(t *testing.T) {
 // not. The token is presented through the same middleware Server.Handler
 // wires; the status assertions go through Server.Handler itself.
 func TestHasScope_AdminWildcard(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	token, _, err := patSvc.Mint(context.Background(), userID, "bootstrap", []string{"*"}, 0)
 	require.NoError(t, err)
@@ -579,6 +593,7 @@ func TestHasScope_AdminWildcard(t *testing.T) {
 // admitted by the /mcp any-of gate. A new grantable scope that is not
 // added to MiddlewareAnyOf would 403 here -- a dead grant.
 func TestMCPPAT_EveryGrantableMCPScopeReachesMCP(t *testing.T) {
+	t.Parallel()
 	srv, _, patSvc, userID := newPATTestServer(t)
 	handler := srv.Handler()
 	var saw bool
@@ -637,6 +652,7 @@ func withForwardAuthHeaders(req *http.Request, username, email, groups string) *
 }
 
 func TestPAT_ForwardAuthAdmin(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newForwardAuthPATTestServer(t, []string{"branchdam-admins"})
 	handler := srv.Handler()
 
@@ -698,6 +714,7 @@ func TestPAT_ForwardAuthAdmin(t *testing.T) {
 }
 
 func TestPAT_ForwardAuthNonAdmin(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := newForwardAuthPATTestServer(t, []string{"branchdam-admins"})
 	handler := srv.Handler()
 
@@ -757,6 +774,7 @@ func TestPAT_ForwardAuthNonAdmin(t *testing.T) {
 }
 
 func TestPAT_LocalSessionListAndMint(t *testing.T) {
+	t.Parallel()
 	srv, database, _, userSvc := newMCPPATTestServer(t)
 	handler := srv.Handler()
 	adminCookie, _ := mintSessionForUser(t, database, userSvc, "admin", true, "local")

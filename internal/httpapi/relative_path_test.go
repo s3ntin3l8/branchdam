@@ -14,6 +14,7 @@ import (
 // rely on: only a path strictly inside the location root is reported, and
 // never as an absolute or ".."-climbing path.
 func TestLocationRelativePath(t *testing.T) {
+	t.Parallel()
 	root := sql.NullString{String: "/data/archive", Valid: true}
 	cases := []struct {
 		name string
@@ -41,6 +42,7 @@ func TestLocationRelativePath(t *testing.T) {
 // is a symlink: a scanned node's file_path sits under the Guard's resolved
 // root, so the stored root alone cannot relativize it.
 func TestNodeRelativePath_SymlinkedRoot(t *testing.T) {
+	t.Parallel()
 	srv := &Server{guard: storage.NewGuard([]storage.Location{
 		{ID: 7, Name: "Archive", RootPath: "/mnt/nas/archive", Tier: "TIER3_MASTER_ARCHIVE"},
 	})}

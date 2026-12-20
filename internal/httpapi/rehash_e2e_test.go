@@ -20,6 +20,7 @@ import (
 // it, node-status reports it verified and it authorises pruning again --
 // the pause Decision 4 accepts is temporary, not permanent.
 func TestRehashRestoresVerificationForTrueAssertion(t *testing.T) {
+	t.Parallel()
 	srv, database, guard, staging, _, archive := serverWithGuard(t)
 	content := []byte("the bytes the agent actually wrote")
 	truth, err := hashing.FullHash(bytes.NewReader(content))
@@ -48,6 +49,7 @@ func TestRehashRestoresVerificationForTrueAssertion(t *testing.T) {
 // rebase branch: a device setting the first full_hash of a node it created
 // records it as agent-asserted.
 func TestAgentRebaseRecordsAgentProvenanceOnKnownNode(t *testing.T) {
+	t.Parallel()
 	srv, database, _, staging, exports, _ := serverWithGuard(t)
 	ctx := context.Background()
 	nodeUUID := "018f0000-0000-7000-8000-0000000005b5"

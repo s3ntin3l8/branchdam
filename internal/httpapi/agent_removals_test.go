@@ -134,6 +134,7 @@ func (e *removalsEnv) list(t *testing.T, key, query string) AgentListRemovalsRes
 }
 
 func TestTrashRemoveFromDevices_QueuesCreatorAndAliasNotRevoked(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	node, creatorUUID, aliasUUID := e.node(t)
 
@@ -157,6 +158,7 @@ func TestTrashRemoveFromDevices_QueuesCreatorAndAliasNotRevoked(t *testing.T) {
 }
 
 func TestTrashRemoveFromDevices_FalseOrOmittedQueuesNothing(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	explicit, _, _ := e.node(t)
 	omitted, _, _ := e.node(t)
@@ -169,6 +171,7 @@ func TestTrashRemoveFromDevices_FalseOrOmittedQueuesNothing(t *testing.T) {
 }
 
 func TestTrashRemoveFromDevices_OmittedFollowsSetting(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	e.srv.cfgProvider = staticConfigProvider{cfg: &config.Config{Trash: config.Trash{RemoveFromDevicesDefault: true}}}
 	followed, _, _ := e.node(t)
@@ -182,6 +185,7 @@ func TestTrashRemoveFromDevices_OmittedFollowsSetting(t *testing.T) {
 }
 
 func TestTrashRemoveFromDevices_SkipsDeviceThatCausedTheTrash(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	ctx := context.Background()
 	node, _, _ := e.node(t)
@@ -206,6 +210,7 @@ func TestTrashRemoveFromDevices_SkipsDeviceThatCausedTheTrash(t *testing.T) {
 }
 
 func TestAgentRemovals_ListAndAckAreScopedToCaller(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	node, creatorUUID, aliasUUID := e.node(t)
 	e.trash(t, node.ID, map[string]any{"keepExports": false, "removeFromDevices": true})
@@ -263,6 +268,7 @@ func TestAgentRemovals_ListAndAckAreScopedToCaller(t *testing.T) {
 }
 
 func TestAgentRemovals_AckRejectsUnknownResultAndAuth(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	rec := agentRequest(t, e.srv.Handler(), http.MethodPost, "/api/v1/agent/removals/ack", e.keyA, map[string]any{
 		"results": []map[string]any{{"id": 1, "result": "cancelled"}},
@@ -278,6 +284,7 @@ func TestAgentRemovals_AckRejectsUnknownResultAndAuth(t *testing.T) {
 }
 
 func TestAgentRemovals_Pagination(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	for range 3 {
 		node, _, _ := e.node(t)
@@ -293,6 +300,7 @@ func TestAgentRemovals_Pagination(t *testing.T) {
 }
 
 func TestRestoreCancelsPendingRemovals(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	node, _, _ := e.node(t)
 	e.trash(t, node.ID, map[string]any{"keepExports": false, "removeFromDevices": true})
@@ -322,6 +330,7 @@ func TestRestoreCancelsPendingRemovals(t *testing.T) {
 }
 
 func TestAgentHandshake_ReportsPendingRemovalsCount(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	handshake := func(p *pairing.Pairing, key string) int64 {
 		rec := agentRequest(t, e.srv.Handler(), http.MethodPost, "/api/v1/agent/handshake", key, map[string]any{"agentId": p.AgentID})
@@ -351,6 +360,7 @@ func TestAgentHandshake_ReportsPendingRemovalsCount(t *testing.T) {
 }
 
 func TestRestoreCancelsPendingRemovalsOfCascadedExport(t *testing.T) {
+	t.Parallel()
 	e := newRemovalsEnv(t)
 	ctx := context.Background()
 	master, _, _ := e.node(t)

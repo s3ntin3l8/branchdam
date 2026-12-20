@@ -30,6 +30,7 @@ func setThumbStamp(t *testing.T, database *db.DB, id, updatedAt int64) {
 // An asset with no thumbnail yet carries no stamp, and one that regenerates
 // moves it, on every view that renders a thumbnail from its own DTO.
 func TestAuditQueueNodesCarryThumbUpdatedAt(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	parent, child, _ := seedAuditQueueEntry(t, database, locID, 0.9, 2, "stem")
@@ -65,6 +66,7 @@ func TestAuditQueueNodesCarryThumbUpdatedAt(t *testing.T) {
 }
 
 func TestSimilarAssetsCarryThumbUpdatedAt(t *testing.T) {
+	t.Parallel()
 	srv, database, _, userSvc, _ := newMCPReadServer(t, true)
 	cookie, _ := mintSessionForUser(t, database, userSvc, "stamp-admin", true, "local")
 	ids := seedSimilarNodes(t, database)
@@ -84,6 +86,7 @@ func TestSimilarAssetsCarryThumbUpdatedAt(t *testing.T) {
 }
 
 func TestLocationSuggestionNodesCarryThumbUpdatedAt(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -137,6 +140,7 @@ func TestLocationSuggestionNodesCarryThumbUpdatedAt(t *testing.T) {
 }
 
 func TestTagRulePreviewMatchesCarryThumbUpdatedAt(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "stamp-rules", true, "local")

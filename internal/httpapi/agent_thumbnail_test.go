@@ -57,6 +57,7 @@ func agentThumbGet(srv *Server, path string, headers map[string]string) *httptes
 }
 
 func TestAgentThumbnail(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc := newAuditAttributionServer(t)
 	cache := thumbs.New(t.TempDir(), storage.NewGuard(nil), probe.New(), 0)
 	srv.thumbs = cache

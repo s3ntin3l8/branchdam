@@ -128,6 +128,7 @@ func snapshotTree(t *testing.T, root string) []string {
 }
 
 func TestRepathPlanRoute_GroupingReadOnlyAndDryRunInvariant(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 	ts := time.Date(2025, 8, 10, 14, 30, 0, 0, time.UTC).Unix()
 
@@ -175,6 +176,7 @@ func TestRepathPlanRoute_GroupingReadOnlyAndDryRunInvariant(t *testing.T) {
 }
 
 func TestRepathPlanRoute_CollisionsSkipsAndPagination(t *testing.T) {
+	t.Parallel()
 	srv, loc, archiveDir := setupUploadTestArchive(t)
 	ts := time.Date(2025, 8, 11, 9, 0, 0, 0, time.UTC).Unix()
 
@@ -228,6 +230,7 @@ func TestRepathPlanRoute_CollisionsSkipsAndPagination(t *testing.T) {
 }
 
 func TestRepathPlanRoute_ReadOnlyNonTier3AndPrefixEscape(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupUploadTestArchive(t)
 
 	// Create a read-only TIER3_MASTER_ARCHIVE and a TIER1_LOCAL_SCRATCH.
@@ -293,6 +296,7 @@ func TestRepathPlanRoute_ReadOnlyNonTier3AndPrefixEscape(t *testing.T) {
 }
 
 func TestRepathPlanRoute_AuthzRequiresAdminAndRejectsMachine(t *testing.T) {
+	t.Parallel()
 	srv, loc, _ := setupUploadTestArchive(t)
 	authzCfg := *srv.cfg()
 	authzCfg.Authz = config.Authz{Groups: []string{"dam-admins"}}
@@ -328,6 +332,7 @@ func TestRepathPlanRoute_AuthzRequiresAdminAndRejectsMachine(t *testing.T) {
 }
 
 func TestRepathPlanRoute_TimeoutCanceledAndBudget(t *testing.T) {
+	t.Parallel()
 	srv, loc, _ := setupUploadTestArchive(t)
 	raw, err := json.Marshal(map[string]any{"storageLocationId": loc.ID})
 	require.NoError(t, err)

@@ -99,6 +99,7 @@ func bulkResolveSnapshotBody(agentID, scopeID, timelineUUID string, sourceUUIDs 
 // batch, and that the whole snapshot still rolls back -- batching must not
 // let one bad id in the middle of the list silently pass the others through.
 func TestResolveSnapshotBatchedSourceResolutionRejectsUnknownSourceAmongMany(t *testing.T) {
+	t.Parallel()
 	const n = 500
 	srv, database, targetUUID, sourceUUIDs := bulkResolveSnapshotServer(t, n)
 	scopeID := strings.Repeat("b", 64)
@@ -120,6 +121,7 @@ func TestResolveSnapshotBatchedSourceResolutionRejectsUnknownSourceAmongMany(t *
 // still catches an indirect, multi-hop cycle when it is buried among many
 // otherwise-valid candidates, and that the whole snapshot rolls back.
 func TestResolveSnapshotBatchedCyclePreventionAcrossManyCandidates(t *testing.T) {
+	t.Parallel()
 	const n = 500
 	srv, database, targetUUID, sourceUUIDs := bulkResolveSnapshotServer(t, n)
 	scopeID := strings.Repeat("c", 64)

@@ -88,6 +88,7 @@ func startupWarningsThroughStore(t *testing.T, baseMode string) string {
 // and the configuration that most needed the warning (one that never set
 // auth.mode at all) got none.
 func TestStartupWarnsForForwardModeAndEmptyMode(t *testing.T) {
+	t.Parallel()
 	const forwardMarker = "forward-auth identity headers are honoured from ANY peer"
 
 	for _, mode := range []string{"forward", ""} {
@@ -103,6 +104,7 @@ func TestStartupWarnsForForwardModeAndEmptyMode(t *testing.T) {
 // which still carries the empty mode after cmd/branchdam normalised its
 // own copy.
 func TestStartupWarnsForTheEmptyModeTheStoreResolves(t *testing.T) {
+	t.Parallel()
 	const forwardMarker = "forward-auth identity headers are honoured from ANY peer"
 	out := startupWarningsThroughStore(t, "")
 	if !strings.Contains(out, forwardMarker) {
@@ -114,6 +116,7 @@ func TestStartupWarnsForTheEmptyModeTheStoreResolves(t *testing.T) {
 // runs the session-cookie chain only, so the forward-mode warning would
 // be wrong there.
 func TestStartupDoesNotWarnForLocalMode(t *testing.T) {
+	t.Parallel()
 	const forwardMarker = "forward-auth identity headers are honoured from ANY peer"
 	out := startupWarnings(t, "local")
 	if strings.Contains(out, forwardMarker) {

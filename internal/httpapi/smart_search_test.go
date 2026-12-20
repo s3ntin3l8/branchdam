@@ -48,6 +48,7 @@ func (f *fakeCLIP) EncodeText(context.Context, string) ([]float32, error) {
 func scoreVec(s float64) []float32 { return []float32{float32(s), float32(math.Sqrt(1 - s*s))} }
 
 func TestListAssetsSmart(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	userCookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "smartuser", false, "local")

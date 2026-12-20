@@ -61,6 +61,7 @@ func agentAssetDetailMeta(t *testing.T, database *db.DB, nodeID int64, rows [][3
 }
 
 func TestAgentAssetDetail(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 	sl := agentAssetsLocation(t, database)
@@ -159,6 +160,7 @@ func mapKeys(m map[string]json.RawMessage) []string {
 }
 
 func TestAgentAssetDetail_NotVisible(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	ctx := context.Background()
 	sl := agentAssetsLocation(t, database)
@@ -193,6 +195,7 @@ func TestAgentAssetDetail_NotVisible(t *testing.T) {
 }
 
 func TestAgentAssetDetail_RefusesNonDevices(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	userCookie, userID := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")

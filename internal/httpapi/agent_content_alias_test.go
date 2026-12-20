@@ -103,6 +103,7 @@ func aliasPostJSON(t *testing.T, h http.Handler, key, path string, body any) *ht
 // agent's UUID is now an alias of the phone's node: rebase acknowledges it
 // without touching that node, and node-status reports it.
 func TestAgentRebase_MobileThenAgentDuplicateRebasesCleanly(t *testing.T) {
+	t.Parallel()
 	srv, database, guard, staging, archive := aliasTestServer(t)
 	h := srv.Handler()
 	ctx := context.Background()
@@ -230,6 +231,7 @@ func TestAgentRebase_MobileThenAgentDuplicateRebasesCleanly(t *testing.T) {
 // the server): inserting would collide with ux_media_nodes_live_full_hash,
 // which used to be a 500. It is a 409 naming the existing node instead.
 func TestAgentRebase_UnknownUUIDWithExistingHashIs409(t *testing.T) {
+	t.Parallel()
 	srv, database, _, staging, _ := aliasTestServer(t)
 	h := srv.Handler()
 	ctx := context.Background()
@@ -286,6 +288,7 @@ func TestAgentRebase_UnknownUUIDWithExistingHashIs409(t *testing.T) {
 // which used to refuse it first (READ_ONLY_TARGET for a read-only non-Tier-3
 // target, ARCHIVE_FILE_NOT_PRESENT for a Tier-3 path not copied yet).
 func TestAgentRebase_AliasedUUIDIsAcknowledgedBeforeTargetValidation(t *testing.T) {
+	t.Parallel()
 	srv, database, guard, staging, archive := aliasTestServer(t)
 	h := srv.Handler()
 	ctx := context.Background()

@@ -18,6 +18,7 @@ import (
 // export, one whose only export edge is REJECTED, and one with a
 // NEEDS_REVIEW export edge (excluded).
 func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	cookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "reviewer", false, "local")

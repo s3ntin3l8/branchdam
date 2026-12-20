@@ -65,6 +65,8 @@ func uploadTimeoutRequest(t *testing.T, web bool, content []byte) (*http.Request
 }
 
 // Use real TCP connections: ResponseRecorder cannot reproduce server deadlines.
+// These tests rely on real 1 s idle deadlines over TCP, so they stay serial:
+// CPU starvation from parallel tests could fire the deadlines early.
 func TestUploadsOutlastServerTimeouts(t *testing.T) {
 	for _, protocol := range []string{"HTTP1", "HTTP2"} {
 		for _, route := range []string{"agent", "web"} {

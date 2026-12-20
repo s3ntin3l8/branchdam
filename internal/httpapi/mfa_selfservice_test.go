@@ -53,6 +53,7 @@ func decodeMe(t *testing.T, rr *httptest.ResponseRecorder) map[string]any {
 //   - /me reports mfaEnabled before and after;
 //   - disable (password + code) removes the factor again.
 func TestMFASelfService_NonAdminEnrolDisable(t *testing.T) {
+	t.Parallel()
 	srv, database, svc, _ := mfaGateTestServer(t)
 	_, _ = mintSessionForUser(t, database, svc, "admin", true, "local")
 	cookie, _ := mintSessionForUser(t, database, svc, "bob", false, "local")

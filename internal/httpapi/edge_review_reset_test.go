@@ -141,6 +141,7 @@ func serve(srv *Server, r *http.Request) *httptest.ResponseRecorder {
 // target's graph_status is recomputed, the edge is back in the audit
 // queue, and the reset is recorded in actor_audit with what it undid.
 func TestResetEdgeReview_RejectedEdgeReturnsToQueue(t *testing.T) {
+	t.Parallel()
 	srv, database, auditSvc := newReviewTestServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)
@@ -214,6 +215,7 @@ func TestResetEdgeReview_RejectedEdgeReturnsToQueue(t *testing.T) {
 // TestResetEdgeReview_ConfirmedEdge: a CONFIRMED decision resets too, and
 // the target loses the LINKED status that decision gave it.
 func TestResetEdgeReview_ConfirmedEdge(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)
@@ -237,6 +239,7 @@ func TestResetEdgeReview_ConfirmedEdge(t *testing.T) {
 // TestResetEdgeReview_OnlyHumanDecisions: resolver states are not a human
 // decision to undo (409), unknown ids are 404, and the edge is untouched.
 func TestResetEdgeReview_OnlyHumanDecisions(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)
@@ -259,6 +262,7 @@ func TestResetEdgeReview_OnlyHumanDecisions(t *testing.T) {
 // (agent) principal and an admin's personal access token (a script, no
 // person present) are all refused, and the human decision stands.
 func TestResetEdgeReview_AdminHumansOnly(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)
@@ -297,6 +301,7 @@ func TestResetEdgeReview_AdminHumansOnly(t *testing.T) {
 }
 
 func TestResetEdgeReview_OAuthPrincipalIsNotTheWebUI(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)
@@ -348,6 +353,7 @@ func getQueue(t *testing.T, srv *Server, v url.Values) (int, auditQueueBody) {
 // filtered count and keyset paging walks only matching rows -- and the
 // resolver options come from the whole queue, not the loaded page.
 func TestAuditQueueServerSideFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, _ := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	seeds := []reviewEdgeSeed{

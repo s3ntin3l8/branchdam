@@ -21,6 +21,7 @@ import (
 // revert, MCP tag/untag) over a master with file keywords and one derived
 // child, and checks precedence, hidden tags and same-transaction lineage.
 func TestTagSourcesWritePaths(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -242,6 +243,7 @@ func TestTagSourcesWritePaths(t *testing.T) {
 }
 
 func TestTagDTOProvenance(t *testing.T) {
+	t.Parallel()
 	conf := 0.82
 	dto := toTagDTO(sqlcgen.AssetTag{
 		ID: 1, NodeID: 2, Tag: "dog", Source: "auto",
@@ -261,6 +263,7 @@ func TestTagDTOProvenance(t *testing.T) {
 // two parents falls back to the other parent's tag; rows outside the scope
 // are left to the global pass.
 func TestTagLineageScopedRefresh(t *testing.T) {
+	t.Parallel()
 	_, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	var a, b, c, d, e int64

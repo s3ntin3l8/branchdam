@@ -22,6 +22,7 @@ import (
 // the Ingest Jobs page shows: which storage location a job scanned, when
 // it started and (once done) when it finished.
 func TestListJobs_ReportsLocationAndTimestamps(t *testing.T) {
+	t.Parallel()
 	srv, database := fullTestServer(t)
 	ctx := context.Background()
 
@@ -101,6 +102,7 @@ func TestListJobs_ReportsLocationAndTimestamps(t *testing.T) {
 // window to created_at; any resourceType but login_source matches
 // nothing.
 func TestHandleAudit_LoginStreamAppliesFilters(t *testing.T) {
+	t.Parallel()
 	srv, _, usersSvc := newAuditHandlerServer(t)
 	ctx := context.Background()
 	system, err := usersSvc.EnsureSystemUser(ctx)
@@ -160,6 +162,7 @@ func TestHandleAudit_LoginStreamAppliesFilters(t *testing.T) {
 // now compares the current overrides with the ones the process booted
 // with.
 func TestStorageHealth_PendingRestartClearsAfterRestart(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "pending-restart.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)

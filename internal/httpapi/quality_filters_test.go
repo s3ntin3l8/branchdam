@@ -18,6 +18,7 @@ import (
 // TestListAssetsQualitySortAndFilter covers sort=quality and minQuality on
 // GET /api/v1/assets (both query paths) and MCP search_assets.
 func TestListAssetsQualitySortAndFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

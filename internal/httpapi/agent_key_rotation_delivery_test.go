@@ -33,6 +33,7 @@ func assertRotationSecretsCleared(t *testing.T, svc *pairing.Service, pairingID 
 // checks in deliver only the newest key, drop the superseded one's sealed
 // copy, and adopting the newest retires both older keys.
 func TestAgentKeyRotationRepeatedRotation(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServerWithBox(t, rotationTestBox(t))
 	ctx := context.Background()
 	p, k1, err := pairSvc.CreatePairing(ctx, "Pixel", "test-admin", 0, qrPayload)
@@ -87,6 +88,7 @@ func pairingOpen(t *testing.T, currentKey, sealed string) string {
 // resolving the pending rotation is a 500 in the agent error envelope
 // (INTERNAL_ERROR), not a handshake that silently drops the hint.
 func TestHandshakePendingRotationLookupFailureIs500(t *testing.T) {
+	t.Parallel()
 	mainDB, err := db.Open(context.Background(), t.TempDir()+"/main.db")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mainDB.Close() })

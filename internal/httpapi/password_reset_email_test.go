@@ -141,6 +141,7 @@ func requestPasswordReset(t *testing.T, srv *Server, host, email string) *httpte
 }
 
 func TestHandlePasswordResetRequest_SMTP_SkipsEmailWhenBaseURLUnset(t *testing.T) {
+	t.Parallel()
 	notifier := &recordingNotifier{}
 	srv, userEmail := passwordResetEmailTestServer(t, "smtp", "", notifier)
 
@@ -154,6 +155,7 @@ func TestHandlePasswordResetRequest_SMTP_SkipsEmailWhenBaseURLUnset(t *testing.T
 }
 
 func TestHandlePasswordResetRequest_LogProvider_SkipsEmailWhenBaseURLUnset(t *testing.T) {
+	t.Parallel()
 	notifier := &recordingNotifier{}
 	srv, userEmail := passwordResetEmailTestServer(t, "log", "", notifier)
 
@@ -165,6 +167,7 @@ func TestHandlePasswordResetRequest_LogProvider_SkipsEmailWhenBaseURLUnset(t *te
 }
 
 func TestHandlePasswordResetRequest_SendsEmailWhenBaseURLConfigured(t *testing.T) {
+	t.Parallel()
 	notifier := &recordingNotifier{}
 	srv, userEmail := passwordResetEmailTestServer(t, "smtp", "https://branchdam.example.com", notifier)
 

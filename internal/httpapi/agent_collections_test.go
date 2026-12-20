@@ -74,6 +74,7 @@ func agentCollNames(res AgentCollectionsResult) []string {
 }
 
 func TestAgentCollections_Visibility(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 	userA := agentCollUser(t, database, "alice")
@@ -98,6 +99,7 @@ func TestAgentCollections_Visibility(t *testing.T) {
 }
 
 func TestAgentCollections_RangeAndOtherFilters(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 	userA := agentCollUser(t, database, "alice")
@@ -143,6 +145,7 @@ func TestAgentCollections_RangeAndOtherFilters(t *testing.T) {
 }
 
 func TestAgentCollections_RefusesNonDevices(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _ := newPairingUploadTestServer(t)
 
 	for _, hdr := range []map[string]string{
@@ -169,6 +172,7 @@ func TestAgentCollections_RefusesNonDevices(t *testing.T) {
 // TestAgentCollections_MatchesFixture renders the fixture's two collections
 // through the real route and compares the body with the committed file.
 func TestAgentCollections_MatchesFixture(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 	userA := agentCollUser(t, database, "alice")

@@ -91,6 +91,7 @@ func resolveSnapshotBody(timelineUUID, sourceUUID, path, clipName string) map[st
 }
 
 func TestResolveSnapshotCreateRefreshAndSoftDetach(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
 	rr := postResolveSnapshot(t, srv, body)
@@ -141,6 +142,7 @@ func TestResolveSnapshotCreateRefreshAndSoftDetach(t *testing.T) {
 }
 
 func TestResolveSnapshotUnresolvedAndReviewedSafety(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
 	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
@@ -179,6 +181,7 @@ func TestResolveSnapshotUnresolvedAndReviewedSafety(t *testing.T) {
 }
 
 func TestResolveSnapshotUnresolvedAliasProtectsExistingEdge(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
 	member := body["memberships"].([]map[string]any)[0]
@@ -223,6 +226,7 @@ func TestResolveSnapshotUnresolvedAliasProtectsExistingEdge(t *testing.T) {
 }
 
 func TestResolveSnapshotRollbackAndAgentIsolation(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
 	member := body["memberships"].([]map[string]any)[0]
@@ -260,6 +264,7 @@ func TestResolveSnapshotRollbackAndAgentIsolation(t *testing.T) {
 }
 
 func TestResolveSnapshotRejectsDuplicateResolvedSourceAliases(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\A.mov", "upper")
 	body["memberships"] = append(body["memberships"].([]map[string]any), map[string]any{
@@ -276,6 +281,7 @@ func TestResolveSnapshotRejectsDuplicateResolvedSourceAliases(t *testing.T) {
 }
 
 func TestResolveSnapshotRejectsDuplicateTimelineNodeUUIDs(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
 	body["timelines"] = append(body["timelines"].([]map[string]any), map[string]any{
@@ -293,6 +299,7 @@ func TestResolveSnapshotRejectsDuplicateTimelineNodeUUIDs(t *testing.T) {
 }
 
 func TestResolveSnapshotEmptyDatabaseRetiresPriorTimelineEdges(t *testing.T) {
+	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
 	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
@@ -324,6 +331,7 @@ func TestResolveSnapshotEmptyDatabaseRetiresPriorTimelineEdges(t *testing.T) {
 }
 
 func TestResolveSnapshotLinksTimelineToExistingMasterViaEvidence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	srv.engine = graph.NewEngine(database, nil,
@@ -402,6 +410,7 @@ func TestResolveSnapshotLinksTimelineToExistingMasterViaEvidence(t *testing.T) {
 }
 
 func TestResolveSnapshotMemberAlsoInTimelineEvidenceDoesNotCollide(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	srv.engine = graph.NewEngine(database, nil,
@@ -456,6 +465,7 @@ func TestResolveSnapshotMemberAlsoInTimelineEvidenceDoesNotCollide(t *testing.T)
 }
 
 func TestResolveSnapshotAdoptsExistingEvidenceReferenceEdge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	srv.engine = graph.NewEngine(database, nil,

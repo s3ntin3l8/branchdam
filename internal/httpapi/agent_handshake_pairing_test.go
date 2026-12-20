@@ -19,6 +19,7 @@ import (
 // security gate -- without it, a paired device could impersonate
 // another device in /agent/handshake.
 func TestAgentHandshake_PairedDeviceCrossCheck(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 
@@ -56,6 +57,7 @@ func TestAgentHandshake_PairedDeviceCrossCheck(t *testing.T) {
 // paired device already on the newest key gets no pendingRotation in
 // the response (sql.ErrNoRows from LatestActiveKey surfaces as nil DTO).
 func TestAgentHandshake_PendingRotationHintAbsentWhenOnNewest(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 	p, key, err := pairSvc.CreatePairing(ctx, "iPhone", "test", 0, func(agentID, apiKey string) []byte {
@@ -86,6 +88,7 @@ func TestAgentHandshake_PendingRotationHintAbsentWhenOnNewest(t *testing.T) {
 // paired device on an older key (after a rotation) gets a
 // pendingRotation hint pointing at the newer key's row id.
 func TestAgentHandshake_PendingRotationHintPresentWhenBehind(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 	p, k1, err := pairSvc.CreatePairing(ctx, "iPhone", "test", 0, func(agentID, apiKey string) []byte {
@@ -123,6 +126,7 @@ func TestAgentHandshake_PendingRotationHintPresentWhenBehind(t *testing.T) {
 // device its own pairing's delete default, so it can show it read-only and
 // know whether to ask.
 func TestAgentHandshake_ReturnsPairingDeleteDefault(t *testing.T) {
+	t.Parallel()
 	srv, _, pairSvc := newPairingTestServer(t)
 	ctx := context.Background()
 	p, key, err := pairSvc.CreatePairing(ctx, "iPhone", "test", 0, func(agentID, apiKey string) []byte {

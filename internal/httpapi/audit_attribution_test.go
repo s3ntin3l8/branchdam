@@ -67,6 +67,7 @@ func newAuditAttributionServer(t *testing.T) (*Server, *db.DB, *auth.PATService,
 // and a local session each confirm a different edge; the activity log
 // distinguishes them.
 func TestAuditActivity_RecordsCredential(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, userSvc := newAuditAttributionServer(t)
 	ctx := context.Background()
 	locID := seedAuditLocation(t, database)

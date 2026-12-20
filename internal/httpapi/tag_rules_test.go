@@ -20,6 +20,7 @@ type sweepCounter struct{ n int }
 func (s *sweepCounter) RequestRuleSweep() { s.n++ }
 
 func TestTagRulesCRUDAndPreview(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "ruleadmin", true, "local")

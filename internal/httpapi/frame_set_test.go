@@ -92,7 +92,7 @@ func (f *frameSetFixture) scan() {
 	require.Eventually(f.t, func() bool {
 		job, err := f.database.Reader.GetScanJob(f.t.Context(), id)
 		return err == nil && job.State != "RUNNING"
-	}, 30*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 	job, err := f.database.Reader.GetScanJob(f.t.Context(), id)
 	require.NoError(f.t, err)
 	require.Equal(f.t, "COMPLETED", job.State)
@@ -179,6 +179,7 @@ func (f *frameSetFixture) edge(source, target string) sqlcgen.MediaEdge {
 }
 
 func TestFrameSetScanFoldsFramesUnderFirst(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	for _, n := range []string{"1", "2", "3", "4", "5"} {
 		f.write("001_0189/TIMELAPSE_000" + n + ".JPG")
@@ -223,6 +224,7 @@ func TestFrameSetScanFoldsFramesUnderFirst(t *testing.T) {
 }
 
 func TestFrameSetOutOfOrderArrivalMovesFirstFrame(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
 	f.scan()
@@ -240,6 +242,7 @@ func TestFrameSetOutOfOrderArrivalMovesFirstFrame(t *testing.T) {
 }
 
 func TestFrameSetMembershipIsOneDirectory(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write(
 		"001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG",
@@ -262,6 +265,7 @@ func TestFrameSetMembershipIsOneDirectory(t *testing.T) {
 }
 
 func TestFrameSetRejectedFrameStaysOut(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG", "001_0189/TIMELAPSE_0004.JPG")
 	f.scan()
@@ -290,6 +294,7 @@ func TestFrameSetRejectedFrameStaysOut(t *testing.T) {
 }
 
 func TestFrameSetRawIsFirstDespiteFinalExport(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("001_0023/PANO_0001.DNG", "001_0023/PANO_0001.JPG")
 	// Without the resolver first, so the pair carries the stem resolver's
@@ -312,6 +317,7 @@ func TestFrameSetRawIsFirstDespiteFinalExport(t *testing.T) {
 }
 
 func TestFrameSetFirstFrameMovedOutReElects(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
 	f.scan()
@@ -330,6 +336,7 @@ func TestFrameSetFirstFrameMovedOutReElects(t *testing.T) {
 }
 
 func TestFrameSetUnreviewedEdgeDoesNotFold(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("a.jpg", "b.jpg")
 	f.scan()
@@ -344,6 +351,7 @@ func TestFrameSetUnreviewedEdgeDoesNotFold(t *testing.T) {
 }
 
 func TestFrameSetFollowsFirstFrameThroughTrashAndRestore(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG")
 	f.scan()
@@ -375,6 +383,7 @@ func (f *frameSetFixture) review(source, target string, confirm bool) {
 }
 
 func TestFrameSetRejectionOutlivesItsFirstFrameAndVersion(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0005.JPG")
 	f.scan()
@@ -400,6 +409,7 @@ func TestFrameSetRejectionOutlivesItsFirstFrameAndVersion(t *testing.T) {
 }
 
 func TestFrameSetConfirmedFrameFollowsNewFirstFrame(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	// 0005 is indexed before 0002, so it has the lower node id.
 	f.write("001_0189/TIMELAPSE_0005.JPG")
@@ -448,6 +458,7 @@ func (b framesBody) names() []string {
 }
 
 func TestFrameSetAssetDTOAndFramesEndpoint(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write(
 		"001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0001.DNG",
@@ -507,6 +518,7 @@ func TestFrameSetAssetDTOAndFramesEndpoint(t *testing.T) {
 }
 
 func TestFrameSetTrashAndRestoreThroughRoutes(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	paths := []string{"001_0189/TIMELAPSE_0001.JPG", "001_0189/TIMELAPSE_0002.JPG", "001_0189/TIMELAPSE_0003.JPG"}
 	f.write(paths...)
@@ -556,6 +568,7 @@ func TestFrameSetTrashAndRestoreThroughRoutes(t *testing.T) {
 }
 
 func TestFrameSetCountLeavesOutAFrameAnotherParentHolds(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	f.write("TIMELAPSE_0001.JPG", "TIMELAPSE_0002.JPG", "TIMELAPSE_0003.JPG", "TIMELAPSE_0009.JPG")
 	f.scan()
@@ -594,6 +607,7 @@ func TestFrameSetCountLeavesOutAFrameAnotherParentHolds(t *testing.T) {
 // The count, the strip and the audit must name exactly what the trash moves,
 // which depends on the order it walks frames that other frames also hold.
 func TestFrameSetCountMatchesWhatTheTrashMoves(t *testing.T) {
+	t.Parallel()
 	for name, edges := range map[string][][2]int{
 		"plain":                  {{1, 2}, {1, 3}, {1, 4}},
 		"held by another parent": {{1, 2}, {1, 3}, {4, 3}},
@@ -663,6 +677,7 @@ func TestFrameSetCountMatchesWhatTheTrashMoves(t *testing.T) {
 }
 
 func TestFrameSetMediaTypeFilter(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	const (
 		first      = "001_0189/TIMELAPSE_0001.JPG"
@@ -761,6 +776,7 @@ func TestFrameSetMediaTypeFilter(t *testing.T) {
 }
 
 func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
+	t.Parallel()
 	kinds := mediatype.Kinds()
 	var accepted []string
 	for _, kind := range kinds {
@@ -797,6 +813,7 @@ func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
 }
 
 func TestFrameSetLineageAndGraph(t *testing.T) {
+	t.Parallel()
 	f := newFrameSetFixture(t)
 	paths := make([]string, 50)
 	for i := range 50 {

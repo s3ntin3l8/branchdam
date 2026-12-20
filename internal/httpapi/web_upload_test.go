@@ -47,6 +47,7 @@ func createMultipartUploadRequest(t *testing.T, filename string, content []byte,
 }
 
 func TestWebUpload_MultipartSuccess(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -175,6 +176,7 @@ printf '%s\n' '{"format":{"format_name":"3gp"}}'
 }
 
 func TestWebUpload_PreserveRelativePath(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -222,6 +224,7 @@ func TestWebUpload_PreserveRelativePath(t *testing.T) {
 }
 
 func TestWebUpload_AuthRejection(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -252,6 +255,7 @@ func TestWebUpload_AuthRejection(t *testing.T) {
 }
 
 func TestWebUpload_AdminGroupGating(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	srv.cfg().Authz.Groups = []string{"dam-admins"}
 
@@ -295,6 +299,7 @@ func TestWebUpload_AdminGroupGating(t *testing.T) {
 }
 
 func TestWebUpload_ReadOnlyLocationConflict(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -329,6 +334,7 @@ func TestWebUpload_ReadOnlyLocationConflict(t *testing.T) {
 }
 
 func TestWebUpload_PathTraversalRejection(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -362,6 +368,7 @@ func TestWebUpload_PathTraversalRejection(t *testing.T) {
 }
 
 func TestWebUpload_CollisionHandling(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -412,6 +419,7 @@ func TestWebUpload_CollisionHandling(t *testing.T) {
 }
 
 func TestWebUpload_ContentDedup(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -470,6 +478,7 @@ func TestWebUpload_ContentDedup(t *testing.T) {
 }
 
 func TestWebUpload_ContentDedup_PreFlightHash(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -534,6 +543,7 @@ func TestWebUpload_ContentDedup_PreFlightHash(t *testing.T) {
 }
 
 func TestWebUpload_InvalidStorageLocation(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -580,6 +590,7 @@ func TestWebUpload_InvalidStorageLocation(t *testing.T) {
 }
 
 func TestWebUpload_InactiveStorageLocation(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -617,6 +628,7 @@ func TestWebUpload_InactiveStorageLocation(t *testing.T) {
 }
 
 func TestWebUpload_DedupRaceOrphanCleanup(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -673,6 +685,7 @@ func TestWebUpload_DedupRaceOrphanCleanup(t *testing.T) {
 }
 
 func TestWebUpload_NonArchiveLocationRejected(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -725,6 +738,7 @@ func TestWebUpload_NonArchiveLocationRejected(t *testing.T) {
 }
 
 func TestWebUpload_VideoPHash(t *testing.T) {
+	t.Parallel()
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed, skipping")
@@ -825,6 +839,7 @@ func TestWebUpload_VideoPHash(t *testing.T) {
 }
 
 func TestWebUpload_RejectsHousekeepingFile(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	archiveDir := filepath.Join(t.TempDir(), "archive")

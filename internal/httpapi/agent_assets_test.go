@@ -44,6 +44,7 @@ func agentAssetsLocation(t *testing.T, database *db.DB) sqlcgen.StorageLocation 
 }
 
 func TestAgentAssets_Auth(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	rec := httptest.NewRecorder()
@@ -67,6 +68,7 @@ func TestAgentAssets_Auth(t *testing.T) {
 }
 
 func TestAgentAssets_LiveOnlyAndFields(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	sl := agentAssetsLocation(t, database)
 
@@ -120,6 +122,7 @@ func TestAgentAssets_LiveOnlyAndFields(t *testing.T) {
 }
 
 func TestAgentAssets_PagingStableUnderIngest(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	sl := agentAssetsLocation(t, database)
 
@@ -189,6 +192,7 @@ func agentAssetsInsertState(t *testing.T, database *db.DB, loc int64, name strin
 }
 
 func TestAgentAssets_QueryFilter(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	sl := agentAssetsLocation(t, database)
 	agentAssetsInsertUnique(t, database, sl.ID, "Holiday_Beach.jpg", 1)
@@ -213,6 +217,7 @@ func TestAgentAssets_QueryFilter(t *testing.T) {
 }
 
 func TestAgentAssets_Validation(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	for _, q := range []string{

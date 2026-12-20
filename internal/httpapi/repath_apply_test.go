@@ -71,7 +71,7 @@ func applyAndWait(t *testing.T, srv *Server, locID int64, items []RepathApplyIte
 		st = RepathStatusDTO{}
 		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &st))
 		return !st.Running
-	}, 10*time.Second, 5*time.Millisecond)
+	}, 2*time.Minute, 5*time.Millisecond)
 	return st
 }
 
@@ -105,6 +105,7 @@ func assertTrioMoved(t *testing.T, srv *Server, dir string, nodes ...sqlcgen.Med
 }
 
 func TestRepathApply_MovesGroupKeepingIdentityEdgesAndHidden(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	ctx := context.Background()
 	srv.audit = auditPkg.NewService(srv.db, users.NewService(srv.db))
@@ -142,6 +143,7 @@ func TestRepathApply_MovesGroupKeepingIdentityEdgesAndHidden(t *testing.T) {
 }
 
 func TestRepathApply_OccupiedTargetSkipsWholeGroup(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	seedTrio(t, srv, loc.ID, dir, "ACTIVE")
 	items := previewMoves(t, srv, loc.ID)
@@ -162,6 +164,7 @@ func TestRepathApply_OccupiedTargetSkipsWholeGroup(t *testing.T) {
 }
 
 func TestRepathApply_MismatchedItemsAreNotMoved(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	seedTrio(t, srv, loc.ID, dir, "ACTIVE")
 	preview := previewMoves(t, srv, loc.ID)
@@ -183,6 +186,7 @@ func TestRepathApply_MismatchedItemsAreNotMoved(t *testing.T) {
 }
 
 func TestRepathApply_NewInPlaceSiblingSkipsMove(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	from := repathTargetDir + "/X.JPG"
 	seedArchiveNode(t, srv, loc.ID, dir, from, "ACTIVE", &repathCaptured, "DJI", "Other", true)
@@ -209,6 +213,7 @@ func TestRepathApply_NewInPlaceSiblingSkipsMove(t *testing.T) {
 }
 
 func TestRepathApply_RecoversFromCrash(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"linked", "committed"} {
 		t.Run(stage, func(t *testing.T) {
 			srv, loc, dir := setupUploadTestArchive(t)
@@ -246,6 +251,7 @@ func TestRepathApply_RecoversFromCrash(t *testing.T) {
 }
 
 func TestRepathApply_WithoutHardlinks(t *testing.T) {
+	t.Parallel()
 	for _, noReplace := range []bool{true, false} {
 		srv, loc, dir := setupUploadTestArchive(t)
 		master, xmp := seedTrio(t, srv, loc.ID, dir, "ACTIVE")
@@ -282,12 +288,13 @@ func scanAndWait(t *testing.T, srv *Server, locID int64) sqlcgen.ScanJob {
 		job, err = srv.db.Reader.GetScanJob(context.Background(), resp.JobID)
 		require.NoError(t, err)
 		return job.State != "RUNNING"
-	}, 20*time.Second, 20*time.Millisecond)
+	}, 2*time.Minute, 20*time.Millisecond)
 	require.Equal(t, "COMPLETED", job.State)
 	return job
 }
 
 func TestRepathApply_FullScanAfterwardsFindsNothingNew(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -332,6 +339,7 @@ func TestRepathApply_FullScanAfterwardsFindsNothingNew(t *testing.T) {
 }
 
 func TestRepathApply_Refusals(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	ctx := context.Background()
 	seedTrio(t, srv, loc.ID, dir, "ACTIVE")
@@ -409,6 +417,7 @@ func assertNothingMoved(t *testing.T, srv *Server, dir string, nodes ...sqlcgen.
 }
 
 func TestRepathApply_RollsBackWholeGroup(t *testing.T) {
+	t.Parallel()
 	// The .SRT sorts last, so the other two already have their new names.
 	t.Run("target taken during the move", func(t *testing.T) {
 		srv, loc, dir := setupUploadTestArchive(t)
@@ -449,6 +458,7 @@ func TestRepathApply_RollsBackWholeGroup(t *testing.T) {
 }
 
 func TestRepathRecoverAtStartup(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"linked", "committed"} {
 		t.Run(stage, func(t *testing.T) {
 			srv, loc, dir := setupUploadTestArchive(t)
@@ -481,6 +491,7 @@ func TestRepathRecoverAtStartup(t *testing.T) {
 // A file left only under the name its row does not point at, and changed since
 // the move started, keeps its journal entry until the operator moves it back.
 func TestRepathRecover_KeepsEntryForChangedStrandedFile(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"linked", "committed"} {
 		t.Run(stage, func(t *testing.T) {
 			srv, loc, dir := setupUploadTestArchive(t)
@@ -523,6 +534,7 @@ func TestRepathRecover_KeepsEntryForChangedStrandedFile(t *testing.T) {
 }
 
 func TestRepathApply_IndexedCompanionsMoveAndStayFolded(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupUploadTestArchive(t)
 	ctx := context.Background()
 	srv.audit = auditPkg.NewService(srv.db, users.NewService(srv.db))

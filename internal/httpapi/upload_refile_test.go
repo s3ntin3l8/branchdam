@@ -117,6 +117,7 @@ func nodeMetaValue(t *testing.T, srv *Server, id int64, key string) string {
 }
 
 func TestUploadRefile_DryRunChangesNothing(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	node := seedUploaded(t, srv, loc.ID, dir, "IMG-20260812-WA0001.jpg", refileUploadTime, refileUploadTime.Unix(), probe.CaptureSourceUploadTime)
 	treeBefore := snapshotTree(t, dir)
@@ -138,6 +139,7 @@ func TestUploadRefile_DryRunChangesNothing(t *testing.T) {
 }
 
 func TestUploadRefile_RedatesFromFileNameAndMoves(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	name := "IMG-20260812-WA0001.jpg"
@@ -190,6 +192,7 @@ func TestUploadRefile_RedatesFromFileNameAndMoves(t *testing.T) {
 }
 
 func TestUploadRefile_ClockOffsetMovesToCorrectedDay(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	at := time.Date(2026, 8, 10, 14, 30, 0, 0, time.UTC)
@@ -217,6 +220,7 @@ func TestUploadRefile_ClockOffsetMovesToCorrectedDay(t *testing.T) {
 }
 
 func TestUploadRefile_NeverMovesScannedFiles(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	at := time.Date(2026, 8, 10, 14, 30, 0, 0, time.UTC).Unix()
 	// A scan found this in the user's own folder: no naming marker.
@@ -236,6 +240,7 @@ func TestUploadRefile_NeverMovesScannedFiles(t *testing.T) {
 }
 
 func TestUploadRefile_CompanionsMoveAndCollisionsNeverOverwrite(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	name := "VID-20260812-WA0001.mp4"
@@ -281,6 +286,7 @@ func TestUploadRefile_CompanionsMoveAndCollisionsNeverOverwrite(t *testing.T) {
 }
 
 func TestUploadRefile_FailedCommitLeavesFileAtOldPath(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	node := seedUploaded(t, srv, loc.ID, dir, "IMG-20260812-WA0001.jpg", refileUploadTime, refileUploadTime.Unix(), probe.CaptureSourceUploadTime)
@@ -301,12 +307,14 @@ func TestUploadRefile_FailedCommitLeavesFileAtOldPath(t *testing.T) {
 }
 
 func TestUploadRefile_RequiresAdmin(t *testing.T) {
+	t.Parallel()
 	srv, _, _ := setupRefile(t)
 	rr := doRepath(t, srv, nil, http.MethodPost, "/api/v1/maintenance/upload-refile", map[string]any{})
 	assert.NotEqual(t, http.StatusOK, rr.Code)
 }
 
 func TestUploadRefile_CustomPathUploadIsRedatedButNeverMoved(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	// An upload with a chosen RelativePath: uploaded by a user, no naming marker.
@@ -362,6 +370,7 @@ func setOffset(t *testing.T, srv *Server, id int64, offset int64) {
 }
 
 func TestUploadRefile_LegacyUploadWithDayCrossingOffsetIsStillRedatedAndMoved(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	name := "IMG-20260812-WA0001.jpg"
@@ -380,6 +389,7 @@ func TestUploadRefile_LegacyUploadWithDayCrossingOffsetIsStillRedatedAndMoved(t 
 }
 
 func TestUploadRefile_LegacyExifUploadMovesAfterOffsetChange(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupRefile(t)
 	ctx := context.Background()
 	at := time.Date(2026, 8, 10, 14, 30, 0, 0, time.UTC)

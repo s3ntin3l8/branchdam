@@ -15,6 +15,7 @@ import (
 // Confirming the edge that anchors a stitched panorama resolves the panorama
 // again, which proposes its other source frames for review.
 func TestConfirmEdge_PanoramaAnchorProposesFrames(t *testing.T) {
+	t.Parallel()
 	e := newCompanionHTTPTestEnv(t)
 	e.srv.engine = graph.NewEngine(e.db, nil, graph.PanoramaFramesResolver{})
 

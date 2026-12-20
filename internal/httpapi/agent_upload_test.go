@@ -25,6 +25,7 @@ import (
 )
 
 func TestAgentUploadStreaming(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -106,6 +107,7 @@ func TestAgentUploadStreaming(t *testing.T) {
 }
 
 func TestAgentUploadNoWritableLocation(t *testing.T) {
+	t.Parallel()
 	srv, _ := fullTestServer(t)
 
 	handler := srv.Handler()
@@ -122,6 +124,7 @@ func TestAgentUploadNoWritableLocation(t *testing.T) {
 }
 
 func TestAgentUploadChecksumMismatch(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -157,6 +160,7 @@ func TestAgentUploadChecksumMismatch(t *testing.T) {
 }
 
 func TestAgentUploadAuthForbidden(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	handler := srv.Handler()
@@ -212,6 +216,7 @@ func agentUploadArchiveAndExports(t *testing.T) (*Server, *db.DB, sqlcgen.Storag
 }
 
 func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
+	t.Parallel()
 	srv, database, archiveLoc, exportsLoc := agentUploadArchiveAndExports(t)
 	archiveDir, exportsDir := archiveLoc.RootPath, exportsLoc.RootPath
 
@@ -341,6 +346,7 @@ func TestAgentUploadMasterArchiveAndHardlink(t *testing.T) {
 }
 
 func TestAgentUploadImmichExportCopyWarning(t *testing.T) {
+	t.Parallel()
 	t.Run("copy succeeds", func(t *testing.T) {
 		testAgentUploadImmichExportCopyWarning(t, false)
 	})
@@ -407,6 +413,7 @@ func testAgentUploadImmichExportCopyWarning(t *testing.T, destinationExists bool
 }
 
 func TestAgentUploadConcurrentSameFilenameNoTOCTOU(t *testing.T) {
+	t.Parallel()
 	// Two uploads of the same filename at the same timestamp must both succeed
 	// and land in distinct on-disk paths. The O_EXCL loop guarantees no
 	// Stat→Create window between the two goroutines.
@@ -478,6 +485,7 @@ func TestAgentUploadConcurrentSameFilenameNoTOCTOU(t *testing.T) {
 }
 
 func TestAgentUploadContentDedup(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -563,6 +571,7 @@ func TestAgentUploadContentDedup(t *testing.T) {
 }
 
 func TestAgentUploadContentDedup_AllowsReingestAfterMissing(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -631,6 +640,7 @@ func TestAgentUploadContentDedup_AllowsReingestAfterMissing(t *testing.T) {
 }
 
 func TestAgentUpload_InvalidFilename(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -661,6 +671,7 @@ func TestAgentUpload_InvalidFilename(t *testing.T) {
 }
 
 func TestAgentUpload_DedupRaceOrphanCleanup(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -721,6 +732,7 @@ func TestAgentUpload_DedupRaceOrphanCleanup(t *testing.T) {
 }
 
 func TestAgentUpload_AutoSelectOnlyTier3(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -767,6 +779,7 @@ func TestAgentUpload_AutoSelectOnlyTier3(t *testing.T) {
 // If the creator can't be recorded the upload must FAIL (and clean up), not
 // report a fresh node the device could never rebase or delete.
 func TestAgentUploadFailsAndCleansUpWhenCreatorCannotBeRecorded(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	archive := filepath.Join(t.TempDir(), "archive")
 	require.NoError(t, os.MkdirAll(archive, 0o755))
@@ -808,6 +821,7 @@ BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
 // path (it canonicalises outside all locations); the engine used to treat
 // that refusal as "not a managed path" and fall back to raw os calls.
 func TestAgentUploadRefusesSymlinkEscapeFromArchive(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	tmpDir := t.TempDir()
@@ -847,6 +861,7 @@ func TestAgentUploadRefusesSymlinkEscapeFromArchive(t *testing.T) {
 }
 
 func TestAgentUpload_RejectsHousekeepingFile(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	archiveDir := filepath.Join(t.TempDir(), "archive")

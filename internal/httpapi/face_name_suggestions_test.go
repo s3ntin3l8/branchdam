@@ -39,6 +39,7 @@ func seedFaceSuggestionAsset(t *testing.T, database *db.DB, locationID int64, nu
 }
 
 func TestMCPSuggestFaceName(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()
@@ -126,6 +127,7 @@ func TestMCPSuggestFaceName(t *testing.T) {
 }
 
 func TestFaceNameSuggestionReviewRoutes(t *testing.T) {
+	t.Parallel()
 	srv, database, patSvc, auditSvc := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

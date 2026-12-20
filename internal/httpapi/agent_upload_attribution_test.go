@@ -91,6 +91,7 @@ func blake3Hex(t *testing.T, data []byte) string {
 // paired device whose device_pairings.user_id is set must have its upload
 // attributed to that owner (agent_upload.go's pairing lookup path).
 func TestAgentUpload_PairedDeviceWithOwnerAttributesUpload(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 
@@ -136,6 +137,7 @@ func TestAgentUpload_PairedDeviceWithOwnerAttributesUpload(t *testing.T) {
 // resolvable attribution identity) must leave uploaded_by_user_id NULL --
 // not error, not fall back to some other identity.
 func TestAgentUpload_PairedDeviceWithoutOwnerLeavesAttributionNull(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 
@@ -173,6 +175,7 @@ func TestAgentUpload_PairedDeviceWithoutOwnerLeavesAttributionNull(t *testing.T)
 // already-indexed file would leave "Uploaded by" permanently blank even
 // after re-pairing fixes attribution going forward.
 func TestAgentUpload_DedupBackfillsMissingAttribution(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 
@@ -249,6 +252,7 @@ func TestAgentUpload_DedupBackfillsMissingAttribution(t *testing.T) {
 // that state without going through the auth layer, so the branch is
 // exercised deterministically instead of relying on a real race.
 func TestResolveAgentUploadUserID_RevokedPairingStaysNull(t *testing.T) {
+	t.Parallel()
 	srv, database, pairSvc, _ := newPairingUploadTestServer(t)
 	ctx := context.Background()
 

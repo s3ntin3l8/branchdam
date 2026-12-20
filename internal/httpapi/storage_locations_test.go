@@ -66,6 +66,7 @@ func decodePutStorageLocationBody(t *testing.T, rr *httptest.ResponseRecorder) s
 }
 
 func TestPutStorageLocationRequiresAdmin(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -86,6 +87,7 @@ func TestPutStorageLocationRequiresAdmin(t *testing.T) {
 // storage location, the same guarantee requireSettingsAdmin exists to give
 // the generic settings routes.
 func TestPutStorageLocationRejectsMachinePrincipal(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-location-machine.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -116,6 +118,7 @@ func TestPutStorageLocationRejectsMachinePrincipal(t *testing.T) {
 }
 
 func TestPutStorageLocationSetThenGetReflectsOverride(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -147,6 +150,7 @@ func TestPutStorageLocationSetThenGetReflectsOverride(t *testing.T) {
 }
 
 func TestPutStorageLocationUnsetRemovesOverride(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -176,6 +180,7 @@ func TestPutStorageLocationUnsetRemovesOverride(t *testing.T) {
 }
 
 func TestPutStorageLocationSetsAndUnsetsWriteSidecars(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-location-sidecars.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -247,6 +252,7 @@ func TestPutStorageLocationSetsAndUnsetsWriteSidecars(t *testing.T) {
 }
 
 func TestPutStorageLocationRejectsInvalidWriteSidecars(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -262,6 +268,7 @@ func TestPutStorageLocationRejectsInvalidWriteSidecars(t *testing.T) {
 }
 
 func TestPutStorageLocationRejectsUnknownField(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -275,6 +282,7 @@ func TestPutStorageLocationRejectsUnknownField(t *testing.T) {
 }
 
 func TestPutStorageLocationRejectsCacheTTLOnNonPrunable(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -288,6 +296,7 @@ func TestPutStorageLocationRejectsCacheTTLOnNonPrunable(t *testing.T) {
 }
 
 func TestPutStorageLocationAllowsCacheTTLOnPrunable(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1 Cache", "/data/cache", "TIER1_LOCAL_SCRATCH", true)
 
@@ -323,6 +332,7 @@ func settingsTestServerWithLocations(t *testing.T, adminGroups []string, locs []
 }
 
 func TestPutStorageLocationRejectsDisablingLastEnabledLocation(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServerWithLocations(t, []string{"dam-admins"}, []config.StorageLocation{
 		{Name: "Only Location", RootPath: "/data/only", Tier: "TIER1_LOCAL_SCRATCH"},
 	})
@@ -338,6 +348,7 @@ func TestPutStorageLocationRejectsDisablingLastEnabledLocation(t *testing.T) {
 }
 
 func TestPutStorageLocationAllowsDisablingWhenAnotherRemainsEnabled(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServerWithLocations(t, []string{"dam-admins"}, []config.StorageLocation{
 		{Name: "Location 1", RootPath: "/data/one", Tier: "TIER1_LOCAL_SCRATCH"},
 		{Name: "Location 2", RootPath: "/data/two", Tier: "TIER1_LOCAL_SCRATCH"},
@@ -362,6 +373,7 @@ func TestPutStorageLocationAllowsDisablingWhenAnotherRemainsEnabled(t *testing.T
 // orphaned row would count as "still enabled" and wrongly block disabling
 // the only location config.yaml actually still lists.
 func TestPutStorageLocationLastEnabledGuardIgnoresOrphanedDBRow(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServerWithLocations(t, []string{"dam-admins"}, []config.StorageLocation{
 		{Name: "Only Location", RootPath: "/data/only", Tier: "TIER1_LOCAL_SCRATCH"},
 	})
@@ -388,6 +400,7 @@ func TestPutStorageLocationLastEnabledGuardIgnoresOrphanedDBRow(t *testing.T) {
 // single connection (SetMaxOpenConns(1)) serializes those transactions, so
 // exactly one request must see the other's write and be refused.
 func TestPutStorageLocationConcurrentDisablesLeaveOneEnabled(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServerWithLocations(t, []string{"dam-admins"}, []config.StorageLocation{
 		{Name: "Location 1", RootPath: "/data/one", Tier: "TIER1_LOCAL_SCRATCH"},
 		{Name: "Location 2", RootPath: "/data/two", Tier: "TIER1_LOCAL_SCRATCH"},
@@ -427,6 +440,7 @@ func TestPutStorageLocationConcurrentDisablesLeaveOneEnabled(t *testing.T) {
 }
 
 func TestPutStorageLocationReturns404ForUnknownID(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 
 	rr := httptest.NewRecorder()
@@ -439,6 +453,7 @@ func TestPutStorageLocationReturns404ForUnknownID(t *testing.T) {
 }
 
 func TestPutStorageLocationBroadcastsOnSuccess(t *testing.T) {
+	t.Parallel()
 	srv := settingsTestServer(t, settingsTestKey(t), []string{"dam-admins"})
 	id := seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
@@ -468,6 +483,7 @@ func TestPutStorageLocationBroadcastsOnSuccess(t *testing.T) {
 // disabling a location via PUT must see it immediately, without waiting
 // for a restart's seed to flip is_active.
 func TestStorageHealthReflectsStorageLocationOverrides(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-health-overrides.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -595,6 +611,7 @@ func TestStorageHealthReflectsStorageLocationOverrides(t *testing.T) {
 // storage_locations table directly. The override-only flow (PUT writes
 // app_settings, not the table) would otherwise be invisible to the Guard.
 func TestReloadGuardLocationsPicksUpOverrides(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "reload.db"))
 	if err != nil {
@@ -654,6 +671,7 @@ func TestReloadGuardLocationsPicksUpOverrides(t *testing.T) {
 }
 
 func TestStorageHealthCacheTtlHoursFallsBackWhenOverrideBecomesInvalid(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-health-cachettl.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -734,6 +752,7 @@ func seedTestNodeForStats(t *testing.T, srv *Server, locID int64, fileName, file
 }
 
 func TestStorageHealthIndexedAndTrashedBytes(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storage-health-bytes.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)

@@ -90,6 +90,7 @@ func agentStyleDo(t *testing.T, baseURL, method, path, apiKey, signKey string, b
 // stub in the LookupKey path). Before the fix the server verified against
 // HMAC-SHA256(pepper, "sign:"+apiKey), so every one of these 401'd.
 func TestAgentSigning_EndToEndWithRealPairingKey(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "signing.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })

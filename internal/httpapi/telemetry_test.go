@@ -16,6 +16,7 @@ import (
 )
 
 func TestAgentTelemetry_MissingKey_Unauthorized(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/telemetry", bytesOfJSON(t, map[string]any{
@@ -36,6 +37,7 @@ func TestAgentTelemetry_MissingKey_Unauthorized(t *testing.T) {
 }
 
 func TestAgentTelemetry_ValidationErrors(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	// Missing agentId (required by Huma -> 422 or 400)
@@ -66,6 +68,7 @@ func TestAgentTelemetry_ValidationErrors(t *testing.T) {
 }
 
 func TestAgentTelemetry_ValidPayload(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	now := time.Now().Unix()
@@ -119,6 +122,7 @@ func TestAgentTelemetry_ValidPayload(t *testing.T) {
 }
 
 func TestAgentTelemetry_ForbiddenNonMachinePrincipal(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 	ctx := auth.WithPrincipal(context.Background(), auth.Principal{Kind: auth.KindUser})
 
@@ -139,6 +143,7 @@ func TestAgentTelemetry_ForbiddenNonMachinePrincipal(t *testing.T) {
 }
 
 func TestAgentTelemetry_PersistenceAndStorageHealthQuery(t *testing.T) {
+	t.Parallel()
 	srv, _, _, _, _, _ := serverWithGuard(t)
 
 	now := time.Now().Unix()
@@ -270,6 +275,7 @@ func TestAgentTelemetry_PersistenceAndStorageHealthQuery(t *testing.T) {
 // (or plant) that device's dashboard row. Same 403 as /agent/events and
 // /agent/handshake.
 func TestAgentTelemetry_AgentIDMismatchForbidden(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/telemetry", bytesOfJSON(t, map[string]any{

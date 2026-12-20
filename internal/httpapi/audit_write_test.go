@@ -81,6 +81,7 @@ func findActorAuditRow(t *testing.T, srv *Server, event string) (actorKind strin
 // goroutine. With audit wired, the row should be present in the
 // database after the handler returns.
 func TestPostRestart_WritesActorAudit(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, true, true, func(d *Deps) {
 		d.RequestRestart = func() {}
 	})
@@ -107,6 +108,7 @@ func TestPostRestart_WritesActorAudit(t *testing.T) {
 // (existing test setups), the restart handler must still succeed -- no
 // panic, no 5xx, no audit row.
 func TestPostRestart_AuditSkippedWhenNotConfigured(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, false, false, func(d *Deps) {
 		d.RequestRestart = func() {}
 	})
@@ -123,6 +125,7 @@ func TestPostRestart_AuditSkippedWhenNotConfigured(t *testing.T) {
 // TestHandlePutSettings_WritesActorAudit: a successful settings PUT
 // writes actor_audit('settings.updated') with the diff in details_json.
 func TestHandlePutSettings_WritesActorAudit(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, true, true, nil)
 
 	body := settingsGetJSON(map[string]any{"set": map[string]any{"workers.perceptualHash": true}})
@@ -147,6 +150,7 @@ func TestHandlePutSettings_WritesActorAudit(t *testing.T) {
 // would outlive the rotation of the credential it holds: the old value
 // stays readable in the historical rows.
 func TestHandlePutSettings_RedactsSecretInActorAudit(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, true, true, nil)
 
 	const plaintext = "immich-api-key-plaintext"
@@ -192,6 +196,7 @@ func TestHandlePutSettings_RedactsSecretInActorAudit(t *testing.T) {
 // TestHandlePutSettings_AuditSkippedWhenNotConfigured: when audit is
 // nil, the settings handler still succeeds.
 func TestHandlePutSettings_AuditSkippedWhenNotConfigured(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, false, false, nil)
 
 	body := settingsGetJSON(map[string]any{"set": map[string]any{"workers.perceptualHash": true}})
@@ -207,6 +212,7 @@ func TestHandlePutSettings_AuditSkippedWhenNotConfigured(t *testing.T) {
 // name from the seeded row is the resource_id, and the details carry the
 // safe-field edit -- including a writeSidecars mode change.
 func TestHandlePutStorageLocation_WritesActorAudit(t *testing.T) {
+	t.Parallel()
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "storloc-audit.db"))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -287,6 +293,7 @@ func seedTestStorageLocationWithTTL(t *testing.T, srv *Server, name, rootPath, t
 // path requires a real storage.Guard and is out of scope here. This
 // test pins the documented "no audit on failure" contract.
 func TestHandlePrune_AuditFiresWhenExecuteRuns(t *testing.T) {
+	t.Parallel()
 	srv := newAuditWiredServer(t, true, true, func(d *Deps) {
 		if d.Settings == nil {
 			t.Fatal("expected Settings")

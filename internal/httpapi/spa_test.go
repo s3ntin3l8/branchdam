@@ -57,6 +57,7 @@ func testServerWithSPA(t *testing.T, spa fs.FS) *Server {
 }
 
 func TestServeIndexHTMLSubstitutesOriginFromDirectRequest(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	srv := testServerWithSPA(t, spa)
 
@@ -85,6 +86,7 @@ func TestServeIndexHTMLSubstitutesOriginFromDirectRequest(t *testing.T) {
 }
 
 func TestServeIndexHTMLHonorsForwardedHeaders(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	path := filepath.Join(t.TempDir(), "httpapi.db")
 	database, err := db.Open(context.Background(), path)
@@ -120,6 +122,7 @@ func TestServeIndexHTMLHonorsForwardedHeaders(t *testing.T) {
 }
 
 func TestServeIndexHTMLEscapesHostileHeaders(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	srv := testServerWithSPA(t, spa)
 
@@ -144,6 +147,7 @@ func TestServeIndexHTMLEscapesHostileHeaders(t *testing.T) {
 }
 
 func TestIsTrustedProxy(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		trusted    []string
@@ -173,6 +177,7 @@ func TestIsTrustedProxy(t *testing.T) {
 }
 
 func TestServeIndexHTMLHonorsForwardedHeadersByDefault(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	srv := testServerWithSPA(t, spa)
 
@@ -190,6 +195,7 @@ func TestServeIndexHTMLHonorsForwardedHeadersByDefault(t *testing.T) {
 }
 
 func TestServeIndexHTMLRejectsForwardedHeadersFromUntrustedProxy(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	path := filepath.Join(t.TempDir(), "httpapi.db")
 	database, err := db.Open(context.Background(), path)
@@ -225,6 +231,7 @@ func TestServeIndexHTMLRejectsForwardedHeadersFromUntrustedProxy(t *testing.T) {
 }
 
 func TestServeIndexHTMLHonorsForwardedHeadersFromTrustedProxy(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	path := filepath.Join(t.TempDir(), "httpapi.db")
 	database, err := db.Open(context.Background(), path)
@@ -261,6 +268,7 @@ func TestServeIndexHTMLHonorsForwardedHeadersFromTrustedProxy(t *testing.T) {
 }
 
 func TestServeIndexHTMLOnDeepLinkFallback(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{"index.html": {Data: []byte(indexHTMLFixture)}}
 	srv := testServerWithSPA(t, spa)
 
@@ -286,6 +294,7 @@ func TestServeIndexHTMLOnDeepLinkFallback(t *testing.T) {
 // Non-asset paths (favicon, manifest, the theme bootstrap) are unhashed, so
 // they are revalidated (no-cache) rather than cached on a heuristic.
 func TestSPAAssetCacheHeaders(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{
 		"index.html":              {Data: []byte(indexHTMLFixture)},
 		"assets/index-AbCdEf.js":  {Data: []byte("// hashed asset")},
@@ -327,6 +336,7 @@ func TestSPAAssetCacheHeaders(t *testing.T) {
 // (the default fullTestServer case) must see an empty string -- the
 // read failures must never panic / block boot.
 func TestSPABuildIDReadFromEmbeddedFS(t *testing.T) {
+	t.Parallel()
 	spa := fstest.MapFS{
 		"index.html": {Data: []byte(indexHTMLFixture)},
 		// A trailing newline is what the vite plugin actually writes;

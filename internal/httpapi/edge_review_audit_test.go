@@ -85,6 +85,7 @@ func countAuditRows(t *testing.T, auditSvc *audit.Service, event string) int {
 // TestConfirmEdge_WritesAuditRow: a confirm is recorded in actor_audit as
 // edge.review_confirmed with the decision it replaced and the one it set.
 func TestConfirmEdge_WritesAuditRow(t *testing.T) {
+	t.Parallel()
 	srv, database, auditSvc := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	seed := reviewEdgeSeed{tier: 2, resolver: "stem", confidence: 0.7}
@@ -106,6 +107,7 @@ func TestConfirmEdge_WritesAuditRow(t *testing.T) {
 // edge.review_rejected; overturning a prior CONFIRMED decision records
 // that as the previous state.
 func TestRejectEdge_WritesAuditRow(t *testing.T) {
+	t.Parallel()
 	srv, database, auditSvc := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	seed := reviewEdgeSeed{tier: 3, resolver: "phash", confidence: 0.6, state: "CONFIRMED"}
@@ -123,6 +125,7 @@ func TestRejectEdge_WritesAuditRow(t *testing.T) {
 // TestEdgeReview_UnknownEdgeWritesNoAuditRow: a 404 confirm/reject
 // changes nothing and so records nothing, like a refused reset.
 func TestEdgeReview_UnknownEdgeWritesNoAuditRow(t *testing.T) {
+	t.Parallel()
 	srv, _, auditSvc := newReviewTestServer(t)
 	for _, action := range []string{"confirm", "reject"} {
 		if rr := serve(srv, adminReq(http.MethodPost, "/api/v1/edges/999999/"+action, nil)); rr.Code != http.StatusNotFound {
@@ -160,6 +163,7 @@ func seededEdgeEndpoints(t *testing.T, database *db.DB, edgeID int64) (int64, in
 // so it is recorded as edge.review_confirmed with source=manual. A fresh
 // insert has no prior row and so no previousState key.
 func TestCreateEdge_WritesAuditRow(t *testing.T) {
+	t.Parallel()
 	srv, database, auditSvc := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	// Seed a PROXY_OF edge only to get a node pair; the manual link below
@@ -198,6 +202,7 @@ func TestCreateEdge_WritesAuditRow(t *testing.T) {
 // when (#587), so re-linking over a human decision keeps its attribution.
 // An unreviewed resolver guess has no reviewer, so carries neither key.
 func TestCreateEdge_OverExistingEdgeRecordsPreviousState(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		state string // seeded prior state; CONFIRMED is reviewed by carol
@@ -251,6 +256,7 @@ func TestCreateEdge_OverExistingEdgeRecordsPreviousState(t *testing.T) {
 // TestCreateEdge_RefusedCreateWritesNoAuditRow: validation, missing-node
 // and cycle refusals create nothing and so record nothing.
 func TestCreateEdge_RefusedCreateWritesNoAuditRow(t *testing.T) {
+	t.Parallel()
 	srv, database, auditSvc := newReviewTestServer(t)
 	locID := seedAuditLocation(t, database)
 	edgeID, _ := seedReviewEdge(t, database, locID, reviewEdgeSeed{tier: 2, resolver: "stem", confidence: 0.7, state: "CONFIRMED"})

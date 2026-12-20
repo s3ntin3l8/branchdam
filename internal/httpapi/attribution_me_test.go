@@ -45,6 +45,7 @@ func newAttributionServerForMeTest(t *testing.T) *Server {
 // authenticated browser Principal, handleMe surfaces AttributionUserID
 // equal to the lazy-resolved users.id.
 func TestHandleMe_AttributionUserID(t *testing.T) {
+	t.Parallel()
 	srv := newAttributionServerForMeTest(t)
 	p := auth.Principal{
 		Kind:          auth.KindUser,
@@ -66,6 +67,7 @@ func TestHandleMe_AttributionUserID(t *testing.T) {
 // TestHandleMe_NoAttributionWhenNoPrincipal: with no Principal in
 // context, handleMe returns AttributionUserID = 0.
 func TestHandleMe_NoAttributionWhenNoPrincipal(t *testing.T) {
+	t.Parallel()
 	srv := newAttributionServerForMeTest(t)
 	out, err := srv.handleMe(context.Background(), nil)
 	if err != nil {
@@ -80,6 +82,7 @@ func TestHandleMe_NoAttributionWhenNoPrincipal(t *testing.T) {
 // same Principal resolve to the same users.id -- the whole point of
 // ResolveOrCreate's stable external_uid key.
 func TestHandleMe_AttributionStableAcrossCalls(t *testing.T) {
+	t.Parallel()
 	srv := newAttributionServerForMeTest(t)
 	p := auth.Principal{
 		Kind:          auth.KindUser,
@@ -105,6 +108,7 @@ func TestHandleMe_AttributionStableAcrossCalls(t *testing.T) {
 // AttributionUserID when zero so the SPA's "My uploads" toggle
 // stays disabled rather than pinning to id=0.
 func TestMeOutput_AttributionUserIDOmitEmpty(t *testing.T) {
+	t.Parallel()
 	srv := newAttributionServerForMeTest(t)
 	out, err := srv.handleMe(context.Background(), nil)
 	if err != nil {
@@ -183,6 +187,7 @@ func adminSyncPrincipal(name string, groups []string) auth.Principal {
 // on (handleMe's own IsAdmin field is computed independently and
 // doesn't touch the DB).
 func TestHandleMe_ResolveOrCreateSyncsIsAdmin_GroupMatch(t *testing.T) {
+	t.Parallel()
 	srv, _ := newAttributionServerForAdminSyncTest(t, []string{"dam-admins"})
 	p := adminSyncPrincipal("alice", []string{"dam-admins"})
 	ctx := auth.WithPrincipal(context.Background(), p)
@@ -217,6 +222,7 @@ func TestHandleMe_ResolveOrCreateSyncsIsAdmin_GroupMatch(t *testing.T) {
 // very next request, in both directions -- no separate reconciliation
 // step required.
 func TestHandleMe_ResolveOrCreateSyncsIsAdmin_PromotionAndDemotion(t *testing.T) {
+	t.Parallel()
 	srv, _ := newAttributionServerForAdminSyncTest(t, []string{"dam-admins"})
 	adminCtx := auth.WithPrincipal(context.Background(), adminPrincipal())
 

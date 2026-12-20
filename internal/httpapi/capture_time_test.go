@@ -62,6 +62,7 @@ func deleteCaptureTime(t *testing.T, srv *Server, id int64) (*captureTimeResp, i
 }
 
 func TestCaptureTime_PutSetsTimeOffsetAndSourceAndDeleteRestores(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	original := time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
@@ -120,6 +121,7 @@ func TestCaptureTime_PutSetsTimeOffsetAndSourceAndDeleteRestores(t *testing.T) {
 }
 
 func TestCaptureTime_ResetRestoresAnAbsentTimeAndSource(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	node := seedArchiveNode(t, srv, loc.ID, dir, "Scans/old.jpg", "ACTIVE", nil, "", "", true)
@@ -137,6 +139,7 @@ func TestCaptureTime_ResetRestoresAnAbsentTimeAndSource(t *testing.T) {
 }
 
 func TestCaptureTime_RejectsDevicesAndImplausibleTimes(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	node := seedArchiveNode(t, srv, loc.ID, dir, "Scans/a.jpg", "ACTIVE", nil, "", "", true)
 
@@ -168,6 +171,7 @@ func TestCaptureTime_RejectsDevicesAndImplausibleTimes(t *testing.T) {
 }
 
 func TestCaptureTime_MovesAnEnginePlacedUploadWithItsCompanions(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	name := "VID-0001.mp4"
@@ -211,6 +215,7 @@ func TestCaptureTime_MovesAnEnginePlacedUploadWithItsCompanions(t *testing.T) {
 }
 
 func TestCaptureTime_NeverMovesAScannedFile(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	at := time.Date(2026, 8, 10, 14, 30, 0, 0, time.UTC).Unix()
@@ -228,6 +233,7 @@ func TestCaptureTime_NeverMovesAScannedFile(t *testing.T) {
 }
 
 func TestCaptureTime_FailedMoveKeepsTheDateAndTheFile(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	uploaded := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -251,6 +257,7 @@ func TestCaptureTime_FailedMoveKeepsTheDateAndTheFile(t *testing.T) {
 }
 
 func TestCaptureTime_UploadFixerLeavesAHandSetTimeAlone(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	uploaded := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -270,6 +277,7 @@ func TestCaptureTime_UploadFixerLeavesAHandSetTimeAlone(t *testing.T) {
 }
 
 func TestCaptureTime_MovesALegacyUploadWithoutANamingMarker(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	name := "VID-0002.mp4"
@@ -300,6 +308,7 @@ func TestCaptureTime_MovesALegacyUploadWithoutANamingMarker(t *testing.T) {
 }
 
 func TestCaptureTime_NeverMovesALegacyUploadInACustomFolder(t *testing.T) {
+	t.Parallel()
 	srv, loc, dir := setupCaptureTime(t)
 	ctx := context.Background()
 	uploaded := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -336,6 +345,7 @@ func TestCaptureTime_NeverMovesALegacyUploadInACustomFolder(t *testing.T) {
 }
 
 func TestCaptureTime_NonAdminPersonMayEdit(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
 	handler := srv.Handler()

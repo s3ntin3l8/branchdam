@@ -23,6 +23,7 @@ func csrfStatus(t *testing.T, method, path string, hdr map[string]string) int {
 }
 
 func TestCrossSiteGuard(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		method string
@@ -49,6 +50,7 @@ func TestCrossSiteGuard(t *testing.T) {
 }
 
 func TestDecodeSmallJSON_RejectsOversizeBody(t *testing.T) {
+	t.Parallel()
 	big := `{"username":"` + strings.Repeat("a", maxSmallJSONBody) + `"}`
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/login", strings.NewReader(big))
 	var body struct {
