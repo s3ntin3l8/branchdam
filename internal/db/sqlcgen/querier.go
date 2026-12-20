@@ -2929,6 +2929,8 @@ type Querier interface {
 	// share a label; only agent_id is UNIQUE.
 	UpdateDevicePairingFriendlyLabel(ctx context.Context, arg UpdateDevicePairingFriendlyLabelParams) error
 	UpdateFaceAppearanceAssignment(ctx context.Context, arg UpdateFaceAppearanceAssignmentParams) error
+	// A kept face absorbing a fresh track: its time span follows the new frames.
+	UpdateFaceAppearanceSpan(ctx context.Context, arg UpdateFaceAppearanceSpanParams) error
 	UpdateFaceClusterSum(ctx context.Context, arg UpdateFaceClusterSumParams) error
 	// Compare-and-set: only advances the step. Zero rows affected means a
 	// concurrent request already consumed this (or a later) step, i.e. replay.

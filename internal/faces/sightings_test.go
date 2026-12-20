@@ -200,3 +200,59 @@ func TestForgetAndWipeWithFrameRows(t *testing.T) {
 		t.Fatalf("wipe left %d frame rows", e.totalFrameRows())
 	}
 }
+
+// A pass that fails keeps the faces and frame rows of the last completed
+// scan, so it keeps that scan's sample step too.
+func TestFailedRescanKeepsSampleStep(t *testing.T) {
+	e := newEnv(t)
+	clip, _ := e.node(".mp4", e.locID, []int{1}, []int{1}, []int{1})
+	e.run()
+	if st := e.scanState(clip); st.SampleStepMs != 10000 {
+		t.Fatalf("sample step = %d", st.SampleStepMs)
+	}
+	e.cfg.FrameIntervalSec = 5
+	e.world.reject = true
+	if s := e.run(); s.Failed != 1 {
+		t.Fatalf("pass = %+v", s)
+	}
+	if st := e.scanState(clip); st.SampleStepMs != 10000 {
+		t.Fatalf("sample step after a failed rescan = %d, want 10000", st.SampleStepMs)
+	}
+	if n := e.totalFrameRows(); n != 3 {
+		t.Fatalf("frame rows = %d, want the 3 of the last good scan", n)
+	}
+}
+
+// A face a person decided on, on a node that has been in a frame set, takes
+// the sightings of the track it absorbs in the next rescan.
+func TestRescanKeepingDecidedFaceRewritesFrames(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	other, _ := e.node(".mp4", e.locID, []int{9})
+	clip, _ := e.node(".mp4", e.locID, []int{1}, []int{1}, []int{1}, []int{1}, []int{1}, []int{1})
+	e.run()
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, e.clusterOf(clip, 0), "Anna")
+		return err
+	})
+	// The clip joins a frame set and leaves it again: it has a frame set history.
+	edge := e.frameEdge(other, clip)
+	e.tx(func(q *sqlcgen.Queries) error { return q.DeactivateFrameEdge(ctx, edge.ID) })
+	before := e.appearances(clip)
+	e.cfg.FrameIntervalSec = 5
+	e.run()
+	after := e.appearances(clip)
+	if len(after) != 1 || after[0].ID != before[0].ID {
+		t.Fatalf("faces before %+v after %+v, want the kept face", before, after)
+	}
+	rows := e.frameRows(clip)[after[0].ID]
+	if len(rows) != 12 || rows[0] != 2500 {
+		t.Fatalf("kept face frame rows = %v, want 12 at the 5 s spacing", rows)
+	}
+	if st := e.scanState(clip); st.SampleStepMs != 5000 {
+		t.Fatalf("sample step = %d", st.SampleStepMs)
+	}
+	if n := e.orphanFrameRows(); n != 0 {
+		t.Fatalf("%d orphan rows", n)
+	}
+}

@@ -2049,6 +2049,28 @@ func (q *Queries) UpdateFaceAppearanceAssignment(ctx context.Context, arg Update
 	return err
 }
 
+const updateFaceAppearanceSpan = `-- name: UpdateFaceAppearanceSpan :exec
+UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4 WHERE id = ?1
+`
+
+type UpdateFaceAppearanceSpanParams struct {
+	ID      int64
+	FirstMs int64
+	LastMs  int64
+	Frames  int64
+}
+
+// A kept face absorbing a fresh track: its time span follows the new frames.
+func (q *Queries) UpdateFaceAppearanceSpan(ctx context.Context, arg UpdateFaceAppearanceSpanParams) error {
+	_, err := q.db.ExecContext(ctx, updateFaceAppearanceSpan,
+		arg.ID,
+		arg.FirstMs,
+		arg.LastMs,
+		arg.Frames,
+	)
+	return err
+}
+
 const updateFaceClusterSum = `-- name: UpdateFaceClusterSum :exec
 UPDATE face_clusters SET embedding_sum = ?2, n = ?3, updated_at = unixepoch() WHERE id = ?1
 `
@@ -2070,7 +2092,11 @@ VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
     model = excluded.model, stamp = excluded.stamp, sampling = excluded.sampling,
-    frames = excluded.frames, sample_step_ms = excluded.sample_step_ms, scanned_at = unixepoch()
+    frames = excluded.frames,
+    -- A FAILED or SKIPPED pass keeps the faces and frame rows of the last
+    -- completed scan, so it keeps that scan's step too.
+    sample_step_ms = CASE WHEN excluded.state = 'DONE' THEN excluded.sample_step_ms ELSE face_scan_state.sample_step_ms END,
+    scanned_at = unixepoch()
 `
 
 type UpsertFaceScanStateParams struct {

@@ -107,7 +107,11 @@ VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     state = excluded.state, reason = excluded.reason, attempts = excluded.attempts,
     model = excluded.model, stamp = excluded.stamp, sampling = excluded.sampling,
-    frames = excluded.frames, sample_step_ms = excluded.sample_step_ms, scanned_at = unixepoch();
+    frames = excluded.frames,
+    -- A FAILED or SKIPPED pass keeps the faces and frame rows of the last
+    -- completed scan, so it keeps that scan's step too.
+    sample_step_ms = CASE WHEN excluded.state = 'DONE' THEN excluded.sample_step_ms ELSE face_scan_state.sample_step_ms END,
+    scanned_at = unixepoch();
 
 -- name: CountFaceScanStates :many
 SELECT state, COUNT(*) AS count FROM face_scan_state GROUP BY state ORDER BY state;
@@ -257,6 +261,10 @@ WHERE cluster_id = CAST(sqlc.arg('from_id') AS INTEGER);
 INSERT INTO face_appearance_frames (appearance_id, frame_ms, x1, y1, x2, y2, score)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 ON CONFLICT (appearance_id, frame_ms) DO NOTHING;
+
+-- name: UpdateFaceAppearanceSpan :exec
+-- A kept face absorbing a fresh track: its time span follows the new frames.
+UPDATE face_appearances SET first_ms = ?2, last_ms = ?3, frames = ?4 WHERE id = ?1;
 
 -- name: DeleteFaceAppearanceFrames :exec
 DELETE FROM face_appearance_frames WHERE appearance_id = ?1;

@@ -129,6 +129,7 @@ func rescanKeepingDecidedTx(ctx context.Context, q *sqlcgen.Queries, nodeID int6
 		return nil, nil, err
 	}
 	absorbed := map[int]bool{}
+	kept := map[int64]int{}
 	for _, r := range rows {
 		if !decided[r.ID] {
 			continue
@@ -145,6 +146,28 @@ func rescanKeepingDecidedTx(ctx context.Context, q *sqlcgen.Queries, nodeID int6
 		}
 		if best >= 0 {
 			absorbed[best] = true
+			kept[r.ID] = best
+		}
+	}
+	// A kept face takes the sightings of the track it absorbed, so seenMs and
+	// the recorded sample step describe the same scan.
+	for id, i := range kept {
+		t := tracks[i]
+		if err := q.DeleteFaceAppearanceFrames(ctx, id); err != nil {
+			return nil, nil, err
+		}
+		for _, sg := range t.Sightings {
+			if err := q.InsertFaceAppearanceFrame(ctx, sqlcgen.InsertFaceAppearanceFrameParams{
+				AppearanceID: id, FrameMs: sg.Ms,
+				X1: sg.Box.X1, Y1: sg.Box.Y1, X2: sg.Box.X2, Y2: sg.Box.Y2, Score: sg.Score,
+			}); err != nil {
+				return nil, nil, err
+			}
+		}
+		if err := q.UpdateFaceAppearanceSpan(ctx, sqlcgen.UpdateFaceAppearanceSpanParams{
+			ID: id, FirstMs: t.FirstMs, LastMs: t.LastMs, Frames: int64(t.Frames),
+		}); err != nil {
+			return nil, nil, err
 		}
 	}
 	var fresh []Track
