@@ -3400,8 +3400,11 @@ func TestFilenameStemEditorSuffixDirection(t *testing.T) {
 		{"IMG_1.dng", "IMG_1-Edit.jpg", "FINAL_EXPORT"},
 		{"IMG_2.jpg", "IMG_2-HDR.dng", "DERIVED_FROM"},
 		{"IMG_3.jpg", "IMG_3-Enhanced-NR.dng", "DERIVED_FROM"},
+		// Both sides role-marked: raw stays the parent in either resolve order.
+		{"IMG_1-HDR.dng", "IMG_1-Edit.jpg", "FINAL_EXPORT"},
+		{"IMG_1-HDR.dng", "IMG_1_edit.jpg", "FINAL_EXPORT"},
 	} {
-		t.Run(tc.derived, func(t *testing.T) {
+		t.Run(tc.source+"_"+tc.derived, func(t *testing.T) {
 			database := openTestDB(t)
 			locationID := seedLocation(t, database)
 			day := time.Date(2026, time.August, 24, 10, 0, 0, 0, time.UTC)
