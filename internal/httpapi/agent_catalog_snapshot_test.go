@@ -315,3 +315,18 @@ func TestCatalogTagReturnsWhenHigherRowGoes(t *testing.T) {
 	}))
 	require.Equal(t, map[string]string{"pick": "catalog"}, f.tags(t, f.nodeB.ID))
 }
+
+// Only a snapshot that changes something requests a rule sweep: re-sending an
+// identical one (the agent's normal idempotent sync) does not.
+func TestCatalogSnapshotUnchangedRequestsNoSweep(t *testing.T) {
+	f := newCatalogFixture(t)
+	sweeps := &sweepCounter{}
+	f.srv.tagRules = sweeps
+	item := map[string]any{"nodeUuid": f.nodeA.NodeUuid, "rating": 3, "pick": "pick"}
+	f.snapshot(t, "k1", true, item)
+	require.Equal(t, 1, sweeps.n)
+	f.snapshot(t, "k1", true, item)
+	require.Equal(t, 1, sweeps.n)
+	f.snapshot(t, "k1", true)
+	require.Equal(t, 2, sweeps.n)
+}

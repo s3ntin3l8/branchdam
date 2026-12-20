@@ -147,15 +147,17 @@ func (s *Server) handleCatalogSnapshot(ctx context.Context, in *CatalogSnapshotI
 		items = append(items, a)
 	}
 
+	changed := false
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		res, err := catalog.ApplyTx(ctx, q, env.Catalog.App, env.Catalog.Key, *env.Complete, items, named)
 		out.Applied, out.SkippedUnknownNode, out.Removed = res.Applied, res.SkippedUnknownNode, res.Removed
+		changed = res.Changed
 		return err
 	})
 	if err != nil {
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "apply catalog snapshot", err)
 	}
-	if out.Applied > 0 || out.Removed > 0 {
+	if changed {
 		// A catalog pick or reject displaces an auto tag, and removing it
 		// frees the tag again: a rule sweep re-derives the auto rows.
 		if s.tagRules != nil {

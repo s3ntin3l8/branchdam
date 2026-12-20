@@ -742,8 +742,8 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 	}
 	s.markSidecars(revertedNodes...)
 	// A reverted tag an enabled tag rule assigns comes back as auto with
-	// the next rule sweep (the refresh above only re-derives embedded and
-	// lineage rows).
+	// the next rule sweep (the refresh above only re-derives catalog, embedded
+	// and lineage rows).
 	if tagsRemoved > 0 && s.tagRules != nil {
 		s.tagRules.RequestRuleSweep()
 	}

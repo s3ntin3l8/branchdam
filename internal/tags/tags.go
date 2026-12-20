@@ -1,5 +1,5 @@
 // Package tags owns the projected asset_tags sources: catalog (the pick and
-// reject flags of a desktop photo catalog, SetCatalogTx), embedded (keywords
+// reject flags of a desktop photo catalog, refreshCatalogTx), embedded (keywords
 // the file carries) and lineage (tags copied down the graph). Every function
 // here runs inside the caller's writer transaction and does no I/O.
 //

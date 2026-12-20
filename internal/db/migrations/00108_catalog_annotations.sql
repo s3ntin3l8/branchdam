@@ -45,6 +45,9 @@ CREATE TABLE catalog_annotations (
     UNIQUE (app, catalog_key, node_id)
 );
 CREATE INDEX ix_catalog_annotations_node ON catalog_annotations (node_id);
+-- The next revision is MAX(revision) + 1 on every upsert: an index keeps that
+-- a lookup, not a table scan, at the 50,000-item snapshot cap.
+CREATE INDEX ix_catalog_annotations_revision ON catalog_annotations (revision);
 
 -- asset_tags: widen source to include catalog.
 DROP VIEW v_asset_fields_effective;

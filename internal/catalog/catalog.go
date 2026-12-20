@@ -127,7 +127,10 @@ func Validate(rating *int, pick, colorLabel *string, editedAt *int64, tools []st
 
 // Result counts what ApplyTx did.
 type Result struct {
-	Applied            int
+	Applied int
+	// Changed is true when any annotation row was inserted, updated or
+	// removed (an unchanged re-send leaves it false).
+	Changed            bool
 	SkippedUnknownNode int
 	Removed            int
 }
@@ -181,11 +184,15 @@ func ApplyTx(ctx context.Context, q *sqlcgen.Queries, app, key string, complete 
 			}
 			params.EditToolsJson = sql.NullString{String: string(b), Valid: true}
 		}
-		if _, err := q.UpsertCatalogAnnotation(ctx, params); err != nil {
+		n, err := q.UpsertCatalogAnnotation(ctx, params)
+		if err != nil {
 			return res, err
 		}
 		res.Applied++
-		touched[id] = true
+		if n > 0 {
+			res.Changed = true
+			touched[id] = true
+		}
 	}
 	if complete {
 		removed, err := removeUnnamedTx(ctx, q, app, key, named)
@@ -193,6 +200,9 @@ func ApplyTx(ctx context.Context, q *sqlcgen.Queries, app, key string, complete 
 			return res, err
 		}
 		res.Removed = len(removed)
+		if len(removed) > 0 {
+			res.Changed = true
+		}
 		for _, id := range removed {
 			touched[id] = true
 		}

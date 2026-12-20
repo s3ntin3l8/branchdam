@@ -18,7 +18,7 @@ type AutoTag struct {
 // AutoTag; a node missing from want loses all its auto rows), then
 // re-derives the lineage rows of every changed node and the nodes below
 // it, so an auto tag reaches proxies in the same transaction. A tag held
-// by a higher source (user, assistant, embedded) is left alone, a hidden
+// by a higher source (user, assistant, catalog, embedded) is left alone, a hidden
 // tag is never written (UpsertAutoTag), and an unchanged row costs no
 // write. It reports whether any row changed.
 func SetAutoTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want map[int64]map[string]AutoTag) (bool, error) {
