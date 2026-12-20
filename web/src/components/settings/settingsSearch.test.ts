@@ -24,6 +24,23 @@ describe("searchSettings", () => {
   });
 });
 
+describe("searchSettings under the mapbox renderer", () => {
+  it("omits fieldKey for style and terrain URLs, which the Mapbox branch does not render", () => {
+    const mk = (renderer: string) => [
+      { ...field("map.renderer", "Renderer", "Map"), value: renderer },
+      field("map.styleUrl", "Vector style URL", "Map"),
+      field("map.terrainUrl", "Terrain tile URL", "Map"),
+      field("map.tileUrl", "Tile URL", "Map"),
+    ];
+    const keys = (q: string, renderer: string) =>
+      searchSettings(q, CATEGORIES, mk(renderer)).map((r) => r.fieldKey);
+    expect(keys("terrain", "mapbox")).toEqual([undefined]);
+    expect(keys("vector style", "mapbox")).toEqual([undefined]);
+    expect(keys("tile url", "mapbox")).toContain("map.tileUrl");
+    expect(keys("terrain", "vector")).toEqual(["map.terrainUrl"]);
+  });
+});
+
 describe("focusSettingsField", () => {
   it("opens an enclosing details before focusing", () => {
     const root = document.createElement("div");

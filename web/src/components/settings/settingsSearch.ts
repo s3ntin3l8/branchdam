@@ -15,6 +15,8 @@ export interface SettingsSearchResult {
   fieldLabel?: string;
 }
 
+const MAPBOX_HIDDEN_KEYS = new Set(["map.styleUrl", "map.terrainUrl"]);
+
 // searchSettings matches `query` (case-insensitive) against page titles and,
 // for each registry field on a page in `categories`, its label, key and doc.
 // Only pages in `categories` are searched, so a non-admin never gets a hit on
@@ -28,6 +30,8 @@ export function searchSettings(
   if (!q) return [];
   const byId = new Map(categories.map((c) => [c.id, c]));
   const results: SettingsSearchResult[] = [];
+  // MapSettings renders no style/terrain URL row under the mapbox provider.
+  const mapbox = fields.find((f) => f.key === "map.renderer")?.value === "mapbox";
   for (const page of categories) {
     if (page.label.toLowerCase().includes(q))
       results.push({ id: `page:${page.id}`, page });
@@ -43,7 +47,10 @@ export function searchSettings(
       results.push({
         id: `field:${f.key}`,
         page,
-        fieldKey: hasFieldRow(f.key) ? f.key : undefined,
+        fieldKey:
+          hasFieldRow(f.key) && !(mapbox && MAPBOX_HIDDEN_KEYS.has(f.key))
+            ? f.key
+            : undefined,
         fieldLabel: f.label,
       });
     }
