@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -265,6 +265,53 @@ describe("Layout map navigation entry", () => {
     });
     renderLayout({ kind: "user", authenticated: true, isAdmin: false });
     expect(screen.queryByRole("link", { name: "Map" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Layout administration navigation group", () => {
+  const working = ["Assets", "Collections", "Audit Queue", "Map", "People", "Ingest", "Ingest Jobs"];
+  const names = (el: HTMLElement) => within(el).getAllByRole("link").map((a) => a.textContent?.replace(/\d+$/, ""));
+
+  beforeEach(() => {
+    // Earlier describes leave map.enabled=false / people hidden behind mockReturnValue,
+    // which vi.clearAllMocks() does not reset; pin both on so every working entry renders.
+    (useConfig as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { version: "v1.0.0", map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" } },
+    });
+    (usePeopleNavVisible as ReturnType<typeof vi.fn>).mockReturnValue(true);
+  });
+
+  it("lists every admin page under the Administration heading for an admin", () => {
+    renderLayout({ kind: "user", authenticated: true, isAdmin: true });
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const group = within(nav).getByRole("group", { name: "Administration" });
+    expect(names(group)).toEqual([
+      "Processing",
+      "Storage Health",
+      "Companion Pairing",
+      "Audit Log",
+      "Users",
+      "Settings",
+    ]);
+    for (const name of working) {
+      expect(within(group).queryByRole("link", { name })).not.toBeInTheDocument();
+      expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
+    }
+    expect(within(nav).getByRole("link", { name: "Users" })).toHaveAttribute("href", "/users");
+  });
+
+  it("keeps the same entries for a non-admin, minus the admin-only ones", () => {
+    renderLayout({ kind: "user", authenticated: true, isAdmin: false });
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const group = within(nav).getByRole("group", { name: "Administration" });
+    expect(names(group)).toEqual(["Storage Health", "Companion Pairing", "Settings"]);
+    for (const name of ["Processing", "Audit Log", "Users"]) {
+      expect(within(nav).queryByRole("link", { name })).not.toBeInTheDocument();
+    }
+    for (const name of working) {
+      expect(within(group).queryByRole("link", { name })).not.toBeInTheDocument();
+      expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
+    }
   });
 });
 

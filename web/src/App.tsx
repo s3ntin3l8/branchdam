@@ -119,6 +119,14 @@ export function Layout() {
   const { data: unlinkedCount } = useUnlinkedCount();
   const { data: config } = useConfig();
   const mapEnabled = config?.map?.enabled === true;
+  const adminNav = [
+    { to: "/processing", label: "Processing", show: me?.isAdmin === true },
+    { to: "/storage-health", label: "Storage Health", show: true },
+    { to: "/companion", label: "Companion Pairing", show: true },
+    { to: "/audit-log", label: "Audit Log", show: me?.isAdmin === true },
+    { to: "/users", label: "Users", show: me?.isAdmin === true },
+    { to: "/settings", label: "Settings", show: true },
+  ].filter((item) => item.show);
   const peopleEnabled = usePeopleNavVisible(signedIn && !me?.mfaRequired);
 
   // Any 401/403 from another endpoint may mean the session just expired:
@@ -261,13 +269,22 @@ export function Layout() {
           {peopleEnabled && <NavItem to="/people">People</NavItem>}
           <NavItem to="/ingest">Ingest</NavItem>
           <NavItem to="/jobs">Ingest Jobs</NavItem>
-          {me?.isAdmin && <NavItem to="/processing">Processing</NavItem>}
-          <NavItem to="/storage-health">Storage Health</NavItem>
-          <NavItem to="/companion">Companion Pairing</NavItem>
-          {me?.isAdmin && <NavItem to="/audit-log">Audit Log</NavItem>}
-          <NavItem to="/settings">Settings</NavItem>
-          {me?.isAdmin && <NavItem to="/users">Users</NavItem>}
         </div>
+        {/* Settings, Storage Health and Companion Pairing are open to every
+            signed-in user, so the group always has an entry; the heading
+            still follows the entry count to stay correct if that changes. */}
+        {adminNav.length > 0 && (
+          <div className="mt-4 space-y-1 border-t border-neutral-800 pt-4" role="group" aria-labelledby="app-nav-admin">
+            <h2 id="app-nav-admin" className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              Administration
+            </h2>
+            {adminNav.map((item) => (
+              <NavItem key={item.to} to={item.to}>
+                {item.label}
+              </NavItem>
+            ))}
+          </div>
+        )}
         {disconnected && (
           <div
             role="status"
