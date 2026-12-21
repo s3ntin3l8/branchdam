@@ -40,8 +40,10 @@ make check-web   # frontend: cd web && lint + typecheck + test + build
   commit `internal/db/sqlcgen/` in the same PR: CI has no codegen step, so a stale `sqlcgen/` breaks
   `go build -tags sqlite_fts5 ./...` on `main`. See [`docs/schema.md`](docs/schema.md) for
   the sqlc traps (ASCII-only query files, aliased recursive-CTE anchors).
-- A browser DTO change in `internal/httpapi/*.go` needs a hand update of `web/src/api/types.ts` and
-  `web/src/api/client.ts`; there's no generated client.
+- A browser DTO change in `internal/httpapi/*.go` needs a hand update of the matching
+  `web/src/api/types/<domain>.ts` module (re-exported by the `web/src/api/types.ts` barrel) and
+  `web/src/api/client.ts`; there's no generated client. Put new DTO types in the matching module and
+  add a barrel line only for a new module.
 
 ## Demo instance and screenshots
 

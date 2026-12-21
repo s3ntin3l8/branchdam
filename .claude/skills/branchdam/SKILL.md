@@ -94,7 +94,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 
 - Agent API errors use the `internal/apierr` envelope. Codes are **append-only**: never change a published code's meaning or HTTP status. Clients classify errors by `Code`, never by `Detail`. Every new code goes into `docs/agent-api.md`'s table.
 - Agent request and response DTOs: after a change, run `make contract-fixtures` and commit `docs/contract/fixtures`. Fixtures must set every field (`requireAllFieldsSet`), so a new field without a fixture value fails the test.
-- Browser DTOs have no generated client: any `json:` struct served under `/api/v1` outside `/agent` (in `routes.go`, `settings.go`, `pats.go`, `local_auth.go`, `mfa_handlers.go`, `companion_pairings.go`, `storage_locations.go`, `web_upload.go`, `password_reset.go`, ...) is hand-mirrored in `web/src/api/types.ts` and `client.ts`. Update them in the same change.
+- Browser DTOs have no generated client: any `json:` struct served under `/api/v1` outside `/agent` (in `routes.go`, `settings.go`, `pats.go`, `local_auth.go`, `mfa_handlers.go`, `companion_pairings.go`, `storage_locations.go`, `web_upload.go`, `password_reset.go`, ...) is hand-mirrored in the matching `web/src/api/types/<domain>.ts` module (re-exported by `web/src/api/types.ts`) and `client.ts`. Update them in the same change.
 
 ## 9. Scans, settings, secrets
 

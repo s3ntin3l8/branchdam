@@ -15,7 +15,6 @@
     "internal/probe/probe.go": 1426,
     "internal/settings/registry.go": 1628,
     "internal/thumbs/worker_test.go": 1291,
-    "web/src/api/types.ts": 1740,
     "web/src/hooks/queries.ts": 1601,
     "web/src/pages/AssetDetailPage.test.tsx": 1366,
     "web/src/pages/AssetListPage.tsx": 2530,
