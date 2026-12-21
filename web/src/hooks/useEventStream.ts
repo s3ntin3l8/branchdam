@@ -70,8 +70,9 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
         void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });
         // The ingest jobs page (#52) and storage-health page (#51) were both
         // added after this hook and never wired in -- they previously only
-        // updated on their own poll interval (15s / 10s respectively,
-        // hooks/queries.ts) instead of reacting to a nudge like everything
+        // updated on their own poll interval (15s / 10s respectively, in
+        // hooks/queries/storage.ts and hooks/queries/processing.ts) instead
+        // of reacting to a nudge like everything
         // else here.
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
         void queryClient.invalidateQueries({ queryKey: ["uploads"] });
