@@ -546,7 +546,14 @@ The zone and the step that chose it are recorded as `node_metadata` rows (`sourc
 `neighbours` or `default`). `capture_time_source` stays `exif_local`. A time read from an upload's file name (`capture_time_source = filename`; no offset either) is resolved through the GPS, camera and default steps (geotagged neighbours are not consulted) and records `capture_tz` the same way, but keeps its `filename` source. Times that carry an offset, `quicktime_utc` and
 the other sources are never touched.
 
-A scan applies the order to every file it probes. For files indexed earlier, **Settings → Cameras & time →
+A scan applies the order to every file it probes. When a file fell back to `default` at ingest because its
+geotagged neighbours had not arrived yet, the background geotag worker (gated by `metadata.autoLocation`,
+running on its 2-minute interval and on kicks) automatically re-checks `exif_local` `default`-zone nodes
+against trustworthy first-hand geotagged neighbours. When neighbours settle a node's zone, its capture
+instant updates, any pending location proposal for it or using it as a basis expires, edge re-resolution
+runs for the moved path, and the location-suggestion pass immediately revisits it under the corrected
+instant. For other files indexed earlier (for example, nodes with no `capture_tz` row yet or after a
+`cameraTimezones` or `defaultTimezone` change), **Settings → Cameras & time →
 Capture-time zone backfill** (`POST /api/v1/metadata/capture-timezone/backfill`, admin only) starts a one-off job of
 kind `CAPTURE_TZ_BACKFILL`, listed under Ingest Jobs. It pages through the `exif_local` nodes in small
 writer transactions (50 rows at most, no file I/O inside; a row a scan changed in between is

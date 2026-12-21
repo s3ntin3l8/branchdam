@@ -178,7 +178,7 @@ func (q *Queries) ListCaptureZoneNeighbours(ctx context.Context, arg ListCapture
 }
 
 const listDefaultCaptureTZCandidates = `-- name: ListDefaultCaptureTZCandidates :many
-SELECT n.id, n.captured_at_unix, n.uploaded_by_user_id, n.camera_serial, n.camera_model,
+SELECT n.id, n.file_path, n.captured_at_unix, n.uploaded_by_user_id, n.camera_serial, n.camera_model,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
                       WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
        CAST(COALESCE((SELECT m.value FROM node_metadata m
@@ -194,18 +194,37 @@ JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
     AND tzs.key = 'internal:capture_tz_source' AND tzs.value = 'default'
 WHERE n.id > ?1
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
   AND n.captured_at_unix IS NOT NULL
+  AND EXISTS (
+      SELECT 1 FROM media_nodes m
+      JOIN node_locations ml ON ml.node_id = m.id
+      JOIN node_metadata msrc ON msrc.node_id = m.id AND msrc.source = 'internal'
+          AND msrc.key = 'internal:capture_time_source'
+      LEFT JOIN node_metadata mtzs ON mtzs.node_id = m.id AND mtzs.source = 'internal'
+          AND mtzs.key = 'internal:capture_tz_source'
+      WHERE m.captured_at_unix >= n.captured_at_unix - ?2
+        AND m.captured_at_unix <= n.captured_at_unix + ?2
+        AND m.id <> n.id
+        AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+        AND m.superseded_by IS NULL
+        AND ml.source IN ('exif', 'dji_srt', 'user')
+        AND msrc.value NOT IN ('client', 'filename', 'upload_time')
+        AND COALESCE(mtzs.value, '') NOT IN ('default', 'neighbours')
+        AND NOT (msrc.value = 'exif_local' AND COALESCE(mtzs.value, '') = ''))
 ORDER BY n.id
-LIMIT ?2
+LIMIT ?3
 `
 
 type ListDefaultCaptureTZCandidatesParams struct {
-	AfterID  int64
-	PageSize int64
+	AfterID       int64
+	MarginSeconds sql.NullInt64
+	PageSize      int64
 }
 
 type ListDefaultCaptureTZCandidatesRow struct {
 	ID               int64
+	FilePath         string
 	CapturedAtUnix   sql.NullInt64
 	UploadedByUserID sql.NullInt64
 	CameraSerial     sql.NullString
@@ -217,10 +236,13 @@ type ListDefaultCaptureTZCandidatesRow struct {
 }
 
 // Automatic zone re-resolution: live exif_local nodes whose zone fell back to
-// the default, so geotagged neighbours that arrived later can settle them.
+// the default, when a trustworthy first-hand geotagged neighbour sits within
+// margin_seconds (wide enough for any applied_tz offset plus the neighbour
+// query margin). Nodes with no such neighbour leave the candidate set instead
+// of being re-scanned on every geotag pass.
 // Keyset-paged; skips nodes already resolved from gps, camera or neighbours.
 func (q *Queries) ListDefaultCaptureTZCandidates(ctx context.Context, arg ListDefaultCaptureTZCandidatesParams) ([]ListDefaultCaptureTZCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDefaultCaptureTZCandidates, arg.AfterID, arg.PageSize)
+	rows, err := q.db.QueryContext(ctx, listDefaultCaptureTZCandidates, arg.AfterID, arg.MarginSeconds, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +252,7 @@ func (q *Queries) ListDefaultCaptureTZCandidates(ctx context.Context, arg ListDe
 		var i ListDefaultCaptureTZCandidatesRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.FilePath,
 			&i.CapturedAtUnix,
 			&i.UploadedByUserID,
 			&i.CameraSerial,

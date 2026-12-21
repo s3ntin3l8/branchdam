@@ -373,9 +373,12 @@ WHERE s.state = 'NEEDS_REVIEW'
 
 -- name: ExpirePendingSuggestionForNode :exec
 -- A node's capture instant moved (e.g. its capture zone changed), so any open
--- proposal computed from the old instant is stale and should be re-proposed.
+-- proposal for it or using it as a basis was computed from the old instant and
+-- should be re-proposed.
 UPDATE node_location_suggestions
 SET expired_at = unixepoch()
-WHERE node_id = ?1
-  AND state = 'NEEDS_REVIEW'
-  AND expired_at IS NULL;
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND (node_id = sqlc.arg(node_id)
+    OR basis_node_id = sqlc.arg(node_id)
+    OR basis_after_node_id = sqlc.arg(node_id));

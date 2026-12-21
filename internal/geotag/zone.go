@@ -20,33 +20,67 @@ type zoneChange struct {
 	source  string
 }
 
+// defaultZoneMarginSeconds widens the EXISTS neighbour check enough to cover
+// any valid applied_tz offset (up to UTC+/-14) plus pipeline.NeighbourQueryMargin.
+const defaultZoneMarginSeconds = int64((pipeline.NeighbourQueryMargin + 14*time.Hour) / time.Second)
+
+func (w *Worker) zoneResumePoint() int64 {
+	w.zoneMu.Lock()
+	defer w.zoneMu.Unlock()
+	return w.zoneCursor
+}
+
+func (w *Worker) setZoneResumePoint(nodeID int64) {
+	w.zoneMu.Lock()
+	defer w.zoneMu.Unlock()
+	w.zoneCursor = nodeID
+}
+
 // resolveDefaultZones re-checks live exif_local nodes whose capture zone fell
 // back to the default, now that the location pass may have written first-hand
 // geotagged neighbours. It reads only the database (no file I/O, no DJI .srt
 // re-read) and runs synchronously before suggest() so any node whose instant
 // moves is immediately revisited under its corrected time.
+//
+// Each Run is bounded by zoneBudget and resumes from zoneCursor so a large
+// library spreads the work across passes without starving suggest().
 func (w *Worker) resolveDefaultZones(ctx context.Context) (int, error) {
 	if w.captureZones == nil {
 		return 0, nil
 	}
 	zs := w.captureZones()
-	var after int64
+	budget := w.zoneBudget
+	if budget <= 0 {
+		budget = DefaultZoneBudget
+	}
+	after := w.zoneResumePoint()
+	examined := 0
 	var changed int
-	for {
+	for examined < budget {
 		if err := ctx.Err(); err != nil {
 			return changed, err
 		}
+		lim := w.batchSize
+		if lim <= 0 {
+			lim = DefaultBatchSize
+		}
+		if remaining := budget - examined; remaining < lim {
+			lim = remaining
+		}
 		rows, err := w.db.Reader.ListDefaultCaptureTZCandidates(ctx, sqlcgen.ListDefaultCaptureTZCandidatesParams{
-			AfterID:  after,
-			PageSize: int64(w.batchSize),
+			AfterID:       after,
+			MarginSeconds: sql.NullInt64{Int64: defaultZoneMarginSeconds, Valid: true},
+			PageSize:      int64(lim),
 		})
 		if err != nil {
 			return changed, fmt.Errorf("list default capture tz candidates: %w", err)
 		}
 		if len(rows) == 0 {
+			w.setZoneResumePoint(0)
 			return changed, nil
 		}
 		after = rows[len(rows)-1].ID
+		examined += len(rows)
 
 		var updates []zoneChange
 		for _, row := range rows {
@@ -92,6 +126,7 @@ func (w *Worker) resolveDefaultZones(ctx context.Context) (int, error) {
 
 		if len(updates) > 0 {
 			var n int
+			var moved []string
 			err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				for _, u := range updates {
 					cur, err := q.GetNodeCapturedAt(ctx, u.row.ID)
@@ -111,6 +146,7 @@ func (w *Worker) resolveDefaultZones(ctx context.Context) (int, error) {
 						if err := q.ExpirePendingSuggestionForNode(ctx, u.row.ID); err != nil {
 							return fmt.Errorf("expire pending suggestion of node %d: %w", u.row.ID, err)
 						}
+						moved = append(moved, u.row.FilePath)
 					}
 					for key, val := range map[string]string{
 						pipeline.CaptureTZMetadataKey:       u.zone,
@@ -133,9 +169,20 @@ func (w *Worker) resolveDefaultZones(ctx context.Context) (int, error) {
 				return changed, err
 			}
 			changed += n
+			if w.zoneReresolve != nil {
+				for _, path := range moved {
+					w.zoneReresolve(ctx, path)
+				}
+			}
 		}
-		if len(rows) < w.batchSize {
+		if len(rows) < lim {
+			w.setZoneResumePoint(0)
 			return changed, nil
 		}
 	}
+	w.setZoneResumePoint(after)
+	if ctx.Err() == nil {
+		w.Kick()
+	}
+	return changed, nil
 }

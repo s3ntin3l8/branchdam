@@ -220,3 +220,258 @@ func TestDefaultZoneReResolvedFromNeighboursBothOrders(t *testing.T) {
 		t.Fatalf("ingest order changed outcome:\n  gps_less_first:  %+v\n  neighbours_first: %+v", gpsLessFirst, neighboursFirst)
 	}
 }
+
+func TestDefaultZoneMoveExpiresProposalsAndCallsReresolve(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	zs := pipeline.ZoneSettings{Default: ""}
+	beforePt := [2]float64{46.5400, 11.8800}
+	afterPt := [2]float64{46.5450, 11.8900}
+	wall := time.Date(2026, 8, 8, 10, 10, 0, 0, time.UTC)
+	romeInstant := func(h, m int) time.Time {
+		return pipeline.WallToInstant(time.Date(2026, 8, 8, h, m, 0, 0, time.UTC), "Europe/Rome")
+	}
+
+	insertNode := func(name string, at time.Time, timeSource, tz, tzSource string, gps *[2]float64) (int64, string) {
+		t.Helper()
+		path := filepath.Join(e.root, "mixed", name)
+		var id int64
+		e.tx(func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          "exp-" + name,
+				StorageLocationID: e.locID,
+				FilePath:          path,
+				FileName:          name,
+				FileExt:           "jpg",
+				FilenameStem:      sql.NullString{String: name, Valid: true},
+				SizeBytes:         1,
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "LINKED",
+				LifecycleState:    "ACTIVE",
+				CapturedAtUnix:    sql.NullInt64{Int64: at.Unix(), Valid: true},
+			})
+			if err != nil {
+				return err
+			}
+			id = n.ID
+			meta := map[string]string{"internal:capture_time_source": timeSource}
+			if tz != "" {
+				meta[pipeline.CaptureTZMetadataKey] = tz
+			}
+			if tzSource != "" {
+				meta[pipeline.CaptureTZSourceMetadataKey] = tzSource
+			}
+			for k, v := range meta {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: id, Source: "internal", Key: k, Value: v,
+				}); err != nil {
+					return err
+				}
+			}
+			if gps != nil {
+				for k, v := range map[string]string{
+					"Composite:GPSLatitude":  strconv.FormatFloat(gps[0], 'f', -1, 64),
+					"Composite:GPSLongitude": strconv.FormatFloat(gps[1], 'f', -1, 64),
+				} {
+					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+						NodeID: id, Source: "exiftool", Key: k, Value: v,
+					}); err != nil {
+						return err
+					}
+				}
+				if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+					NodeID: id, Lat: gps[0], Lon: gps[1], Source: "exif", GeocoderVersion: 1,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		return id, path
+	}
+
+	targetID, targetPath := insertNode("target.jpg", wall, probe.CaptureSourceExifLocal, "UTC", pipeline.CaptureTZDefault, nil)
+	beforeID, _ := insertNode("before.jpg", romeInstant(10, 0), probe.CaptureSourceExifOffset, "", "", &beforePt)
+	_, _ = insertNode("after.jpg", romeInstant(10, 20), probe.CaptureSourceExifOffset, "", "", &afterPt)
+	otherBasisID, _ := insertNode("other_basis.jpg", romeInstant(10, 5), probe.CaptureSourceExifOffset, "", "", nil)
+	otherAfterID, _ := insertNode("other_after.jpg", romeInstant(10, 6), probe.CaptureSourceExifOffset, "", "", nil)
+
+	var selfSuggID, basisSuggID, afterSuggID int64
+	e.tx(func(q *sqlcgen.Queries) error {
+		var err error
+		selfSuggID, err = q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID: targetID, Lat: 46.54, Lon: 11.88, BasisNodeID: beforeID, EvidenceJson: `{"mode":"nearest"}`,
+		})
+		if err != nil {
+			return err
+		}
+		basisSuggID, err = q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID: otherBasisID, Lat: 46.54, Lon: 11.88, BasisNodeID: targetID, EvidenceJson: `{"mode":"nearest"}`,
+		})
+		if err != nil {
+			return err
+		}
+		afterSuggID, err = q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID: otherAfterID, Lat: 46.54, Lon: 11.88, BasisNodeID: beforeID,
+			BasisAfterNodeID: sql.NullInt64{Int64: targetID, Valid: true}, EvidenceJson: `{"mode":"interpolated"}`,
+		})
+		return err
+	})
+
+	var reresolved []string
+	w := NewWorker(e.db, nil, nil,
+		WithCaptureZones(func() pipeline.ZoneSettings { return zs }),
+		WithZoneReresolve(func(_ context.Context, path string) int {
+			reresolved = append(reresolved, path)
+			return 0
+		}),
+	)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		id   int64
+	}{
+		{"self", selfSuggID},
+		{"basis_node_id", basisSuggID},
+		{"basis_after_node_id", afterSuggID},
+	} {
+		s, err := e.db.Reader.GetLocationSuggestion(ctx, tc.id)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !s.ExpiredAt.Valid {
+			t.Fatalf("expected %s suggestion %d to be expired after target moved", tc.name, tc.id)
+		}
+	}
+	if len(reresolved) != 1 || reresolved[0] != targetPath {
+		t.Fatalf("reresolved = %v, want [%s]", reresolved, targetPath)
+	}
+}
+
+func TestResolveDefaultZonesBudgetAndCursor(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	zs := pipeline.ZoneSettings{Default: ""}
+	beforePt := [2]float64{46.5400, 11.8800}
+	afterPt := [2]float64{46.5450, 11.8900}
+	wall := time.Date(2026, 8, 8, 10, 10, 0, 0, time.UTC)
+	farWall := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	romeInstant := func(h, m int) time.Time {
+		return pipeline.WallToInstant(time.Date(2026, 8, 8, h, m, 0, 0, time.UTC), "Europe/Rome")
+	}
+
+	insertNode := func(name string, at time.Time, timeSource, tz, tzSource string, gps *[2]float64) int64 {
+		t.Helper()
+		var id int64
+		e.tx(func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid:          "bud-" + name,
+				StorageLocationID: e.locID,
+				FilePath:          filepath.Join(e.root, "bud", name),
+				FileName:          name,
+				FileExt:           "jpg",
+				FilenameStem:      sql.NullString{String: name, Valid: true},
+				SizeBytes:         1,
+				IndexingStatus:    "INDEXED_SHALLOW",
+				GraphStatus:       "LINKED",
+				LifecycleState:    "ACTIVE",
+				CapturedAtUnix:    sql.NullInt64{Int64: at.Unix(), Valid: true},
+			})
+			if err != nil {
+				return err
+			}
+			id = n.ID
+			meta := map[string]string{"internal:capture_time_source": timeSource}
+			if tz != "" {
+				meta[pipeline.CaptureTZMetadataKey] = tz
+			}
+			if tzSource != "" {
+				meta[pipeline.CaptureTZSourceMetadataKey] = tzSource
+			}
+			for k, v := range meta {
+				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: id, Source: "internal", Key: k, Value: v,
+				}); err != nil {
+					return err
+				}
+			}
+			if gps != nil {
+				for k, v := range map[string]string{
+					"Composite:GPSLatitude":  strconv.FormatFloat(gps[0], 'f', -1, 64),
+					"Composite:GPSLongitude": strconv.FormatFloat(gps[1], 'f', -1, 64),
+				} {
+					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+						NodeID: id, Source: "exiftool", Key: k, Value: v,
+					}); err != nil {
+						return err
+					}
+				}
+				if _, err := q.UpsertDerivedNodeLocation(ctx, sqlcgen.UpsertDerivedNodeLocationParams{
+					NodeID: id, Lat: gps[0], Lon: gps[1], Source: "exif", GeocoderVersion: 1,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		return id
+	}
+
+	// Far-away node with no geotagged neighbours must be excluded by EXISTS.
+	_ = insertNode("lonely.jpg", farWall, probe.CaptureSourceExifLocal, "UTC", pipeline.CaptureTZDefault, nil)
+	firstID := insertNode("first.jpg", wall, probe.CaptureSourceExifLocal, "UTC", pipeline.CaptureTZDefault, nil)
+	secondID := insertNode("second.jpg", wall, probe.CaptureSourceExifLocal, "UTC", pipeline.CaptureTZDefault, nil)
+	_ = insertNode("before.jpg", romeInstant(10, 0), probe.CaptureSourceExifOffset, "", "", &beforePt)
+	_ = insertNode("after.jpg", romeInstant(10, 20), probe.CaptureSourceExifOffset, "", "", &afterPt)
+
+	candidates, err := e.db.Reader.ListDefaultCaptureTZCandidates(ctx, sqlcgen.ListDefaultCaptureTZCandidatesParams{
+		AfterID:       0,
+		MarginSeconds: sql.NullInt64{Int64: defaultZoneMarginSeconds, Valid: true},
+		PageSize:      10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 2 || candidates[0].ID != firstID || candidates[1].ID != secondID {
+		t.Fatalf("candidates = %+v, want [%d, %d] (lonely excluded)", candidates, firstID, secondID)
+	}
+
+	w := NewWorker(e.db, nil, nil,
+		WithCaptureZones(func() pipeline.ZoneSettings { return zs }),
+		WithZoneBudget(1),
+		WithBatchSize(1),
+	)
+	changed, err := w.resolveDefaultZones(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed != 1 {
+		t.Fatalf("first budgeted pass changed %d, want 1", changed)
+	}
+	if got := w.zoneResumePoint(); got != firstID {
+		t.Fatalf("zoneCursor = %d, want %d", got, firstID)
+	}
+	changed, err = w.resolveDefaultZones(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed != 1 {
+		t.Fatalf("second budgeted pass changed %d, want 1", changed)
+	}
+	if got := w.zoneResumePoint(); got != secondID {
+		t.Fatalf("zoneCursor = %d, want %d after second budgeted pass", got, secondID)
+	}
+	changed, err = w.resolveDefaultZones(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed != 0 {
+		t.Fatalf("third pass changed %d, want 0", changed)
+	}
+	if got := w.zoneResumePoint(); got != 0 {
+		t.Fatalf("zoneCursor = %d, want 0 after reaching end", got)
+	}
+}

@@ -102,6 +102,11 @@ const DefaultTelemetryBudget = 20
 // several passes, and the next pass resumes where the previous one stopped.
 const DefaultSuggestBudget = 2000
 
+// DefaultZoneBudget bounds how many default-zone nodes one Run re-checks
+// against geotagged neighbours, spreading large libraries across passes with
+// a resume cursor.
+const DefaultZoneBudget = 2000
+
 // maxInheritRetries caps retries for a node whose InheritMetadata call fails
 // with a transient error, so a permanently broken file does not spin forever.
 const maxInheritRetries = 3
@@ -141,6 +146,8 @@ type Worker struct {
 	inheritBudget   int
 	cameraNames     func() *cameramodel.Names
 	captureZones    func() pipeline.ZoneSettings
+	zoneBudget      int
+	zoneReresolve   func(ctx context.Context, path string) int
 	suggestBudget   int
 	telemetryBudget int
 	minGap          time.Duration
@@ -148,6 +155,10 @@ type Worker struct {
 
 	inheritMu      sync.Mutex
 	pendingInherit []pendingInheritItem
+
+	// zoneCursor is the node id the next default-zone pass resumes after.
+	zoneMu     sync.Mutex
+	zoneCursor int64
 
 	// suggestCursor is the node id the next suggestion pass resumes
 	// after, so a budgeted pass sweeps the candidate set over several
@@ -196,6 +207,22 @@ func WithCameraNames(fn func() *cameramodel.Names) Option {
 // seen by the suggestion pass in the same run.
 func WithCaptureZones(fn func() pipeline.ZoneSettings) Option {
 	return func(w *Worker) { w.captureZones = fn }
+}
+
+// WithZoneBudget overrides DefaultZoneBudget.
+func WithZoneBudget(n int) Option {
+	return func(w *Worker) {
+		if n > 0 {
+			w.zoneBudget = n
+		}
+	}
+}
+
+// WithZoneReresolve sets the edge re-resolution hook called (outside any
+// transaction) for each node whose capture instant changed during automatic
+// default-zone re-resolution.
+func WithZoneReresolve(fn func(ctx context.Context, path string) int) Option {
+	return func(w *Worker) { w.zoneReresolve = fn }
 }
 
 // WithTelemetryReader sets the reader used to extract embedded per-frame
@@ -266,6 +293,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		notify:          func() {},
 		batchSize:       DefaultBatchSize,
 		inheritBudget:   DefaultInheritBudget,
+		zoneBudget:      DefaultZoneBudget,
 		suggestBudget:   DefaultSuggestBudget,
 		telemetryBudget: DefaultTelemetryBudget,
 		minGap:          DefaultMinGap,
