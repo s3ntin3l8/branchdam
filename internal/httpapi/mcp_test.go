@@ -892,3 +892,173 @@ exec cat "$MCP_TEST_FRAME"
 		require.FileExists(t, argsPath, "the tool reached frame extraction before timing out")
 	})
 }
+
+func TestMCPSearchAssetsCompact(t *testing.T) {
+	t.Parallel()
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
+	ctx := context.Background()
+	_, userID := mintSessionForUser(t, database, userSvc, "compact", false, "local")
+	readToken, _, err := patSvc.Mint(ctx, userID, "reader", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.1, MaxResults: 10}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder { return &fakeCLIP{} })
+
+	ids := map[string]int64{}
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "compact", RootPath: "/compact", Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		if err != nil {
+			return err
+		}
+		specs := []struct {
+			name, ext string
+			captured  int64
+			offset    int64
+			fullHash  string
+			camera    string
+		}{
+			{"clip.mp4", "mp4", 1700000300, 480, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "DJI Mini 4"},
+			{"still.nef", "nef", 1700000200, 480, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "X-T5"},
+			{"voice.wav", "wav", 1700000100, 0, "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "Zoom H6"},
+			{"notes.xmp", "xmp", 1700000000, 0, "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", ""},
+		}
+		for _, s := range specs {
+			hash := s.fullHash
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "compact-" + s.name, StorageLocationID: loc.ID,
+				FilePath: "/compact/" + s.name, FileName: s.name, FileExt: s.ext,
+				FullHash: &hash, IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				CameraModel:    sql.NullString{String: s.camera, Valid: s.camera != ""},
+				CapturedAtUnix: sql.NullInt64{Int64: s.captured, Valid: true},
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.SetNodeCaptureUTCOffset(ctx, sqlcgen.SetNodeCaptureUTCOffsetParams{
+				ID: node.ID, CaptureUtcOffsetMin: sql.NullInt64{Int64: s.offset, Valid: true},
+			}); err != nil {
+				return err
+			}
+			ids[s.name] = node.ID
+		}
+		for _, meta := range []sqlcgen.InsertNodeMetadataParams{
+			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "duration_seconds", Value: "12.5"},
+			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "width", Value: "1920"},
+			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "height", Value: "1080"},
+			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: probe.FFProbeKeyFPS, Value: "29.97"},
+			{NodeID: ids["clip.mp4"], Source: "internal", Key: "quality:score", Value: "84.5"},
+			{NodeID: ids["clip.mp4"], Source: "internal", Key: probe.ColorProfileMetadataKey, Value: "dlog_m"},
+		} {
+			if err := q.InsertNodeMetadata(ctx, meta); err != nil {
+				return err
+			}
+		}
+		if _, err := q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{
+			NodeID: ids["clip.mp4"], Tag: "sunset", Source: "user", CreatedByUserID: userID,
+		}); err != nil {
+			return err
+		}
+		return nil
+	}))
+	require.NoError(t, idx.Set(model, ids["clip.mp4"], []smartsearch.Frame{
+		{Ms: 5000, Vec: scoreVec(0.8)},
+	}))
+
+	allowedKeys := map[string]bool{
+		"id": true, "fileName": true, "mediaType": true, "cameraModel": true,
+		"capturedAtUnix": true, "captureUtcOffsetMin": true,
+		"durationSeconds": true, "width": true, "height": true, "fps": true,
+		"place": true, "suggestedPlace": true, "tags": true, "qualityScore": true, "colorProfile": true,
+		"previewNodeId": true, "companionCount": true,
+		"smartMatch": true, "personMatch": true, "transcriptMatch": true, "ocrMatch": true,
+	}
+
+	session := dialMCP(t, srv.Handler(), readToken)
+
+	t.Run("compact rows hold only allowed keys", func(t *testing.T) {
+		res := callMCP(t, session, "search_assets", map[string]any{
+			"compact": true, "includeCompanions": true, "sort": "captured_desc", "limit": 10,
+		})
+		require.False(t, res.IsError, mcpText(res))
+		rows := structuredSlice(t, res, "assets")
+		require.Len(t, rows, 4)
+
+		byName := map[string]map[string]any{}
+		for _, row := range rows {
+			for k := range row {
+				assert.Truef(t, allowedKeys[k], "unexpected key %q in compact row %v", k, row)
+			}
+			assert.NotContains(t, row, "filePath")
+			assert.NotContains(t, row, "fullHash")
+			assert.NotContains(t, row, "nodeUuid")
+			byName[row["fileName"].(string)] = row
+		}
+		assert.Equal(t, "video", byName["clip.mp4"]["mediaType"])
+		assert.Equal(t, "photo", byName["still.nef"]["mediaType"])
+		assert.Equal(t, "audio", byName["voice.wav"]["mediaType"])
+		assert.Equal(t, "other", byName["notes.xmp"]["mediaType"])
+
+		// Empty fields are omitted.
+		assert.NotContains(t, byName["notes.xmp"], "durationSeconds")
+		assert.NotContains(t, byName["notes.xmp"], "tags")
+		assert.NotContains(t, byName["notes.xmp"], "place")
+		assert.NotContains(t, byName["notes.xmp"], "cameraModel")
+		assert.Equal(t, []any{"sunset"}, byName["clip.mp4"]["tags"])
+		assert.Equal(t, "DJI Mini 4", byName["clip.mp4"]["cameraModel"])
+		assert.EqualValues(t, 1700000300, byName["clip.mp4"]["capturedAtUnix"])
+		assert.EqualValues(t, 480, byName["clip.mp4"]["captureUtcOffsetMin"])
+		assert.InDelta(t, 12.5, byName["clip.mp4"]["durationSeconds"], 0.001)
+		assert.EqualValues(t, 1920, byName["clip.mp4"]["width"])
+		assert.EqualValues(t, 1080, byName["clip.mp4"]["height"])
+		assert.InDelta(t, 29.97, byName["clip.mp4"]["fps"], 0.001)
+		assert.InDelta(t, 84.5, byName["clip.mp4"]["qualityScore"], 0.001)
+		assert.Equal(t, "dlog_m", byName["clip.mp4"]["colorProfile"])
+	})
+
+	t.Run("smart match is kept in compact rows", func(t *testing.T) {
+		res := callMCP(t, session, "search_assets", map[string]any{
+			"smart": "sunset", "compact": true,
+		})
+		require.False(t, res.IsError, mcpText(res))
+		rows := structuredSlice(t, res, "assets")
+		require.Len(t, rows, 1)
+		assert.Equal(t, "clip.mp4", rows[0]["fileName"])
+		match, ok := rows[0]["smartMatch"].(map[string]any)
+		require.True(t, ok, "smartMatch missing in compact row: %v", rows[0])
+		assert.InDelta(t, 0.8, match["score"], 0.01)
+		assert.EqualValues(t, 5000, match["frameMs"])
+		assert.NotContains(t, rows[0], "filePath")
+		assert.NotContains(t, rows[0], "fullHash")
+		assert.NotContains(t, rows[0], "nodeUuid")
+	})
+
+	t.Run("total and paging match full rows", func(t *testing.T) {
+		full := callMCP(t, session, "search_assets", map[string]any{
+			"includeCompanions": true, "sort": "captured_desc", "limit": 2, "offset": 1,
+		})
+		compact := callMCP(t, session, "search_assets", map[string]any{
+			"compact": true, "includeCompanions": true, "sort": "captured_desc", "limit": 2, "offset": 1,
+		})
+		require.False(t, full.IsError, mcpText(full))
+		require.False(t, compact.IsError, mcpText(compact))
+		assert.Equal(t, structuredMap(t, full)["total"], structuredMap(t, compact)["total"])
+		assert.EqualValues(t, 4, structuredMap(t, compact)["total"])
+		fullRows := structuredSlice(t, full, "assets")
+		compactRows := structuredSlice(t, compact, "assets")
+		require.Len(t, fullRows, 2)
+		require.Len(t, compactRows, 2)
+		for i := range fullRows {
+			assert.Equal(t, fullRows[i]["id"], compactRows[i]["id"])
+			assert.Equal(t, fullRows[i]["fileName"], compactRows[i]["fileName"])
+			// Without compact, full-row fields remain present.
+			assert.Contains(t, fullRows[i], "filePath")
+			assert.Contains(t, fullRows[i], "fullHash")
+			assert.Contains(t, fullRows[i], "nodeUuid")
+		}
+	})
+}
