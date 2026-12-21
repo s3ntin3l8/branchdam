@@ -1,7 +1,7 @@
 // The Date filter's presets and compact labels. Everything here works in
 // the browser's local calendar days (YYYY-MM-DD): a day picked in the URL
 // becomes an instant only through localDayStart at the API boundary.
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+import { MONTHS } from "./options";
 
 export type DatePreset = "today" | "yesterday" | "last7" | "last30" | "thisYear" | "lastYear";
 
@@ -84,10 +84,11 @@ export function compactDateRange(from: string, to: string): string {
   const a = parseDay(from);
   const b = parseDay(to);
   const single = (p: DayParts) => `${p.date} ${MONTHS[p.month - 1]} ${p.year}`;
-  if (!a && !b) return "";
-  if (a && !b) return `Since ${single(a)}`;
-  if (!a && b) return `Until ${single(b)}`;
-  if (!a || !b) return "";
+  if (!a || !b) {
+    if (a) return `Since ${single(a)}`;
+    if (b) return `Until ${single(b)}`;
+    return "";
+  }
   if (from === to) return single(a);
   if (a.year === b.year) {
     if (a.month === b.month) {

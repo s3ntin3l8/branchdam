@@ -132,6 +132,7 @@ export function DateFilter({
   };
 
   const clear = () => {
+    if (!hasAnyDate) return;
     updateFilters({ capturedFrom: null, capturedTo: null, addedFrom: null, addedTo: null });
   };
 
@@ -225,8 +226,7 @@ export function DateFilter({
             <button
               type="button"
               onClick={clear}
-              disabled={!hasAnyDate}
-              className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
             >
               Clear
             </button>

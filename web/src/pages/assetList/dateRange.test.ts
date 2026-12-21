@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { compactDateRange, dateButtonLabel, DATE_PRESETS, localDayFromInstant, localDayString, presetRange } from "./dateRange";
 
 describe("dateRange presets", () => {
-  const originalTZ = process.env.TZ;
   afterEach(() => {
-    process.env.TZ = originalTZ;
+    vi.unstubAllEnvs();
   });
 
   it("computes every preset from a fixed local now", () => {
@@ -38,7 +37,7 @@ describe("dateRange presets", () => {
 
   it("spans a DST change day in local time", () => {
     // 2026-03-08 is the US spring-forward day (02:00 local does not exist).
-    process.env.TZ = "America/New_York";
+    vi.stubEnv("TZ", "America/New_York");
     const d = new Date(2026, 2, 8, 23, 30);
     expect(d.getTimezoneOffset()).toBe(240);
     expect(new Date(2026, 2, 2, 12).getTimezoneOffset()).toBe(300);
@@ -49,7 +48,7 @@ describe("dateRange presets", () => {
   });
 
   it("maps an RFC 3339 instant to its local day", () => {
-    process.env.TZ = "America/New_York";
+    vi.stubEnv("TZ", "America/New_York");
     expect(localDayFromInstant("2026-03-09T02:30:00Z")).toBe("2026-03-08");
     expect(localDayFromInstant("not-a-date")).toBe("");
   });

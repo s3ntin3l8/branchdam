@@ -942,6 +942,35 @@ describe("AssetListPage compact filter bar", () => {
     expect(within(dialog).getByRole("button", { name: "Added" })).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByLabelText("From")).toHaveValue("2024-06-01");
   });
+
+  it("labels a Latest-ingest instant range in local time and defaults to Added", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    try {
+      renderAt("/assets?addedFrom=2026-03-09T02:30:00Z&addedTo=2026-03-09T03:30:00Z");
+      await userEvent.click(screen.getByRole("button", { name: "Added: 8 Mar 2026" }));
+      const dialog = screen.getByRole("dialog", { name: "Date filter" });
+      expect(within(dialog).getByRole("button", { name: "Added" })).toHaveAttribute("aria-pressed", "true");
+      expect(within(dialog).getByLabelText("From")).toHaveValue("2026-03-08");
+      expect(within(dialog).getByLabelText("To")).toHaveValue("2026-03-08");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("moves the range back to Captured when switching from Added", async () => {
+    renderAt("/assets?addedFrom=2025-01-01&addedTo=2025-01-31");
+    await userEvent.click(screen.getByRole("button", { name: "Added: Jan 2025" }));
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Captured" }));
+    await waitFor(() => {
+      expect(query().has("addedFrom")).toBe(false);
+      expect(query().has("addedTo")).toBe(false);
+      expect(query().get("capturedFrom")).toBe("2025-01-01");
+      expect(query().get("capturedTo")).toBe("2025-01-31");
+    });
+    expect(screen.getByRole("button", { name: "Jan 2025" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Captured" })).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 describe("AssetListPage frame sets", () => {

@@ -61,7 +61,7 @@ export function canTrash(a: Asset): boolean {
   return a.lifecycleState !== "ARCHIVED" && a.lifecycleState !== "TRASHED" && a.lifecycleState !== "MISSING";
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // capturedLabel words the capture range of the chip: "2–25 Aug",
 // "28 Jul – 3 Aug", "from 2 Aug". Both days are valid YYYY-MM-DD or empty;
