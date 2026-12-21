@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -21,6 +22,9 @@ const (
 	// viewFramesTimeout bounds one view_frames call, queueing for a slot
 	// included.
 	viewFramesTimeout = 60 * time.Second
+	// mcpResponseMargin reserves time to encode and write a result after
+	// the tool budget ends.
+	mcpResponseMargin = 15 * time.Second
 	// viewFramesConcurrency is how many contact sheets are built at once
 	// across the server; each one runs a single ffmpeg at a time.
 	viewFramesConcurrency = 2
@@ -38,6 +42,10 @@ const viewFramesShapeDurMs = int64(1) << 40
 
 // viewFramesSlots is the server-wide semaphore of contact sheets in flight.
 var viewFramesSlots = make(chan struct{}, viewFramesConcurrency)
+
+// viewFramesDeadlineKey carries the tool cutoff from the /mcp route. Only
+// the tool context expires at that cutoff so the transport can send its error.
+type viewFramesDeadlineKey struct{}
 
 // planFrameTimes turns a view_frames request into the sorted, de-duplicated
 // list of millisecond offsets to extract, clamped to [0, durMs].
@@ -102,9 +110,21 @@ func planFrameTimes(in mcp.ViewFramesInput, durMs int64) ([]int64, error) {
 // reads it, the same access the face worker uses. At most
 // viewFramesConcurrency sheets are built at once; ffmpeg dies with ctx.
 func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp.FramesResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, viewFramesTimeout)
+	deadline, ok := ctx.Value(viewFramesDeadlineKey{}).(time.Time)
+	if !ok {
+		deadline = clock.Real().Add(viewFramesTimeout)
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
+	result, err := b.viewFrames(ctx, in)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return mcp.FramesResult{}, fmt.Errorf("view_frames timed out: ask for fewer frames or a shorter range: %w", ctx.Err())
+	}
+	return result, err
+}
+
+func (b mcpBackend) viewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp.FramesResult, error) {
 	if _, err := b.s.handleGetAsset(ctx, &AssetPathInput{ID: in.ID}); err != nil {
 		return mcp.FramesResult{}, err
 	}
@@ -161,6 +181,9 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 	if err != nil {
 		return mcp.FramesResult{}, err
 	}
+	// Match the sheet's geometry without upscaling small inputs. Scale
+	// after the display transform, before encoding the frame as JPEG.
+	vf = append(vf, fmt.Sprintf("scale='max(1,min(min(iw,%[1]d),trunc(iw*%[1]d/ih)))':'max(1,min(min(ih,%[1]d),trunc(ih*%[1]d/iw)))'", thumbs.SheetCellMaxEdge))
 
 	// One frame interval, from the stream's frame rate: a seek into the last
 	// interval of a clip can land past the last decodable frame, where ffmpeg
@@ -183,8 +206,7 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 			}
 			if len(data) > 0 {
 				if decoded, _, derr := image.Decode(bytes.NewReader(data)); derr == nil {
-					// Keep only the small cell, not the full-resolution frame.
-					img = thumbs.ScaleToMaxEdge(decoded, thumbs.SheetCellMaxEdge)
+					img = decoded
 					break
 				}
 			}
