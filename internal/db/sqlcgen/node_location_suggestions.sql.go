@@ -79,6 +79,24 @@ func (q *Queries) ExpireLocatedPendingSuggestions(ctx context.Context) (int64, e
 	return result.RowsAffected()
 }
 
+const expirePendingSuggestionForNode = `-- name: ExpirePendingSuggestionForNode :exec
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND (node_id = ?1
+    OR basis_node_id = ?1
+    OR basis_after_node_id = ?1)
+`
+
+// A node's capture instant moved (e.g. its capture zone changed), so any open
+// proposal for it or using it as a basis was computed from the old instant and
+// should be re-proposed.
+func (q *Queries) ExpirePendingSuggestionForNode(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, expirePendingSuggestionForNode, nodeID)
+	return err
+}
+
 const expirePendingSuggestionsForClockOffset = `-- name: ExpirePendingSuggestionsForClockOffset :exec
 UPDATE node_location_suggestions
 SET expired_at = unixepoch()

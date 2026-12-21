@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -409,7 +410,20 @@ func TestCaptureTZBackfillInfersZoneFromNeighbours(t *testing.T) {
 		}))
 	}
 
-	worker := tzbackfill.New(database, nil, func() pipeline.ZoneSettings { return zs }, nil)
+	// A stale pending suggestion computed under the old instant is expired
+	// and onMoved is invoked so the suggestion pass rewinds for the node.
+	var staleID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		s, err := q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
+			NodeID: fujiID, Lat: 52.52, Lon: 13.4, BasisNodeID: fujiID, EvidenceJson: `{"mode":"nearest"}`,
+		})
+		staleID = s
+		return err
+	}))
+	require.NotZero(t, staleID)
+	var movedPaths []string
+	worker := tzbackfill.New(database, nil, func() pipeline.ZoneSettings { return zs }, nil,
+		tzbackfill.WithOnMoved(func(moved []string) { movedPaths = append(movedPaths, moved...) }))
 	worker.Start(ctx)
 	t.Cleanup(worker.Wait)
 	jobID, err := worker.StartBackfill(ctx, 0)
@@ -419,6 +433,9 @@ func TestCaptureTZBackfillInfersZoneFromNeighbours(t *testing.T) {
 		require.NoError(t, err)
 		return job.State == "COMPLETED"
 	}, 2*time.Minute, 20*time.Millisecond)
+	require.Equal(t, []string{"/fuji.mov"}, movedPaths)
+	_, err = database.Reader.GetPendingLocationSuggestionForNode(ctx, fujiID)
+	require.ErrorIs(t, err, sql.ErrNoRows, "stale pending suggestion should expire when capture time moves")
 
 	node, err := database.Reader.GetLiveNodeByPath(ctx, "/fuji.mov")
 	require.NoError(t, err)

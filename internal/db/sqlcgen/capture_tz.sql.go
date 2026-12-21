@@ -177,6 +177,104 @@ func (q *Queries) ListCaptureZoneNeighbours(ctx context.Context, arg ListCapture
 	return items, nil
 }
 
+const listDefaultCaptureTZCandidates = `-- name: ListDefaultCaptureTZCandidates :many
+SELECT n.id, n.file_path, n.captured_at_unix, n.uploaded_by_user_id, n.camera_serial, n.camera_model,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLatitude'), '') AS TEXT) AS own_lat,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz'), '') AS TEXT) AS applied_tz
+FROM media_nodes n
+JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
+    AND src.key = 'internal:capture_time_source' AND src.value = 'exif_local'
+JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
+    AND tzs.key = 'internal:capture_tz_source' AND tzs.value = 'default'
+WHERE n.id > ?1
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.superseded_by IS NULL
+  AND n.captured_at_unix IS NOT NULL
+  AND EXISTS (
+      SELECT 1 FROM media_nodes m
+      JOIN node_locations ml ON ml.node_id = m.id
+      JOIN node_metadata msrc ON msrc.node_id = m.id AND msrc.source = 'internal'
+          AND msrc.key = 'internal:capture_time_source'
+      LEFT JOIN node_metadata mtzs ON mtzs.node_id = m.id AND mtzs.source = 'internal'
+          AND mtzs.key = 'internal:capture_tz_source'
+      WHERE m.captured_at_unix >= n.captured_at_unix - ?2
+        AND m.captured_at_unix <= n.captured_at_unix + ?2
+        AND m.id <> n.id
+        AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+        AND m.superseded_by IS NULL
+        AND ml.source IN ('exif', 'dji_srt', 'user')
+        AND msrc.value NOT IN ('client', 'filename', 'upload_time')
+        AND COALESCE(mtzs.value, '') NOT IN ('default', 'neighbours')
+        AND NOT (msrc.value = 'exif_local' AND COALESCE(mtzs.value, '') = ''))
+ORDER BY n.id
+LIMIT ?3
+`
+
+type ListDefaultCaptureTZCandidatesParams struct {
+	AfterID       int64
+	MarginSeconds sql.NullInt64
+	PageSize      int64
+}
+
+type ListDefaultCaptureTZCandidatesRow struct {
+	ID               int64
+	FilePath         string
+	CapturedAtUnix   sql.NullInt64
+	UploadedByUserID sql.NullInt64
+	CameraSerial     sql.NullString
+	CameraModel      sql.NullString
+	CameraModelRaw   string
+	OwnLat           string
+	OwnLon           string
+	AppliedTz        string
+}
+
+// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
+// the default, when a trustworthy first-hand geotagged neighbour sits within
+// margin_seconds (wide enough for any applied_tz offset plus the neighbour
+// query margin). Nodes with no such neighbour leave the candidate set instead
+// of being re-scanned on every geotag pass.
+// Keyset-paged; skips nodes already resolved from gps, camera or neighbours.
+func (q *Queries) ListDefaultCaptureTZCandidates(ctx context.Context, arg ListDefaultCaptureTZCandidatesParams) ([]ListDefaultCaptureTZCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDefaultCaptureTZCandidates, arg.AfterID, arg.MarginSeconds, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDefaultCaptureTZCandidatesRow{}
+	for rows.Next() {
+		var i ListDefaultCaptureTZCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FilePath,
+			&i.CapturedAtUnix,
+			&i.UploadedByUserID,
+			&i.CameraSerial,
+			&i.CameraModel,
+			&i.CameraModelRaw,
+			&i.OwnLat,
+			&i.OwnLon,
+			&i.AppliedTz,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setNodeCapturedAt = `-- name: SetNodeCapturedAt :exec
 UPDATE media_nodes
 SET captured_at_unix = ?2,

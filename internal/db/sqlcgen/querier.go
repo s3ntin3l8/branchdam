@@ -665,6 +665,10 @@ type Querier interface {
 	// Wait until both endpoints reflect their desired offsets. A later batch
 	// will visit the other endpoint if it has yet to be projected.
 	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error)
+	// A node's capture instant moved (e.g. its capture zone changed), so any open
+	// proposal for it or using it as a basis was computed from the old instant and
+	// should be re-proposed.
+	ExpirePendingSuggestionForNode(ctx context.Context, nodeID int64) error
 	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	// One-time startup fill (#1260): rows still NULL take the value derived from
@@ -1335,6 +1339,13 @@ type Querier interface {
 	// is missing or stale. When include_unpaired is 0, only videos with a paired
 	// .srt are returned.
 	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
+	// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
+	// the default, when a trustworthy first-hand geotagged neighbour sits within
+	// margin_seconds (wide enough for any applied_tz offset plus the neighbour
+	// query margin). Nodes with no such neighbour leave the candidate set instead
+	// of being re-scanned on every geotag pass.
+	// Keyset-paged; skips nodes already resolved from gps, camera or neighbours.
+	ListDefaultCaptureTZCandidates(ctx context.Context, arg ListDefaultCaptureTZCandidatesParams) ([]ListDefaultCaptureTZCandidatesRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:
 	// parent (edge source) to child (edge target) over active, accepted
 	// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining

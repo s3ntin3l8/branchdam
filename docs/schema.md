@@ -726,8 +726,12 @@ GPS (a `0, 0` position counts as none), the camera's `cameraTimezones` entry, ge
 order, and `captured_at_unix` holds the real instant. Two more `internal`
 `node_metadata` rows record the choice: `internal:capture_tz` (an IANA name,
 `UTC` when nothing else applies) and `internal:capture_tz_source` (`gps`,
-`camera`, `neighbours` or `default`). A node that has no `capture_tz` row still holds the
-wall time read as UTC; the `CAPTURE_TZ_BACKFILL` job fixes those. Details:
+`camera`, `neighbours` or `default`). When a file fell back to `default` before its
+geotagged neighbours were located, the geotag worker (gated by `metadata.autoLocation`)
+automatically re-resolves it once trustworthy first-hand neighbours exist, expires
+stale pending proposals referencing it, re-resolves its edges, and re-runs location
+suggestions. A node that has no `capture_tz` row still holds the wall time read as UTC;
+the `CAPTURE_TZ_BACKFILL` job fixes those (and re-applies changed settings). Details:
 [configuration.md](configuration.md) "Capture-time zones".
 
 ### Local capture offset

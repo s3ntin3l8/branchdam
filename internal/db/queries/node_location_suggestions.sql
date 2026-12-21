@@ -370,3 +370,15 @@ WHERE s.state = 'NEEDS_REVIEW'
   AND (a.id IS NULL OR a.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
   AND NOT EXISTS (SELECT 1 FROM node_locations nl WHERE nl.node_id = s.node_id)
   AND s.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
+
+-- name: ExpirePendingSuggestionForNode :exec
+-- A node's capture instant moved (e.g. its capture zone changed), so any open
+-- proposal for it or using it as a basis was computed from the old instant and
+-- should be re-proposed.
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND (node_id = sqlc.arg(node_id)
+    OR basis_node_id = sqlc.arg(node_id)
+    OR basis_after_node_id = sqlc.arg(node_id));

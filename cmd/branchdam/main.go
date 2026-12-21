@@ -568,10 +568,22 @@ func main() {
 	// The geotagger, the clock projection and the zone backfill queue nodes for it
 	// and kick it; it also ticks once a minute.
 	captureOffsetWorker := captureoffset.Start(ctx, database, log, hub.Broadcast)
+	// Shared by the geotag worker's automatic default-zone re-resolution and
+	// the manual capture-time zone backfill job.
+	tzBackfillDeps := pipeline.ScanDeps{
+		DB: database, Guard: guard, Prober: prober, Engine: engine, Log: log,
+		AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
+		CameraNames:   cameraNames,
+	}
+	reresolveZoneEdges := func(ctx context.Context, path string) int {
+		return pipeline.ResolveNodeEdges(ctx, tzBackfillDeps, path, nil)
+	}
 	geotagWorker := geotag.NewWorker(database, guard, log,
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
 		geotag.WithCameraNames(cameraNames),
+		geotag.WithCaptureZones(captureZones),
+		geotag.WithZoneReresolve(reresolveZoneEdges),
 		geotag.WithTelemetryReader(prober),
 		geotag.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),
 		geotag.WithKicks(geotagKicks))
@@ -670,11 +682,6 @@ func main() {
 	// The one-off capture-time zone backfill (docs/configuration.md): started
 	// from Settings, joined before the database closes. Its edge
 	// re-resolution is the scan's own, so human edge reviews still win.
-	tzBackfillDeps := pipeline.ScanDeps{
-		DB: database, Guard: guard, Prober: prober, Engine: engine, Log: log,
-		AutoInheritFn: func() bool { return settingsStore.Effective().Metadata.AutoInherit },
-		CameraNames:   cameraNames,
-	}
 	// Nodes whose stem the startup backfill rewrote may now match a parent by
 	// name (an editor suffix newly recognised), so resolve them again now the
 	// engine exists. Each node is the scan's own resolve, so a human edge
@@ -685,9 +692,8 @@ func main() {
 	}
 	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
 		tzbackfill.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),
-		tzbackfill.WithReresolve(func(ctx context.Context, path string) int {
-			return pipeline.ResolveNodeEdges(ctx, tzBackfillDeps, path, nil)
-		}))
+		tzbackfill.WithOnMoved(func(_ []string) { geotagWorker.RewindSuggestions() }),
+		tzbackfill.WithReresolve(reresolveZoneEdges))
 	tzBackfillWorker.Start(ctx)
 
 	spa, err := web.Dist()
