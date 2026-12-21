@@ -105,6 +105,27 @@ func (q *Queries) RetypeEdgeToCameraPair(ctx context.Context, id int64) (int64, 
 	return result.RowsAffected()
 }
 
+const retypeEdgeToCameraPairSwapped = `-- name: RetypeEdgeToCameraPairSwapped :execrows
+UPDATE media_edges
+SET relationship_type = 'CAMERA_PAIR',
+    source_node_id = target_node_id,
+    target_node_id = source_node_id,
+    updated_at = unixepoch()
+WHERE id = ?1
+  AND is_active = 1
+  AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+`
+
+// Like RetypeEdgeToCameraPair for an edge stored still -> RAW: CAMERA_PAIR
+// runs RAW -> still, so source and target trade places.
+func (q *Queries) RetypeEdgeToCameraPairSwapped(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retypeEdgeToCameraPairSwapped, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const reviveCameraPairEdge = `-- name: ReviveCameraPairEdge :execrows
 UPDATE media_edges
 SET is_active = 1,

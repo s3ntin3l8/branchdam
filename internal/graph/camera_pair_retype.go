@@ -52,14 +52,14 @@ func RetypeCameraPairEdges(ctx context.Context, database *db.DB) (int64, error) 
 		}
 		afterID = rows[len(rows)-1].ID
 
-		var toRetype []sqlcgen.ListActiveCameraPairCandidateEdgesRow
+		var toRetype []cameraPairWork
 		for _, e := range rows {
-			ok, err := qualifiesAsCameraPair(ctx, database, e)
+			ok, swap, err := qualifiesAsCameraPair(ctx, database, e)
 			if err != nil {
 				return retyped, err
 			}
 			if ok {
-				toRetype = append(toRetype, e)
+				toRetype = append(toRetype, cameraPairWork{edge: e, swap: swap})
 			}
 		}
 		if len(toRetype) == 0 {
@@ -69,8 +69,9 @@ func RetypeCameraPairEdges(ctx context.Context, database *db.DB) (int64, error) 
 		n, err := database.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
 			var batch int64
 			touched := make(map[int64]struct{}, len(toRetype)*2)
-			for _, e := range toRetype {
-				changed, err := retypeOneEdge(ctx, q, e)
+			for _, w := range toRetype {
+				e := w.edge
+				changed, err := retypeOneEdge(ctx, q, e, w.swap)
 				if err != nil {
 					return 0, err
 				}
@@ -107,35 +108,57 @@ func RetypeCameraPairEdges(ctx context.Context, database *db.DB) (int64, error) 
 
 // qualifiesAsCameraPair reports whether the edge's two nodes are an in-camera
 // pair. The phone's own android_camera_pair edge is trusted as sent.
-func qualifiesAsCameraPair(ctx context.Context, database *db.DB, e sqlcgen.ListActiveCameraPairCandidateEdgesRow) (bool, error) {
+func qualifiesAsCameraPair(ctx context.Context, database *db.DB, e sqlcgen.ListActiveCameraPairCandidateEdgesRow) (ok, swap bool, err error) {
 	if e.Resolver == AndroidCameraPairResolver {
-		return true, nil
+		return true, false, nil
 	}
 	src, err := database.Reader.GetMediaNodeByID(ctx, e.SourceNodeID)
 	if err != nil {
-		return false, fmt.Errorf("load node %d: %w", e.SourceNodeID, err)
+		return false, false, fmt.Errorf("load node %d: %w", e.SourceNodeID, err)
 	}
 	tgt, err := database.Reader.GetMediaNodeByID(ctx, e.TargetNodeID)
 	if err != nil {
-		return false, fmt.Errorf("load node %d: %w", e.TargetNodeID, err)
+		return false, false, fmt.Errorf("load node %d: %w", e.TargetNodeID, err)
 	}
-	parent, child := ToNode(src), ToNode(tgt)
+	a, b := ToNode(src), ToNode(tgt)
+	// The edge may run still -> RAW (a still resolved first); either way the
+	// pair qualifies, and retypeOneEdge reorients it RAW -> still.
+	parent, child := a, b
+	if mediatype.IsRaw(b.FileExt) && !mediatype.IsRaw(a.FileExt) {
+		parent, child, swap = b, a, true
+	}
 	if !mediatype.IsRaw(parent.FileExt) || !mediatype.IsImage(child.FileExt) {
-		return false, nil
+		return false, false, nil
 	}
 	loadEditorTags(ctx, database.Reader, &child)
-	return isCameraPair(child, parent), nil
+	return isCameraPair(child, parent), swap, nil
+}
+
+// cameraPairWork is a qualifying edge; swap marks one stored still -> RAW.
+type cameraPairWork struct {
+	edge sqlcgen.ListActiveCameraPairCandidateEdgesRow
+	swap bool
 }
 
 // retypeOneEdge rewrites e to CAMERA_PAIR, or retires it when the pair already
 // has a CAMERA_PAIR row. It reports whether the edge changed.
-func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActiveCameraPairCandidateEdgesRow) (bool, error) {
+func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActiveCameraPairCandidateEdgesRow, swap bool) (bool, error) {
+	src, tgt := e.SourceNodeID, e.TargetNodeID
+	if swap {
+		src, tgt = tgt, src
+	}
 	existing, err := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
-		SourceNodeID: e.SourceNodeID, TargetNodeID: e.TargetNodeID, RelationshipType: "CAMERA_PAIR",
+		SourceNodeID: src, TargetNodeID: tgt, RelationshipType: "CAMERA_PAIR",
 	})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		n, err := q.RetypeEdgeToCameraPair(ctx, e.ID)
+		var n int64
+		var err error
+		if swap {
+			n, err = q.RetypeEdgeToCameraPairSwapped(ctx, e.ID)
+		} else {
+			n, err = q.RetypeEdgeToCameraPair(ctx, e.ID)
+		}
 		if err != nil {
 			return false, fmt.Errorf("retype edge %d to CAMERA_PAIR: %w", e.ID, err)
 		}

@@ -22,6 +22,18 @@ WHERE id = ?1
   AND is_active = 1
   AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED');
 
+-- name: RetypeEdgeToCameraPairSwapped :execrows
+-- Like RetypeEdgeToCameraPair for an edge stored still -> RAW: CAMERA_PAIR
+-- runs RAW -> still, so source and target trade places.
+UPDATE media_edges
+SET relationship_type = 'CAMERA_PAIR',
+    source_node_id = target_node_id,
+    target_node_id = source_node_id,
+    updated_at = unixepoch()
+WHERE id = ?1
+  AND is_active = 1
+  AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED');
+
 -- name: DeactivateSupersededCameraPairSource :execrows
 -- Retires the old edge when a CAMERA_PAIR row for the same pair already
 -- exists (UNIQUE (source, target, type) forbids rewriting in place).

@@ -86,6 +86,13 @@ func TestRetypeCameraPairEdges(t *testing.T) {
 	otherResolverRaw, otherResolverJPG := pair("A0008", nil)
 	otherResolverEdge := seedRetypeEdge(t, database, otherResolverRaw, otherResolverJPG, "FINAL_EXPORT", "heuristic_spatial_temporal", "AUTO_ACCEPTED")
 
+	// A HEIC resolved before its RAW is stored still -> RAW; it is reoriented.
+	heicRaw, heicStill := pair("IMG_1", func(raw, still *nodeFixture) {
+		raw.FileName, raw.FileExt, raw.Path = "IMG_1.DNG", "dng", filepath.Join(dir, "IMG_1.DNG")
+		still.FileName, still.FileExt, still.Path = "IMG_1.HEIC", "heic", filepath.Join(dir, "IMG_1.HEIC")
+	})
+	heicEdge := seedRetypeEdge(t, database, heicStill, heicRaw, "DERIVED_FROM", "filename_stem", "AUTO_ACCEPTED")
+
 	type edgeState struct {
 		typ    string
 		active int64
@@ -108,8 +115,8 @@ func TestRetypeCameraPairEdges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RetypeCameraPairEdges: %v", err)
 	}
-	if n != 4 {
-		t.Errorf("retyped = %d, want 4 (export, derived, phone, duplicate)", n)
+	if n != 5 {
+		t.Errorf("retyped = %d, want 4 (export, derived, phone, duplicate, reversed heic)", n)
 	}
 	got := snapshot()
 	want := map[int64]edgeState{
@@ -123,6 +130,10 @@ func TestRetypeCameraPairEdges(t *testing.T) {
 		dupExisting:       {"CAMERA_PAIR", 1, "AUTO_ACCEPTED"},
 		dupOld:            {"FINAL_EXPORT", 0, "AUTO_ACCEPTED"},
 		otherResolverEdge: {"FINAL_EXPORT", 1, "AUTO_ACCEPTED"},
+	}
+	if e, err := database.Reader.GetMediaEdge(ctx, heicEdge); err != nil ||
+		e.RelationshipType != "CAMERA_PAIR" || e.SourceNodeID != heicRaw || e.TargetNodeID != heicStill {
+		t.Errorf("reversed heic edge = %+v, %v; want CAMERA_PAIR %d -> %d", e, err, heicRaw, heicStill)
 	}
 	for id, w := range want {
 		if got[id] != w {

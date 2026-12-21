@@ -2797,6 +2797,9 @@ type Querier interface {
 	// Rewrites one machine-written edge in place. The review-state guard repeats
 	// the list's, so a human decision made since the read is never overwritten.
 	RetypeEdgeToCameraPair(ctx context.Context, id int64) (int64, error)
+	// Like RetypeEdgeToCameraPair for an edge stored still -> RAW: CAMERA_PAIR
+	// runs RAW -> still, so source and target trade places.
+	RetypeEdgeToCameraPairSwapped(ctx context.Context, id int64) (int64, error)
 	ReviewFaceNameSuggestion(ctx context.Context, arg ReviewFaceNameSuggestionParams) error
 	// Brings back an inactive machine-written CAMERA_PAIR row with the state and
 	// confidence of the edge it replaces. A human-decided row is never touched.

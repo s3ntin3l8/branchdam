@@ -100,3 +100,22 @@ func ToNodeFixture(f nodeFixture) Node {
 	return Node{FilePath: f.Path, FileName: f.FileName, FileExt: "." + f.FileExt, CameraModel: f.CameraModel,
 		CapturedAt: f.CapturedAt, Software: f.Software, CreatorTool: f.CreatorTool}
 }
+
+// A RAW+HEIC/HEIF pair is a camera pair too, oriented RAW -> still whichever
+// file resolves first.
+func TestFilenameStemTypesHeicPairInCameraPair(t *testing.T) {
+	for _, rawExt := range []string{"arw", "dng"} {
+		for _, stillExt := range []string{"heic", "heif"} {
+			for _, rawFirst := range []bool{false, true} {
+				raw, still := pairFixtures(t.TempDir())
+				raw.FileName, raw.FileExt = "IMG_1234."+rawExt, rawExt
+				raw.Path = filepath.Join(filepath.Dir(raw.Path), raw.FileName)
+				still.FileName, still.FileExt = "IMG_1234."+stillExt, stillExt
+				still.Path = filepath.Join(filepath.Dir(still.Path), still.FileName)
+				if got := stemEdgeType(t, raw, still, rawFirst); got != "CAMERA_PAIR" {
+					t.Errorf("%s+%s (rawFirst=%v) = %q, want CAMERA_PAIR", rawExt, stillExt, rawFirst, got)
+				}
+			}
+		}
+	}
+}

@@ -163,7 +163,7 @@ func isCameraPair(child, parent Node) bool {
 // the extensions alone give. The bool reports that CAMERA_PAIR applied.
 func inferNodeRelationship(child, parent Node) (string, bool) {
 	rel := inferRelationship(child.FileName, child.FileExt, parent.FileExt)
-	if rel == "FINAL_EXPORT" && isCameraPair(child, parent) {
+	if rel != "PROXY_OF" && isCameraPair(child, parent) {
 		return "CAMERA_PAIR", true
 	}
 	return rel, false
@@ -474,7 +474,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
 			childNode, parentNode = parent, child
-		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
+		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && (isExportExt(parent.FileExt) || isCameraPair(parent, child)) {
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}
