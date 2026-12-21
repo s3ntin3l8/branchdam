@@ -1,0 +1,622 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { assetFilterQuery } from "../../lib/assetQuery";
+import { ApiError } from "../../api/client";
+import type { Asset, AssetListParams, AssetQueryParams, AssetSort, BulkAssetFilter, Collection, Me } from "../../api/types";
+import {
+  useAssetFacets,
+  useAssetGroups,
+  useAssets,
+  useConfig,
+  useInfiniteAssets,
+  useSectionAssets,
+  useSmartSearchStatus,
+  useStorageLocations,
+  useTagCounts,
+  useUsers,
+} from "../../hooks/queries";
+import {
+  altitudeFromParams,
+  colorProfileFromParams,
+  durationFromParams,
+  fpsFromParams,
+  hdrFromParams,
+  mediaTypeFromParams,
+  minQualityFromParams,
+} from "../../lib/collectionParams";
+import { assetViewFrom, clampRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../../lib/assetView";
+import { isDateGroup, sectionsFrom } from "../../lib/assetSections";
+import { localDayStart } from "../../lib/fileMetadata";
+import { scrollParentOf } from "../../lib/scrollParent";
+import {
+  addedChipLabel,
+  capturedLabel,
+  COLOR_PROFILE_OPTIONS,
+  FPS_OPTIONS,
+  HDR_OPTIONS,
+  isISOInstant,
+  MEDIA_TYPE_OPTIONS,
+  sameFps,
+  SORT_OPTIONS,
+  type ActiveFilter,
+} from "./options";
+
+type SetSearchParams = ReturnType<typeof useSearchParams>[1];
+
+export function useAssetListFilters({
+  searchParams,
+  setSearchParams,
+  PAGE_SIZE,
+  myUserID,
+  meData,
+  editing,
+  collectionsData,
+  collectionsFetching,
+  openCollection,
+  forgetCollection,
+  searchTimerRef,
+  versionUploaderIds,
+}: {
+  searchParams: URLSearchParams;
+  setSearchParams: SetSearchParams;
+  PAGE_SIZE: number;
+  myUserID: number;
+  meData: Me | undefined;
+  editing: boolean;
+  collectionsData: { collections: Collection[] } | undefined;
+  collectionsFetching: boolean;
+  openCollection: Collection | undefined;
+  forgetCollection: (params: URLSearchParams) => void;
+  searchTimerRef: { current: ReturnType<typeof setTimeout> | null };
+  versionUploaderIds: number[];
+}) {
+  const cameraMake = searchParams.get("cameraMake") || "";
+  const cameraModel = searchParams.get("cameraModel") || "";
+  const mediaType = mediaTypeFromParams(searchParams);
+  const showDurationFilters = mediaType === "video" || mediaType === "audio";
+  const { minLength, maxLength, minDuration, maxDuration, invalidMin, invalidMax, invalidRange } = durationFromParams(searchParams);
+  const invalidDuration = invalidMin || invalidMax || invalidRange;
+  const graphStatus = (searchParams.get("graphStatus") as Asset["graphStatus"]) || "";
+  const rawStorageLocationId = Number(searchParams.get("storageLocationId"));
+  // A malformed ?storageLocationId= must not reach the API as NaN.
+  const storageLocationId =
+    searchParams.get("storageLocationId") && Number.isFinite(rawStorageLocationId) ? rawStorageLocationId : undefined;
+  const lifecycleState = (searchParams.get("lifecycleState") as Asset["lifecycleState"]) || "";
+  const unlinkedOnly = searchParams.get("unlinkedOnly") === "true";
+  const includeCompanions = searchParams.get("includeCompanions") === "true";
+  const undescribed = searchParams.get("undescribed") === "true";
+  const myUploads = searchParams.get("myUploads") === "true";
+  // ?uploadedByUserId= is a literal uploader id, set when a smart
+  // collection is opened (a shared "Anna's uploads" means Anna for all).
+  const rawUploadedBy = Number(searchParams.get("uploadedByUserId"));
+  const urlUploadedBy = Number.isInteger(rawUploadedBy) && rawUploadedBy > 0 ? rawUploadedBy : undefined;
+  const rawCollectionId = Number(searchParams.get("collection"));
+  const collectionId = Number.isInteger(rawCollectionId) && rawCollectionId > 0 ? rawCollectionId : undefined;
+  const q = searchParams.get("q") || "";
+  const tag = searchParams.get("tag") || "";
+  const person = searchParams.get("person") || "";
+  const location = searchParams.get("location") || "";
+  // Days, inclusive on both ends in the UI; the API range is [from, to).
+  // A malformed day is ignored (not sent, not counted as a filter).
+  const rawCapturedFrom = searchParams.get("capturedFrom") || "";
+  const rawCapturedTo = searchParams.get("capturedTo") || "";
+  const capturedFrom = localDayStart(rawCapturedFrom) ? rawCapturedFrom : "";
+  const capturedTo = localDayStart(rawCapturedTo) ? rawCapturedTo : "";
+  const rawAddedFrom = searchParams.get("addedFrom") || "";
+  const rawAddedTo = searchParams.get("addedTo") || "";
+  const addedFromDay = localDayStart(rawAddedFrom) ? rawAddedFrom : "";
+  const addedToDay = localDayStart(rawAddedTo) ? rawAddedTo : "";
+  const addedFromAPI = addedFromDay ? localDayStart(addedFromDay) : isISOInstant(rawAddedFrom) ? rawAddedFrom : undefined;
+  const addedToAPI = addedToDay ? localDayStart(addedToDay, 1) : isISOInstant(rawAddedTo) ? rawAddedTo : undefined;
+  const rawMinRating = Number(searchParams.get("minRating"));
+  const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
+  const label = searchParams.get("label") || "";
+  const hasMetadataConflicts = searchParams.get("hasMetadataConflicts") === "true";
+  const editedNotExported = searchParams.get("editedNotExported") === "true";
+  // ?smart= is a "Describe it" search (docs/smart-search.md): the server
+  // scores footage by what it shows and orders it by relevance by default.
+  const smart = searchParams.get("smart") || "";
+  const { data: smartStatus } = useSmartSearchStatus();
+  const smartAvailable = smartStatus?.enabled === true && smartStatus.configured;
+  // Stored scores can still filter and sort assets when the worker is off.
+  const minQuality = minQualityFromParams(searchParams);
+  const minAltitude = altitudeFromParams(searchParams, "minAltitude");
+  const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
+  const hdr = hdrFromParams(searchParams);
+  const colorProfile = colorProfileFromParams(searchParams);
+  const fps = fpsFromParams(searchParams);
+  // The select's value is the listed rate the URL's one equals, so
+  // ?fps=29.970 still shows "29.97".
+  const fpsOption = fps ? (FPS_OPTIONS.find((o) => sameFps(o, fps)) ?? fps) : "";
+  const defaultSort: AssetSort = smart ? "relevance" : "newest";
+  const rawSort = searchParams.get("sort") || defaultSort;
+  const sortOptions = SORT_OPTIONS.filter((o) => o.value !== "quality" || smartAvailable || rawSort === "quality");
+  const sort = sortOptions.find((o) => o.value === rawSort)?.value ?? defaultSort;
+  const parsedPage = Number(searchParams.get("page") || "1");
+  const page = Number.isFinite(parsedPage) ? Math.max(1, Math.floor(parsedPage)) : 1;
+
+  const offset = (page - 1) * PAGE_SIZE;
+
+  // ?view= names the view, so a shared link opens in it; without it, the
+  // browser's last choice applies, then the server's default.
+  const config = useConfig();
+  const defaults = config.data?.assetList;
+  const chosenView = assetViewFrom(searchParams.get("view")) ?? storedAssetView();
+  const view: AssetView = chosenView ?? assetViewFrom(defaults?.defaultView ?? null) ?? "table";
+  const grid = view === "grid";
+  const [chosenRowHeight, setRowHeight] = useState(storedRowHeight);
+  const rowHeight = chosenRowHeight ?? clampRowHeight(defaults?.defaultRowHeightPx ?? 0);
+  const chosenSections = sectionsFrom(searchParams.get("sections"));
+  // Nothing is listed until the server's defaults are here, where the list
+  // depends on one: it would load as one view and switch to another. Only the
+  // first request is waited for: isPending returns on each retry of a failed one.
+  const awaitingDefaults =
+    !config.isFetched &&
+    (chosenView === undefined ||
+      (chosenView === "grid" && (chosenSections === undefined || chosenRowHeight === undefined)));
+  // ?sections= splits the grid. A relevance order has no sections; it is
+  // also a ?q= search's order until another sort is picked.
+  const sections = chosenSections ?? sectionsFrom(defaults?.defaultSections) ?? "day";
+  const relevanceOrdered = Boolean(smart) || sort === "relevance" || (Boolean(q) && sort === "newest");
+  const groupBy = grid && !relevanceOrdered && sections !== "none" ? sections : undefined;
+  // Date sections follow one of the two capture orders; place and camera
+  // sections are each newest first.
+  const sectionSort: AssetSort | undefined = !groupBy
+    ? undefined
+    : isDateGroup(groupBy) && sort === "captured_asc"
+      ? "captured_asc"
+      : "captured_desc";
+
+  const { data: facetsData } = useAssetFacets();
+  const { data: locsData } = useStorageLocations();
+  // "My uploads" requires both the toggle and a resolved attribution
+  // user id on the request Principal. Without a user id the toggle
+  // would silently show an empty list, which is misleading -- treat
+  // the toggle as off in that case.
+  const effectiveMyUploads = myUploads && myUserID > 0;
+  // The list's filters, in the shape the server's ListAssetsInput takes
+  // (also sent directly as BulkAssetFilter when select-all-matching is active).
+  // The metadata export links to the same object without paging, so the
+  // export always covers exactly what the list shows.
+  const currentBulkFilter: BulkAssetFilter = {
+    cameraMake: cameraMake || undefined,
+    cameraModel: cameraModel || undefined,
+    mediaType,
+    minDuration,
+    maxDuration,
+    graphStatus: graphStatus || undefined,
+    storageLocationId,
+    lifecycleState: lifecycleState || undefined,
+    unlinkedOnly: unlinkedOnly || undefined,
+    includeCompanions: includeCompanions || undefined,
+    undescribed: undescribed || undefined,
+    uploadedByUserId: effectiveMyUploads ? myUserID : urlUploadedBy,
+    q: q || undefined,
+    tag: tag || undefined,
+    location: location || undefined,
+    person: person || undefined,
+    capturedFrom: capturedFrom ? localDayStart(capturedFrom) : undefined,
+    capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
+    addedFrom: addedFromAPI,
+    addedTo: addedToAPI,
+    minRating: minRating || undefined,
+    minQuality,
+    minAltitude: minAltitude !== undefined ? Number(minAltitude) : undefined,
+    maxAltitude: maxAltitude !== undefined ? Number(maxAltitude) : undefined,
+    label: label || undefined,
+    hasMetadataConflicts: hasMetadataConflicts || undefined,
+    editedNotExported: editedNotExported || undefined,
+    hdr,
+    colorProfile,
+    fps,
+    smart: smart || undefined,
+    // Dropped once the loaded collections lack the id (deleted or
+    // unshared): the server would 404, and the URL's filters can still be
+    // listed.
+    collection: collectionsData && !collectionsFetching && !openCollection ? undefined : collectionId,
+    // Edit mode previews the unsaved filters as the collection's query.
+    collectionPreview: editing || undefined,
+  };
+  // Version stacks (?stack=false turns them off). The trash is managed per
+  // file, so it never folds.
+  const stackable = lifecycleState !== "TRASHED";
+  const stackOn = searchParams.get("stack") !== "false";
+  const stacked = stackable && stackOn;
+  const filterQuery: AssetQueryParams = {
+    ...currentBulkFilter,
+    stack: stacked ? undefined : false,
+    // With smart an explicit "newest" must reach the server (its default
+    // there is relevance); client.listAssets sends it in that case.
+    sort: sectionSort ?? (!smart && sort === "newest" ? undefined : sort),
+  };
+  const mapEnabled = config.data?.map?.enabled === true;
+  const mapFilterQuery = assetFilterQuery({
+    ...filterQuery,
+    sort: undefined,
+    stack: undefined,
+    collectionPreview: undefined,
+  }).toString();
+  const showOnMapTo = mapFilterQuery ? `/map?${mapFilterQuery}` : "/map";
+  const tzOffsetMin = -new Date().getTimezoneOffset();
+  // Person sections overlap, so the list is not grouped: each section is
+  // loaded by personId.
+  const byPerson = groupBy === "person";
+  // Their order is fixed: newest capture first within a section.
+  const sortLocked = groupBy === "place" || groupBy === "camera" || groupBy === "person";
+  const sectionParams: AssetListParams | undefined =
+    groupBy && !invalidDuration && !awaitingDefaults
+      ? groupBy === "person"
+        ? { ...filterQuery }
+        : { ...filterQuery, groupBy, tzOffsetMin }
+      : undefined;
+  const groupsParams = groupBy && sectionParams ? { ...filterQuery, groupBy, tzOffsetMin } : undefined;
+  const paged = useAssets({
+    limit: PAGE_SIZE,
+    offset,
+    ...filterQuery,
+  }, { enabled: !invalidDuration && !awaitingDefaults && !grid });
+  const { query: infinite, assets: gridAssets, setVisibleAssets, onScroll } = useInfiniteAssets(filterQuery, { enabled: !invalidDuration && !awaitingDefaults && grid && !groupBy });
+  const groups = useAssetGroups(groupsParams);
+  const groupList = groups.data?.groups;
+  const sectioned = useSectionAssets(sectionParams, byPerson ? (groupList ?? []) : undefined);
+  const listQuery = groupBy ? groups : grid ? infinite : paged;
+  const { isLoading, error } = listQuery;
+  // A failed next page keeps the loaded ones on screen.
+  const isError = grid ? listQuery.isError && !listQuery.data : paged.isError;
+  // A 503 is smart search being off, its engine unreachable or its index
+  // still loading: an inline notice, not a broken page.
+  const smartUnavailable = Boolean(smart) && isError && error instanceof ApiError && error.status === 503;
+
+  const { data: tagData } = useTagCounts();
+  const tagCounts = tagData?.tags ?? [];
+  const cameraMakes = facetsData?.cameraMakes ?? [];
+  const cameraModels = facetsData?.cameraModels ?? [];
+  const locations = locsData?.locations ?? [];
+  const sectionAssets = sectioned.assets;
+  const inSections = Boolean(groupBy);
+  const listedAssets = useMemo(() => {
+    if (!grid) return paged.data?.assets ?? [];
+    if (!inSections) return gridAssets;
+    // An asset in several person sections is one listed asset.
+    return byPerson ? [...new Map([...sectionAssets.values()].map((a) => [a.id, a])).values()] : [...sectionAssets.values()];
+  }, [grid, inSections, byPerson, paged.data?.assets, gridAssets, sectionAssets]);
+  const assets = invalidDuration ? [] : listedAssets;
+  // A page a refresh left stale still has the total from before it.
+  // Past the group limit the sections' counts no longer add up to the list.
+  // The person sections overlap: the server counts the distinct assets.
+  const sectionTotal =
+    groups.data?.total ?? (groups.data?.truncated ? sectioned.total : groupList?.reduce((sum, g) => sum + g.count, 0));
+  const listTotal = groupBy
+    ? sectionTotal
+    : grid
+      ? infinite.data?.pages.filter((p) => !p.stale).at(-1)?.total
+      : paged.data?.total;
+  const total = invalidDuration ? 0 : listTotal ?? 0;
+  const { fetchNextPage } = infinite;
+  // Cancels a background refresh of the loaded pages, which would otherwise
+  // hold back the next one.
+  const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Removing the last assets on a collection page can move its final page.
+  useEffect(() => {
+    if (!filterQuery.collection || grid || !paged.data || page <= totalPages) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (totalPages === 1) next.delete("page");
+      else next.set("page", String(totalPages));
+      return next;
+    }, { replace: true });
+  }, [filterQuery.collection, grid, page, paged.data, setSearchParams, totalPages]);
+  // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
+  // uploader ids on THIS page via ?ids=, so names resolve on every page --
+  // not only for users that happen to fall in the first page of /users.
+  // Returns 503 in deployments without attribution wired; the SPA
+  // tolerates that as "no names" and falls back to #id.
+  const uploaderIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [...assets.map((a) => a.uploadedByUserId), ...versionUploaderIds, urlUploadedBy].filter((id): id is number => !!id),
+        )
+      ).sort((a, b) => a - b),
+    [assets, versionUploaderIds, urlUploadedBy]
+  );
+  const { data: usersData } = useUsers(
+    { ids: uploaderIds, limit: Math.min(200, Math.max(1, uploaderIds.length)) },
+    { enabled: meData?.isAdmin === true && uploaderIds.length > 0 }
+  );
+  const usersByID = new Map<number, string>();
+  for (const u of usersData?.users ?? []) {
+    usersByID.set(u.id, u.username);
+  }
+  const formatUploadedBy = (id: number | undefined): string => {
+    if (id === undefined || id === 0) return "—";
+    return usersByID.get(id) ?? `#${id}`;
+  };
+  const updateFilters = (updates: Record<string, string | null>) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("page", "1"); // Reset to first page on filter change
+    // Sort is a view preference, not part of the saved search.
+    if (Object.keys(updates).some((key) => key !== "sort")) forgetCollection(nextParams);
+    Object.entries(updates).forEach(([key, value]) => {
+      if (value === null || value === "") {
+        nextParams.delete(key);
+      } else {
+        nextParams.set(key, value);
+      }
+    });
+    setSearchParams(nextParams);
+  };
+  const changeSort = (value: string) => updateFilters({ sort: !groupBy && value === defaultSort ? null : value });
+  // Sort is a view preference, not a filter: Clear Filters keeps it
+  // (except relevance, which only means something with ?smart=).
+  const clearFilters = () => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = null;
+    const nextParams = new URLSearchParams();
+    if (sort !== "newest" && sort !== "relevance") nextParams.set("sort", sort);
+    for (const key of ["view", "sections", "stack"]) {
+      const kept = searchParams.get(key);
+      if (kept) nextParams.set(key, kept);
+    }
+    if (editing) {
+      nextParams.set("collection", String(collectionId));
+      nextParams.set("edit", "1");
+    }
+    setSearchParams(nextParams);
+  };
+  // Every active filter, primary row first. The chips, the "More filters"
+  // count and the header's filter actions all derive from this one list, so
+  // a filter missing here would be invisible: add one with each new param.
+  const activeFilters: ActiveFilter[] = [];
+  const addFilter = (active: unknown, name: string, text: string, keys: string[], inPanel = false) => {
+    if (!active) return;
+    activeFilters.push({ name, text, updates: Object.fromEntries(keys.map((key) => [key, null])), inPanel });
+  };
+  const uploaderName = urlUploadedBy !== undefined ? (usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`) : "";
+  const storageName = locations.find((loc) => loc.id === storageLocationId)?.name ?? `#${storageLocationId}`;
+  addFilter(q, "search", `Search: ${q}`, ["q"]);
+  addFilter(smart, "description search", `Describe it: ${smart}`, ["smart"]);
+  addFilter(mediaType, "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType"]);
+  addFilter(minDuration !== undefined || invalidMin, "min length", `Min length: ${minLength}`, ["minDuration"]);
+  addFilter(maxDuration !== undefined || invalidMax, "max length", `Max length: ${maxLength}`, ["maxDuration"]);
+  addFilter(capturedFrom || capturedTo, "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
+  addFilter(addedFromAPI || addedToAPI, "added", addedFromAPI || addedToAPI ? addedChipLabel(addedFromDay || rawAddedFrom, addedToDay || rawAddedTo) : "", ["addedFrom", "addedTo"], Boolean(addedFromDay || addedToDay));
+  addFilter(location, "location", `Location: ${location}`, ["location"]);
+  addFilter(person, "person", `Person: ${person}`, ["person"]);
+  addFilter(tag, "tag", `Tag: ${tag}`, ["tag"], true);
+  addFilter(cameraMake, "camera make", `Make: ${cameraMake}`, ["cameraMake"], true);
+  addFilter(cameraModel, "camera model", `Camera: ${cameraModel}`, ["cameraModel"], true);
+  addFilter(graphStatus, "graph status", `Graph status: ${graphStatus}`, ["graphStatus"], true);
+  addFilter(lifecycleState, "lifecycle state", `Lifecycle: ${lifecycleState}`, ["lifecycleState"], true);
+  addFilter(storageLocationId, "storage location", `Storage: ${storageName}`, ["storageLocationId"], true);
+  addFilter(minRating, "rating", `Rating ≥ ${minRating}`, ["minRating"], true);
+  addFilter(label, "colour label", `Label: ${label}`, ["label"], true);
+  addFilter(fps, "frame rate", `Frame rate: ${fpsOption} fps`, ["fps"], true);
+  addFilter(hdr, "dynamic range", `Dynamic range: ${HDR_OPTIONS.find((o) => o.value === hdr)?.label}`, ["hdr"], true);
+  addFilter(
+    colorProfile,
+    "colour profile",
+    `Colour profile: ${COLOR_PROFILE_OPTIONS.find((o) => o.value === colorProfile)?.label}`,
+    ["colorProfile"],
+    true,
+  );
+  addFilter(minQuality, "minimum quality", `Quality ≥ ${minQuality}`, ["minQuality"], true);
+  addFilter(minAltitude, "min altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"], true);
+  addFilter(maxAltitude, "max altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"], true);
+  addFilter(hasMetadataConflicts, "metadata conflicts", "Has metadata conflicts", ["hasMetadataConflicts"], true);
+  addFilter(editedNotExported, "edited, not exported", "Edited, not exported", ["editedNotExported"], true);
+  addFilter(unlinkedOnly, "unlinked only", "Unlinked only", ["unlinkedOnly"], true);
+  addFilter(includeCompanions, "companions", "Including companions", ["includeCompanions"], true);
+  addFilter(undescribed, "undescribed", "Undescribed", ["undescribed"], true);
+  addFilter(effectiveMyUploads, "my uploads", "My uploads", ["myUploads"], true);
+  // A literal ?uploadedByUserId= (from an opened collection) has no control;
+  // its chip is where it is seen and removed. User names are admin-only;
+  // others see it labelled by id.
+  addFilter(
+    urlUploadedBy !== undefined && !effectiveMyUploads,
+    "uploader",
+    urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by ${uploaderName}`,
+    ["uploadedByUserId"],
+    true,
+  );
+  const panelFilterCount = activeFilters.filter((f) => f.inPanel).length;
+  const hasActiveFilters = activeFilters.length > 0;
+  const hasNonLifecycleFilters = activeFilters.length > (lifecycleState ? 1 : 0);
+
+  // "More filters" opens by itself when one of its filters becomes active (a
+  // shared link, or "My uploads" once /me resolves), and only the button
+  // closes it.
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [hadPanelFilters, setHadPanelFilters] = useState(false);
+  if (panelFilterCount > 0 !== hadPanelFilters) {
+    setHadPanelFilters(panelFilterCount > 0);
+    if (panelFilterCount > 0) setPanelOpen(true);
+  }
+  const removeFilter = (filter: ActiveFilter) => {
+    // Search text still waiting for its debounce would bring the search back.
+    if ("q" in filter.updates || "smart" in filter.updates) {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    updateFilters(filter.updates);
+  };
+
+  return {
+    cameraMake,
+    cameraModel,
+    mediaType,
+    showDurationFilters,
+    minLength,
+    maxLength,
+    minDuration,
+    maxDuration,
+    invalidMin,
+    invalidMax,
+    invalidRange,
+    invalidDuration,
+    graphStatus,
+    storageLocationId,
+    lifecycleState,
+    unlinkedOnly,
+    includeCompanions,
+    undescribed,
+    myUploads,
+    effectiveMyUploads,
+    urlUploadedBy,
+    collectionId,
+    q,
+    tag,
+    person,
+    location,
+    capturedFrom,
+    capturedTo,
+    addedFromDay,
+    addedToDay,
+    minRating,
+    label,
+    hasMetadataConflicts,
+    editedNotExported,
+    smart,
+    smartStatus,
+    smartAvailable,
+    minQuality,
+    minAltitude,
+    maxAltitude,
+    hdr,
+    colorProfile,
+    fps,
+    fpsOption,
+    defaultSort,
+    sortOptions,
+    sort,
+    page,
+    offset,
+    view,
+    grid,
+    rowHeight,
+    setRowHeight,
+    sections,
+    awaitingDefaults,
+    relevanceOrdered,
+    groupBy,
+    sectionSort,
+    sortLocked,
+    byPerson,
+    stackable,
+    stackOn,
+    stacked,
+    filterQuery,
+    currentBulkFilter,
+    mapEnabled,
+    showOnMapTo,
+    paged,
+    infinite,
+    groups,
+    groupList,
+    sectioned,
+    sectionParams,
+    groupsParams,
+    isLoading,
+    error,
+    isError,
+    smartUnavailable,
+    tagCounts,
+    cameraMakes,
+    cameraModels,
+    locations,
+    sectionAssets,
+    assets,
+    listedAssets,
+    total,
+    listTotal,
+    loadMore,
+    totalPages,
+    onScroll,
+    setVisibleAssets,
+    formatUploadedBy,
+    activeFilters,
+    panelFilterCount,
+    hasActiveFilters,
+    hasNonLifecycleFilters,
+    panelOpen,
+    setPanelOpen,
+    updateFilters,
+    changeSort,
+    clearFilters,
+    removeFilter,
+  };
+}
+
+export function useAssetListToolbar(someSelected: boolean, isLoading: boolean) {
+  const filterCardRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const belowToolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarVisible, setToolbarVisible] = useState(false);
+  const [toolbarFiltersOpen, setToolbarFiltersOpen] = useState(false);
+  const prevToolbarVisibleRef = useRef(toolbarVisible);
+  const prevStickyGapRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = filterCardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const scroller = scrollParentOf(el);
+    const root = scroller === document.scrollingElement ? null : scroller;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        const visible = !entry.isIntersecting;
+        setToolbarVisible(visible);
+        if (!visible) setToolbarFiltersOpen(false);
+      },
+      { root, threshold: 0 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const card = filterCardRef.current;
+    const below = belowToolbarRef.current;
+    if (!card || !below) return;
+
+    const scroller = scrollParentOf(card);
+    const cardRect = card.getBoundingClientRect();
+    if (cardRect.height > 0 && !toolbarVisible) {
+      const rootTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+      if (cardRect.bottom <= rootTop) {
+        setToolbarVisible(true);
+      }
+    }
+
+    const gap = below.offsetTop - (card.offsetTop + card.offsetHeight);
+    if (prevStickyGapRef.current !== null && toolbarVisible !== prevToolbarVisibleRef.current) {
+      const delta = gap - prevStickyGapRef.current;
+      if (delta !== 0) {
+        scroller.scrollTop += delta;
+      }
+    }
+    prevToolbarVisibleRef.current = toolbarVisible;
+    prevStickyGapRef.current = gap;
+  }, [toolbarVisible, someSelected, isLoading]);
+
+  useEffect(() => {
+    if (!toolbarFiltersOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolbarFiltersOpen(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (toolbarRef.current && e.target instanceof Node && !toolbarRef.current.contains(e.target)) {
+        setToolbarFiltersOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [toolbarFiltersOpen]);
+
+  return { filterCardRef, toolbarRef, belowToolbarRef, toolbarVisible, toolbarFiltersOpen, setToolbarFiltersOpen };
+}
