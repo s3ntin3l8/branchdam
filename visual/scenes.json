@@ -174,7 +174,16 @@
       "name": "assets-toolbar-filters",
       "path": "/assets",
       "tags": ["check", "audit"],
-      "settle": "#toolbar-more-filters"
+      "settle": "#toolbar-filters"
+    },
+    {
+      "name": "assets-add-filter-menu",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "button:text-is(\"+ Filter\")" }],
+      "settle": "[role=\"menu\"][aria-label=\"Add filter\"]",
+      "target": "#add-filter-popover",
+      "padding": 16
     },
     {
       "name": "assets-date-popover",

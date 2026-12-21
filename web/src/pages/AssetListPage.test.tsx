@@ -63,7 +63,7 @@ function baseAsset(overrides: Partial<Asset>): Asset {
 
 describe("AssetListPage", () => {
   it("renders asset list, filters panel, and pagination", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValueOnce({ cameraMakes: ["Sony", "Canon"], cameraModels: ["Sony A7IV", "Canon R5"] });
+    vi.mocked(api.getAssetFacets).mockResolvedValueOnce({ cameraMakes: ["Sony", "Canon"], cameraModels: ["Sony A7IV", "Canon R5"], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValueOnce({
       assets: [baseAsset({})],
@@ -77,8 +77,8 @@ describe("AssetListPage", () => {
     });
 
     expect(screen.getAllByText("Sony A7IV").length).toBeGreaterThan(0);
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
-    expect(screen.getByText("Unlinked Only")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    expect(screen.getByRole("menuitem", { name: "Unlinked only" })).toBeInTheDocument();
     expect(screen.getByText("Showing 1 to 1 of 1 items")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe("AssetListPage", () => {
 
 describe("AssetListPage media filters", () => {
   it("writes media type and lengths to the URL and sends whole seconds", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });
     const user = userEvent.setup();
@@ -143,7 +143,7 @@ describe("AssetListPage media filters", () => {
 
 describe("AssetListPage undescribed filter", () => {
   it("toggles ?undescribed=true, sends it to the API, shows a removable chip and counts as a filter", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
     renderWithClient(<AssetListPage />);
@@ -151,26 +151,26 @@ describe("AssetListPage undescribed filter", () => {
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: undefined }));
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: true })));
-    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Remove undescribed filter" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Remove undescribed filter" }));
     await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ undescribed: undefined })));
-    expect(screen.getByLabelText("Undescribed Only")).not.toBeChecked();
     expect(screen.queryByRole("button", { name: "Remove undescribed filter" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     await userEvent.click(await screen.findByRole("button", { name: "Clear Filters" }));
-    expect(screen.getByLabelText("Undescribed Only")).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Remove undescribed filter" })).not.toBeInTheDocument();
   });
 });
 
 describe("AssetListPage per-row trash", () => {
   it("does not mutate until confirmed, and Cancel dismisses the dialog", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({ id: 1 })], total: 1 });
 
@@ -187,7 +187,7 @@ describe("AssetListPage per-row trash", () => {
   });
 
   it("trashes on confirm", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({ id: 1 })], total: 1 });
     vi.mocked(api.deleteAsset).mockResolvedValueOnce({ ok: true });
@@ -207,7 +207,7 @@ describe("AssetListPage per-row trash", () => {
   // per-row dialog's open/close boundary, a failed archive's error state
   // survives into the NEXT row's dialog before that row has been touched.
   it("does not leak a previous row's archive error into a different row's dialog", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -240,7 +240,7 @@ describe("AssetListPage per-row trash", () => {
 
 describe("AssetListPage restore", () => {
   it("restores on click", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [baseAsset({ id: 5, filePath: "/scratch/archived.jpg", fileName: "archived.jpg", lifecycleState: "ARCHIVED" })],
@@ -256,7 +256,7 @@ describe("AssetListPage restore", () => {
   });
 
   it("surfaces an error when restore fails, scoped to that row", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -279,7 +279,7 @@ describe("AssetListPage restore", () => {
   });
 
   it("disables every row's Restore button while one restore is in flight", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -321,7 +321,7 @@ describe("AssetListPage batch trash", () => {
   ];
 
   it("select-all only selects non-archived rows on the page", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets, total: 3 });
 
@@ -340,7 +340,7 @@ describe("AssetListPage batch trash", () => {
   // TRASHED rows offer Restore, and a MISSING row's file is already gone,
   // so neither can be selected for (or individually offered) Trash.
   it("TRASHED and MISSING rows can't be selected or trashed", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -367,7 +367,7 @@ describe("AssetListPage batch trash", () => {
   });
 
   it("drops a selected row from the selection when a refetch shows it untrashable", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -405,7 +405,7 @@ describe("AssetListPage batch trash", () => {
   });
 
   it("issues one trash call per selected id on confirm", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets, total: 3 });
     vi.mocked(api.deleteAsset).mockResolvedValue({ ok: true });
@@ -437,7 +437,7 @@ describe("AssetListPage batch trash", () => {
   });
 
   it("Cancel dismisses the batch dialog without archiving, keeping the selection", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets, total: 3 });
 
@@ -456,7 +456,7 @@ describe("AssetListPage batch trash", () => {
   });
 
   it("Escape dismisses the batch dialog without archiving", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets, total: 3 });
 
@@ -474,7 +474,7 @@ describe("AssetListPage batch trash", () => {
   });
 
   it("keeps failed ids selected and surfaces the failure count on partial failure", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets, total: 3 });
     vi.mocked(api.deleteAsset).mockImplementation((id: number) =>
@@ -509,7 +509,7 @@ describe("AssetListPage metadata export menu", () => {
   }
 
   it("links the current filter, without paging and with the filter's params", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({ id: 1 })], total: 1 });
 
@@ -527,7 +527,7 @@ describe("AssetListPage metadata export menu", () => {
   });
 
   it("exports exactly the rows selected on the page", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [baseAsset({ id: 1 }), baseAsset({ id: 2, filePath: "/scratch/photo2.jpg", fileName: "photo2.jpg" })],
@@ -552,6 +552,7 @@ describe("AssetListPage cameraMake filter and column", () => {
     vi.mocked(api.getAssetFacets).mockResolvedValue({
       cameraMakes: ["DJI", "Sony", "Canon"],
       cameraModels: ["NEO2", "Sony A7IV", "Canon EOS 600D"],
+      hasAltitude: false,
     });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
@@ -570,7 +571,8 @@ describe("AssetListPage cameraMake filter and column", () => {
     const makeOnlyRow = screen.getByRole("link", { name: "/canon-unknown.cr2" }).closest("tr")!;
     expect(within(makeOnlyRow).queryByRole("cell", { name: "Canon" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Camera make" }));
     await userEvent.selectOptions(screen.getByLabelText("Camera Make"), "DJI");
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ cameraMake: "DJI" })),
@@ -580,7 +582,7 @@ describe("AssetListPage cameraMake filter and column", () => {
 
 describe("AssetListPage orphaned companion badge", () => {
   it("renders the Orphaned badge only for orphaned companions", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -620,7 +622,7 @@ describe("AssetListPage columns", () => {
       enabled: smartEnabled,
       configured: smartEnabled,
     } as SmartSearchStatus);
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [baseAsset({ fastHash: "abc123", capturedAtUnix: 1_700_000_000, captureTimeSource: "exif_local", indexedAtUnix: 1_700_000_060, qualityScore: 87.5 })],
@@ -777,11 +779,10 @@ describe("AssetListPage compact filter bar", () => {
     return <output aria-label="Current URL query">{useLocation().search}</output>;
   }
   const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
-  const moreFilters = () => screen.getByRole("button", { name: /^More filters/ });
   const chips = () => within(screen.getByRole("group", { name: "Active filters" })).getAllByRole("button", { name: /^Remove / });
 
   function renderAt(url: string) {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["DJI"], cameraModels: ["X"] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["DJI"], cameraModels: ["X"], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -806,24 +807,23 @@ describe("AssetListPage compact filter bar", () => {
     for (const label of ["Camera Make", "Camera Model", "Rating", "Undescribed Only", "My Uploads"]) {
       expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
     }
-    expect(moreFilters()).toHaveTextContent(/^More filters$/);
-    expect(moreFilters()).toHaveAttribute("aria-expanded", "false");
+    const addFilter = screen.getByRole("button", { name: "+ Filter" });
+    expect(addFilter).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menu", { name: "Add filter" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Active filters" })).not.toBeInTheDocument();
   });
 
-  it("opens the panel with a count and chips for a shared link", async () => {
+  it("shows chips for a shared link and opens a chip's editor", async () => {
     renderAt("/assets?cameraModel=X&minRating=3");
-    expect(moreFilters()).toHaveTextContent("More filters (2)");
-    expect(moreFilters()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByLabelText("Rating")).toHaveValue("3");
     expect(chips()).toHaveLength(2);
     expect(screen.getByText("Camera: X")).toBeInTheDocument();
     expect(screen.getByText("Rating ≥ 3")).toBeInTheDocument();
-    // The chips sit between the bar and the panel.
-    const chipGroup = screen.getByRole("group", { name: "Active filters" });
-    expect(chipGroup.compareDocumentPosition(screen.getByRole("region", { name: "More filters" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    await userEvent.click(moreFilters());
-    expect(screen.queryByLabelText("Rating")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Rating filter" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Rating ≥ 3" }));
+    const dialog = screen.getByRole("dialog", { name: "Rating filter" });
+    expect(within(dialog).getByLabelText("Rating")).toHaveValue("3");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Rating filter" })).not.toBeInTheDocument();
     expect(chips()).toHaveLength(2);
   });
 
@@ -834,8 +834,8 @@ describe("AssetListPage compact filter bar", () => {
     expect(query().get("minRating")).toBe("3");
     expect(query().get("person")).toBe("Alice");
     expect(query().get("sort")).toBe("name_asc");
-    expect(moreFilters()).toHaveTextContent("More filters (1)");
-    expect(screen.getByLabelText("Rating")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove camera model filter" })).not.toBeInTheDocument();
+    expect(screen.getByText("Rating ≥ 3")).toBeInTheDocument();
   });
 
   it("keeps the length filters when the type chip is removed", async () => {
@@ -850,7 +850,6 @@ describe("AssetListPage compact filter bar", () => {
   it("removes both capture days with one chip", async () => {
     renderAt("/assets?capturedFrom=2020-08-02&capturedTo=2020-08-25");
     expect(screen.getByText("Captured: 2–25 Aug 2020")).toBeInTheDocument();
-    expect(moreFilters()).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(screen.getByRole("button", { name: "Remove captured filter" }));
     expect(query().has("capturedFrom")).toBe(false);
     expect(query().has("capturedTo")).toBe(false);
@@ -975,7 +974,7 @@ describe("AssetListPage compact filter bar", () => {
 
 describe("AssetListPage frame sets", () => {
   it("badges a set's first frame with its kind and frame count", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [
@@ -1002,7 +1001,7 @@ describe("AssetListPage version stacks", () => {
   ];
 
   function setup() {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockImplementation(async (params) =>
       params?.stack === false
@@ -1050,7 +1049,7 @@ describe("AssetListPage Show on map", () => {
       version: "v1.0.0",
       map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" },
     });
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
 

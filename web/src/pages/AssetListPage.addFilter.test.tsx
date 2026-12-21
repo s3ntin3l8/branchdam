@@ -1,0 +1,204 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import AssetListPage from "./AssetListPage";
+import { api } from "../api/client";
+import type { Asset } from "../api/types";
+
+vi.mock("../api/client", () => ({
+  api: {
+    config: vi.fn().mockResolvedValue({}),
+    listAssets: vi.fn(),
+    listPeople: vi.fn().mockResolvedValue({ people: [] }),
+    getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
+    getAssetFacets: vi.fn(),
+    listStorageLocations: vi.fn(),
+    listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
+    listTags: vi.fn().mockResolvedValue({ tags: [] }),
+    thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
+    getAssetMetadata: vi.fn().mockResolvedValue({ metadata: [] }),
+    deleteAsset: vi.fn(),
+    getAssetStack: vi.fn(),
+    restoreAsset: vi.fn(),
+    me: vi.fn().mockResolvedValue({ kind: "user", authenticated: false, isAdmin: false }),
+    putAssetField: vi.fn(),
+    addAssetTag: vi.fn(),
+    deleteAssetTag: vi.fn(),
+    listUsers: vi.fn().mockResolvedValue({ users: [], total: 0 }),
+  },
+}));
+
+function baseAsset(overrides: Partial<Asset>): Asset {
+  return {
+    id: 1,
+    nodeUuid: "uuid-1",
+    filePath: "/scratch/photo1.jpg",
+    fileName: "photo1.jpg",
+    fileExt: ".jpg",
+    sizeBytes: 2048,
+    indexingStatus: "INDEXED_FULL",
+    graphStatus: "UNLINKED",
+    lifecycleState: "ACTIVE",
+    storageLocationId: 1,
+    cameraModel: "Sony A7IV",
+    thumbState: "READY",
+    orphanedCompanion: false,
+    ...overrides,
+  };
+}
+
+function CurrentSearch() {
+  return <output aria-label="Current URL query">{useLocation().search}</output>;
+}
+
+describe("AssetListPage + Filter menu and chips", () => {
+  function renderAt(url = "/assets") {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[url]}>
+          <AssetListPage />
+          <CurrentSearch />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+  const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["DJI", "Sony"], cameraModels: ["NEO2", "Sony A7IV"], hasAltitude: false });
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
+    vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });
+    vi.mocked(api.listTags).mockResolvedValue({ tags: [] });
+    vi.mocked(api.listPeople).mockResolvedValue({ people: [] });
+    vi.mocked(api.config).mockResolvedValue({} as never);
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
+    vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ enabled: false, configured: false } as never);
+  });
+
+  it("typing fra in the menu search leaves only Frame rate", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search filters" }), "fra");
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toEqual(["Frame rate"]);
+    expect(screen.getByRole("group", { name: "Video" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Curation" })).not.toBeInTheDocument();
+  });
+
+  it("choosing Rating adds a Rating chip whose editor sets minRating, and its ✕ removes it", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rating" }));
+    expect(screen.getByRole("button", { name: "Rating" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Rating filter" });
+    expect(within(dialog).getByLabelText("Rating")).toHaveValue("");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Rating"), "4");
+    expect(query().get("minRating")).toBe("4");
+    expect(screen.getByRole("button", { name: "Rating ≥ 4" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove rating filter" }));
+    expect(query().has("minRating")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Remove rating filter" })).not.toBeInTheDocument();
+  });
+
+  it("offers the Video group only for video-eligible types and removes video filters switching to Photos", async () => {
+    renderAt("/assets?mediaType=video&fps=24&hdr=none");
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    expect(screen.getByRole("group", { name: "Video" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Frame rate" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Photos" }));
+    expect(query().get("mediaType")).toBe("photo");
+    expect(query().has("fps")).toBe(false);
+    expect(query().has("hdr")).toBe(false);
+    expect(screen.getByText("Video filters removed")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    expect(screen.queryByRole("group", { name: "Video" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Frame rate" })).not.toBeInTheDocument();
+  });
+
+  it("offers Timelapses and All the Video group too", async () => {
+    for (const value of ["timelapse", ""]) {
+      const view = renderAt(value ? `/assets?mediaType=${value}` : "/assets");
+      await screen.findByText("/scratch/photo1.jpg");
+      await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+      expect(screen.getByRole("group", { name: "Video" })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("hides Altitude when no live asset has one, and opens its editor when one does", async () => {
+    const without = renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await waitFor(() => expect(api.getAssetFacets).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    expect(screen.queryByRole("menuitem", { name: "Altitude range" })).not.toBeInTheDocument();
+    without.unmount();
+
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: true });
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Altitude range" }));
+    const altitudeDialog = () => screen.getByRole("dialog", { name: "Altitude range filter" });
+    fireEvent.change(within(altitudeDialog()).getByLabelText("Min altitude (m)"), { target: { value: "100" } });
+    expect(query().get("minAltitude")).toBe("100");
+    fireEvent.change(within(altitudeDialog()).getByLabelText("Max altitude (m)"), { target: { value: "500" } });
+    expect(query().get("maxAltitude")).toBe("500");
+    expect(screen.getByRole("button", { name: "Altitude: 100–500 m" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove altitude filter" }));
+    expect(query().has("minAltitude")).toBe(false);
+    expect(query().has("maxAltitude")).toBe(false);
+  });
+
+  it("applies a boolean item at once with no editor", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Has metadata conflicts" }));
+    await waitFor(() => expect(query().get("hasMetadataConflicts")).toBe("true"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu", { name: "Add filter" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove metadata conflicts filter" })).toBeInTheDocument();
+  });
+
+  it("navigates the menu with arrow keys and Esc returns focus to + Filter", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    const trigger = screen.getByRole("button", { name: "+ Filter" });
+    await userEvent.click(trigger);
+    const search = screen.getByRole("searchbox", { name: "Search filters" });
+    expect(search).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Rating" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Colour label" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitem", { name: "Rating" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Add filter" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("opens an active chip's editor and returns focus to it on Esc", async () => {
+    renderAt("/assets?minRating=3");
+    await screen.findByText("/scratch/photo1.jpg");
+    const chip = screen.getByRole("button", { name: "Rating ≥ 3" });
+    await userEvent.click(chip);
+    const dialog = screen.getByRole("dialog", { name: "Rating filter" });
+    expect(within(dialog).getByLabelText("Rating")).toHaveValue("3");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Rating filter" })).not.toBeInTheDocument();
+    expect(chip).toHaveFocus();
+  });
+});

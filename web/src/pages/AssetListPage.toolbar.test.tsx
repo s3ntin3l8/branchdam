@@ -116,7 +116,7 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     vi.mocked(api.me).mockResolvedValue({ authenticated: true, kind: "user", isAdmin: false });
     vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["Sony"], cameraModels: ["A7IV"] });
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["Sony"], cameraModels: ["A7IV"], hasAltitude: false });
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });
     vi.mocked(api.listTags).mockResolvedValue({ tags: [{ tag: "trip", count: 3 }] });
@@ -168,7 +168,7 @@ describe("AssetListPage sticky filter toolbar", () => {
     expect(sticky.children).toHaveLength(2);
   });
 
-  it("shows active-filter chips with +N overflow and opens the More filters dropdown", async () => {
+  it("shows active-filter chips with +N overflow and opens the Filters dropdown", async () => {
     renderWithLocation("/assets?q=sunset&mediaType=photo&location=Lisbon");
     await screen.findByText("/scratch/photo1.jpg");
 
@@ -189,9 +189,12 @@ describe("AssetListPage sticky filter toolbar", () => {
     await userEvent.click(within(allChips).getByRole("button", { name: "Remove location filter" }));
     await waitFor(() => expect(currentParams().get("location")).toBeNull());
 
+    await userEvent.click(within(dropdown).getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(within(dropdown).getByRole("menuitem", { name: "Camera make" }));
     await userEvent.selectOptions(within(dropdown).getByLabelText("Camera Make"), "Sony");
     await waitFor(() => expect(currentParams().get("cameraMake")).toBe("Sony"));
 
+    await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Escape}");
     expect(within(toolbar).queryByRole("region", { name: "Toolbar filters" })).not.toBeInTheDocument();
   });
@@ -204,7 +207,7 @@ describe("AssetListPage sticky filter toolbar", () => {
     const toolbar = screen.getByRole("region", { name: "Filter toolbar" });
     await userEvent.click(within(toolbar).getByRole("button", { name: /^Filters/ }));
 
-    const dropdown = toolbar.querySelector("#toolbar-more-filters") as HTMLElement;
+    const dropdown = toolbar.querySelector("#toolbar-filters") as HTMLElement;
     expect(dropdown).not.toBeNull();
     for (const label of ["Location", "Person"]) {
       expect(within(dropdown).getByLabelText(label)).toBeInTheDocument();
@@ -224,7 +227,10 @@ describe("AssetListPage sticky filter toolbar", () => {
     setFilterCardVisible(false);
     const toolbar = screen.getByRole("region", { name: "Filter toolbar" });
     await userEvent.click(within(toolbar).getByRole("button", { name: /^Filters/ }));
-    expect(toolbar.querySelector("#toolbar-more-filters")).not.toBeNull();
+    expect(toolbar.querySelector("#toolbar-filters")).not.toBeNull();
+    const dropdown = toolbar.querySelector("#toolbar-filters") as HTMLElement;
+    await userEvent.click(within(dropdown).getByRole("button", { name: "+ Filter" }));
+    expect(within(dropdown).getByRole("menu", { name: "Add filter" })).toBeInTheDocument();
 
     const ids = Array.from(container.querySelectorAll("[id]"), (el) => el.id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -2,6 +2,15 @@ import type { Asset } from "./assets";
 
 export type AssetMediaType = "photo" | "video" | "audio" | "timelapse" | "panorama";
 
+// AssetFacets is GET /api/v1/assets/facets: the global option lists the
+// filter menu offers, plus whether any live asset records an altitude (the
+// Altitude filter is only offered when one does).
+export interface AssetFacets {
+  cameraMakes: string[];
+  cameraModels: string[];
+  hasAltitude: boolean;
+}
+
 export interface AssetQueryParams {
   // false lists every version as its own row; the server's default folds
   // them under their original. A view setting, like sort.

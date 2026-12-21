@@ -1180,6 +1180,7 @@ type AssetFacetsOutput struct {
 	Body struct {
 		CameraMakes  []string `json:"cameraMakes"`
 		CameraModels []string `json:"cameraModels"`
+		HasAltitude  bool     `json:"hasAltitude"`
 	}
 }
 
@@ -1192,8 +1193,13 @@ func (s *Server) handleListAssetFacets(ctx context.Context, _ *struct{}) (*Asset
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list camera model facets", err)
 	}
+	hasAltitude, err := s.db.Reader.HasAssetAltitudeFacet(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("check altitude facet", err)
+	}
 	out := &AssetFacetsOutput{}
 	out.Body.CameraMakes = makes
 	out.Body.CameraModels = models
+	out.Body.HasAltitude = hasAltitude
 	return out, nil
 }

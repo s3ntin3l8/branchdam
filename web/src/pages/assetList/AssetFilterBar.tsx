@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { usePeople } from "../../hooks/queries";
 import LocationSelect from "../../components/LocationSelect";
+import { AddFilterMenu } from "./AddFilterMenu";
 import { DateFilter } from "./DateFilter";
+import { FilterChipEditor } from "./FilterChipEditor";
+import { CHIP_EDITOR_LABELS, DATE_CHIP_KEYS, hasChipEditor, isEditableChip } from "./filterItems";
 import { DURATION_FIELDS, MEDIA_TYPE_OPTIONS } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
@@ -9,14 +13,13 @@ type Filters = ReturnType<typeof useAssetListFilters>;
 type SearchBox = ReturnType<typeof useAssetSearchBox>;
 
 // AssetFilterBar is the Assets page's filter row: search, Type, the date
-// ranges, Location, Person, the More filters toggle and the active-filter
-// chips. The page and the sticky toolbar's dropdown each render one with a
+// ranges, Location, Person, the + Filter menu and the active-filter chips.
+// The page and the sticky toolbar's dropdown each render one with a
 // different idPrefix, so every id stays unique across both instances.
 export function AssetFilterBar({
   idPrefix,
   search,
   filters,
-  showMoreFiltersToggle = true,
   regionLabel = "Filters",
   searchLabel = "Filter search",
   chipsLabel = "Active filters",
@@ -24,7 +27,6 @@ export function AssetFilterBar({
   idPrefix: string;
   search: SearchBox;
   filters: Filters;
-  showMoreFiltersToggle?: boolean;
   regionLabel?: string;
   searchLabel?: string;
   chipsLabel?: string;
@@ -36,11 +38,53 @@ export function AssetFilterBar({
   const {
     mediaType, updateFilters, showDurationFilters, invalidRange, invalidMin, invalidMax, minLength, maxLength,
     invalidDuration, capturedFrom, capturedTo, addedFromDay, addedToDay, location, person,
-    addedFromRaw, addedToRaw, panelOpen, setPanelOpen, panelFilterCount, hasActiveFilters, activeFilters, removeFilter, clearFilters,
+    addedFromRaw, addedToRaw, hasActiveFilters, activeFilters, removeFilter, clearFilters,
+    fps, hdr, colorProfile,
   } = filters;
+  const [openEditorKey, setOpenEditorKey] = useState<string | null>(null);
+  const [videoRemoved, setVideoRemoved] = useState(false);
+  const [dateOpenRequest, setDateOpenRequest] = useState(0);
   const searchId = `${idPrefix}asset-search`;
   const typeLabelId = `${idPrefix}media-type-label`;
   const durationErrorId = `${idPrefix}duration-filter-error`;
+
+  const changeType = (value: string) => {
+    const updates: Record<string, string | null> =
+      value === "video" || value === "audio"
+        ? { mediaType: value }
+        : { mediaType: value, minDuration: null, maxDuration: null };
+    // The Video group is offered only for All, Videos and Timelapses;
+    // switching to Photos, Audio or Panoramas removes active video filters.
+    const offersVideoFilters = value === "" || value === "video" || value === "timelapse";
+    if (!offersVideoFilters) {
+      const removed = Boolean(fps || hdr || colorProfile);
+      updates.fps = null;
+      updates.hdr = null;
+      updates.colorProfile = null;
+      if (removed) {
+        setOpenEditorKey((key) => (key === "fps" || key === "hdr" || key === "colorProfile" ? null : key));
+      }
+      setVideoRemoved(removed);
+    } else {
+      setVideoRemoved(false);
+    }
+    updateFilters(updates);
+  };
+
+  const closeEditor = (returnFocus: boolean, chipId: string) => {
+    setOpenEditorKey(null);
+    if (returnFocus) {
+      const target =
+        document.getElementById(chipId) ?? document.getElementById(`${idPrefix}add-filter-button`);
+      target?.focus();
+    }
+  };
+
+  const draftKey =
+    openEditorKey && hasChipEditor(openEditorKey) && !activeFilters.some((filter) => filter.key === openEditorKey)
+      ? openEditorKey
+      : null;
+
   return (
     <section aria-label={regionLabel} className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -100,11 +144,7 @@ export function AssetFilterBar({
                   key={label}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => updateFilters(
-                    value === "video" || value === "audio"
-                      ? { mediaType: value }
-                      : { mediaType: value, minDuration: null, maxDuration: null },
-                  )}
+                  onClick={() => changeType(value)}
                   className={`rounded px-2 py-1 focus-visible:outline focus-visible:outline-indigo-400 ${
                     active ? "bg-indigo-950 text-indigo-300" : "text-neutral-300 hover:bg-neutral-700"
                   }`}
@@ -147,6 +187,7 @@ export function AssetFilterBar({
           addedToDay={addedToDay}
           addedFromRaw={addedFromRaw}
           addedToRaw={addedToRaw}
+          openRequest={dateOpenRequest}
           updateFilters={updateFilters}
         />
 
@@ -170,36 +211,107 @@ export function AssetFilterBar({
           </select>
         </div>
 
-        {showMoreFiltersToggle && (
-          <button
-            type="button"
-            onClick={() => setPanelOpen((open) => !open)}
-            aria-expanded={panelOpen}
-            aria-controls={panelOpen ? `${idPrefix}more-filters` : undefined}
-            className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 hover:bg-neutral-700"
-          >
-            More filters{panelFilterCount > 0 ? ` (${panelFilterCount})` : ""}
-          </button>
-        )}
+        <AddFilterMenu idPrefix={idPrefix} filters={filters} onChoose={(key) => setOpenEditorKey(key)} />
       </div>
-      {hasActiveFilters && (
+      {videoRemoved && (
+        <p role="status" className="text-xs text-neutral-400">Video filters removed</p>
+      )}
+      {(hasActiveFilters || draftKey) && (
         <div role="group" className="flex flex-wrap items-center gap-2" aria-label={chipsLabel}>
-          {activeFilters.map((filter) => (
-            <span
-              key={filter.name}
-              className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300"
-            >
-              <span className="truncate">{filter.text}</span>
-              <button
-                type="button"
-                onClick={() => removeFilter(filter)}
-                aria-label={`Remove ${filter.name} filter`}
-                className="text-neutral-400 hover:text-neutral-200"
-              >
-                ×
-              </button>
-            </span>
-          ))}
+          {activeFilters.map((filter) => {
+            const editable = isEditableChip(filter.key);
+            const isDateChip = DATE_CHIP_KEYS.has(filter.key);
+            const editorOpen = openEditorKey === filter.key && hasChipEditor(filter.key);
+            const chipId = `${idPrefix}chip-${filter.key}`;
+            return (
+              <span key={filter.key} className="relative inline-flex max-w-full">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+                  {editable ? (
+                    <button
+                      id={chipId}
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-expanded={isDateChip ? undefined : editorOpen}
+                      onClick={() => {
+                        if (isDateChip) {
+                          setOpenEditorKey(null);
+                          setDateOpenRequest((n) => n + 1);
+                        } else {
+                          setOpenEditorKey((key) => (key === filter.key ? null : filter.key));
+                        }
+                      }}
+                      className="truncate text-left hover:text-neutral-100"
+                    >
+                      {filter.text}
+                    </button>
+                  ) : (
+                    <span id={chipId} className="truncate">{filter.text}</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (openEditorKey === filter.key) setOpenEditorKey(null);
+                      removeFilter(filter);
+                    }}
+                    aria-label={`Remove ${filter.name} filter`}
+                    className="text-neutral-400 hover:text-neutral-200"
+                  >
+                    ×
+                  </button>
+                </span>
+                {editorOpen && (
+                  <FilterChipEditor
+                    key={filter.key}
+                    idPrefix={idPrefix}
+                    editorKey={filter.key}
+                    anchorId={chipId}
+                    filters={filters}
+                    search={search}
+                    onTypeChange={changeType}
+                    onClose={(returnFocus) => closeEditor(returnFocus, chipId)}
+                  />
+                )}
+              </span>
+            );
+          })}
+          {draftKey && (() => {
+            const chipId = `${idPrefix}chip-${draftKey}`;
+            const label = CHIP_EDITOR_LABELS[draftKey] ?? draftKey;
+            return (
+              <span key={`draft-${draftKey}`} className="relative inline-flex max-w-full">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+                  <button
+                    id={chipId}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded="true"
+                    onClick={() => setOpenEditorKey(null)}
+                    className="truncate text-left hover:text-neutral-100"
+                  >
+                    {label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenEditorKey(null)}
+                    aria-label={`Remove ${label.toLowerCase()} filter`}
+                    className="text-neutral-400 hover:text-neutral-200"
+                  >
+                    ×
+                  </button>
+                </span>
+                <FilterChipEditor
+                  key={`draft-${draftKey}`}
+                  idPrefix={idPrefix}
+                  editorKey={draftKey}
+                  anchorId={chipId}
+                  filters={filters}
+                  search={search}
+                  onTypeChange={changeType}
+                  onClose={(returnFocus) => closeEditor(returnFocus, chipId)}
+                />
+              </span>
+            );
+          })()}
           {activeFilters.length > 1 && (
             <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
               Clear all

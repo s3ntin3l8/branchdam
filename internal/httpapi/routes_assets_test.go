@@ -876,6 +876,74 @@ func TestAssetLineageTraversalDiamondAndDepth(t *testing.T) {
 	}
 }
 
+func TestAssetFacetsHasAltitude(t *testing.T) {
+	t.Parallel()
+	srv, database := fullTestServer(t)
+	ctx := context.Background()
+
+	hasAltitude := func() bool {
+		rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/assets/facets", nil)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/assets/facets status = %d, want 200", rr.Code)
+		}
+		var facets struct {
+			HasAltitude bool `json:"hasAltitude"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &facets); err != nil {
+			t.Fatalf("unmarshal facets: %v", err)
+		}
+		return facets.HasAltitude
+	}
+
+	var liveNode sqlcgen.MediaNode
+	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "altitude", RootPath: "/altitude", Tier: "TIER1_LOCAL_SCRATCH", ReadOnly: 0, Prunable: 1,
+		})
+		if err != nil {
+			return err
+		}
+		archived, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			StorageLocationID: loc.ID, NodeUuid: "uuid-alt-archived", FilePath: "/altitude/old.MP4", FileName: "old.MP4", FileExt: ".MP4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ARCHIVED",
+		})
+		if err != nil {
+			return err
+		}
+		// An archived node's altitude must not offer the filter.
+		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: archived.ID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: "42",
+		}); err != nil {
+			return err
+		}
+		liveNode, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			StorageLocationID: loc.ID, NodeUuid: "uuid-alt-live", FilePath: "/altitude/drone.MP4", FileName: "drone.MP4", FileExt: ".MP4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed nodes: %v", err)
+	}
+
+	if hasAltitude() {
+		t.Error("hasAltitude = true with no live altitude, want false")
+	}
+
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: liveNode.ID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: "42",
+		})
+	})
+	if err != nil {
+		t.Fatalf("seed altitude metadata: %v", err)
+	}
+
+	if !hasAltitude() {
+		t.Error("hasAltitude = false with a live altitude, want true")
+	}
+}
+
 func TestFilteredAssetsAndFacets(t *testing.T) {
 	t.Parallel()
 	srv, database := fullTestServer(t)

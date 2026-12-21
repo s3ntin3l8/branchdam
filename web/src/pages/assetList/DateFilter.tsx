@@ -20,6 +20,7 @@ export function DateFilter({
   addedToDay,
   addedFromRaw,
   addedToRaw,
+  openRequest = 0,
   updateFilters,
 }: {
   idPrefix: string;
@@ -29,9 +30,11 @@ export function DateFilter({
   addedToDay: string;
   addedFromRaw: string;
   addedToRaw: string;
+  openRequest?: number;
   updateFilters: (updates: Record<string, string | null>) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [handledRequest, setHandledRequest] = useState(0);
   const [modeOverride, setModeOverride] = useState<DateFilterMode | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -39,6 +42,13 @@ export function DateFilter({
   const dialogId = `${idPrefix}date-filter-dialog`;
   const fromId = `${idPrefix}date-from-filter`;
   const toId = `${idPrefix}date-to-filter`;
+
+  // A chip click asks this popover to open (the counter lets repeated asks
+  // fire even when it was closed in between).
+  if (openRequest !== handledRequest) {
+    setHandledRequest(openRequest);
+    if (openRequest !== 0) setOpen(true);
+  }
 
   // Latest ingest writes instants, not days: keep them representable so the
   // button shows the range and switching can move it to the local day.
