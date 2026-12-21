@@ -8,7 +8,6 @@
     "internal/graph/engine_test.go": 2878,
     "internal/httpapi/upload_engine.go": 1229,
     "internal/pipeline/commit_test.go": 1831,
-    "internal/pipeline/scan_test.go": 2649,
     "web/src/pages/AssetDetailPage.test.tsx": 1366,
     "web/src/pages/AssetListPage.tsx": 2530,
     "web/src/pages/SettingsPage.test.tsx": 1284,
