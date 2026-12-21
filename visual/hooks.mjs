@@ -449,6 +449,22 @@ export async function settle({ page, scene }) {
     }
   }
 
+  // The toolbar scene scrolls past the filter card and opens the sticky toolbar's Filters dropdown.
+  if (scene.name === "assets-toolbar-filters") {
+    const row = page.locator("tbody tr").first();
+    await row.waitFor();
+    await page.evaluate(() => {
+      const main = document.querySelector("main");
+      if (main) main.scrollTop += Math.max(main.clientHeight, 400);
+    });
+    const toolbar = page.locator('[aria-label="Filter toolbar"]');
+    await toolbar.waitFor();
+    if ((await page.locator("#toolbar-more-filters").count()) === 0) {
+      await toolbar.getByRole("button", { name: /^Filters/ }).click();
+    }
+    await page.locator("#toolbar-more-filters").waitFor();
+  }
+
   // Thumbnails are lazy (`loading="lazy"`) and fade in. A full-page shot would catch the ones below the fold unloaded,
   // so scroll the whole page once, then wait until every image is in.
   await page.evaluate(async () => {
