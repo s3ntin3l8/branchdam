@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.41.0](https://github.com/s3ntin3l8/branchdam/compare/v0.40.0...v0.41.0) (2026-12-21)
+
+
+### Features
+
+* **web:** filter box to find a setting across Settings pages ([452bc53](https://github.com/s3ntin3l8/branchdam/commit/452bc539f82543656a8f6494ff917ad9346f9113))
+* **web:** group admin pages in the app sidebar ([ae6bb67](https://github.com/s3ntin3l8/branchdam/commit/ae6bb6774cb275eb4c6b49a92d84bd83b2ef90e2))
+* **web:** Intelligence overview page in Settings ([c077ef2](https://github.com/s3ntin3l8/branchdam/commit/c077ef2354744fae1416531b71dc76fdca7cff8c))
+
+
+### Bug Fixes
+
+* **api:** leave location suggestions with a trashed or archived asset out of the audit queue ([02a5a4b](https://github.com/s3ntin3l8/branchdam/commit/02a5a4b1b54bca0edc25b7cc9e60a02a718ff40a))
+* **api:** re-resolve a file's capture zone once its geotagged neighbours exist ([9e12337](https://github.com/s3ntin3l8/branchdam/commit/9e12337df221813876c169abc6e8797b507cd0e6))
+* **web:** Log/Graded toggle on an expanded grid tile switches colour instead of collapsing the tile ([dd4740f](https://github.com/s3ntin3l8/branchdam/commit/dd4740fb329b494930ce59574c5fef194ad369d7))
+* **web:** name workstations by pairing label and separate unreported pairings ([8338f2a](https://github.com/s3ntin3l8/branchdam/commit/8338f2add5f063dcfab9925a415ab51c82c02659))
+* **web:** show pending location suggestions by default ([d11f443](https://github.com/s3ntin3l8/branchdam/commit/d11f4435f309a5acc979d8bc238c9c83136c6fdc))
+
 ## [0.40.0](https://github.com/s3ntin3l8/branchdam/compare/v0.39.0...v0.40.0) (2026-12-20)
 
 
