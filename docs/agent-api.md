@@ -1108,15 +1108,23 @@ an SSE nudge to connected web dashboard clients. Telemetry is queried via
 `GET /api/v1/storage-health` (augmented `agents` array) or `GET /api/v1/storage-health/agents`,
 surfaced on the Storage Health dashboard with real-time capacity gauges, render cache/mirror
 breakdown, prune run metrics, and low space / critical space / stale status alerts, and can be
-dismissed via `DELETE /api/v1/storage-health/agents/{agentId}`.
+dismissed via `DELETE /api/v1/storage-health/agents/{agentId}`. Each scratch entry includes
+`label`, populated from the active pairing's `friendly_label` (`""` when the pairing is unknown
+or revoked).
 
-*Phones:* `GET /api/v1/storage-health` also returns `phones`, one entry per active pairing that
-sent a `mobile` block, or of unknown kind that has not sent workstation scratch telemetry (a
-telemetry post without `mobile` marks the pairing a workstation for good, even after its scratch
-card is dismissed): `agentId`, `label` (the
-pairing's friendly label), `pairedAtUnix`, `lastSeenUnix`, `lastUploadUnix` and `uploadCount`
-(from the nodes the device created; `0` means never), `isStale` (no report for 24 h) and, once it
-has reported, `telemetry` with the latest figures.
+*Phones:* `GET /api/v1/storage-health` also returns `phones`, one entry per active pairing whose
+telemetry marked it `PHONE` (sent a `mobile` block) or that has an `agent_mobile_telemetry` row
+(a telemetry post without `mobile` marks the pairing a workstation for good, even after its
+scratch card is dismissed): `agentId`, `label` (the pairing's friendly label), `pairedAtUnix`,
+`lastSeenUnix`, `lastUploadUnix` and `uploadCount` (from the nodes the device created; `0` means
+never), `isStale` (no report for 24 h) and, once it has reported, `telemetry` with the latest
+figures.
+
+*Unreported pairings:* `GET /api/v1/storage-health` also returns `unreported`, one entry per
+active pairing with no `device_pairing_kind` row, no scratch telemetry row, and no mobile
+telemetry row: `agentId`, `label` (the pairing's friendly label), `pairedAtUnix`, `lastSeenUnix`,
+`lastUploadUnix` and `uploadCount`. The server does not guess whether these pairings are
+workstations or phones until their first status report arrives.
 
 ---
 
