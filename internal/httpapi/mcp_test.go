@@ -950,7 +950,7 @@ func TestMCPSearchAssetsCompact(t *testing.T) {
 			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "duration_seconds", Value: "12.5"},
 			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "width", Value: "1920"},
 			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "height", Value: "1080"},
-			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: "fps", Value: "29.97"},
+			{NodeID: ids["clip.mp4"], Source: "ffprobe", Key: probe.FFProbeKeyFPS, Value: "29.97"},
 			{NodeID: ids["clip.mp4"], Source: "internal", Key: "quality:score", Value: "84.5"},
 			{NodeID: ids["clip.mp4"], Source: "internal", Key: probe.ColorProfileMetadataKey, Value: "dlog_m"},
 		} {
@@ -1010,7 +1010,12 @@ func TestMCPSearchAssetsCompact(t *testing.T) {
 		assert.NotContains(t, byName["notes.xmp"], "cameraModel")
 		assert.Equal(t, []any{"sunset"}, byName["clip.mp4"]["tags"])
 		assert.Equal(t, "DJI Mini 4", byName["clip.mp4"]["cameraModel"])
+		assert.EqualValues(t, 1700000300, byName["clip.mp4"]["capturedAtUnix"])
+		assert.EqualValues(t, 480, byName["clip.mp4"]["captureUtcOffsetMin"])
 		assert.InDelta(t, 12.5, byName["clip.mp4"]["durationSeconds"], 0.001)
+		assert.EqualValues(t, 1920, byName["clip.mp4"]["width"])
+		assert.EqualValues(t, 1080, byName["clip.mp4"]["height"])
+		assert.InDelta(t, 29.97, byName["clip.mp4"]["fps"], 0.001)
 		assert.InDelta(t, 84.5, byName["clip.mp4"]["qualityScore"], 0.001)
 		assert.Equal(t, "dlog_m", byName["clip.mp4"]["colorProfile"])
 	})
