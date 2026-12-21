@@ -614,6 +614,7 @@ func TestAudioCompanionRemainsTranscriptionCandidate(t *testing.T) {
 	})
 	rows, err := e.db.Reader.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
 		Model: DefaultModel, Exts: CandidateExtensionsJSON(), MaxAttempts: MaxAttempts, Lim: 10,
+		AllowedLangs: "[]",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -912,5 +913,245 @@ func TestWorkerWordTimestampsRetryIgnoresLingeringReader(t *testing.T) {
 	n := len(e.engine.bytesRead)
 	if n < 2 || e.engine.bytesRead[n-1] != e.engine.bytesRead[0] || e.engine.bytesRead[n-1] == 0 {
 		t.Fatalf("bytes read per call = %v, retry must read the full audio", e.engine.bytesRead)
+	}
+}
+
+type scriptEngine struct {
+	mu        sync.Mutex
+	languages []string
+	bytesRead []int64
+	reply     func(call int, language string) Result
+}
+
+func (s *scriptEngine) Ping(context.Context) error { return nil }
+
+func (s *scriptEngine) Transcribe(_ context.Context, audio io.Reader, _, _, language string, _, _ bool) (Result, error) {
+	n, err := io.Copy(io.Discard, audio)
+	if err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	call := len(s.languages)
+	s.languages = append(s.languages, language)
+	s.bytesRead = append(s.bytesRead, n)
+	reply := s.reply
+	s.mu.Unlock()
+	return reply(call, language), nil
+}
+
+func (s *scriptEngine) langs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.languages...)
+}
+
+func (e *env) workerWith(eng Transcriber) *Worker {
+	guard := storage.NewGuard([]storage.Location{
+		{ID: e.locID, Name: "archive", RootPath: filepath.Join(e.root, "archive"), Tier: "TIER3_MASTER_ARCHIVE"},
+	})
+	return NewWorker(e.db, guard, nil, e.config, 1, nil,
+		WithTranscriber(func(Config) Transcriber { return eng }),
+		WithMediaProbe(e.probe),
+		WithAudioExtractor(e.audio),
+		WithNotify(func() { e.notified++ }))
+}
+
+func (e *env) clipFile(name string) int64 {
+	e.t.Helper()
+	clip := filepath.Join(e.root, "archive", name)
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("video"), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	return e.node(clip, MediaInfo{DurationSeconds: 6, HasAudio: true})
+}
+
+func (e *env) ftsHits(query string) []sqlcgen.ListTranscriptFTSHitsRow {
+	e.t.Helper()
+	rows, err := e.db.Reader.ListTranscriptFTSHits(context.Background(), query)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return rows
+}
+
+func TestWorkerAllowedLanguagesRetriesWithMainLanguage(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+	e.setConfig(func(c *Config) {
+		c.Language = "auto"
+		c.Languages = []string{"DE", "en", "de"}
+	})
+	eng := &scriptEngine{reply: func(call int, lang string) Result {
+		if call == 0 {
+			return Result{
+				Language: "fr",
+				Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Bonjour le monde."}},
+			}
+		}
+		return Result{
+			Language: "de",
+			Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Hallo Welt."}},
+		}
+	}}
+	if _, err := e.workerWith(eng).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	langs := eng.langs()
+	if len(langs) != 2 || langs[0] != "" || langs[1] != "de" {
+		t.Fatalf("engine languages = %v, want [\"\" \"de\"]", langs)
+	}
+	if len(eng.bytesRead) != 2 || eng.bytesRead[0] == 0 || eng.bytesRead[0] != eng.bytesRead[1] {
+		t.Fatalf("bytes read per call = %v, retry must read full audio", eng.bytesRead)
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "DONE" || tr.Language != "de" {
+		t.Fatalf("transcript = %+v, want DONE with language de", tr)
+	}
+	segs := e.segments(id)
+	if len(segs) != 1 || segs[0].Text != "Hallo Welt." {
+		t.Fatalf("segments = %+v, want Hallo Welt.", segs)
+	}
+}
+
+func TestWorkerAllowedLanguagesNoRetryCases(t *testing.T) {
+	cases := []struct {
+		name      string
+		hint      string
+		allowed   []string
+		reported  string
+		wantCalls int
+		wantHint  string
+		wantLang  string
+	}{
+		{name: "reported inside list", hint: "auto", allowed: []string{"de", "en"}, reported: "en", wantCalls: 1, wantHint: "", wantLang: "en"},
+		{name: "empty allowed list", hint: "auto", allowed: nil, reported: "fr", wantCalls: 1, wantHint: "", wantLang: "fr"},
+		{name: "fixed language hint", hint: "en", allowed: []string{"de"}, reported: "fr", wantCalls: 1, wantHint: "en", wantLang: "fr"},
+		{name: "empty reported language", hint: "auto", allowed: []string{"de", "en"}, reported: "", wantCalls: 1, wantHint: "", wantLang: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			id := wordsClip(t, e)
+			e.setConfig(func(c *Config) {
+				c.Language = tc.hint
+				c.Languages = tc.allowed
+			})
+			eng := &scriptEngine{reply: func(int, string) Result {
+				return Result{
+					Language: tc.reported,
+					Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Hello."}},
+				}
+			}}
+			if _, err := e.workerWith(eng).Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+			langs := eng.langs()
+			if len(langs) != tc.wantCalls || langs[0] != tc.wantHint {
+				t.Fatalf("engine languages = %v, want %d call(s) starting with %q", langs, tc.wantCalls, tc.wantHint)
+			}
+			if got := e.transcripts()[id].Language; got != tc.wantLang {
+				t.Fatalf("stored language = %q, want %q", got, tc.wantLang)
+			}
+		})
+	}
+}
+
+func TestWorkerAllowedLanguagesSecondAnswerEmptySkipsAndClearsOld(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := wordsClip(t, e)
+	eng1 := &scriptEngine{reply: func(int, string) Result {
+		return Result{
+			Language: "fr",
+			Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Vent bruyant."}},
+		}
+	}}
+	if _, err := e.workerWith(eng1).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if hits := e.ftsHits("bruyant"); len(hits) != 1 || hits[0].NodeID != id {
+		t.Fatalf("expected initial FTS hit, got %+v", hits)
+	}
+
+	e.setConfig(func(c *Config) {
+		c.Language = "auto"
+		c.Languages = []string{"de", "en"}
+	})
+	eng2 := &scriptEngine{reply: func(call int, _ string) Result {
+		if call == 0 {
+			return Result{
+				Language: "fr",
+				Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Vent bruyant."}},
+			}
+		}
+		return Result{Language: "de"}
+	}}
+	if _, err := e.workerWith(eng2).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tr := e.transcripts()[id]
+	if tr.State != "SKIPPED" || tr.Error != "no speech detected" || tr.Language != "de" {
+		t.Fatalf("transcript = %+v, want SKIPPED no speech detected", tr)
+	}
+	if segs := e.segments(id); len(segs) != 0 {
+		t.Fatalf("segments = %+v, want empty", segs)
+	}
+	if hits := e.ftsHits("bruyant"); len(hits) != 0 {
+		t.Fatalf("FTS hits = %+v, want empty", hits)
+	}
+}
+
+func TestWorkerAllowedLanguagesRescansExistingOutsideListOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	frID := e.clipFile("a_fr.mp4")
+	deID := e.clipFile("b_de.mp4")
+	eng1 := &scriptEngine{reply: func(call int, _ string) Result {
+		if call == 0 {
+			return Result{Language: "fr", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Bonjour."}}}
+		}
+		return Result{Language: "de", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Guten Tag."}}}
+	}}
+	if _, err := e.workerWith(eng1).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e.transcripts()[frID].Language != "fr" || e.transcripts()[deID].Language != "de" {
+		t.Fatalf("unexpected initial transcripts: %+v", e.transcripts())
+	}
+
+	e.setConfig(func(c *Config) {
+		c.Language = "auto"
+		c.Languages = []string{"de", "en"}
+	})
+	// Even if the second answer still reports "fr", store main language "de"
+	// so the row cannot match the candidate query again.
+	eng2 := &scriptEngine{reply: func(int, string) Result {
+		return Result{Language: "fr", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Fallback."}}}
+	}}
+	w := e.workerWith(eng2)
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := eng2.langs(); len(got) != 2 || got[0] != "" || got[1] != "de" {
+		t.Fatalf("first rescan engine languages = %v, want [\"\" \"de\"]", got)
+	}
+	if got := e.transcripts()[frID].Language; got != "de" {
+		t.Fatalf("frID language = %q, want main language de", got)
+	}
+	if segs := e.segments(deID); len(segs) != 1 || segs[0].Text != "Guten Tag." {
+		t.Fatalf("deID should be untouched, got %+v", segs)
+	}
+
+	// Next Run must not rescan either clip.
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(eng2.langs()); got != 2 {
+		t.Fatalf("second rescan caused extra calls: %d, want 2", got)
 	}
 }

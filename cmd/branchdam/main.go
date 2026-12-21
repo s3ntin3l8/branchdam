@@ -1293,7 +1293,8 @@ func transcribeConfig(c *config.Config) transcribe.Config {
 	}
 	return transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
-		Language: c.Transcribe.Language, MaxDurationMin: maxDuration,
+		Language: c.Transcribe.Language, Languages: c.Transcribe.Languages,
+		MaxDurationMin: maxDuration,
 		WordTimestamps: c.Transcribe.WordTimestamps, SpeechFilter: c.Transcribe.SpeechFilter,
 	}
 }

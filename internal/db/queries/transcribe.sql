@@ -14,8 +14,10 @@
 -- after that cap was raised; a DONE transcript that never asked for word
 -- timestamps is rescanned once when words is 1 (the rescan records
 -- words_requested = 1, so it cannot repeat). A DONE transcript below the
--- current filter version is also rescanned once. A FAILED scan is retried
--- until it has failed max_attempts times for the same stamp and model.
+-- current filter version is also rescanned once. When allowed_langs is
+-- non-empty (and the hint is auto), a DONE transcript whose stored language
+-- is non-empty and outside that list is rescanned once. A FAILED scan is
+-- retried until it has failed max_attempts times for the same stamp and model.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN t.state = 'FAILED' AND t.model = sqlc.arg('model')
@@ -41,7 +43,13 @@ WHERE n.id > sqlc.arg('after_id')
            AND t.max_duration_min < sqlc.arg('max_duration'))
        OR (CAST(sqlc.arg('words') AS INTEGER) = 1 AND t.state = 'DONE'
            AND t.words_requested = 0)
-       OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version')))
+       OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version'))
+       OR (t.state = 'DONE'
+           AND t.language <> ''
+           AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> ''
+           AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> '[]'
+           AND lower(t.language) NOT IN (
+               SELECT value FROM json_each(CAST(sqlc.arg('allowed_langs') AS TEXT)))))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
@@ -67,7 +75,13 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
            AND t.max_duration_min < sqlc.arg('max_duration'))
        OR (CAST(sqlc.arg('words') AS INTEGER) = 1 AND t.state = 'DONE'
            AND t.words_requested = 0)
-       OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version')));
+       OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version'))
+       OR (t.state = 'DONE'
+           AND t.language <> ''
+           AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> ''
+           AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> '[]'
+           AND lower(t.language) NOT IN (
+               SELECT value FROM json_each(CAST(sqlc.arg('allowed_langs') AS TEXT)))));
 
 -- name: UpsertTranscript :exec
 INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min,

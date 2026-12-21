@@ -480,3 +480,53 @@ func TestValidateMapboxStyleURL(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTranscribeLanguages(t *testing.T) {
+	f, ok := Lookup("transcribe.languages")
+	if !ok {
+		t.Fatal("transcribe.languages not registered")
+	}
+	if f.Type != KindStringList || f.Apply != ApplyLive || f.Group != "Transcription" || f.Label != "Allowed Languages" || !f.Editable {
+		t.Fatalf("unexpected field metadata: %+v", f)
+	}
+	if !strings.Contains(f.Doc, "Language Hint") {
+		t.Errorf("Doc should note that a fixed Language Hint makes the list have no effect: %q", f.Doc)
+	}
+	for _, valid := range [][]string{nil, {}, {"de", "en"}, {"DE", "En"}} {
+		if err := f.Validate(valid); err != nil {
+			t.Errorf("Validate(%v) = %v, want nil", valid, err)
+		}
+	}
+	invalid := []struct {
+		in   any
+		want string
+	}{
+		{[]string{"auto"}, "auto"},
+		{[]string{"AUTO"}, "auto"},
+		{[]string{"german"}, "ISO 639-1"},
+		{[]string{"de", ""}, "empty"},
+		{[]string{"en-us"}, "ISO 639-1"},
+		{"de", "string list"},
+	}
+	for _, tc := range invalid {
+		err := f.Validate(tc.in)
+		if err == nil {
+			t.Errorf("Validate(%v) = nil, want error containing %q", tc.in, tc.want)
+		} else if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Validate(%v) = %q, want substring %q", tc.in, err.Error(), tc.want)
+		}
+	}
+
+	cfg := &config.Config{}
+	in := []string{"DE", "en", "de", " EN "}
+	if err := f.Set(cfg, in); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	got := f.Get(cfg).([]string)
+	if len(got) != 2 || got[0] != "de" || got[1] != "en" {
+		t.Fatalf("Get after Set(%v) = %v, want [de en]", in, got)
+	}
+	if in[0] != "DE" {
+		t.Errorf("Set mutated input slice: %v", in)
+	}
+}

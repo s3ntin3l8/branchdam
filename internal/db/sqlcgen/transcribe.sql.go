@@ -30,7 +30,13 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
            AND t.max_duration_min < ?4)
        OR (CAST(?5 AS INTEGER) = 1 AND t.state = 'DONE'
            AND t.words_requested = 0)
-       OR (t.state = 'DONE' AND t.filter_version < ?6))
+       OR (t.state = 'DONE' AND t.filter_version < ?6)
+       OR (t.state = 'DONE'
+           AND t.language <> ''
+           AND CAST(?7 AS TEXT) <> ''
+           AND CAST(?7 AS TEXT) <> '[]'
+           AND lower(t.language) NOT IN (
+               SELECT value FROM json_each(CAST(?7 AS TEXT)))))
 `
 
 type CountTranscribeScanBacklogParams struct {
@@ -40,6 +46,7 @@ type CountTranscribeScanBacklogParams struct {
 	MaxDuration   int64
 	Words         int64
 	FilterVersion int64
+	AllowedLangs  string
 }
 
 // How many nodes ListTranscribeScanCandidates would still return (status).
@@ -51,6 +58,7 @@ func (q *Queries) CountTranscribeScanBacklog(ctx context.Context, arg CountTrans
 		arg.MaxDuration,
 		arg.Words,
 		arg.FilterVersion,
+		arg.AllowedLangs,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -270,9 +278,15 @@ WHERE n.id > ?2
            AND t.max_duration_min < ?5)
        OR (CAST(?6 AS INTEGER) = 1 AND t.state = 'DONE'
            AND t.words_requested = 0)
-       OR (t.state = 'DONE' AND t.filter_version < ?7))
+       OR (t.state = 'DONE' AND t.filter_version < ?7)
+       OR (t.state = 'DONE'
+           AND t.language <> ''
+           AND CAST(?8 AS TEXT) <> ''
+           AND CAST(?8 AS TEXT) <> '[]'
+           AND lower(t.language) NOT IN (
+               SELECT value FROM json_each(CAST(?8 AS TEXT)))))
 ORDER BY n.id
-LIMIT ?8
+LIMIT ?9
 `
 
 type ListTranscribeScanCandidatesParams struct {
@@ -283,6 +297,7 @@ type ListTranscribeScanCandidatesParams struct {
 	MaxDuration   int64
 	Words         int64
 	FilterVersion int64
+	AllowedLangs  string
 	Lim           int64
 }
 
@@ -308,8 +323,10 @@ type ListTranscribeScanCandidatesRow struct {
 // after that cap was raised; a DONE transcript that never asked for word
 // timestamps is rescanned once when words is 1 (the rescan records
 // words_requested = 1, so it cannot repeat). A DONE transcript below the
-// current filter version is also rescanned once. A FAILED scan is retried
-// until it has failed max_attempts times for the same stamp and model.
+// current filter version is also rescanned once. When allowed_langs is
+// non-empty (and the hint is auto), a DONE transcript whose stored language
+// is non-empty and outside that list is rescanned once. A FAILED scan is
+// retried until it has failed max_attempts times for the same stamp and model.
 func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscribeScanCandidates,
 		arg.Model,
@@ -319,6 +336,7 @@ func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTran
 		arg.MaxDuration,
 		arg.Words,
 		arg.FilterVersion,
+		arg.AllowedLangs,
 		arg.Lim,
 	)
 	if err != nil {
