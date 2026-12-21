@@ -2,7 +2,6 @@
   "limit": 1200,
   "note": "The ratchet: each file already over the limit is recorded at its code-line count and may only shrink. Entries are lowered or removed with `make file-length-update`, never raised. Code lines exclude blank and comment-only lines. See AGENTS.md, \"File size\".",
   "files": {
-    "internal/geotag/geotag_test.go": 1821,
     "internal/httpapi/upload_engine.go": 1229,
     "web/src/pages/AssetListPage.tsx": 1558,
     "web/src/pages/SettingsPage.test.tsx": 1284
