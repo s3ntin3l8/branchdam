@@ -480,6 +480,9 @@ type Querier interface {
 	// matches nothing; this one would silently deactivate every location in
 	// the database on a misconfigured or empty config.yaml).
 	DeactivateStorageLocationsNotIn(ctx context.Context, currentRootPaths string) (int64, error)
+	// Retires the old edge when a CAMERA_PAIR row for the same pair already
+	// exists (UNIQUE (source, target, type) forbids rewriting in place).
+	DeactivateSupersededCameraPairSource(ctx context.Context, id int64) (int64, error)
 	// Retire only active server resolver filename_stem edges with an XMP endpoint.
 	// The graph engine wraps its evidence under the resolver name; the agent
 	// contract also uses this resolver label, with a flat filename_stem value.
@@ -1074,6 +1077,11 @@ type Querier interface {
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
+	// Active, machine-written edges the CAMERA_PAIR startup pass may retype,
+	// keyset-batched by id: filename_stem FINAL_EXPORT or DERIVED_FROM edges (the
+	// caller checks the pair rule) and android_camera_pair DERIVED_FROM edges.
+	// Human CONFIRMED/REJECTED edges are excluded.
+	ListActiveCameraPairCandidateEdges(ctx context.Context, arg ListActiveCameraPairCandidateEdgesParams) ([]ListActiveCameraPairCandidateEdgesRow, error)
 	// Active resolver-written filename_stem edges in NEEDS_REVIEW or AUTO_ACCEPTED
 	// where both endpoints have a frame-set filename prefix, keyset-batched by id.
 	// Human CONFIRMED/REJECTED edges are excluded.
@@ -1358,7 +1366,7 @@ type Querier interface {
 	ListDefaultCaptureTZCandidates(ctx context.Context, arg ListDefaultCaptureTZCandidatesParams) ([]ListDefaultCaptureTZCandidatesRow, error)
 	// The lineage rows the graph calls for. Tags follow lineage down only:
 	// parent (edge source) to child (edge target) over active, accepted
-	// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining
+	// PROXY_OF/DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR edges between live nodes, chaining
 	// (master -> render -> export -> proxy). The walk starts from every
 	// non-lineage row on a live node. A node reachable from several parents
 	// gets the union; origin_id is the originating node (lowest id on a tie).
@@ -1557,7 +1565,7 @@ type Querier interface {
 	//      authorises nothing.
 	//   3. lineage: the winning parent's location. The winner ranks exactly as
 	//      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
-	//      DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF (a frame takes its set's
+	//      DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF (a frame takes its set's
 	//      first frame's location), confidence, then manual
 	//      newest-first, then automatic oldest-first.
 	// Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
@@ -1650,7 +1658,7 @@ type Querier interface {
 	// as a JSON array) a location could be suggested for: no location row yet, a
 	// capture time to match on, no own GPS fix (a node with its own GPS is located
 	// by the geotag pass, not by a suggestion), and no lineage parent edge
-	// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF
+	// (active, AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF
 	// targeting the node from a locatable photo or video source -- its location
 	// comes from that parent; an export of a project file stays a candidate
 	// because project files are not located automatically, so the export has
@@ -2786,7 +2794,13 @@ type Querier interface {
 	RetrySummary(ctx context.Context, arg RetrySummaryParams) (int64, error)
 	RetryThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	RetryTranscript(ctx context.Context, arg RetryTranscriptParams) (int64, error)
+	// Rewrites one machine-written edge in place. The review-state guard repeats
+	// the list's, so a human decision made since the read is never overwritten.
+	RetypeEdgeToCameraPair(ctx context.Context, id int64) (int64, error)
 	ReviewFaceNameSuggestion(ctx context.Context, arg ReviewFaceNameSuggestionParams) error
+	// Brings back an inactive machine-written CAMERA_PAIR row with the state and
+	// confidence of the edge it replaces. A human-decided row is never touched.
+	ReviveCameraPairEdge(ctx context.Context, arg ReviveCameraPairEdgeParams) (int64, error)
 	// Also drops any sealed rotation copy (00043): a revoked pairing's keys
 	// must never be delivered.
 	RevokeAllKeysForPairing(ctx context.Context, arg RevokeAllKeysForPairingParams) error

@@ -62,7 +62,7 @@ export interface AssetQueryParams {
   undescribed?: boolean;
   hasMetadataConflicts?: boolean;
   // editedNotExported keeps live assets a desktop photo catalog marks as edited
-  // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected).
+  // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected; a CAMERA_PAIR camera JPEG is not an export).
   editedNotExported?: boolean;
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.

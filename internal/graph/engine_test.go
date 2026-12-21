@@ -107,6 +107,7 @@ type nodeFixture struct {
 	LensModel          string
 	PHash              *int64
 	Software           string // EXIF:Software node_metadata row
+	CreatorTool        string // XMP:CreatorTool node_metadata row
 }
 
 func seedNode(t *testing.T, database *db.DB, locationID int64, f nodeFixture) sqlcgen.MediaNode {
@@ -151,8 +152,15 @@ func seedNode(t *testing.T, database *db.DB, locationID int64, f nodeFixture) sq
 			return err
 		}
 		if f.Software != "" {
-			return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 				NodeID: row.ID, Source: "exiftool", Key: "EXIF:Software", Value: f.Software,
+			}); err != nil {
+				return err
+			}
+		}
+		if f.CreatorTool != "" {
+			return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: row.ID, Source: "exiftool", Key: "XMP:CreatorTool", Value: f.CreatorTool,
 			})
 		}
 		return nil

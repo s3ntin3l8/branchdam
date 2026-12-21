@@ -270,6 +270,20 @@ func main() {
 		log.Info("retired cross-set filename stem edges", "edges", retiredStemEdges)
 	}
 
+	retypedCameraPairs, err := graph.RetypeCameraPairEdges(ctx, database)
+	if ctx.Err() != nil {
+		closeDatabase(log, database, false)
+		return
+	}
+	if err != nil {
+		log.Error("retype in-camera RAW+JPEG pair edges", "err", err)
+		closeDatabase(log, database, false)
+		os.Exit(1)
+	}
+	if retypedCameraPairs > 0 {
+		log.Info("retyped in-camera RAW+JPEG pair edges to CAMERA_PAIR", "edges", retypedCameraPairs)
+	}
+
 	retiredXMPStemEdges, err := graph.RetireXMPStemEdges(ctx, database)
 	if ctx.Err() != nil {
 		closeDatabase(log, database, false)

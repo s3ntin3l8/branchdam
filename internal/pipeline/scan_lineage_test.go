@@ -271,7 +271,13 @@ func TestResolveNodeEdges_AutoInheritParentOnlyNoErrorLog(t *testing.T) {
 			t.Fatalf("ProcessFile %s: %v", p, err)
 		}
 		res.CameraModel = "TestCam"
-		res.CapturedAt = &capturedAt
+		// Five seconds apart: not one in-camera shot (CAMERA_PAIR edges are
+		// not inheritance edges), so the stem edge stays a FINAL_EXPORT.
+		at := capturedAt
+		if p == jpgPath {
+			at = capturedAt.Add(5 * time.Second)
+		}
+		res.CapturedAt = &at
 		if _, err := Commit(ctx, database, locationID, []Result{*res}, 0); err != nil {
 			t.Fatalf("Commit %s: %v", p, err)
 		}

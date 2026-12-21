@@ -34,7 +34,7 @@ export interface CollectionQuery {
   minQuality?: number;
   hasMetadataConflicts?: boolean;
   // editedNotExported keeps live assets a desktop photo catalog marks as edited
-  // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected).
+  // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected; a CAMERA_PAIR camera JPEG is not an export).
   editedNotExported?: boolean;
   minAltitude?: string;
   maxAltitude?: string;

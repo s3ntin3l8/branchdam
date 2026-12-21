@@ -168,6 +168,7 @@ describe("theme.css dual-theme contract", () => {
     "--graph-edge-sidecar",
     "--graph-edge-duplicate",
     "--graph-edge-frame",
+    "--graph-edge-camera",
     "--graph-edge-default",
     "--graph-text",
   ];
@@ -237,6 +238,7 @@ describe("theme.css dual-theme contract", () => {
     "--graph-edge-sidecar",
     "--graph-edge-duplicate",
     "--graph-edge-frame",
+    "--graph-edge-camera",
   ];
 
   for (const token of themeInvariantTokens) {

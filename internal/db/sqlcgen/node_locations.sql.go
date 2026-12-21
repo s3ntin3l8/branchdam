@@ -406,7 +406,7 @@ WITH base AS (
               AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
               AND e.is_active = 1
               AND e.tier IN (1, 2)
-              AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'PROXY_OF', 'FRAME_OF')
+              AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
             ORDER BY e.confidence DESC,
                      (e.resolver = 'manual') DESC,
                      CASE WHEN e.resolver = 'manual' THEN -e.id ELSE e.id END ASC
@@ -521,7 +521,7 @@ type ListGeotagCandidatesRow struct {
 //     authorises nothing.
 //  3. lineage: the winning parent's location. The winner ranks exactly as
 //     pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
-//     DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF (a frame takes its set's
+//     DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF (a frame takes its set's
 //     first frame's location), confidence, then manual
 //     newest-first, then automatic oldest-first.
 //

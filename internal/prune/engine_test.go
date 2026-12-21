@@ -371,6 +371,7 @@ func TestPlanOnlyFollowsCacheRelationships(t *testing.T) {
 		{"PROJECT_SIDECAR", false},
 		{"FINAL_EXPORT", false},
 		{"FRAME_OF", false},
+		{"CAMERA_PAIR", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.rel, func(t *testing.T) {
@@ -1374,5 +1375,42 @@ func TestPlanNeverPrunesAFrameSetResult(t *testing.T) {
 	}
 	if len(ancestors) != 0 {
 		t.Fatalf("ancestors = %+v, want none", ancestors)
+	}
+}
+
+// TestPlanNeverPrunesACameraJPEGOfAnArchivedRAW: the JPEG a camera wrote next
+// to its RAW cannot be reproduced from the RAW, so an AUTO_ACCEPTED CAMERA_PAIR
+// edge to a verified Tier-3 RAW does not make it a candidate, and it is not a
+// verified ancestor for the agent's node-status either. The same shape over an
+// AUTO_ACCEPTED DERIVED_FROM edge stays eligible, so the exclusion is not vacuous.
+func TestPlanNeverPrunesACameraJPEGOfAnArchivedRAW(t *testing.T) {
+	for _, tt := range []struct {
+		rel      string
+		eligible bool
+	}{{"CAMERA_PAIR", false}, {"DERIVED_FROM", true}} {
+		t.Run(tt.rel, func(t *testing.T) {
+			database := openTestDB(t)
+			tier1ID := seedLocation(t, database, "t1", t.TempDir(), "TIER1_LOCAL_SCRATCH", false, true)
+			tier3ID := seedLocation(t, database, "t3", t.TempDir(), "TIER3_MASTER_ARCHIVE", true, false)
+
+			raw := seedNode(t, database, nodeSpec{locationID: tier3ID, path: "/archive/A7R07316.ARW", mtimeUnix: oldMtime, fullHash: hash64("raw")})
+			jpg := seedNode(t, database, nodeSpec{locationID: tier1ID, path: "/scratch/A7R07316.JPG", mtimeUnix: oldMtime})
+			seedEdgeRel(t, database, raw.ID, jpg.ID, tt.rel, "AUTO_ACCEPTED")
+
+			got, err := Plan(context.Background(), database.Reader, tier1ID, cutoffUnix)
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			if planned := len(got) == 1 && got[0].NodeID == jpg.ID; planned != tt.eligible {
+				t.Fatalf("Plan = %+v, want eligible=%v over an AUTO_ACCEPTED %s", got, tt.eligible, tt.rel)
+			}
+			ancestors, err := database.Reader.ListVerifiedTier3Ancestors(context.Background(), jpg.ID)
+			if err != nil {
+				t.Fatalf("ListVerifiedTier3Ancestors: %v", err)
+			}
+			if (len(ancestors) == 1) != tt.eligible {
+				t.Fatalf("ListVerifiedTier3Ancestors = %+v, want verified=%v", ancestors, tt.eligible)
+			}
+		})
 	}
 }

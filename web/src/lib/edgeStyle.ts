@@ -9,6 +9,12 @@ const relColor: Record<string, string> = {
   PROJECT_SIDECAR: "var(--graph-edge-sidecar)",
   DUPLICATE_OF: "var(--graph-edge-duplicate)",
   FRAME_OF: "var(--graph-edge-frame)",
+  CAMERA_PAIR: "var(--graph-edge-camera)",
+};
+
+// Types whose graph label reads better than the enum name.
+const relLabel: Record<string, string> = {
+  CAMERA_PAIR: "Camera RAW+JPEG",
 };
 
 // edgeVisual is how the lineage graph draws one edge. The relationship type
@@ -22,7 +28,7 @@ export function edgeVisual(
 ): { style: CSSProperties; label: string } {
   const style: CSSProperties = { stroke: relColor[e.relationshipType] ?? "var(--graph-edge-default)" };
   if (strokeWidth !== undefined) style.strokeWidth = strokeWidth;
-  let label = `${e.relationshipType} (${e.confidence.toFixed(2)})`;
+  let label = `${relLabel[e.relationshipType] ?? e.relationshipType} (${e.confidence.toFixed(2)})`;
   if (e.reviewState === "NEEDS_REVIEW") {
     style.strokeDasharray = "6 4";
     label += " - needs review";

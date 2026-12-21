@@ -37,13 +37,13 @@ DELETE FROM node_people WHERE source = 'lineage' AND NOT EXISTS (
     JOIN media_nodes n ON n.id = e.target_node_id
     JOIN media_nodes parent ON parent.id = e.source_node_id
     WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-      AND e.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF')
+      AND e.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF', 'CAMERA_PAIR')
       AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
       AND parent.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND parent.superseded_by IS NULL
       AND (SELECT count(DISTINCT source_node_id) FROM media_edges siblings
            WHERE siblings.target_node_id = e.target_node_id AND siblings.is_active = 1
              AND siblings.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-             AND siblings.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF')) = 1
+             AND siblings.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF', 'CAMERA_PAIR')) = 1
       AND NOT EXISTS (SELECT 1 FROM node_people_hidden h WHERE h.node_id = e.source_node_id AND h.person_name = p.person_name)
     GROUP BY e.source_node_id, p.person_name
     ) d WHERE d.node_id = node_people.node_id
@@ -56,13 +56,13 @@ FROM media_edges e JOIN node_people p ON p.node_id = e.target_node_id AND p.sour
 JOIN media_nodes n ON n.id = e.target_node_id
 JOIN media_nodes parent ON parent.id = e.source_node_id
 WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND e.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF')
+  AND e.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF', 'CAMERA_PAIR')
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND n.superseded_by IS NULL
   AND parent.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND parent.superseded_by IS NULL
   AND (SELECT count(DISTINCT source_node_id) FROM media_edges siblings
        WHERE siblings.target_node_id = e.target_node_id AND siblings.is_active = 1
          AND siblings.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-         AND siblings.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF')) = 1
+         AND siblings.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM', 'PROXY_OF', 'CAMERA_PAIR')) = 1
   AND NOT EXISTS (SELECT 1 FROM node_people_hidden h WHERE h.node_id = e.source_node_id AND h.person_name = p.person_name)
 GROUP BY e.source_node_id, p.person_name
 ON CONFLICT (node_id, person_name) DO NOTHING;
