@@ -6,7 +6,6 @@
     "internal/db/queries/media_nodes.sql": 3268,
     "internal/geotag/geotag_test.go": 1821,
     "internal/graph/engine_test.go": 2878,
-    "internal/httpapi/routes.go": 5429,
     "internal/httpapi/upload_engine.go": 1229,
     "internal/pipeline/commit_test.go": 1831,
     "internal/pipeline/scan_test.go": 2649,
