@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useJobs, useCancelJob, useStorageLocations, useUploads, useImports } from "../hooks/queries";
+import { useJobs, useCancelJob, useStorageLocations, useUploads, useImports, useDismissImport } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatBytes } from "../lib/formatBytes";
 import type { AgentImportState, ScanJob } from "../api/types";
@@ -163,6 +163,7 @@ export default function IngestJobsPage() {
 
   const { data: importsData } = useImports();
   const agentImports = importsData?.imports ?? [];
+  const dismissImport = useDismissImport();
 
   // Location names for the jobs table; a job whose location isn't in the
   // list (or before the list loads) shows its id.
@@ -232,6 +233,11 @@ export default function IngestJobsPage() {
               {agentImports.length} {agentImports.length === 1 ? "run" : "runs"}
             </div>
           </div>
+          {dismissImport.isError && (
+            <p role="alert" className="text-xs text-red-400">
+              Failed to dismiss import. {dismissImport.error.message}
+            </p>
+          )}
 
           <div className="divide-y divide-neutral-800/80">
             {agentImports.map((imp) => {
@@ -263,7 +269,7 @@ export default function IngestJobsPage() {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 font-mono text-neutral-400 whitespace-nowrap">
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-neutral-400 whitespace-nowrap">
                       <span>
                         {imp.filesDone} / {imp.filesTotal} files
                         {imp.filesFailed > 0 ? ` · ${imp.filesFailed} failed` : ""}
@@ -280,6 +286,16 @@ export default function IngestJobsPage() {
                           </Link>
                         ) : null;
                       })()}
+                      {imp.stalled && (
+                        <button
+                          type="button"
+                          disabled={dismissImport.isPending}
+                          onClick={() => dismissImport.mutate({ agentId: imp.agentId, runId: imp.runId })}
+                          className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 font-sans text-[11px] font-medium text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+                        >
+                          Dismiss
+                        </button>
+                      )}
                     </div>
                   </div>
 

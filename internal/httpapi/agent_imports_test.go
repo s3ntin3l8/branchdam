@@ -51,13 +51,17 @@ func TestImportRegistryLifecycleAndEviction(t *testing.T) {
 	)
 
 	// 1. Insert running and paused runs; neither is stalled yet.
-	nudge, err := reg.Upsert("agent-1", "run-running", sampleSnapshot("running", now))
+	running := sampleSnapshot("running", now)
+	running.Source += "-running"
+	nudge, err := reg.Upsert("agent-1", "run-running", running)
 	require.NoError(t, err)
 	assert.True(t, nudge)
 
 	now = now.Add(10 * time.Second)
 	realNow = realNow.Add(10 * time.Second)
-	nudge, err = reg.Upsert("agent-1", "run-paused", sampleSnapshot("paused", now))
+	paused := sampleSnapshot("paused", now)
+	paused.Source += "-paused"
+	nudge, err = reg.Upsert("agent-1", "run-paused", paused)
 	require.NoError(t, err)
 	assert.True(t, nudge)
 
@@ -109,9 +113,49 @@ func TestImportRegistryLifecycleAndEviction(t *testing.T) {
 	list = reg.List()
 	require.Len(t, list, 2)
 
-	// 4. Advance past 24 hours from run-paused/run-running: all runs dropped.
-	now = now.Add(23 * time.Hour)
+	// 4. At six hours since its last update, the paused run expires.
+	now = paused.StartedAt.Add(6*time.Hour - time.Second)
+	require.Len(t, reg.List(), 2)
+	now = now.Add(time.Second)
+	list = reg.List()
+	require.Len(t, list, 1)
+	assert.Equal(t, "run-running", list[0].RunID)
+
+	// 5. The running import retains its 24-hour ceiling.
+	now = running.StartedAt.Add(24 * time.Hour)
 	assert.Empty(t, reg.List())
+}
+
+func TestImportRegistrySupersedesBySource(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"paused", "running"} {
+		t.Run(state, func(t *testing.T) {
+			now := time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC)
+			reg := newImportRegistry(func() time.Time { return now }, func() time.Time { return now })
+			upsert := func(agentID, runID string, snap ImportSnapshot) {
+				t.Helper()
+				nudge, err := reg.Upsert(agentID, runID, snap)
+				require.NoError(t, err)
+				require.True(t, nudge)
+			}
+
+			upsert("agent-1", "finished", sampleSnapshot("finished", now))
+			upsert("agent-1", "old", sampleSnapshot(state, now))
+			upsert("agent-2", "other-agent", sampleSnapshot("paused", now))
+			otherSource := sampleSnapshot("running", now)
+			otherSource.Source += "/"
+			upsert("agent-1", "other-source", otherSource)
+
+			upsert("agent-1", "replacement", sampleSnapshot("running", now))
+
+			var runIDs []string
+			for _, run := range reg.List() {
+				runIDs = append(runIDs, run.RunID)
+			}
+			assert.ElementsMatch(t, []string{"finished", "other-agent", "other-source", "replacement"}, runIDs)
+			assert.NotContains(t, reg.lastNudge, importRunKey{agentID: "agent-1", runID: "old"})
+		})
+	}
 }
 
 func TestImportRegistryCapAndEviction(t *testing.T) {
@@ -122,24 +166,26 @@ func TestImportRegistryCapAndEviction(t *testing.T) {
 		func() time.Time { return now },
 		func() time.Time { return realNow },
 	)
+	upsert := func(runID, state string) error {
+		snap := sampleSnapshot(state, now)
+		snap.Source += "/" + runID
+		_, err := reg.Upsert("agent-a", runID, snap)
+		return err
+	}
 
 	// Fill 8 runs for agent-a: 6 running, 2 non-running (oldest is nr-1, newer is nr-2).
-	_, err := reg.Upsert("agent-a", "nr-1", sampleSnapshot("finished", now))
-	require.NoError(t, err)
+	require.NoError(t, upsert("nr-1", "finished"))
 	now = now.Add(time.Second)
-	_, err = reg.Upsert("agent-a", "nr-2", sampleSnapshot("paused", now))
-	require.NoError(t, err)
+	require.NoError(t, upsert("nr-2", "paused"))
 	for i := 1; i <= 6; i++ {
 		now = now.Add(time.Second)
-		_, err = reg.Upsert("agent-a", fmt.Sprintf("run-%d", i), sampleSnapshot("running", now))
-		require.NoError(t, err)
+		require.NoError(t, upsert(fmt.Sprintf("run-%d", i), "running"))
 	}
 	require.Len(t, reg.List(), 8)
 
 	// Adding a 9th run evicts the oldest non-running run (nr-1).
 	now = now.Add(time.Second)
-	_, err = reg.Upsert("agent-a", "run-7", sampleSnapshot("running", now))
-	require.NoError(t, err)
+	require.NoError(t, upsert("run-7", "running"))
 
 	ids := map[string]bool{}
 	for _, item := range reg.List() {
@@ -151,18 +197,17 @@ func TestImportRegistryCapAndEviction(t *testing.T) {
 
 	// Adding a 10th run evicts the remaining non-running run (nr-2).
 	now = now.Add(time.Second)
-	_, err = reg.Upsert("agent-a", "run-8", sampleSnapshot("running", now))
-	require.NoError(t, err)
+	require.NoError(t, upsert("run-8", "running"))
 
 	// Now all 8 are running; a 9th running run is refused with errTooManyImports.
 	now = now.Add(time.Second)
-	_, err = reg.Upsert("agent-a", "run-9", sampleSnapshot("running", now))
-	require.ErrorIs(t, err, errTooManyImports)
+	require.ErrorIs(t, upsert("run-9", "running"), errTooManyImports)
 
 	// Updating an existing run still succeeds even when 8 are running.
 	snap := sampleSnapshot("running", now)
+	snap.Source += "/run-8"
 	snap.FilesDone = 5
-	_, err = reg.Upsert("agent-a", "run-8", snap)
+	_, err := reg.Upsert("agent-a", "run-8", snap)
 	require.NoError(t, err)
 
 	// Another agent has its own independent 8-run cap.
@@ -224,7 +269,7 @@ func newImportsRouteTestServer(t *testing.T) (http.Handler, *db.DB, *sse.Hub) {
 
 	hub := sse.New()
 	srv := New(Deps{
-		Config:         &config.Config{Agent: config.Agent{}},
+		Config:         &config.Config{Authz: config.Authz{Groups: []string{"admins"}}},
 		DB:             database,
 		Hub:            hub,
 		Version:        "test",
@@ -368,9 +413,59 @@ func TestAgentImportsRouteValidationAndAuth(t *testing.T) {
 
 	// 8 running imports succeed; 9th returns 429 TOO_MANY_IMPORTS.
 	for i := 1; i <= 8; i++ {
-		rec = agentRequest(t, h, http.MethodPut, fmt.Sprintf("/api/v1/agent/imports/r-%d", i), routeTestAgentKey, valid())
+		b := valid()
+		b["source"] = fmt.Sprintf("/Volumes/Card-%d", i)
+		rec = agentRequest(t, h, http.MethodPut, fmt.Sprintf("/api/v1/agent/imports/r-%d", i), routeTestAgentKey, b)
 		require.Equal(t, http.StatusNoContent, rec.Code)
 	}
 	rec = agentRequest(t, h, http.MethodPut, "/api/v1/agent/imports/r-9", routeTestAgentKey, valid())
 	requireAgentProblem(t, rec, http.StatusTooManyRequests, apierr.CodeTooManyImports)
+}
+
+func TestBrowserDismissImportRoute(t *testing.T) {
+	t.Parallel()
+	h, _, hub := newImportsRouteTestServer(t)
+
+	const putPath = "/api/v1/agent/imports/run-01"
+	const deletePath = "/api/v1/imports/test-device/run-01"
+	snap := sampleSnapshot("paused", time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC))
+	put := agentRequest(t, h, http.MethodPut, putPath, routeTestAgentKey, snap)
+	require.Equal(t, http.StatusNoContent, put.Code, "body: %s", put.Body.String())
+
+	request := func(method, path, username string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		if username != "" {
+			req.Header.Set("X-Authentik-Username", username)
+			req.Header.Set("X-Authentik-Groups", "viewers")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	list := func() []AgentImportDTO {
+		rec := request(http.MethodGet, "/api/v1/imports", "alice")
+		require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+		var got ListImportsOutput
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got.Body))
+		return got.Body.Imports
+	}
+	ch, unsub := hub.Subscribe()
+	defer unsub()
+
+	assert.Equal(t, http.StatusForbidden, request(http.MethodDelete, deletePath, "").Code)
+	require.Len(t, list(), 1)
+
+	rec := request(http.MethodDelete, deletePath, "alice")
+	require.Equal(t, http.StatusNoContent, rec.Code, "body: %s", rec.Body.String())
+	select {
+	case <-ch:
+	default:
+		t.Fatal("expected SSE nudge after import dismissal")
+	}
+	assert.Empty(t, list())
+	assert.Equal(t, http.StatusNotFound, request(http.MethodDelete, deletePath, "alice").Code)
+
+	put = agentRequest(t, h, http.MethodPut, putPath, routeTestAgentKey, snap)
+	require.Equal(t, http.StatusNoContent, put.Code, "body: %s", put.Body.String())
+	require.Len(t, list(), 1)
 }

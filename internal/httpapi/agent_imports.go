@@ -5,9 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
@@ -17,6 +20,7 @@ import (
 const (
 	maxImportsPerAgent   = 8
 	importTerminalTTL    = 1 * time.Hour
+	importPausedTTL      = 6 * time.Hour
 	importMaxTTL         = 24 * time.Hour
 	importStallThreshold = 2 * time.Minute
 	importNudgeInterval  = 2 * time.Second
@@ -167,12 +171,35 @@ func cloneImportSnapshot(s ImportSnapshot) ImportSnapshot {
 
 func (r *importRegistry) pruneLocked(now time.Time) {
 	for k, e := range r.runs {
-		age := now.Sub(e.updatedAt)
-		if age >= importMaxTTL || (isTerminalImportState(e.snapshot.State) && age >= importTerminalTTL) {
-			delete(r.runs, k)
-			delete(r.lastNudge, k)
+		ttl := importMaxTTL
+		switch {
+		case e.snapshot.State == "paused":
+			ttl = importPausedTTL
+		case isTerminalImportState(e.snapshot.State):
+			ttl = importTerminalTTL
+		}
+		if now.Sub(e.updatedAt) >= ttl {
+			r.deleteLocked(k)
 		}
 	}
+}
+
+func (r *importRegistry) deleteLocked(key importRunKey) {
+	delete(r.runs, key)
+	delete(r.lastNudge, key)
+}
+
+func (r *importRegistry) Delete(agentID, runID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.pruneLocked(r.now())
+	key := importRunKey{agentID: agentID, runID: runID}
+	if _, ok := r.runs[key]; !ok {
+		return false
+	}
+	r.deleteLocked(key)
+	return true
 }
 
 // Upsert stores or replaces the snapshot for (agentID, runID). It returns
@@ -195,8 +222,12 @@ func (r *importRegistry) Upsert(agentID, runID string, snap ImportSnapshot) (boo
 	} else {
 		var agentCount int
 		var oldestNonRunning *importRunEntry
-		for _, e := range r.runs {
+		for k, e := range r.runs {
 			if e.agentID != agentID {
+				continue
+			}
+			if e.snapshot.Source == snap.Source && !isTerminalImportState(e.snapshot.State) {
+				r.deleteLocked(k)
 				continue
 			}
 			agentCount++
@@ -215,8 +246,7 @@ func (r *importRegistry) Upsert(agentID, runID string, snap ImportSnapshot) (boo
 				return false, errTooManyImports
 			}
 			evictKey := importRunKey{agentID: oldestNonRunning.agentID, runID: oldestNonRunning.runID}
-			delete(r.runs, evictKey)
-			delete(r.lastNudge, evictKey)
+			r.deleteLocked(evictKey)
 		}
 		r.runs[key] = &importRunEntry{
 			agentID:   agentID,
@@ -371,6 +401,31 @@ type ListImportsOutput struct {
 	Body struct {
 		Imports []AgentImportDTO `json:"imports"`
 	}
+}
+
+// DeleteImportInput identifies the run to dismiss from the browser's list.
+type DeleteImportInput struct {
+	AgentID string `path:"agentId"`
+	RunID   string `path:"runId"`
+}
+
+func isImportDismissal(r *http.Request) bool {
+	ids, ok := strings.CutPrefix(r.URL.Path, "/api/v1/imports/")
+	if r.Method != http.MethodDelete || !ok || strings.Count(ids, "/") != 1 {
+		return false
+	}
+	p, ok := auth.From(r.Context())
+	return ok && p.Kind == auth.KindUser && p.Authenticated
+}
+
+func (s *Server) handleDeleteImport(_ context.Context, in *DeleteImportInput) (*struct{}, error) {
+	if s.imports == nil || !s.imports.Delete(in.AgentID, in.RunID) {
+		return nil, huma.Error404NotFound("import run not found")
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+	return nil, nil
 }
 
 func (s *Server) handleListImports(ctx context.Context, _ *struct{}) (*ListImportsOutput, error) {
