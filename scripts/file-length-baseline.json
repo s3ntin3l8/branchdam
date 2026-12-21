@@ -4,7 +4,6 @@
   "files": {
     "internal/agent/drainer_test.go": 1976,
     "internal/db/queries/media_nodes.sql": 3268,
-    "internal/faces/worker_test.go": 1528,
     "internal/geotag/geotag_test.go": 1821,
     "internal/graph/engine_test.go": 2878,
     "internal/httpapi/routes.go": 5429,
@@ -12,7 +11,6 @@
     "internal/httpapi/upload_engine.go": 1229,
     "internal/pipeline/commit_test.go": 1831,
     "internal/pipeline/scan_test.go": 2649,
-    "internal/thumbs/worker_test.go": 1291,
     "web/src/pages/AssetDetailPage.test.tsx": 1366,
     "web/src/pages/AssetListPage.tsx": 2530,
     "web/src/pages/SettingsPage.test.tsx": 1284,
