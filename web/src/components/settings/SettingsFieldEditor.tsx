@@ -16,7 +16,7 @@ import { NamingTemplateBuilder } from "./NamingTemplateBuilder";
 import { LlmModelField } from "./LlmModelField";
 import { SmartSearchModelField, smartSearchModelError } from "./SmartSearchModelField";
 
-// The registry's Field.Validate enum choices (internal/settings/registry.go)
+// The registry's Field.Validate enum choices (internal/settings/registry_*.go)
 // aren't part of the wire DTO -- there's no generated client here (see
 // AGENTS.md), so this mirrors the server's two oneOf(...) validators by
 // hand, same as api/types.ts itself. If a validator's allowed values ever
