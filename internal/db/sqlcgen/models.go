@@ -768,15 +768,16 @@ type TranscriptSegment struct {
 }
 
 type TranscriptSummary struct {
-	NodeID    int64
-	Summary   string
-	Chapters  string
-	Model     string
-	Stamp     string
-	State     string
-	Error     string
-	Attempts  int64
-	CreatedAt int64
+	NodeID        int64
+	Summary       string
+	Chapters      string
+	Model         string
+	Stamp         string
+	State         string
+	Error         string
+	Attempts      int64
+	CreatedAt     int64
+	SpeechChecked int64
 }
 
 type TranscriptWord struct {

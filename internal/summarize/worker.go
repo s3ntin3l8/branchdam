@@ -1,8 +1,8 @@
 // Package summarize is the opt-in background worker that writes an LLM
-// summary and chapters for each DONE transcript (docs/llm.md). It is the
-// first use case of internal/llm and has the shape of the transcription
-// worker: live config, bounded retries per transcript stamp and model, one
-// short writer transaction per node and nothing written to disk.
+// summary and chapters for DONE transcripts with enough speech (docs/llm.md).
+// It follows the transcription worker: live config, bounded retries per
+// transcript stamp and model, one short writer transaction per node, and
+// nothing written to media files.
 //
 // Nothing is sent and nothing is written unless llm.enabled and
 // llm.summaries.enabled are both on; the worker re-reads that before every
@@ -239,9 +239,13 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		w.notify()
 	}
 	chat := w.chatter(cfg)
-	if err := chat.Ping(ctx); err != nil {
-		return stats, err
-	}
+	// Legacy checks and skipped transcripts can be processed without the LLM.
+	ping := sync.OnceValue(func() error {
+		if !sameEndpoint(cfg, w.cfg()) {
+			return errConfigChanged
+		}
+		return chat.Ping(ctx)
+	})
 	var after int64
 	for {
 		rows, err := w.db.Reader.ListSummaryCandidates(ctx, sqlcgen.ListSummaryCandidatesParams{
@@ -253,7 +257,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if len(rows) == 0 {
 			return stats, nil
 		}
-		configStop, err := w.runBatch(ctx, chat, cfg, rows, &stats)
+		configStop, err := w.runBatch(ctx, chat, ping, cfg, rows, &stats)
 		if err != nil {
 			return stats, err
 		}
@@ -277,7 +281,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 // configStop is true and Run returns without listing another batch; any other
 // error is returned. With concurrency 1 the candidates run
 // one after another, exactly as before.
-func (w *Worker) runBatch(ctx context.Context, chat Chatter, cfg llm.Config, rows []sqlcgen.ListSummaryCandidatesRow, stats *Stats) (configStop bool, err error) {
+func (w *Worker) runBatch(ctx context.Context, chat Chatter, ping func() error, cfg llm.Config, rows []sqlcgen.ListSummaryCandidatesRow, stats *Stats) (configStop bool, err error) {
 	conc := cfg.SummaryConcurrency
 	if conc < 1 {
 		conc = 1
@@ -313,7 +317,7 @@ dispatch:
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			outcome, err := w.process(bctx, chat, cfg, row)
+			outcome, err := w.process(bctx, chat, ping, cfg, row)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -356,14 +360,25 @@ type result struct {
 // process summarises one node: the LLM calls run with no transaction open,
 // then one short writer transaction records the outcome. An unavailable
 // endpoint returns ErrUnavailable and records nothing.
-func (w *Worker) process(ctx context.Context, chat Chatter, cfg llm.Config, row sqlcgen.ListSummaryCandidatesRow) (string, error) {
+func (w *Worker) process(ctx context.Context, chat Chatter, ping func() error, cfg llm.Config, row sqlcgen.ListSummaryCandidatesRow) (string, error) {
 	segs, err := w.db.Reader.ListTranscriptSegments(ctx, row.ID)
 	if err != nil {
 		return "", fmt.Errorf("node %d: read segments: %w", row.ID, err)
 	}
-	res, err := w.summarize(ctx, chat, cfg, row, segs)
-	if err != nil {
-		return "", err
+	short := tooLittleSpeech(segs)
+	checkOnly := !short && row.CheckOnly != 0
+	var res result
+	switch {
+	case short:
+		res = result{state: "SKIPPED", reason: "too little speech"}
+	case !checkOnly:
+		if err := ping(); err != nil {
+			return "", err
+		}
+		res, err = w.summarize(ctx, chat, cfg, row, segs)
+		if err != nil {
+			return "", err
+		}
 	}
 	attempts := int64(0)
 	if res.state == "FAILED" {
@@ -396,11 +411,16 @@ func (w *Worker) process(ctx context.Context, chat Chatter, cfg llm.Config, row 
 		if cur.Stamp != row.Stamp || cur.State != "DONE" {
 			return nil
 		}
+		if checkOnly {
+			return q.MarkTranscriptSummarySpeechChecked(ctx, sqlcgen.MarkTranscriptSummarySpeechCheckedParams{
+				NodeID: row.ID, Stamp: row.Stamp, Model: cfg.Model,
+			})
+		}
 		// The upsert itself refuses to replace a DELETED tombstone of
 		// this stamp: a removal during the call wins.
 		n, err := q.UpsertTranscriptSummary(ctx, sqlcgen.UpsertTranscriptSummaryParams{
 			NodeID: row.ID, Summary: res.summary, Chapters: string(chaptersJSON),
-			Model: cfg.Model, Stamp: row.Stamp, State: res.state, Error: res.reason, Attempts: attempts,
+			Model: cfg.Model, Stamp: row.Stamp, State: res.state, Error: res.reason, Attempts: attempts, SpeechChecked: 1,
 		})
 		saved = n > 0
 		return err
@@ -408,7 +428,7 @@ func (w *Worker) process(ctx context.Context, chat Chatter, cfg llm.Config, row 
 	if err != nil {
 		return "", fmt.Errorf("node %d: save summary: %w", row.ID, err)
 	}
-	if saved && res.state == "DONE" {
+	if saved && (res.state == "DONE" || res.state == "SKIPPED") {
 		w.notify()
 	}
 	return res.state, nil
@@ -467,9 +487,6 @@ type chunkReply struct {
 }
 
 func (w *Worker) summarize(ctx context.Context, chat Chatter, cfg llm.Config, row sqlcgen.ListSummaryCandidatesRow, segs []sqlcgen.ListTranscriptSegmentsRow) (result, error) {
-	if len(segs) == 0 {
-		return result{state: "FAILED", reason: "transcript has no segments"}, nil
-	}
 	lang := languageName(row.Language)
 	chunks := Chunks(segs, ChunkChars)
 	starts := make(map[int64]bool, len(segs))

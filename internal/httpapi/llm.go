@@ -42,7 +42,7 @@ func summaryStamp(tr sqlcgen.Transcript) string {
 }
 
 // transcriptSummary returns the current DONE summary of sourceID's
-// transcript, or nil: a removed, failed or stale (made from an older
+// transcript, or nil: a skipped, removed, failed or stale (made from an older
 // transcript) summary is not shown.
 func (s *Server) transcriptSummary(ctx context.Context, sourceID int64, tr sqlcgen.Transcript) (*transcriptSummaryDTO, error) {
 	row, err := s.db.Reader.GetTranscriptSummary(ctx, sourceID)

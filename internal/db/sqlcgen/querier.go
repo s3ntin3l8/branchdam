@@ -2205,11 +2205,10 @@ type Querier interface {
 	// transcripts.stamp || '|' || transcripts.model || '|' || updated_at. The
 	// write time makes a retranscription under the same file stamp and model
 	// (after a failed run with another model) a new version too.
-	// Live nodes with a DONE transcript that has segments and no summary for the
-	// current transcript stamp and LLM model, in node-id order after after_id
-	// (keyset). A DELETED tombstone keeps its node out until the transcript
-	// changes; a FAILED run is retried until it has failed max_attempts times
-	// for the same stamp and model.
+	// Live nodes with a DONE transcript and no current, checked summary, in
+	// node-id order after after_id (keyset). DELETED and SKIPPED are terminal
+	// for a transcript stamp regardless of model. A FAILED run is retried up
+	// to max_attempts for the same stamp and model.
 	ListSummaryCandidates(ctx context.Context, arg ListSummaryCandidatesParams) ([]ListSummaryCandidatesRow, error)
 	// Same live-node predicate as ListMediaNodes: not archived, not
 	// trashed, not superseded.
@@ -2403,6 +2402,8 @@ type Querier interface {
 	// transcript stamp, so the worker does not regenerate it until the
 	// transcript changes.
 	MarkTranscriptSummaryDeleted(ctx context.Context, arg MarkTranscriptSummaryDeletedParams) error
+	// Keep the existing output and creation time when a legacy summary passes.
+	MarkTranscriptSummarySpeechChecked(ctx context.Context, arg MarkTranscriptSummarySpeechCheckedParams) error
 	// Guard against concurrent observations, including within the same second.
 	MarkUnseenDuplicateCopyMissing(ctx context.Context, arg MarkUnseenDuplicateCopyMissingParams) (int64, error)
 	// Phase 1 (#31): at the end of a clean full scan, every ACTIVE node under the

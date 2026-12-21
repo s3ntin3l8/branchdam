@@ -187,8 +187,8 @@ func (s *Server) handleGetAssetEnrichment(ctx context.Context, in *AssetPathInpu
 }
 
 // summaryEntry derives the summary from the transcript it is made from. The
-// summary worker takes a DONE transcript with segments; a stored row for an
-// older transcript version is regenerated, so it reads as pending.
+// summary worker takes a DONE transcript. A stored row for an older
+// transcript version reads as pending while it waits for the worker.
 func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, note string, tr sqlcgen.Transcript, transcript enrichmentEntryDTO) (enrichmentEntryDTO, error) {
 	row, err := s.db.Reader.GetTranscriptSummary(ctx, source)
 	hasRow, err := rowFound(err, "get transcript summary")
@@ -196,6 +196,9 @@ func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, n
 		return enrichmentEntryDTO{}, err
 	}
 	if hasRow && row.Stamp == summaryStamp(tr) {
+		if row.State == "SKIPPED" {
+			return entryOf(enrichNotApplicable, note), nil
+		}
 		reason := row.Error
 		if row.State == "DELETED" {
 			reason = "removed"

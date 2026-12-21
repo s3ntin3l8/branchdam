@@ -69,6 +69,8 @@ func (f *fakeChat) calls() int {
 const goodReply = "```json\n" + `{"summary":"Eine Begruessung und der Wetterbericht.","chapters":[` +
 	`{"startMs":0,"title":"Begruessung"},{"startMs":3400,"title":"Wetter"},{"startMs":1234,"title":"Erfunden"},{"startMs":"3400","title":"String"}]}` + "\n```"
 
+const weatherSegment = "Morgen regnet es, aber am Nachmittag scheint wieder die Sonne."
+
 type env struct {
 	t     *testing.T
 	db    *db.DB
@@ -139,7 +141,7 @@ func (e *env) transcribed(path string) int64 {
 		id = n.ID
 		for _, s := range []sqlcgen.InsertTranscriptSegmentParams{
 			{NodeID: id, StartMs: 0, EndMs: 3200, Text: "Guten Tag."},
-			{NodeID: id, StartMs: 3400, EndMs: 6100, Text: "Morgen regnet es."},
+			{NodeID: id, StartMs: 3400, EndMs: 6100, Text: weatherSegment},
 		} {
 			if err := q.InsertTranscriptSegment(ctx, s); err != nil {
 				return err
@@ -598,7 +600,7 @@ func TestRequestBodyCarriesOnlyAllowedData(t *testing.T) {
 	if len(req.Messages) != 2 || req.Messages[0].Role != "system" || req.Messages[1].Role != "user" {
 		t.Fatalf("messages = %+v", req.Messages)
 	}
-	allowed := regexp.MustCompile(`^(File name: clip\.mp4|Transcript:|\[(0|3400)\] (Guten Tag\.|Morgen regnet es\.))$`)
+	allowed := regexp.MustCompile(`^(File name: clip\.mp4|Transcript:|\[0\] Guten Tag\.|\[3400\] ` + regexp.QuoteMeta(weatherSegment) + `)$`)
 	for _, line := range strings.Split(strings.TrimSpace(req.Messages[1].Content), "\n") {
 		if !allowed.MatchString(line) {
 			t.Errorf("user message line %q is not transcript text, a segment time or the file name", line)
