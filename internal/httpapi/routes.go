@@ -5697,6 +5697,7 @@ func (s *Server) handleAgentTelemetry(ctx context.Context, in *AgentTelemetryInp
 
 type agentScratchHealthDTO struct {
 	AgentID                string         `json:"agentId"`
+	Label                  string         `json:"label"`
 	ClientVersion          string         `json:"clientVersion"`
 	TimestampUnix          int64          `json:"timestampUnix"`
 	MountPath              string         `json:"mountPath"`
@@ -5716,7 +5717,7 @@ type agentScratchHealthDTO struct {
 	IsStale                bool           `json:"isStale"`
 }
 
-func toAgentScratchHealthDTO(t sqlcgen.AgentScratchTelemetry, nowUnix int64) agentScratchHealthDTO {
+func toAgentScratchHealthDTO(t sqlcgen.ListAgentScratchTelemetryRow, nowUnix int64) agentScratchHealthDTO {
 	counts := make(map[string]int)
 	if t.PrunedItemCounts != "" && t.PrunedItemCounts != "{}" {
 		_ = json.Unmarshal([]byte(t.PrunedItemCounts), &counts)
@@ -5731,6 +5732,7 @@ func toAgentScratchHealthDTO(t sqlcgen.AgentScratchTelemetry, nowUnix int64) age
 
 	return agentScratchHealthDTO{
 		AgentID:                t.AgentID,
+		Label:                  t.Label,
 		ClientVersion:          t.ClientVersion,
 		TimestampUnix:          t.TimestampUnix,
 		MountPath:              t.MountPath,
@@ -5958,11 +5960,39 @@ func toPhoneHealthDTOs(pairings []sqlcgen.ListPhonePairingsRow, reports []sqlcge
 	return out
 }
 
+// unreportedPairingDTO is an active pairing with no device_pairing_kind row,
+// no scratch telemetry row and no mobile telemetry row. The server does not
+// assume whether it is a workstation or a phone until its first report.
+type unreportedPairingDTO struct {
+	AgentID        string `json:"agentId"`
+	Label          string `json:"label"`
+	PairedAtUnix   int64  `json:"pairedAtUnix"`
+	LastSeenUnix   int64  `json:"lastSeenUnix"`
+	LastUploadUnix int64  `json:"lastUploadUnix"`
+	UploadCount    int64  `json:"uploadCount"`
+}
+
+func toUnreportedPairingDTOs(pairings []sqlcgen.ListUnreportedPairingsRow) []unreportedPairingDTO {
+	out := make([]unreportedPairingDTO, len(pairings))
+	for i, p := range pairings {
+		out[i] = unreportedPairingDTO{
+			AgentID:        p.AgentID,
+			Label:          p.FriendlyLabel,
+			PairedAtUnix:   p.PairedAt,
+			LastSeenUnix:   p.LastSeenAt,
+			LastUploadUnix: p.LastUploadAt,
+			UploadCount:    p.UploadCount,
+		}
+	}
+	return out
+}
+
 type storageHealthDTO struct {
-	Locations []storageLocationHealthDTO `json:"locations"`
-	Queues    storageQueueHealthDTO      `json:"queues"`
-	Agents    []agentScratchHealthDTO    `json:"agents"`
-	Phones    []phoneHealthDTO           `json:"phones"`
+	Locations  []storageLocationHealthDTO `json:"locations"`
+	Queues     storageQueueHealthDTO      `json:"queues"`
+	Agents     []agentScratchHealthDTO    `json:"agents"`
+	Phones     []phoneHealthDTO           `json:"phones"`
+	Unreported []unreportedPairingDTO     `json:"unreported"`
 }
 
 type storageHealthOutput struct {
@@ -6068,9 +6098,10 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 
 	var locations []sqlcgen.StorageLocation
 	var counts []sqlcgen.ListNodeCountsByLocationRow
-	var rawAgents []sqlcgen.AgentScratchTelemetry
+	var rawAgents []sqlcgen.ListAgentScratchTelemetryRow
 	var phonePairings []sqlcgen.ListPhonePairingsRow
 	var phoneReports []sqlcgen.AgentMobileTelemetry
+	var unreportedPairings []sqlcgen.ListUnreportedPairingsRow
 	var runningJobs, hashBackfillBacklog int64
 	fullHashPolicy := s.hashPolicy
 	if fullHashPolicy == "" {
@@ -6099,6 +6130,10 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			return err
 		}
 		phoneReports, err = q.ListAgentMobileTelemetry(ctx)
+		if err != nil {
+			return err
+		}
+		unreportedPairings, err = q.ListUnreportedPairings(ctx)
 		if err != nil {
 			return err
 		}
@@ -6249,6 +6284,7 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 		out.Body.Agents[i] = toAgentScratchHealthDTO(a, nowUnix)
 	}
 	out.Body.Phones = toPhoneHealthDTOs(phonePairings, phoneReports, nowUnix)
+	out.Body.Unreported = toUnreportedPairingDTOs(unreportedPairings)
 
 	// Report both ingest stages: the hash pool (file I/O) and, when wired,
 	// the probe pool (exiftool/ffprobe/perceptual hashes). A scan whose

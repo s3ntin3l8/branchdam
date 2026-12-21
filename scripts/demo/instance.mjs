@@ -289,8 +289,10 @@ async function seedOcrFailure(dbPath) {
 }
 
 // Two paired phones for Storage health's Phones card: one that reports (queued uploads, waiting for
-// Wi-Fi) and one that has paired and uploaded but never sent telemetry. Times are relative to the
-// server's clock so the card renders the same on every run. Upload rows reuse the first scanned nodes.
+// Wi-Fi) and one marked PHONE that has paired and uploaded but never sent telemetry. Also seeds a
+// paired workstation with scratch telemetry (so Storage health shows its label) and an unreported
+// pairing of unknown kind (for the "Paired, not reported yet" section). Times are relative to the
+// server's clock so the cards render the same on every run. Upload rows reuse the first scanned nodes.
 async function seedPhones(dbPath, nowUnix) {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(dbPath);
@@ -304,9 +306,31 @@ async function seedPhones(dbPath, nowUnix) {
     );
     pair.run("demo-pixel-9", "Anna's Pixel 9", nowUnix - 30 * 86400);
     pair.run("demo-iphone-15", "Ben's iPhone 15", nowUnix - 2 * 86400);
+    pair.run("demo-macbook", "Studio MacBook", nowUnix - 45 * 86400);
+    pair.run("demo-edit-pc", "Edit suite PC", nowUnix - 86400);
+    const kind = db.prepare("INSERT INTO device_pairing_kind (agent_id, kind) VALUES (?, ?)");
+    kind.run("demo-iphone-15", "PHONE");
+    kind.run("demo-macbook", "WORKSTATION");
     const seen = db.prepare("INSERT INTO device_pairing_seen (agent_id, last_seen_at) VALUES (?, ?)");
     seen.run("demo-pixel-9", nowUnix - 5 * 60);
     seen.run("demo-iphone-15", nowUnix - 26 * 3600);
+    seen.run("demo-macbook", nowUnix - 10 * 60);
+    seen.run("demo-edit-pc", nowUnix - 2 * 60);
+    db.prepare(
+      `INSERT INTO agent_scratch_telemetry (
+         agent_id, client_version, timestamp_unix, mount_path,
+         total_bytes, free_bytes, used_bytes,
+         mirrors_size_bytes, render_cache_size_bytes, proxies_size_bytes, prunable_bytes,
+         last_prune_timestamp_unix, last_reclaimed_bytes, last_prune_duration_ms,
+         pruned_item_counts, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "demo-macbook", "1.4.0", nowUnix - 10 * 60, "/Volumes/Scratch",
+      2000 * GB, 800 * GB, 1200 * GB,
+      200 * GB, 550 * GB, 320 * GB, 410 * GB,
+      nowUnix - 4 * 3600, 120 * GB, 1850,
+      '{"mirrors":4,"proxies":9}', nowUnix - 10 * 60,
+    );
     db.prepare(
       `INSERT INTO agent_mobile_telemetry (
          agent_id, timestamp_unix, total_bytes, free_bytes, used_bytes,

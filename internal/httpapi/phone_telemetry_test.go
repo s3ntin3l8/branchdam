@@ -15,8 +15,9 @@ import (
 )
 
 type storageHealthPhonesBody struct {
-	Agents []agentScratchHealthDTO `json:"agents"`
-	Phones []phoneHealthDTO        `json:"phones"`
+	Agents     []agentScratchHealthDTO `json:"agents"`
+	Phones     []phoneHealthDTO        `json:"phones"`
+	Unreported []unreportedPairingDTO  `json:"unreported"`
 }
 
 func getStorageHealthPhones(t *testing.T, srv *Server) storageHealthPhonesBody {
@@ -180,6 +181,9 @@ func TestStorageHealth_PairedPhoneNeverReported(t *testing.T) {
 	ctx := context.Background()
 	const nodeUUID = "018f0000-0000-7000-8000-0000000000c1"
 	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.SetDevicePairingKind(ctx, sqlcgen.SetDevicePairingKindParams{AgentID: "pixel-9", Kind: "PHONE"}); err != nil {
+			return err
+		}
 		if _, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 			NodeUuid: nodeUUID, StorageLocationID: 1, FilePath: "/x/IMG_1.jpg", FileName: "IMG_1.jpg",
 			LifecycleState: "ACTIVE", GraphStatus: "UNLINKED", IndexingStatus: "INDEXED_SHALLOW",
@@ -194,6 +198,9 @@ func TestStorageHealth_PairedPhoneNeverReported(t *testing.T) {
 	body := getStorageHealthPhones(t, srv)
 	if len(body.Phones) != 1 {
 		t.Fatalf("phones = %d, want 1", len(body.Phones))
+	}
+	if len(body.Unreported) != 0 {
+		t.Fatalf("unreported = %+v, want none", body.Unreported)
 	}
 	ph := body.Phones[0]
 	if ph.Telemetry != nil {
@@ -241,8 +248,11 @@ func TestAgentHandshake_RecordsPairingLastSeen(t *testing.T) {
 		t.Fatalf("handshake status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	body := getStorageHealthPhones(t, srv)
-	if len(body.Phones) != 1 || body.Phones[0].LastSeenUnix == 0 {
-		t.Fatalf("phones after handshake = %+v", body.Phones)
+	if len(body.Phones) != 0 {
+		t.Fatalf("unreported pairing should not be listed as a phone, got %+v", body.Phones)
+	}
+	if len(body.Unreported) != 1 || body.Unreported[0].LastSeenUnix == 0 {
+		t.Fatalf("unreported after handshake = %+v", body.Unreported)
 	}
 }
 
@@ -341,5 +351,69 @@ func TestStorageHealth_DismissedWorkstationStaysOutOfPhones(t *testing.T) {
 	}
 	if len(body.Phones) != 0 {
 		t.Errorf("a dismissed workstation must not become a phone, got %+v", body.Phones)
+	}
+	if len(body.Unreported) != 0 {
+		t.Errorf("a dismissed workstation must not become unreported, got %+v", body.Unreported)
+	}
+}
+
+func TestStorageHealth_WorkstationLabelAndUnreportedClassification(t *testing.T) {
+	t.Parallel()
+	srv, database, _, _, _, _ := serverWithGuard(t)
+	ctx := context.Background()
+
+	pairTestPhone(t, database, "dev-mac", "macbook")
+	pairTestPhone(t, database, "dev-unknown", "desktop")
+	pairTestPhone(t, database, "dev-phone", "pixel-fold")
+	pairTestPhone(t, database, "dev-ws-dismissed", "old-ws")
+
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.UpsertAgentScratchTelemetry(ctx, sqlcgen.UpsertAgentScratchTelemetryParams{
+			AgentID:          "dev-mac",
+			ClientVersion:    "1.2.3",
+			TimestampUnix:    clock.Now().Unix(),
+			MountPath:        "/Volumes/Scratch",
+			TotalBytes:       1000,
+			FreeBytes:        500,
+			UsedBytes:        500,
+			PrunedItemCounts: "{}",
+		}); err != nil {
+			return err
+		}
+		if err := q.SetDevicePairingKind(ctx, sqlcgen.SetDevicePairingKindParams{
+			AgentID: "dev-mac",
+			Kind:    "WORKSTATION",
+		}); err != nil {
+			return err
+		}
+		if err := q.SetDevicePairingKind(ctx, sqlcgen.SetDevicePairingKindParams{
+			AgentID: "dev-phone",
+			Kind:    "PHONE",
+		}); err != nil {
+			return err
+		}
+		return q.SetDevicePairingKind(ctx, sqlcgen.SetDevicePairingKindParams{
+			AgentID: "dev-ws-dismissed",
+			Kind:    "WORKSTATION",
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	body := getStorageHealthPhones(t, srv)
+
+	if len(body.Agents) != 1 {
+		t.Fatalf("agents = %d, want 1", len(body.Agents))
+	}
+	if body.Agents[0].AgentID != "dev-mac" || body.Agents[0].Label != "macbook" {
+		t.Errorf("agent = %q / %q, want dev-mac / macbook", body.Agents[0].AgentID, body.Agents[0].Label)
+	}
+
+	if len(body.Phones) != 1 || body.Phones[0].AgentID != "dev-phone" {
+		t.Errorf("phones = %+v, want only dev-phone", body.Phones)
+	}
+
+	if len(body.Unreported) != 1 || body.Unreported[0].AgentID != "dev-unknown" {
+		t.Errorf("unreported = %+v, want only dev-unknown", body.Unreported)
 	}
 }

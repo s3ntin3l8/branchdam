@@ -10,6 +10,7 @@ import type {
   StorageLocationMediaKind,
   StorageLocationSafeField,
   StorageLocationStats,
+  UnreportedPairing,
 } from "../api/types";
 import { FieldRow } from "../components/form/FieldRow";
 import { NumberField } from "../components/form/NumberField";
@@ -927,6 +928,8 @@ function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
 }
 
 function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
+  const displayName = agent.label || agent.agentId;
+  const hasLocalEditDrive = !(agent.mountPath === "" && agent.totalBytes === 0);
   const percentUsed =
     agent.totalBytes > 0 ? Math.min(100, Math.round((agent.usedBytes / agent.totalBytes) * 100)) : 0;
   const deleteAgent = useDeleteAgentTelemetry();
@@ -940,34 +943,24 @@ function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
 
   const itemCounts = Object.entries(agent.prunedItemCounts || {});
 
-  const isMobile =
-    agent.agentId.toLowerCase().includes("pixel") ||
-    agent.agentId.toLowerCase().includes("iphone") ||
-    agent.agentId.toLowerCase().includes("android") ||
-    agent.agentId.toLowerCase().includes("ios") ||
-    agent.agentId.toLowerCase().includes("mobile");
-
   return (
     <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-5 shadow-sm space-y-4">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-            <h3 className="text-base font-semibold text-neutral-100">{agent.agentId}</h3>
+            <h3 className="text-base font-semibold text-neutral-100">{displayName}</h3>
             {agent.clientVersion && (
               <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs font-mono text-neutral-300">
                 v{agent.clientVersion}
               </span>
             )}
-            {isMobile ? (
-              <span className="rounded bg-purple-950/80 px-2 py-0.5 text-xs font-mono text-purple-300 border border-purple-800/60">
-                MOBILE_COMPANION
-              </span>
-            ) : (
-              <span className="rounded bg-indigo-950/80 px-2 py-0.5 text-xs font-mono text-indigo-300 border border-indigo-800/60">
-                TIER1_SCRATCH
-              </span>
-            )}
+            <span className="rounded bg-indigo-950/80 px-2 py-0.5 text-xs font-mono text-indigo-300 border border-indigo-800/60">
+              TIER1_SCRATCH
+            </span>
           </div>
+          {agent.label && (
+            <p className="mt-0.5 text-xs font-mono text-neutral-400 break-all">{agent.agentId}</p>
+          )}
           {agent.mountPath && (
             <p className="mt-1 text-xs font-mono text-neutral-400 break-all">{agent.mountPath}</p>
           )}
@@ -986,7 +979,7 @@ function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
           </button>
           {confirmDelete && (
             <ConfirmDialog
-              title={`Dismiss ${agent.agentId}?`}
+              title={`Dismiss ${displayName}?`}
               body="Removes this workstation's scratch storage report from this page. Nothing on the workstation is deleted, and it isn't unpaired. If it's still running, it reappears the next time it reports."
               confirmLabel="Dismiss"
               pendingLabel="Dismissing…"
@@ -1002,19 +995,20 @@ function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
               STALE
             </span>
           )}
-          {agent.isCriticalSpace ? (
-            <span className="rounded bg-red-950 px-2 py-0.5 text-xs font-medium text-red-300 border border-red-800">
-              CRITICAL SPACE
-            </span>
-          ) : agent.isLowSpace ? (
-            <span className="rounded bg-amber-950 px-2 py-0.5 text-xs font-medium text-amber-300 border border-amber-800">
-              LOW SPACE
-            </span>
-          ) : (
-            <span className="rounded bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300 border border-emerald-800">
-              HEALTHY
-            </span>
-          )}
+          {hasLocalEditDrive &&
+            (agent.isCriticalSpace ? (
+              <span className="rounded bg-red-950 px-2 py-0.5 text-xs font-medium text-red-300 border border-red-800">
+                CRITICAL SPACE
+              </span>
+            ) : agent.isLowSpace ? (
+              <span className="rounded bg-amber-950 px-2 py-0.5 text-xs font-medium text-amber-300 border border-amber-800">
+                LOW SPACE
+              </span>
+            ) : (
+              <span className="rounded bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300 border border-emerald-800">
+                HEALTHY
+              </span>
+            ))}
         </div>
       </div>
 
@@ -1025,26 +1019,32 @@ function AgentScratchGaugeCard({ agent }: { agent: AgentScratchHealth }) {
       )}
 
       {/* Capacity gauge */}
-      <div>
-        <div className="flex justify-between text-xs text-neutral-400 mb-1.5">
-          <span>Capacity Used: {percentUsed}%</span>
-          <span>
-            {formatBytes(agent.usedBytes)} / {formatBytes(agent.totalBytes)}
-          </span>
+      {hasLocalEditDrive ? (
+        <div>
+          <div className="flex justify-between text-xs text-neutral-400 mb-1.5">
+            <span>Capacity Used: {percentUsed}%</span>
+            <span>
+              {formatBytes(agent.usedBytes)} / {formatBytes(agent.totalBytes)}
+            </span>
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-neutral-800 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-300 ${
+                agent.isCriticalSpace
+                  ? "bg-red-500"
+                  : agent.isLowSpace || percentUsed > 75
+                  ? "bg-amber-500"
+                  : "bg-indigo-500"
+              }`}
+              style={{ width: `${percentUsed}%` }}
+            />
+          </div>
         </div>
-        <div className="h-2.5 w-full rounded-full bg-neutral-800 overflow-hidden">
-          <div
-            className={`h-full transition-all duration-300 ${
-              agent.isCriticalSpace
-                ? "bg-red-500"
-                : agent.isLowSpace || percentUsed > 75
-                ? "bg-amber-500"
-                : "bg-indigo-500"
-            }`}
-            style={{ width: `${percentUsed}%` }}
-          />
+      ) : (
+        <div className="rounded bg-neutral-800/40 p-3 text-xs text-neutral-400 border border-neutral-800">
+          No local edit drive set
         </div>
-      </div>
+      )}
 
       {/* Storage Breakdown Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-neutral-800 text-center text-xs">
@@ -1209,6 +1209,45 @@ function PhoneHealthCard({ phone }: { phone: PhoneHealth }) {
   );
 }
 
+function UnreportedPairingCard({ pairing }: { pairing: UnreportedPairing }) {
+  const displayName = pairing.label || pairing.agentId;
+  return (
+    <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-5 shadow-sm space-y-3" data-testid="unreported-card">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-base font-semibold text-neutral-100">{displayName}</h3>
+          {pairing.label && (
+            <p className="mt-0.5 text-xs font-mono text-neutral-400 break-all">{pairing.agentId}</p>
+          )}
+        </div>
+        <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs font-medium text-neutral-400 border border-neutral-700">
+          NOT REPORTED
+        </span>
+      </div>
+      <dl className="grid grid-cols-3 gap-2 text-xs">
+        <div>
+          <dt className="text-neutral-400">Paired</dt>
+          <dd className="font-semibold text-neutral-200">{formatRelativeTime(pairing.pairedAtUnix)}</dd>
+        </div>
+        <div>
+          <dt className="text-neutral-400">Last seen</dt>
+          <dd className="font-semibold text-neutral-200">{formatRelativeTime(pairing.lastSeenUnix)}</dd>
+        </div>
+        <div>
+          <dt className="text-neutral-400">Last upload</dt>
+          <dd className="font-semibold text-neutral-200">
+            {formatRelativeTime(pairing.lastUploadUnix)}
+            <span className="font-normal text-neutral-400">
+              {" "}
+              · {pairing.uploadCount} upload{pairing.uploadCount === 1 ? "" : "s"}
+            </span>
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 export default function StorageHealthPage() {
   const dirtyContextValue = useDirtyFormProvider();
   const blocker = useDirtyGuard(dirtyContextValue.dirtyCount);
@@ -1222,7 +1261,7 @@ export default function StorageHealthPage() {
     return <div className="p-6 text-red-400">Failed to load storage health metrics.</div>;
   }
 
-  const { locations, queues, agents = [], phones = [] } = health;
+  const { locations, queues, agents = [], phones = [], unreported = [] } = health;
   // Store.PendingRestart() (SettingsPage's banner) never covers
   // storage-location overrides -- they live outside the settings Field
   // registry by design (see AGENTS.md's storageLocation.<rootPath>.*
@@ -1304,6 +1343,29 @@ export default function StorageHealthPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {phones.map((phone) => (
               <PhoneHealthCard key={phone.agentId} phone={phone} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {unreported.length > 0 && (
+        <section className="space-y-4" aria-labelledby="unreported-heading">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 id="unreported-heading" className="text-lg font-semibold text-neutral-200">
+                Paired, not reported yet
+              </h2>
+              <p className="text-xs text-neutral-400">
+                Each device appears under workstations or phones once it sends its first status report.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-neutral-400">
+              {unreported.length} device{unreported.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {unreported.map((pairing) => (
+              <UnreportedPairingCard key={pairing.agentId} pairing={pairing} />
             ))}
           </div>
         </section>
