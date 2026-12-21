@@ -1,11 +1,10 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AssetView } from "../../lib/assetView";
-import { SORT_OPTIONS } from "./options";
+import { SECTION_SORT_HINT, SORT_OPTIONS } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
 import { AssetListMoreFilters } from "./AssetListMoreFilters";
 import { AssetFilterBar } from "./AssetFilterBar";
-import { SECTION_SORT_HINT } from "./options";
 
 type Filters = ReturnType<typeof useAssetListFilters>;
 type SearchBox = ReturnType<typeof useAssetSearchBox>;
@@ -167,6 +166,7 @@ export function AssetListStickyToolbar({
             showMoreFiltersToggle={false}
             regionLabel="Toolbar filter controls"
             searchLabel="Toolbar filter search"
+            chipsLabel="All active filters"
           />
           <AssetListMoreFilters idPrefix="toolbar-" myUserID={myUserID} filters={filters} />
         </section>

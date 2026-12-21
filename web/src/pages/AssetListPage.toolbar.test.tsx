@@ -184,7 +184,7 @@ describe("AssetListPage sticky filter toolbar", () => {
     const dropdown = within(toolbar).getByRole("region", { name: "Toolbar filters" });
     expect(dropdown).toBeInTheDocument();
 
-    const allChips = within(dropdown).getByRole("group", { name: "Active filters" });
+    const allChips = within(dropdown).getByRole("group", { name: "All active filters" });
     expect(within(allChips).getAllByRole("button", { name: /^Remove / })).toHaveLength(3);
     await userEvent.click(within(allChips).getByRole("button", { name: "Remove location filter" }));
     await waitFor(() => expect(currentParams().get("location")).toBeNull());

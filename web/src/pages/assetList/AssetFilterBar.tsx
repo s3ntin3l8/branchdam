@@ -18,6 +18,7 @@ export function AssetFilterBar({
   showMoreFiltersToggle = true,
   regionLabel = "Filters",
   searchLabel = "Filter search",
+  chipsLabel = "Active filters",
 }: {
   idPrefix: string;
   search: SearchBox;
@@ -25,6 +26,7 @@ export function AssetFilterBar({
   showMoreFiltersToggle?: boolean;
   regionLabel?: string;
   searchLabel?: string;
+  chipsLabel?: string;
 }) {
   const { data: peopleData } = usePeople();
   const {
@@ -216,7 +218,7 @@ export function AssetFilterBar({
         )}
       </div>
       {hasActiveFilters && (
-        <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+        <div role="group" className="flex flex-wrap items-center gap-2" aria-label={chipsLabel}>
           {activeFilters.map((filter) => (
             <span
               key={filter.name}
