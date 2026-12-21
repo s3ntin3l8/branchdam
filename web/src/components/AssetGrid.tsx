@@ -529,6 +529,10 @@ export function Tile({
   // expands the tile, while double-click and modified clicks open the asset
   // page. The grid handles the double-click.
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    const control = (e.target as Element).closest(
+      "[data-expanded-control], button, input, select, a[href]",
+    );
+    if (control && control !== e.currentTarget) return;
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.shiftKey) {
       if (!onShiftClick) return;

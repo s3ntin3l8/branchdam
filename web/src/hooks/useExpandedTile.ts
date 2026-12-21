@@ -237,8 +237,14 @@ export function useExpandedTile({
   // second click no longer finds.
   const clicked = useRef<number | null | undefined>(undefined);
   const linkedId = (e: MouseEvent) => {
-    const link = (e.target as Element).closest("[data-tile-link]");
-    const id = link?.closest<HTMLElement>("[data-tile]")?.dataset.tile;
+    const target = e.target as Element;
+    const link = target.closest("[data-tile-link]");
+    if (!link) return null;
+    const control = target.closest(
+      "[data-expanded-control], button, input, select, a[href]",
+    );
+    if (control && control !== link) return null;
+    const id = link.closest<HTMLElement>("[data-tile]")?.dataset.tile;
     return id === undefined ? null : Number(id);
   };
   const clickProps = {
