@@ -108,7 +108,6 @@ func extractOrderBy(t *testing.T, name, body string) string {
 	return strings.TrimSpace(sub)
 }
 
-
 func parseSQLQueryGlob(t *testing.T, pattern string) map[string]string {
 	t.Helper()
 	matches, err := filepath.Glob(pattern)
