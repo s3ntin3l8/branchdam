@@ -360,6 +360,8 @@ type Server struct {
 	// mcpOAuth validates OAuth access tokens on /mcp when mcp.oauth
 	// has an issuer and audience. Nil keeps /mcp PAT-only.
 	mcpOAuth *auth.OAuthValidator
+	// viewFramesBudget is shortened by the MCP deadline tests.
+	viewFramesBudget time.Duration
 
 	// localAuth is the bundle the local-auth endpoints depend on.
 	// Nil when auth.mode is "forward" -- see registerLocalAuthRoutes
@@ -514,6 +516,7 @@ func New(d Deps) *Server {
 		audit:          d.Audit,
 		tus:            d.TUS,
 	}
+	s.viewFramesBudget = viewFramesTimeout
 	// Resumable uploads: the store must never keep partial data inside a
 	// storage location (it would be indexed as an asset and could be pruned
 	// or exported), and it must have an ingest hook before any upload can
@@ -773,12 +776,20 @@ func (s *Server) Handler() http.Handler {
 			}
 			return ""
 		}})
-		mux.Handle("GET /mcp", mcpHandler)
-		mux.Handle("GET /mcp/", mcpHandler)
-		mux.Handle("POST /mcp", mcpHandler)
-		mux.Handle("POST /mcp/", mcpHandler)
-		mux.Handle("DELETE /mcp", mcpHandler)
-		mux.Handle("DELETE /mcp/", mcpHandler)
+		withDeadline := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Start both clocks here so request parsing also counts toward
+			// the tool budget and cannot eat into the response margin.
+			toolDeadline := clock.Real().Add(s.viewFramesBudget)
+			_ = http.NewResponseController(w).SetWriteDeadline(toolDeadline.Add(mcpResponseMargin))
+			ctx := context.WithValue(r.Context(), viewFramesDeadlineKey{}, toolDeadline)
+			mcpHandler.ServeHTTP(w, r.WithContext(ctx))
+		})
+		mux.Handle("GET /mcp", withDeadline)
+		mux.Handle("GET /mcp/", withDeadline)
+		mux.Handle("POST /mcp", withDeadline)
+		mux.Handle("POST /mcp/", withDeadline)
+		mux.Handle("DELETE /mcp", withDeadline)
+		mux.Handle("DELETE /mcp/", withDeadline)
 		metadata := s.handleOAuthProtectedResource
 		if s.mcpOAuth == nil {
 			metadata = http.NotFound

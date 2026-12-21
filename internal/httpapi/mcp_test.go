@@ -184,10 +184,17 @@ func TestMCPReadTools(t *testing.T) {
 	})
 
 	t.Run("enabled transport does not serve the SPA", func(t *testing.T) {
-		rr := hitMCP(t, handler, http.MethodGet, readToken)
-		assert.Equal(t, http.StatusMethodNotAllowed, rr.Code, "stateless GET body: %s", rr.Body.String())
-		rr = hitMCP(t, handler, http.MethodDelete, readToken)
-		assert.Equal(t, http.StatusMethodNotAllowed, rr.Code, "stateless DELETE body: %s", rr.Body.String())
+		ts := startMCPTestServer(t, handler, time.Second)
+		for _, method := range []string{http.MethodGet, http.MethodDelete} {
+			req, err := http.NewRequestWithContext(t.Context(), method, ts.URL+"/mcp", nil)
+			require.NoError(t, err)
+			req.Header.Set("Accept", "text/event-stream")
+			req.Header.Set("Authorization", "Bearer "+readToken)
+			resp, err := ts.Client().Do(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode, "stateless %s", method)
+		}
 	})
 }
 
@@ -292,8 +299,12 @@ func seedMCPAssets(t *testing.T, database *db.DB, cache *thumbs.Cache) (parent, 
 
 func dialMCP(t *testing.T, handler http.Handler, token string) *sdkmcp.ClientSession {
 	t.Helper()
-	ts := httptest.NewServer(handler)
-	t.Cleanup(ts.Close)
+	return dialMCPWithWriteTimeout(t, handler, token, 0)
+}
+
+func dialMCPWithWriteTimeout(t *testing.T, handler http.Handler, token string, writeTimeout time.Duration) *sdkmcp.ClientSession {
+	t.Helper()
+	ts := startMCPTestServer(t, handler, writeTimeout)
 	httpClient := ts.Client()
 	base := httpClient.Transport
 	httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -315,6 +326,15 @@ func dialMCP(t *testing.T, handler http.Handler, token string) *sdkmcp.ClientSes
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = session.Close() })
 	return session
+}
+
+func startMCPTestServer(t *testing.T, handler http.Handler, writeTimeout time.Duration) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewUnstartedServer(handler)
+	ts.Config.WriteTimeout = writeTimeout
+	ts.Start()
+	t.Cleanup(ts.Close)
+	return ts
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -594,7 +614,7 @@ func TestMCPGroupAssets(t *testing.T) {
 // seedMCPFramesMedia writes a 3 s test-pattern video and a photo into a
 // fresh storage location, registers the location with guard and returns the
 // two node rows.
-func seedMCPFramesMedia(t *testing.T, database *db.DB, guard *storage.Guard) (video, photo sqlcgen.MediaNode) {
+func seedMCPFramesMedia(t *testing.T, database *db.DB, guard *storage.Guard, size string) (video, photo sqlcgen.MediaNode) {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed, skipping")
@@ -605,7 +625,7 @@ func seedMCPFramesMedia(t *testing.T, database *db.DB, guard *storage.Guard) (vi
 	ctx := context.Background()
 	root := t.TempDir()
 	videoPath := filepath.Join(root, "clip.mp4")
-	out, err := exec.Command("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=3",
+	out, err := exec.Command("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s="+size+":r=10:d=3",
 		"-pix_fmt", "yuv420p", videoPath).CombinedOutput()
 	require.NoError(t, err, string(out))
 	photoPath := filepath.Join(root, "still.jpg")
@@ -654,7 +674,7 @@ func TestMCPViewFrames(t *testing.T) {
 	reviewToken, _, err := patSvc.Mint(ctx, bobID, "reviewer", []string{"mcp:review"}, 0)
 	require.NoError(t, err)
 
-	video, photo := seedMCPFramesMedia(t, database, guard)
+	video, photo := seedMCPFramesMedia(t, database, guard, "320x240")
 	session := dialMCP(t, srv.Handler(), readToken)
 
 	frameTimes := func(res *sdkmcp.CallToolResult) []int64 {
@@ -795,4 +815,80 @@ func TestMCPViewFramesWithoutFFmpeg(t *testing.T) {
 	res := callMCP(t, dialMCP(t, srv.Handler(), readToken), "view_frames", map[string]any{"id": videoID})
 	require.True(t, res.IsError)
 	assert.Contains(t, mcpText(res), "unavailable")
+}
+
+func TestMCPSlowViewFrames(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	guard := storage.NewGuard(nil)
+	srv, database, patSvc, userSvc, cache := newMCPReadServer(t, true, func(d *Deps) {
+		d.Guard = guard
+	})
+	video, _ := seedMCPFramesMedia(t, database, guard, "480x640")
+	_, userID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	ctx := context.Background()
+	token, _, err := patSvc.Mint(ctx, userID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	framePath := filepath.Join(dir, "frame.jpg")
+	script := `#!/bin/sh
+printf '%s\n' "$@" > "$MCP_TEST_ARGS"
+if [ "$MCP_TEST_BLOCK_FRAME" = 1 ]; then
+    exec sleep 30
+fi
+sleep 1.5
+"$MCP_TEST_FFMPEG" "$@" > "$MCP_TEST_FRAME" || exit $?
+exec cat "$MCP_TEST_FRAME"
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(script), 0o755))
+	t.Setenv("MCP_TEST_FFMPEG", ffmpeg)
+	t.Setenv("MCP_TEST_FRAME", framePath)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	srv.prober = probe.New()
+
+	cache.SetLUTDir(filepath.Join(dir, "luts"))
+	_, _, err = cache.SaveLUT(probe.ColorProfileDLogM, validTestCube())
+	require.NoError(t, err)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: video.ID, Source: "internal", Key: probe.ColorProfileMetadataKey, Value: probe.ColorProfileDLogM,
+		})
+	}))
+	input := map[string]any{"id": video.ID, "timesMs": []int64{0}}
+	t.Run("result outlives server write timeout", func(t *testing.T) {
+		argsPath := filepath.Join(t.TempDir(), "args")
+		t.Setenv("MCP_TEST_ARGS", argsPath)
+		t.Setenv("MCP_TEST_BLOCK_FRAME", "0")
+		session := dialMCPWithWriteTimeout(t, srv.Handler(), token, time.Second)
+		res := callMCP(t, session, "view_frames", input)
+		require.False(t, res.IsError, "%s", mcpText(res))
+		require.NotNil(t, mcpImage(res))
+
+		// Read ffmpeg's JPEG before the sheet compositor can resize it.
+		frame, err := os.ReadFile(framePath)
+		require.NoError(t, err)
+		size, err := jpeg.DecodeConfig(bytes.NewReader(frame))
+		require.NoError(t, err)
+		assert.Equal(t, thumbs.SheetCellMaxEdge, size.Height)
+		assert.Equal(t, thumbs.SheetCellMaxEdge*480/640, size.Width)
+
+		args, err := os.ReadFile(argsPath)
+		require.NoError(t, err)
+		assert.Regexp(t, `(?m)^lut3d=file=[^\n]+,scale=`, string(args))
+	})
+	t.Run("tool budget returns a tool error", func(t *testing.T) {
+		argsPath := filepath.Join(t.TempDir(), "args")
+		srv.viewFramesBudget = 1500 * time.Millisecond
+		t.Setenv("MCP_TEST_ARGS", argsPath)
+		t.Setenv("MCP_TEST_BLOCK_FRAME", "1")
+		session := dialMCPWithWriteTimeout(t, srv.Handler(), token, time.Second)
+		res := callMCP(t, session, "view_frames", input)
+		require.True(t, res.IsError)
+		assert.Contains(t, mcpText(res), "view_frames timed out")
+		assert.Contains(t, mcpText(res), "ask for fewer frames or a shorter range")
+		require.FileExists(t, argsPath, "the tool reached frame extraction before timing out")
+	})
 }
