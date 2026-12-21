@@ -268,8 +268,7 @@ SELECT l.node_id, l.lat, l.lon,
 FROM json_each(?1) AS j
 JOIN node_locations l ON l.node_id = j.value
 JOIN media_nodes n ON n.id = l.node_id
-WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-  AND n.superseded_by IS NULL
+WHERE n.superseded_by IS NULL
   -- Companions stay off the map even when orphaned, so unlike the asset
   -- list there is no parent liveness join on companion_nodes.
   AND NOT (n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
@@ -302,6 +301,8 @@ type ListFilteredLocationsInBBoxRow struct {
 
 // Same bbox, companion exclusion and ordering as ListLocationsInBBox,
 // restricted to the asset list's filtered node ids (JSON array).
+// Lifecycle filtering is already applied when computing the ids set, so
+// explicitly requested ARCHIVED/TRASHED nodes are preserved.
 func (q *Queries) ListFilteredLocationsInBBox(ctx context.Context, arg ListFilteredLocationsInBBoxParams) ([]ListFilteredLocationsInBBoxRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFilteredLocationsInBBox,
 		arg.Ids,

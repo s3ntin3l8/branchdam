@@ -166,7 +166,7 @@ export interface BulkOperations {
   addTags?: string[];
   removeTags?: string[];
   rating?: string;
-  label?: string | string[];
+  label?: string;
   caption?: string;
   title?: string;
   creator?: string;

@@ -152,13 +152,21 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
 // collectionSearchParams is a collection's stored filters as the URL params
 // the asset list and the map read, plus collection=<id>, which names it in a
 // removable chip.
+function appendValue(params: URLSearchParams, key: string, value: string | number | (string | number)[] | undefined): void {
+  if (value === undefined) return;
+  const list = Array.isArray(value) ? value : [value];
+  for (const item of list) {
+    const s = String(item);
+    if (s) params.append(key, s);
+  }
+}
+
 export function collectionSearchParams(id: number, query: CollectionQuery): URLSearchParams {
   const params = new URLSearchParams();
   for (const key of STRING_KEYS) {
-    const value = query[key];
-    if (value) params.set(key, value);
+    appendValue(params, key, query[key]);
   }
-  if (query.storageLocationId) params.set("storageLocationId", String(query.storageLocationId));
+  appendValue(params, "storageLocationId", query.storageLocationId);
   if (query.unlinkedOnly) params.set("unlinkedOnly", "true");
   if (query.includeCompanions) params.set("includeCompanions", "true");
   if (query.undescribed) params.set("undescribed", "true");
@@ -174,13 +182,13 @@ export function collectionSearchParams(id: number, query: CollectionQuery): URLS
   if (query.minQuality) params.set("minQuality", String(query.minQuality));
   if (query.minAltitude) params.set("minAltitude", query.minAltitude);
   if (query.maxAltitude) params.set("maxAltitude", query.maxAltitude);
-  if (query.mediaType) params.set("mediaType", query.mediaType);
+  appendValue(params, "mediaType", query.mediaType);
   if (query.minDuration !== undefined) params.set("minDuration", String(query.minDuration));
   if (query.maxDuration !== undefined) params.set("maxDuration", String(query.maxDuration));
-  if (query.hdr) params.set("hdr", query.hdr);
-  if (query.colorProfile) params.set("colorProfile", query.colorProfile);
+  appendValue(params, "hdr", query.hdr);
+  appendValue(params, "colorProfile", query.colorProfile);
   if (query.orientation) params.set("orientation", query.orientation);
-  if (query.fps) params.set("fps", query.fps);
+  appendValue(params, "fps", query.fps);
   params.set("collection", String(id));
   return params;
 }

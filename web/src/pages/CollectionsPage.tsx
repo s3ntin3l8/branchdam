@@ -186,46 +186,52 @@ function NewCollectionDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+function listOf<T>(value: T | T[] | undefined): T[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
 // describeQuery is the one-line summary of a collection's filters.
 function describeQuery(query: CollectionQuery): string {
   if (Object.keys(query).length === 0) return "Hand-picked";
   const parts: string[] = [];
   if (query.q) parts.push(`“${query.q}”`);
   if (query.smart) parts.push(`“${query.smart}”`);
-  if (query.person) parts.push(query.person);
-  if (query.location) parts.push(query.location);
+  if (listOf(query.person).length > 0) parts.push(listOf(query.person).join(", "));
+  if (listOf(query.location).length > 0) parts.push(listOf(query.location).join(", "));
   const captureRange = describeCaptureRange(query);
   if (captureRange) parts.push(captureRange);
   const addedRange = describeCaptureRange({ capturedFrom: query.addedFrom, capturedTo: query.addedTo });
   if (addedRange) parts.push(`added ${addedRange}`);
   if (query.tag) parts.push(`#${query.tag}`);
-  if (query.mediaType) parts.push({ photo: "photos", video: "videos", audio: "audio", timelapse: "timelapses", panorama: "panoramas" }[query.mediaType]);
+  const mediaLabels = { photo: "photos", video: "videos", audio: "audio", timelapse: "timelapses", panorama: "panoramas" };
+  if (listOf(query.mediaType).length > 0) parts.push(listOf(query.mediaType).map((m) => mediaLabels[m]).join(", "));
   if (query.minDuration !== undefined) parts.push(`length ≥ ${query.minDuration} s`);
   if (query.maxDuration !== undefined) parts.push(`length ≤ ${query.maxDuration} s`);
-  if (query.cameraMake) parts.push(query.cameraMake);
-  if (query.cameraModel) parts.push(query.cameraModel);
-  if (query.graphStatus) parts.push(query.graphStatus.toLowerCase().replace("_", " "));
-  if (query.lifecycleState) parts.push(query.lifecycleState.toLowerCase());
+  if (listOf(query.cameraMake).length > 0) parts.push(listOf(query.cameraMake).join(", "));
+  if (listOf(query.cameraModel).length > 0) parts.push(listOf(query.cameraModel).join(", "));
+  if (listOf(query.graphStatus).length > 0) parts.push(listOf(query.graphStatus).map((s) => s.toLowerCase().replace("_", " ")).join(", "));
+  if (listOf(query.lifecycleState).length > 0) parts.push(listOf(query.lifecycleState).map((s) => s.toLowerCase()).join(", "));
   if (query.unlinkedOnly) parts.push("unlinked");
   if (query.includeCompanions) parts.push("with companions");
   if (query.undescribed) parts.push("undescribed");
-  if (query.storageLocationId) parts.push(`location #${query.storageLocationId}`);
+  if (listOf(query.storageLocationId).length > 0) parts.push(listOf(query.storageLocationId).map((id) => `location #${id}`).join(", "));
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);
-  if (query.label) parts.push(`label: ${query.label}`);
+  if (listOf(query.label).length > 0) parts.push(`label: ${listOf(query.label).join(", ")}`);
   if (query.hasMetadataConflicts) parts.push("has metadata conflicts");
   if (query.editedNotExported) parts.push("edited, not exported");
   if (query.minQuality) parts.push(`quality ≥ ${query.minQuality}`);
   if (query.minAltitude) parts.push(`alt ≥ ${query.minAltitude} m`);
   if (query.maxAltitude) parts.push(`alt ≤ ${query.maxAltitude} m`);
-  if (query.hdr) parts.push(query.hdr === "none" ? "SDR" : query.hdr.toUpperCase());
-  if (query.colorProfile) {
-    parts.push(query.colorProfile === "log" ? "Log" : query.colorProfile === "hlg" ? "HLG" : "Standard");
+  if (listOf(query.hdr).length > 0) parts.push(listOf(query.hdr).map((h) => (h === "none" ? "SDR" : h.toUpperCase())).join(", "));
+  if (listOf(query.colorProfile).length > 0) {
+    parts.push(listOf(query.colorProfile).map((c) => (c === "log" ? "Log" : c === "hlg" ? "HLG" : "Standard")).join(", "));
   }
   if (query.orientation) {
     parts.push(query.orientation === "landscape" ? "Landscape" : query.orientation === "portrait" ? "Portrait" : "Square");
   }
-  if (query.fps) parts.push(`${query.fps} fps`);
+  if (listOf(query.fps).length > 0) parts.push(`${listOf(query.fps).join(", ")} fps`);
   return parts.length > 0 ? parts.join(" · ") : "All assets";
 }
 

@@ -307,13 +307,14 @@ LIMIT sqlc.arg('lim');
 -- name: ListFilteredLocationsInBBox :many
 -- Same bbox, companion exclusion and ordering as ListLocationsInBBox,
 -- restricted to the asset list's filtered node ids (JSON array).
+-- Lifecycle filtering is already applied when computing the ids set, so
+-- explicitly requested ARCHIVED/TRASHED nodes are preserved.
 SELECT l.node_id, l.lat, l.lon,
        EXISTS (SELECT 1 FROM node_tracks t WHERE t.node_id = l.node_id) AS has_track
 FROM json_each(sqlc.arg('ids')) AS j
 JOIN node_locations l ON l.node_id = j.value
 JOIN media_nodes n ON n.id = l.node_id
-WHERE n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-  AND n.superseded_by IS NULL
+WHERE n.superseded_by IS NULL
   -- Companions stay off the map even when orphaned, so unlike the asset
   -- list there is no parent liveness join on companion_nodes.
   AND NOT (n.lifecycle_state IN ('ACTIVE', 'HIDDEN')

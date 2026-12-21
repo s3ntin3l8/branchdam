@@ -7,17 +7,17 @@ export interface CollectionQuery {
   q?: string;
   smart?: string;
   tag?: string;
-  person?: string;
-  location?: string;
-  cameraMake?: string;
-  cameraModel?: string;
-  mediaType?: AssetMediaType;
+  person?: string | string[];
+  location?: string | string[];
+  cameraMake?: string | string[];
+  cameraModel?: string | string[];
+  mediaType?: AssetMediaType | AssetMediaType[];
   // Inclusive duration bounds in whole seconds.
   minDuration?: number;
   maxDuration?: number;
-  graphStatus?: string;
-  lifecycleState?: string;
-  storageLocationId?: number;
+  graphStatus?: string | string[];
+  lifecycleState?: string | string[];
+  storageLocationId?: number | number[];
   unlinkedOnly?: boolean;
   includeCompanions?: boolean;
   // undescribed keeps assets with no description from any source.
@@ -30,7 +30,7 @@ export interface CollectionQuery {
   addedFrom?: string;
   addedTo?: string;
   minRating?: number;
-  label?: string;
+  label?: string | string[];
   minQuality?: number;
   hasMetadataConflicts?: boolean;
   // editedNotExported keeps live assets a desktop photo catalog marks as edited
@@ -38,10 +38,10 @@ export interface CollectionQuery {
   editedNotExported?: boolean;
   minAltitude?: string;
   maxAltitude?: string;
-  hdr?: VideoHDR;
-  colorProfile?: VideoColorProfile;
+  hdr?: VideoHDR | VideoHDR[];
+  colorProfile?: VideoColorProfile | VideoColorProfile[];
   orientation?: AssetOrientation;
-  fps?: string;
+  fps?: string | string[];
 }
 
 // Collection mirrors internal/httpapi collectionDTO. No count: each card

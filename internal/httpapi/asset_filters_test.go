@@ -173,8 +173,25 @@ func TestAssetListMultiValueFilters(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Equal(t, 2, count)
 
+	// Map route omits ARCHIVED/TRASHED by default and honours explicit multi-value lifecycleState.
+	code, count, body = mapCount("")
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, 3, count)
+
+	code, count, body = mapCount("lifecycleState=ACTIVE&lifecycleState=ARCHIVED")
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, 4, count)
+
 	code, _, body = mapCount(q51.Encode())
 	assert.Equal(t, http.StatusBadRequest, code, body)
+
+	// 51 graphStatus values are rejected with 400 even when unlinkedOnly=true.
+	gs51Q := url.Values{"unlinkedOnly": {"true"}}
+	for i := range 51 {
+		gs51Q.Add("graphStatus", fmt.Sprintf("G%d", i))
+	}
+	code, _, body = listNames(gs51Q.Encode())
+	require.Equal(t, http.StatusBadRequest, code, body)
 
 	// Bulk select-all honours array cameraMake, single string, and 50-value cap.
 	bulkFilter := func(filter map[string]any) (int, int, string) {
@@ -214,5 +231,8 @@ func TestAssetListMultiValueFilters(t *testing.T) {
 		makes51[i] = fmt.Sprintf("Make%d", i)
 	}
 	code, _, body = bulkFilter(map[string]any{"cameraMake": makes51})
+	assert.Equal(t, http.StatusBadRequest, code, body)
+
+	code, _, body = bulkFilter(map[string]any{"unlinkedOnly": true, "graphStatus": makes51})
 	assert.Equal(t, http.StatusBadRequest, code, body)
 }

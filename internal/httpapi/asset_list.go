@@ -1031,12 +1031,16 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	if f.lifecycleState, err = encodeExactStringFilterList("lifecycleState", in.LifecycleState); err != nil {
 		return f, err
 	}
+	graphStatus, err := encodeExactStringFilterList("graphStatus", in.GraphStatus)
+	if err != nil {
+		return f, err
+	}
 	if in.UnlinkedOnly {
 		if f.graphStatus, err = encodeStringFilterJSON([]string{"UNLINKED"}); err != nil {
 			return f, err
 		}
-	} else if f.graphStatus, err = encodeExactStringFilterList("graphStatus", in.GraphStatus); err != nil {
-		return f, err
+	} else {
+		f.graphStatus = graphStatus
 	}
 	if f.cameraMake, err = encodeExactStringFilterList("cameraMake", in.CameraMake); err != nil {
 		return f, err
