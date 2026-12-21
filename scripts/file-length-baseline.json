@@ -7,7 +7,6 @@
     "internal/httpapi/upload_engine.go": 1229,
     "internal/pipeline/commit_test.go": 1831,
     "web/src/pages/AssetListPage.tsx": 2530,
-    "web/src/pages/SettingsPage.test.tsx": 1284,
-    "web/src/pages/StorageHealthPage.tsx": 1342
+    "web/src/pages/SettingsPage.test.tsx": 1284
   }
 }
