@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { asset, prunableLocation, renderAt42AfterVisiting43, renderWithClient } from "./AssetDetailPage.testUtils";
+import { asset, prunableLocation, renderAt42AfterVisiting43, renderWithClient } from "../test/AssetDetailPage.testUtils";
 
 vi.mock("../api/client", () => ({
   api: {

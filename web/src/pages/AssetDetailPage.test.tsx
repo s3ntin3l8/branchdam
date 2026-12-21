@@ -7,7 +7,7 @@ import AssetDetailPage from "./AssetDetailPage";
 import { api } from "../api/client";
 import type { AssetDetail, Collection } from "../api/types";
 import { encodeListContext } from "../lib/listContext";
-import { asset, otherAsset, prunableLocation, renderWithClient } from "./AssetDetailPage.testUtils";
+import { asset, otherAsset, prunableLocation, renderWithClient } from "../test/AssetDetailPage.testUtils";
 
 vi.mock("../api/client", () => ({
   api: {

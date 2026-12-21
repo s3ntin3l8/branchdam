@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { CompanionPairingListItem } from "../api/types";
-import { asset, prunableLocation, renderAt42AfterVisiting43, renderWithClient } from "./AssetDetailPage.testUtils";
+import { asset, prunableLocation, renderAt42AfterVisiting43, renderWithClient } from "../test/AssetDetailPage.testUtils";
 
 vi.mock("../api/client", () => ({
   api: {

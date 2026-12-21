@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router";
 import { vi } from "vitest";
-import AssetDetailPage from "./AssetDetailPage";
+import AssetDetailPage from "../pages/AssetDetailPage";
 import { api } from "../api/client";
 import type { AssetDetail, StorageLocation } from "../api/types";
 
