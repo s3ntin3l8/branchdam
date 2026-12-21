@@ -3182,7 +3182,7 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 
 type AuditQueueInput struct {
 	// Limit caps the page size. 50 by default matches the UI's
-	// PAGE_SIZE constant in web/src/pages/AuditQueuePage.tsx.
+	// PAGE_SIZE constant in web/src/pages/auditQueue/constants.ts.
 	Limit int64 `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	// BeforeID is a keyset cursor: when non-zero, only rows ordered
 	// strictly after this edge are returned. The query reads that edge's

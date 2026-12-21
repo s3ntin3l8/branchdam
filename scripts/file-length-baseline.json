@@ -18,7 +18,6 @@
     "web/src/hooks/queries.ts": 1601,
     "web/src/pages/AssetDetailPage.test.tsx": 1366,
     "web/src/pages/AssetListPage.tsx": 2530,
-    "web/src/pages/AuditQueuePage.tsx": 1630,
     "web/src/pages/SettingsPage.test.tsx": 1284,
     "web/src/pages/StorageHealthPage.tsx": 1342
   }
