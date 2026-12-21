@@ -233,6 +233,8 @@ type Transcribe struct {
 	// (default false). Turning it on re-transcribes finished transcripts
 	// once; turning it off keeps the stored words.
 	WordTimestamps bool `yaml:"wordTimestamps"`
+	// SpeechFilter asks the engine to skip non-speech with voice activity detection (default true).
+	SpeechFilter bool `yaml:"speechFilter"`
 }
 
 // LLM configures the opt-in server-side language model (internal/llm,
@@ -980,6 +982,7 @@ func defaultConfig() Config {
 		},
 		Transcribe: Transcribe{
 			Model:          "Systran/faster-whisper-large-v3-turbo",
+			SpeechFilter:   true,
 			Language:       "auto",
 			MaxDurationMin: 120,
 			Concurrency:    1,

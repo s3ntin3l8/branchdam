@@ -323,6 +323,17 @@ var transcribeFields = []Field{
 		Doc:      "Assets decoded and transcribed at once. Applies on restart.",
 	},
 	{
+		Key:      "transcribe.speechFilter",
+		Type:     KindBool,
+		Label:    "Skip Non-Speech",
+		Group:    "Transcription",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Transcribe.SpeechFilter },
+		Set:      func(cfg *config.Config, v any) error { cfg.Transcribe.SpeechFilter = v.(bool); return nil },
+		Editable: true,
+		Doc:      "Ask compatible engines to skip audio without speech using voice activity detection. BranchDAM always filters the transcript returned by the engine.",
+	},
+	{
 		Key:      "transcribe.wordTimestamps",
 		Type:     KindBool,
 		Label:    "Word Timestamps",

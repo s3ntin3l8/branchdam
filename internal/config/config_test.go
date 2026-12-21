@@ -18,6 +18,21 @@ func writeConfig(t *testing.T, contents string) string {
 	return path
 }
 
+func TestLoadTranscribeSpeechFilter(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want bool
+	}{
+		{yaml: "transcribe: {enabled: false}", want: true},
+		{yaml: "transcribe: {speechFilter: false}", want: false},
+	} {
+		cfg, err := Load(writeConfig(t, tc.yaml))
+		if err != nil || cfg.Transcribe.SpeechFilter != tc.want {
+			t.Errorf("Load(%q): SpeechFilter = %t, %v; want %t", tc.yaml, cfg.Transcribe.SpeechFilter, err, tc.want)
+		}
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	path := writeConfig(t, "listenAddr: \":9090\"\n")
 	cfg, err := Load(path)

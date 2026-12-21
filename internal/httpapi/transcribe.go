@@ -307,7 +307,7 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 	if out.Body.Backlog, err = s.db.Reader.CountTranscribeScanBacklog(ctx, sqlcgen.CountTranscribeScanBacklogParams{
 		Model: cfg.Model, Exts: transcribe.CandidateExtensionsJSON(),
 		MaxAttempts: transcribe.MaxAttempts, MaxDuration: int64(cfg.MaxDurationMinutes()),
-		Words: boolInt64(cfg.WordTimestamps),
+		Words: boolInt64(cfg.WordTimestamps), FilterVersion: transcribe.FilterVersion,
 	}); err != nil {
 		return nil, huma.Error500InternalServerError("transcribe status", err)
 	}

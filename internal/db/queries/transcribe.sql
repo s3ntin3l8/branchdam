@@ -13,8 +13,9 @@
 -- model changed, or a clip skipped for the duration cap became eligible
 -- after that cap was raised; a DONE transcript that never asked for word
 -- timestamps is rescanned once when words is 1 (the rescan records
--- words_requested = 1, so it cannot repeat); a FAILED scan is retried until it has failed
--- max_attempts times for the same stamp and model.
+-- words_requested = 1, so it cannot repeat). A DONE transcript below the
+-- current filter version is also rescanned once. A FAILED scan is retried
+-- until it has failed max_attempts times for the same stamp and model.
 SELECT n.id, n.file_path, n.file_ext,
        CAST(CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT) AS TEXT) AS stamp,
        CAST(CASE WHEN t.state = 'FAILED' AND t.model = sqlc.arg('model')
@@ -39,7 +40,8 @@ WHERE n.id > sqlc.arg('after_id')
        OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
            AND t.max_duration_min < sqlc.arg('max_duration'))
        OR (CAST(sqlc.arg('words') AS INTEGER) = 1 AND t.state = 'DONE'
-           AND t.words_requested = 0))
+           AND t.words_requested = 0)
+       OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version')))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
@@ -64,22 +66,23 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
        OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
            AND t.max_duration_min < sqlc.arg('max_duration'))
        OR (CAST(sqlc.arg('words') AS INTEGER) = 1 AND t.state = 'DONE'
-           AND t.words_requested = 0));
+           AND t.words_requested = 0)
+       OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version')));
 
 -- name: UpsertTranscript :exec
 INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min,
-                         words_requested, words_returned, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())
+                         words_requested, words_returned, filter_version, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     language = excluded.language, model = excluded.model, stamp = excluded.stamp,
     state = excluded.state, error = excluded.error, attempts = excluded.attempts,
     max_duration_min = excluded.max_duration_min,
     words_requested = excluded.words_requested, words_returned = excluded.words_returned,
-    updated_at = unixepoch();
+    filter_version = excluded.filter_version, updated_at = unixepoch();
 
 -- name: GetTranscript :one
 SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at,
-       words_requested, words_returned
+       words_requested, words_returned, filter_version
 FROM transcripts WHERE node_id = ?1;
 
 -- name: ListTranscriptStates :many
@@ -90,7 +93,7 @@ WHERE model = sqlc.arg('model') GROUP BY state ORDER BY state;
 -- name: ListTranscriptsForTest :many
 -- Every transcript row (tests and diagnostics).
 SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at,
-       words_requested, words_returned
+       words_requested, words_returned, filter_version
 FROM transcripts ORDER BY node_id;
 
 -- name: DeleteTranscriptSegments :exec
@@ -120,6 +123,10 @@ WHERE node_id = ?1 ORDER BY start_ms, id;
 SELECT node_id, start_ms, end_ms, text FROM transcript_segments
 WHERE node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
 ORDER BY node_id, start_ms, id;
+
+-- name: DeleteTranscriptFTS :exec
+-- A skipped scan replaces an earlier transcript without an index row.
+DELETE FROM transcript_fts WHERE transcript_fts.rowid = CAST(sqlc.arg('node_id') AS INTEGER);
 
 -- name: ListTranscriptFTSHits :many
 -- Nodes whose spoken words match an FTS query (the asset list's q=), with

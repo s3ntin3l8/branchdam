@@ -341,6 +341,7 @@ Spoken-word transcription of video and audio; see [transcription.md](transcripti
 | `language` | string | `auto` | Optional ISO 639-1 hint such as `de` or `en`; `auto` detects each clip's language. |
 | `maxDurationMin` | int | `120` | Clips longer than this many minutes are skipped (recorded `SKIPPED`), so a feature-length recording does not occupy the engine for hours. |
 | `concurrency` | int | `1` | Assets decoded and transcribed at once. Applies on restart. |
+| `speechFilter` | bool | `true` | Ask compatible engines to skip non-speech (`vad_filter=true`). Live. BranchDAM filters returned segments regardless of this setting. [Transcription details](transcription.md#filtering-invented-speech). |
 | `wordTimestamps` | bool | `false` | Ask the engine for the time of every word (`timestamp_granularities[]=word`) and store them, readable through `get_transcript` with `words=true` ([transcription.md](transcription.md#word-timestamps)). Live. Turning it on re-transcribes each finished transcript once; an engine without word support is asked once and the transcript stays without words. Turning it off keeps stored words. The same audio is sent as before. |
 
 ## `llm`

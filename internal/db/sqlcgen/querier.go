@@ -592,6 +592,8 @@ type Querier interface {
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
+	// A skipped scan replaces an earlier transcript without an index row.
+	DeleteTranscriptFTS(ctx context.Context, nodeID int64) error
 	DeleteTranscriptSegments(ctx context.Context, nodeID int64) error
 	// Re-queues a node's summary (POST /transcript/summary): with no row, the
 	// worker's candidate query picks it up again.
@@ -2244,8 +2246,9 @@ type Querier interface {
 	// model changed, or a clip skipped for the duration cap became eligible
 	// after that cap was raised; a DONE transcript that never asked for word
 	// timestamps is rescanned once when words is 1 (the rescan records
-	// words_requested = 1, so it cannot repeat); a FAILED scan is retried until it has failed
-	// max_attempts times for the same stamp and model.
+	// words_requested = 1, so it cannot repeat). A DONE transcript below the
+	// current filter version is also rescanned once. A FAILED scan is retried
+	// until it has failed max_attempts times for the same stamp and model.
 	ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error)
 	// Nodes whose spoken words match an FTS query (the asset list's q=), with
 	// the FTS5 rank. One FTS row per node (rowid = media_nodes.id), so a node
