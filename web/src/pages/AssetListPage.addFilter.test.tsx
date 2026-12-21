@@ -190,6 +190,33 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(trigger).toHaveFocus();
   });
 
+  it("keeps focus and the full typed value when a draft editor becomes active", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: true });
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Altitude range" }));
+    const min = within(screen.getByRole("dialog", { name: "Altitude range filter" })).getByLabelText("Min altitude (m)");
+    await userEvent.type(min, "100");
+    expect(query().get("minAltitude")).toBe("100");
+    expect(screen.getByLabelText("Min altitude (m)")).toHaveValue(100);
+    expect(screen.getByLabelText("Min altitude (m)")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Altitude ≥ 100 m" })).toBeInTheDocument();
+  });
+
+  it("returns focus to + Filter when Esc closes a draft editor", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    const trigger = screen.getByRole("button", { name: "+ Filter" });
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rating" }));
+    expect(screen.getByRole("dialog", { name: "Rating filter" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Rating filter" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove rating filter" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it("opens an active chip's editor and returns focus to it on Esc", async () => {
     renderAt("/assets?minRating=3");
     await screen.findByText("/scratch/photo1.jpg");

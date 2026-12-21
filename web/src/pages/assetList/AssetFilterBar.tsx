@@ -4,8 +4,8 @@ import LocationSelect from "../../components/LocationSelect";
 import { AddFilterMenu } from "./AddFilterMenu";
 import { DateFilter } from "./DateFilter";
 import { FilterChipEditor } from "./FilterChipEditor";
-import { CHIP_EDITOR_LABELS, DATE_CHIP_KEYS, hasChipEditor, isEditableChip } from "./filterItems";
-import { DURATION_FIELDS, MEDIA_TYPE_OPTIONS } from "./options";
+import { CHIP_EDITOR_LABELS, DATE_CHIP_KEYS, filterChipOrder, hasChipEditor, isEditableChip } from "./filterItems";
+import { DURATION_FIELDS, MEDIA_TYPE_OPTIONS, type ActiveFilter } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
 
@@ -71,19 +71,30 @@ export function AssetFilterBar({
     updateFilters(updates);
   };
 
-  const closeEditor = (returnFocus: boolean, chipId: string) => {
+  const closeEditor = (returnFocus: boolean, editorKey: string) => {
+    // A draft chip has no active filter yet and unmounts with the editor;
+    // focus + Filter instead of an element that is about to be removed.
+    const hasActiveChip = activeFilters.some((filter) => filter.key === editorKey);
     setOpenEditorKey(null);
-    if (returnFocus) {
-      const target =
-        document.getElementById(chipId) ?? document.getElementById(`${idPrefix}add-filter-button`);
-      target?.focus();
-    }
+    if (!returnFocus) return;
+    const target = hasActiveChip
+      ? document.getElementById(`${idPrefix}chip-${editorKey}`) ?? document.getElementById(`${idPrefix}add-filter-button`)
+      : document.getElementById(`${idPrefix}add-filter-button`);
+    target?.focus();
   };
 
   const draftKey =
     openEditorKey && hasChipEditor(openEditorKey) && !activeFilters.some((filter) => filter.key === openEditorKey)
       ? openEditorKey
       : null;
+  const draftLabel = draftKey ? CHIP_EDITOR_LABELS[draftKey] ?? draftKey : "";
+  const chipEntries: { key: string; name: string; text: string; filter?: ActiveFilter }[] = activeFilters.map(
+    (filter) => ({ key: filter.key, name: filter.name, text: filter.text, filter }),
+  );
+  if (draftKey) {
+    chipEntries.push({ key: draftKey, name: draftLabel.toLowerCase(), text: draftLabel });
+  }
+  chipEntries.sort((a, b) => filterChipOrder(a.key) - filterChipOrder(b.key));
 
   return (
     <section aria-label={regionLabel} className="space-y-4">
@@ -218,13 +229,13 @@ export function AssetFilterBar({
       )}
       {(hasActiveFilters || draftKey) && (
         <div role="group" className="flex flex-wrap items-center gap-2" aria-label={chipsLabel}>
-          {activeFilters.map((filter) => {
-            const editable = isEditableChip(filter.key);
-            const isDateChip = DATE_CHIP_KEYS.has(filter.key);
-            const editorOpen = openEditorKey === filter.key && hasChipEditor(filter.key);
-            const chipId = `${idPrefix}chip-${filter.key}`;
+          {chipEntries.map((chip) => {
+            const editable = isEditableChip(chip.key);
+            const isDateChip = DATE_CHIP_KEYS.has(chip.key);
+            const editorOpen = openEditorKey === chip.key && hasChipEditor(chip.key);
+            const chipId = `${idPrefix}chip-${chip.key}`;
             return (
-              <span key={filter.key} className="relative inline-flex max-w-full">
+              <span key={chip.key} className="relative inline-flex max-w-full">
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
                   {editable ? (
                     <button
@@ -233,27 +244,33 @@ export function AssetFilterBar({
                       aria-haspopup="dialog"
                       aria-expanded={isDateChip ? undefined : editorOpen}
                       onClick={() => {
-                        if (isDateChip) {
+                        if (!chip.filter) {
+                          setOpenEditorKey(null);
+                        } else if (isDateChip) {
                           setOpenEditorKey(null);
                           setDateOpenRequest((n) => n + 1);
                         } else {
-                          setOpenEditorKey((key) => (key === filter.key ? null : filter.key));
+                          setOpenEditorKey((key) => (key === chip.key ? null : chip.key));
                         }
                       }}
                       className="truncate text-left hover:text-neutral-100"
                     >
-                      {filter.text}
+                      {chip.text}
                     </button>
                   ) : (
-                    <span id={chipId} className="truncate">{filter.text}</span>
+                    <span id={chipId} className="truncate">{chip.text}</span>
                   )}
                   <button
                     type="button"
                     onClick={() => {
-                      if (openEditorKey === filter.key) setOpenEditorKey(null);
-                      removeFilter(filter);
+                      if (!chip.filter) {
+                        setOpenEditorKey(null);
+                        return;
+                      }
+                      if (openEditorKey === chip.key) setOpenEditorKey(null);
+                      removeFilter(chip.filter);
                     }}
-                    aria-label={`Remove ${filter.name} filter`}
+                    aria-label={`Remove ${chip.name} filter`}
                     className="text-neutral-400 hover:text-neutral-200"
                   >
                     ×
@@ -261,57 +278,19 @@ export function AssetFilterBar({
                 </span>
                 {editorOpen && (
                   <FilterChipEditor
-                    key={filter.key}
+                    key={chip.key}
                     idPrefix={idPrefix}
-                    editorKey={filter.key}
+                    editorKey={chip.key}
                     anchorId={chipId}
                     filters={filters}
                     search={search}
                     onTypeChange={changeType}
-                    onClose={(returnFocus) => closeEditor(returnFocus, chipId)}
+                    onClose={(returnFocus) => closeEditor(returnFocus, chip.key)}
                   />
                 )}
               </span>
             );
           })}
-          {draftKey && (() => {
-            const chipId = `${idPrefix}chip-${draftKey}`;
-            const label = CHIP_EDITOR_LABELS[draftKey] ?? draftKey;
-            return (
-              <span key={`draft-${draftKey}`} className="relative inline-flex max-w-full">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
-                  <button
-                    id={chipId}
-                    type="button"
-                    aria-haspopup="dialog"
-                    aria-expanded="true"
-                    onClick={() => setOpenEditorKey(null)}
-                    className="truncate text-left hover:text-neutral-100"
-                  >
-                    {label}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOpenEditorKey(null)}
-                    aria-label={`Remove ${label.toLowerCase()} filter`}
-                    className="text-neutral-400 hover:text-neutral-200"
-                  >
-                    ×
-                  </button>
-                </span>
-                <FilterChipEditor
-                  key={`draft-${draftKey}`}
-                  idPrefix={idPrefix}
-                  editorKey={draftKey}
-                  anchorId={chipId}
-                  filters={filters}
-                  search={search}
-                  onTypeChange={changeType}
-                  onClose={(returnFocus) => closeEditor(returnFocus, chipId)}
-                />
-              </span>
-            );
-          })()}
           {activeFilters.length > 1 && (
             <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
               Clear all

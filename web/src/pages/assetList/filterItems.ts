@@ -34,3 +34,46 @@ export function hasChipEditor(key: string): boolean {
 export function isEditableChip(key: string): boolean {
   return CHIP_EDITOR_KEYS.has(key) || DATE_CHIP_KEYS.has(key);
 }
+
+// Canonical chip order, matching the order useAssetListFilters builds its
+// activeFilters in. A draft chip (opened from + Filter before any value is
+// set) is placed at its final position, so the first value that turns it
+// active updates the same mounted chip and editor instead of remounting them.
+export const FILTER_CHIP_ORDER = [
+  "search",
+  "smart",
+  "mediaType",
+  "minDuration",
+  "maxDuration",
+  "captured",
+  "added",
+  "location",
+  "person",
+  "tag",
+  "cameraMake",
+  "cameraModel",
+  "graphStatus",
+  "lifecycleState",
+  "storageLocationId",
+  "minRating",
+  "label",
+  "fps",
+  "hdr",
+  "colorProfile",
+  "orientation",
+  "minQuality",
+  "altitude",
+  "hasMetadataConflicts",
+  "editedNotExported",
+  "unlinkedOnly",
+  "includeCompanions",
+  "undescribed",
+  "myUploads",
+  "uploadedByUserId",
+] as const;
+
+const chipOrder = new Map<string, number>(FILTER_CHIP_ORDER.map((key, index) => [key, index]));
+
+export function filterChipOrder(key: string): number {
+  return chipOrder.get(key) ?? FILTER_CHIP_ORDER.length;
+}
