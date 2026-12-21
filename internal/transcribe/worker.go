@@ -80,6 +80,8 @@ type Config struct {
 	// them (transcribe.wordTimestamps). Turning it on re-runs DONE
 	// transcripts that never asked, once; turning it off keeps stored words.
 	WordTimestamps bool
+	// SpeechFilter asks the engine to skip non-speech using voice activity detection.
+	SpeechFilter bool
 }
 
 // Usable reports whether transcription is on and has an engine URL.
@@ -110,7 +112,7 @@ func (c Config) maxDuration() time.Duration {
 // Transcriber is the engine as the worker uses it.
 type Transcriber interface {
 	Ping(ctx context.Context) error
-	Transcribe(ctx context.Context, audio io.Reader, filename, model, language string, words bool) (Result, error)
+	Transcribe(ctx context.Context, audio io.Reader, filename, model, language string, words, speechFilter bool) (Result, error)
 }
 
 // MediaInfo is what a probe learns about one file before transcription.
@@ -322,6 +324,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
 			Exts: CandidateExtensionsJSON(), MaxAttempts: MaxAttempts,
 			MaxDuration: int64(cfg.MaxDurationMinutes()), Words: boolInt(cfg.WordTimestamps),
+			FilterVersion: FilterVersion,
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list transcription candidates: %w", err)
@@ -353,7 +356,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		for _, row := range rows {
 			row := row
 			// Config is live: a change stops the pass before the next asset.
-			if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model {
+			if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model || now.SpeechFilter != cfg.SpeechFilter {
 				break
 			}
 			if !w.pooled {
@@ -379,7 +382,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if firstErr != nil {
 			return stats, firstErr
 		}
-		if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model {
+		if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model || now.SpeechFilter != cfg.SpeechFilter {
 			return stats, nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -428,11 +431,11 @@ func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row s
 	if res.state == "FAILED" {
 		attempts = row.Attempts + 1
 	}
+	replaced := res.state == "DONE" || res.state == "SKIPPED"
 	err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		// Only a completed scan replaces the node's segments: a FAILED or
-		// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
-		// audio) must not erase what an earlier transcript found.
-		if res.state == "DONE" {
+		// Completed and skipped scans replace the old transcript.
+		// A failure preserves the previous segments and words.
+		if replaced {
 			if err := q.DeleteTranscriptSegments(ctx, row.ID); err != nil {
 				return err
 			}
@@ -459,18 +462,27 @@ func (w *Worker) process(ctx context.Context, eng Transcriber, cfg Config, row s
 		}
 		// The transcripts triggers rebuild the node's spoken-word FTS row
 		// from its segments, so this upsert must follow the segment writes.
-		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+		if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
 			NodeID: row.ID, Language: res.language, Model: cfg.Model, Stamp: row.Stamp,
 			State: res.state, Error: res.reason, Attempts: attempts,
 			MaxDurationMin: res.maxDurationMin,
 			WordsRequested: boolInt(res.state == "DONE" && res.wordsRequested),
 			WordsReturned:  boolInt(res.state == "DONE" && len(res.words) > 0),
-		})
+			FilterVersion:  FilterVersion,
+		}); err != nil {
+			return err
+		}
+		if res.state == "SKIPPED" {
+			// The upsert trigger creates an empty FTS row. A skipped
+			// transcript has nothing to index.
+			return q.DeleteTranscriptFTS(ctx, row.ID)
+		}
+		return nil
 	})
 	if err != nil {
 		return "", fmt.Errorf("node %d: save transcript: %w", row.ID, err)
 	}
-	if res.state == "DONE" {
+	if replaced {
 		w.notify()
 	}
 	return res.state, nil
@@ -534,20 +546,12 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	clip := time.Duration(info.DurationSeconds * float64(time.Second))
 	tctx, cancel := context.WithTimeout(ctx, transcribeTimeout(clip))
 	defer cancel()
-	res, err := eng.Transcribe(tctx, f, filepath.Base(audioPath), cfg.Model, cfg.languageHint(), cfg.WordTimestamps)
-	if err != nil && cfg.WordTimestamps && !errors.Is(err, ErrUnavailable) && ctx.Err() == nil {
-		// An engine that refuses the word granularities (4xx) must not turn
-		// an already DONE transcript into FAILED: ask once more without
-		// them. The run still counts as having asked, so it is not repeated.
-		// A fresh descriptor: the first request's body-streaming goroutine
-		// may still be reading f, so seeking it would truncate the retry.
-		if f2, oerr := os.Open(audioPath); oerr == nil {
-			res, err = eng.Transcribe(tctx, f2, filepath.Base(audioPath), cfg.Model, cfg.languageHint(), false)
-			_ = f2.Close()
-		}
+	res, err := transcribeWithFallback(tctx, eng, f, audioPath, cfg)
+	if ctx.Err() != nil {
+		return scanResult{}, ctx.Err()
 	}
 	if err != nil {
-		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+		if errors.Is(err, ErrUnavailable) {
 			return scanResult{}, err
 		}
 		return scanResult{state: "FAILED", reason: "transcribe: " + err.Error()}, nil
@@ -560,13 +564,46 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	if cfg.WordTimestamps {
 		words = res.Words
 	}
-	if len(res.Segments) == 0 {
+	segments, words := filterSpeech(res.Segments, words)
+	if len(segments) == 0 {
 		return scanResult{state: "SKIPPED", reason: "no speech detected", language: language}, nil
 	}
 	return scanResult{
-		state: "DONE", language: language, segments: res.Segments,
+		state: "DONE", language: language, segments: segments,
 		words: words, wordsRequested: cfg.WordTimestamps,
 	}, nil
+}
+
+// transcribeWithFallback removes optional request fields in order when an
+// engine refuses them. The run still counts as having asked for word times.
+func transcribeWithFallback(ctx context.Context, eng Transcriber, audio io.Reader, path string, cfg Config) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	filename, language := filepath.Base(path), cfg.languageHint()
+	res, err := eng.Transcribe(ctx, audio, filename, cfg.Model, language, cfg.WordTimestamps, cfg.SpeechFilter)
+	retry := func(words bool) {
+		if err == nil || errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+			return
+		}
+		// The previous request may still be streaming its body. A fresh
+		// descriptor lets the retry read all the audio independently.
+		f, openErr := os.Open(path)
+		if openErr != nil {
+			return
+		}
+		defer func() { _ = f.Close() }()
+		if ctx.Err() == nil {
+			res, err = eng.Transcribe(ctx, f, filename, cfg.Model, language, words, false)
+		}
+	}
+	if cfg.SpeechFilter {
+		retry(cfg.WordTimestamps)
+	}
+	if cfg.WordTimestamps {
+		retry(false)
+	}
+	return res, err
 }
 
 // probeMedia is the production MediaProbe.

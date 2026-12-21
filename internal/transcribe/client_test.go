@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,7 +80,7 @@ func TestTranscribeParsesVerboseJSON(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL)
 
-	res, err := c.Transcribe(context.Background(), strings.NewReader("opus-bytes"), "clip.wav", "Systran/faster-whisper-large-v3-turbo", "de", false)
+	res, err := c.Transcribe(context.Background(), strings.NewReader("opus-bytes"), "clip.wav", "Systran/faster-whisper-large-v3-turbo", "de", false, false)
 	if err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
@@ -111,7 +112,7 @@ func TestTranscribeEnglishAndAutoDetect(t *testing.T) {
 	var language string
 	srv := fakeService(t, nil, &language)
 	defer srv.Close()
-	res, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "", "m", "", false)
+	res, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "", "m", "", false, false)
 	if err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
@@ -130,7 +131,7 @@ func TestTranscribeEngineDown(t *testing.T) {
 	srv := fakeService(t, nil, nil)
 	url := srv.URL
 	srv.Close()
-	if _, err := New(url).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false); !errors.Is(err, ErrUnavailable) {
+	if _, err := New(url).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false, false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 
@@ -138,7 +139,7 @@ func TestTranscribeEngineDown(t *testing.T) {
 		http.Error(w, "model loading", http.StatusServiceUnavailable)
 	}))
 	defer down.Close()
-	if _, err := New(down.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false); !errors.Is(err, ErrUnavailable) {
+	if _, err := New(down.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false, false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("503 err = %v, want ErrUnavailable", err)
 	}
 }
@@ -148,7 +149,7 @@ func TestTranscribeBadRequestIsNotUnavailable(t *testing.T) {
 		http.Error(w, `{"detail":"unsupported audio"}`, http.StatusUnprocessableEntity)
 	}))
 	defer srv.Close()
-	_, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false)
+	_, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false, false)
 	if err == nil || errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want a plain 422 error", err)
 	}
@@ -171,7 +172,7 @@ func TestTranscribeRefusesRedirect(t *testing.T) {
 	}))
 	defer redirect.Close()
 
-	_, err := New(redirect.URL).Transcribe(context.Background(), strings.NewReader("secret audio"), "a.wav", "m", "", false)
+	_, err := New(redirect.URL).Transcribe(context.Background(), strings.NewReader("secret audio"), "a.wav", "m", "", false, false)
 	if err == nil {
 		t.Fatal("redirecting engine accepted")
 	}
@@ -225,7 +226,7 @@ func TestTranscribeWordGranularitiesOnlyWhenAsked(t *testing.T) {
 	srv := wordsService(t, body, &fields)
 	defer srv.Close()
 
-	res, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", true)
+	res, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", true, false)
 	if err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
@@ -244,7 +245,7 @@ func TestTranscribeWordGranularitiesOnlyWhenAsked(t *testing.T) {
 	}
 
 	// Off: the request is unchanged (no granularity field at all).
-	if _, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false); err != nil {
+	if _, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", false, false); err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
 	if _, ok := fields["timestamp_granularities[]"]; ok {
@@ -256,7 +257,7 @@ func TestTranscribeReplyWithoutWordsIsAccepted(t *testing.T) {
 	var fields map[string][]string
 	srv := wordsService(t, `{"language":"en","text":"Hi.","segments":[{"start":0,"end":1,"text":"Hi."}]}`, &fields)
 	defer srv.Close()
-	res, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", true)
+	res, err := New(srv.URL).Transcribe(context.Background(), strings.NewReader("x"), "a.wav", "m", "", true, false)
 	if err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
@@ -273,5 +274,69 @@ func TestParseVerboseReadsWordsNestedInSegments(t *testing.T) {
 	}
 	if len(res.Words) != 2 || res.Words[1].StartMs != 500 {
 		t.Errorf("words = %+v", res.Words)
+	}
+}
+
+func TestWriteMultipartSpeechFilter(t *testing.T) {
+	const plainBody = "--test-boundary\r\n" +
+		"Content-Disposition: form-data; name=\"model\"\r\n\r\nwhisper\r\n" +
+		"--test-boundary\r\n" +
+		"Content-Disposition: form-data; name=\"response_format\"\r\n\r\nverbose_json\r\n" +
+		"--test-boundary\r\n" +
+		"Content-Disposition: form-data; name=\"language\"\r\n\r\nde\r\n" +
+		"--test-boundary\r\n" +
+		"Content-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\n" +
+		"Content-Type: application/octet-stream\r\n\r\naudio\r\n--test-boundary--\r\n"
+	for _, enabled := range []bool{false, true} {
+		var body strings.Builder
+		writer := multipart.NewWriter(&body)
+		if err := writer.SetBoundary("test-boundary"); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeMultipart(writer, strings.NewReader("audio"), "clip.wav", "whisper", " de ", false, enabled); err != nil {
+			t.Fatal(err)
+		}
+		want := plainBody
+		if enabled {
+			const fileHeader = "--test-boundary\r\nContent-Disposition: form-data; name=\"file\""
+			const vadField = "--test-boundary\r\nContent-Disposition: form-data; name=\"vad_filter\"\r\n\r\ntrue\r\n"
+			want = strings.Replace(plainBody, fileHeader, vadField+fileHeader, 1)
+		}
+		if body.String() != want {
+			t.Errorf("speechFilter=%t: body = %q, want %q", enabled, body.String(), want)
+		}
+	}
+}
+
+func TestParseVerboseSegmentQuality(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		want [3]*float64
+	}{
+		{file: "verbose_json_en.json", want: [3]*float64{new(0.004), new(-0.196), new(1.31)}},
+		{file: "verbose_json_no_quality.json"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			raw, err := os.ReadFile("testdata/" + tc.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := ParseVerbose(raw)
+			if err != nil || len(res.Segments) == 0 {
+				t.Fatalf("ParseVerbose = %+v, %v", res, err)
+			}
+			seg := res.Segments[0]
+			for i, got := range [3]*float64{seg.NoSpeechProb, seg.AvgLogprob, seg.CompressionRatio} {
+				want := tc.want[i]
+				switch {
+				case got == nil || want == nil:
+					if got != want {
+						t.Errorf("field %d: got %v, want %v", i, got, want)
+					}
+				case *got != *want:
+					t.Errorf("field %d: got %v, want %v", i, *got, *want)
+				}
+			}
+		})
 	}
 }

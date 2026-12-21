@@ -753,6 +753,7 @@ type Transcript struct {
 	UpdatedAt      int64
 	WordsRequested int64
 	WordsReturned  int64
+	FilterVersion  int64
 }
 
 type TranscriptFt struct {

@@ -34,12 +34,15 @@ and smart search):
    and segments with start/end times. The temp file is removed whether the
    call succeeded or failed. With `transcribe.wordTimestamps` on, the request
    also carries `timestamp_granularities[]=word` and `=segment` and the reply's
-   `words` are kept (see [Word timestamps](#word-timestamps)); with it off the
-   request is unchanged.
-5. One short writer transaction per node stores the transcript and its
-   segments (and words, in the same transaction). Only a `DONE` scan replaces
-   earlier segments and words; `FAILED` and `SKIPPED` keep them. A `FAILED` scan is retried three times for the same
-   `mtime:size` stamp and model, then left alone until either changes.
+   `words` are read (see [Word timestamps](#word-timestamps)). With
+   `transcribe.speechFilter` on, the request also carries `vad_filter=true`.
+5. The worker filters the reply and stores the result in one short writer
+   transaction. A successful engine response replaces earlier segments and
+   words. If no segments remain, the worker records `SKIPPED` with reason
+   `no speech detected` and clears any old segments, words and search index
+   entry. Skips for missing audio or excessive duration also clear old
+   transcript data. A `FAILED` scan keeps earlier segments and words and is
+   retried up to three attempts for the same `mtime:size` stamp and model.
 6. After each completed transcript the worker kicks the SSE hub: search
    results and transcript consumers re-fetch.
 
@@ -51,10 +54,34 @@ and restarting, resets `FAILED` items' `attempts` to `0` at the start of the
 next usable pass (via `worker_fingerprints`) so configuration failures recover
 automatically.
 `transcribe.enabled`, `url`, `model`, `language`, `maxDurationMin` and
-`wordTimestamps` are live; `concurrency` applies on restart. The HTTP call's deadline scales with
+`wordTimestamps` and `speechFilter` are live. `concurrency` applies on restart. The HTTP call's deadline scales with
 the clip (plus upload slack), so a long clip the cap allows is not cut off by
 a fixed timeout. When the engine is unreachable or answers 5xx, the pass
 records nothing and waits; the node is retried on the next pass.
+
+## Filtering invented speech
+
+**Skip Non-Speech** (`transcribe.speechFilter`, default `true`, live) asks
+compatible engines such as speaches to skip non-speech with voice activity
+detection. If the engine rejects the request, branchDAM retries without
+`vad_filter`. If it still rejects the request and word timestamps were
+requested, branchDAM tries once more without them.
+
+BranchDAM always filters the engine's reply, including when the setting is
+off. It drops a segment when any of these rules match:
+
+- `no_speech_prob` is greater than 0.6 **and** `avg_logprob` is below −1.0.
+- `compression_ratio` is greater than 2.4.
+- It is the third or later identical line in a run of kept segments, ignoring
+  case, punctuation and surrounding spaces. The first two lines are kept.
+
+A rule that needs a quality field applies only if the engine reports that
+field. Words whose start falls within a dropped segment are removed with it.
+
+After upgrading, the worker re-transcribes every finished (`DONE`) transcript
+once while transcription is enabled, even with **Skip Non-Speech** off. It sends
+each clip's audio to the engine again. The worker records the current filter
+version on each outcome, so that version triggers the rescan only once.
 
 ## Word timestamps
 
@@ -93,7 +120,7 @@ are never trimmed to the window. Without these inputs the output is unchanged.
 
 ## Search
 
-One FTS row per transcript holds the node's segment texts joined with spaces,
+One FTS row per transcript with speech holds the node's segment texts joined with spaces,
 so `q`'s ANDed terms may match in different segments of the same clip.
 `transcript_fts` is FTS5 (`unicode61`, the same tokenizer as the asset search),
 rebuilt inside the worker's writer transaction. `GET /api/v1/assets?q=…` and
@@ -210,6 +237,7 @@ transcribe:
   language: auto        # or "de" / "en"
   maxDurationMin: 120
   concurrency: 1
+  speechFilter: true    # ask the engine to skip non-speech
   wordTimestamps: false # true: also store per-word times (re-transcribes once)
 ```
 

@@ -29,15 +29,17 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
        OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
            AND t.max_duration_min < ?4)
        OR (CAST(?5 AS INTEGER) = 1 AND t.state = 'DONE'
-           AND t.words_requested = 0))
+           AND t.words_requested = 0)
+       OR (t.state = 'DONE' AND t.filter_version < ?6))
 `
 
 type CountTranscribeScanBacklogParams struct {
-	Exts        string
-	Model       string
-	MaxAttempts int64
-	MaxDuration int64
-	Words       int64
+	Exts          string
+	Model         string
+	MaxAttempts   int64
+	MaxDuration   int64
+	Words         int64
+	FilterVersion int64
 }
 
 // How many nodes ListTranscribeScanCandidates would still return (status).
@@ -48,10 +50,21 @@ func (q *Queries) CountTranscribeScanBacklog(ctx context.Context, arg CountTrans
 		arg.MaxAttempts,
 		arg.MaxDuration,
 		arg.Words,
+		arg.FilterVersion,
 	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deleteTranscriptFTS = `-- name: DeleteTranscriptFTS :exec
+DELETE FROM transcript_fts WHERE transcript_fts.rowid = CAST(?1 AS INTEGER)
+`
+
+// A skipped scan replaces an earlier transcript without an index row.
+func (q *Queries) DeleteTranscriptFTS(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteTranscriptFTS, nodeID)
+	return err
 }
 
 const deleteTranscriptSegments = `-- name: DeleteTranscriptSegments :exec
@@ -119,7 +132,7 @@ func (q *Queries) GetProxyMasterNodeID(ctx context.Context, proxyID int64) (int6
 
 const getTranscript = `-- name: GetTranscript :one
 SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at,
-       words_requested, words_returned
+       words_requested, words_returned, filter_version
 FROM transcripts WHERE node_id = ?1
 `
 
@@ -138,6 +151,7 @@ func (q *Queries) GetTranscript(ctx context.Context, nodeID int64) (Transcript, 
 		&i.UpdatedAt,
 		&i.WordsRequested,
 		&i.WordsReturned,
+		&i.FilterVersion,
 	)
 	return i, err
 }
@@ -255,19 +269,21 @@ WHERE n.id > ?2
        OR (t.state = 'SKIPPED' AND t.max_duration_min > 0
            AND t.max_duration_min < ?5)
        OR (CAST(?6 AS INTEGER) = 1 AND t.state = 'DONE'
-           AND t.words_requested = 0))
+           AND t.words_requested = 0)
+       OR (t.state = 'DONE' AND t.filter_version < ?7))
 ORDER BY n.id
-LIMIT ?7
+LIMIT ?8
 `
 
 type ListTranscribeScanCandidatesParams struct {
-	Model       string
-	AfterID     int64
-	Exts        string
-	MaxAttempts int64
-	MaxDuration int64
-	Words       int64
-	Lim         int64
+	Model         string
+	AfterID       int64
+	Exts          string
+	MaxAttempts   int64
+	MaxDuration   int64
+	Words         int64
+	FilterVersion int64
+	Lim           int64
 }
 
 type ListTranscribeScanCandidatesRow struct {
@@ -291,8 +307,9 @@ type ListTranscribeScanCandidatesRow struct {
 // model changed, or a clip skipped for the duration cap became eligible
 // after that cap was raised; a DONE transcript that never asked for word
 // timestamps is rescanned once when words is 1 (the rescan records
-// words_requested = 1, so it cannot repeat); a FAILED scan is retried until it has failed
-// max_attempts times for the same stamp and model.
+// words_requested = 1, so it cannot repeat). A DONE transcript below the
+// current filter version is also rescanned once. A FAILED scan is retried
+// until it has failed max_attempts times for the same stamp and model.
 func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscribeScanCandidates,
 		arg.Model,
@@ -301,6 +318,7 @@ func (q *Queries) ListTranscribeScanCandidates(ctx context.Context, arg ListTran
 		arg.MaxAttempts,
 		arg.MaxDuration,
 		arg.Words,
+		arg.FilterVersion,
 		arg.Lim,
 	)
 	if err != nil {
@@ -529,7 +547,7 @@ func (q *Queries) ListTranscriptWords(ctx context.Context, nodeID int64) ([]List
 
 const listTranscriptsForTest = `-- name: ListTranscriptsForTest :many
 SELECT node_id, language, model, stamp, state, error, attempts, max_duration_min, updated_at,
-       words_requested, words_returned
+       words_requested, words_returned, filter_version
 FROM transcripts ORDER BY node_id
 `
 
@@ -555,6 +573,7 @@ func (q *Queries) ListTranscriptsForTest(ctx context.Context) ([]Transcript, err
 			&i.UpdatedAt,
 			&i.WordsRequested,
 			&i.WordsReturned,
+			&i.FilterVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -571,14 +590,14 @@ func (q *Queries) ListTranscriptsForTest(ctx context.Context) ([]Transcript, err
 
 const upsertTranscript = `-- name: UpsertTranscript :exec
 INSERT INTO transcripts (node_id, language, model, stamp, state, error, attempts, max_duration_min,
-                         words_requested, words_returned, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())
+                         words_requested, words_returned, filter_version, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     language = excluded.language, model = excluded.model, stamp = excluded.stamp,
     state = excluded.state, error = excluded.error, attempts = excluded.attempts,
     max_duration_min = excluded.max_duration_min,
     words_requested = excluded.words_requested, words_returned = excluded.words_returned,
-    updated_at = unixepoch()
+    filter_version = excluded.filter_version, updated_at = unixepoch()
 `
 
 type UpsertTranscriptParams struct {
@@ -592,6 +611,7 @@ type UpsertTranscriptParams struct {
 	MaxDurationMin int64
 	WordsRequested int64
 	WordsReturned  int64
+	FilterVersion  int64
 }
 
 func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptParams) error {
@@ -606,6 +626,7 @@ func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptPara
 		arg.MaxDurationMin,
 		arg.WordsRequested,
 		arg.WordsReturned,
+		arg.FilterVersion,
 	)
 	return err
 }
