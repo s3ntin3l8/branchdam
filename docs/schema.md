@@ -360,6 +360,18 @@ transcription because it can hold the clip's only sound.
   `filename_stem` edges in `NEEDS_REVIEW` or `AUTO_ACCEPTED` that meet the same predicate,
   recomputing both endpoints' `graph_status` without touching `CONFIRMED`/`REJECTED` rows.
 
+### XMP sidecar stem exclusion
+
+- `FilenameStemResolver` skips pairs with an XMP sidecar at either endpoint. It checks both
+  `file_ext` and the filename suffix so an agent rebase with stale extension metadata is covered.
+  The `project_sidecar` resolver links the XMP companion.
+- At startup, `RetireXMPStemEdges` uses the `worker_fingerprints` key `graph_xmp_stem_retire`.
+  It deactivates active `filename_stem` edges in `NEEDS_REVIEW` or `AUTO_ACCEPTED` with an XMP
+  endpoint and a JSON string at `$.filename_stem.filename_stem`, the graph engine's nested
+  evidence. Each batch recomputes both endpoints' `graph_status`. Human `CONFIRMED` and
+  `REJECTED` edges, edges without an XMP endpoint, and flat agent evidence are outside the
+  predicate.
+
 ### Timelapse and panorama frame sets
 
 `media_edges.relationship_type` is one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,

@@ -1075,4 +1075,3 @@ ORDER BY comp.parent_id,
          lower(ltrim(t.file_ext, '.')) = 'aac',
          EXISTS (SELECT 1 FROM companion_nodes AS own WHERE own.parent_id = t.id) DESC,
          t.id;
-
