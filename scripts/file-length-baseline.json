@@ -3,7 +3,6 @@
   "note": "The ratchet: each file already over the limit is recorded at its code-line count and may only shrink. Entries are lowered or removed with `make file-length-update`, never raised. Code lines exclude blank and comment-only lines. See AGENTS.md, \"File size\".",
   "files": {
     "internal/agent/drainer_test.go": 1976,
-    "internal/db/queries/media_nodes.sql": 3268,
     "internal/geotag/geotag_test.go": 1821,
     "internal/httpapi/upload_engine.go": 1229,
     "internal/pipeline/commit_test.go": 1831,

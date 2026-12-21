@@ -108,10 +108,27 @@ func extractOrderBy(t *testing.T, name, body string) string {
 	return strings.TrimSpace(sub)
 }
 
+func parseSQLQueryGlob(t *testing.T, pattern string) map[string]string {
+	t.Helper()
+	matches, err := filepath.Glob(pattern)
+	require.NoError(t, err)
+	require.NotEmpty(t, matches, "no sql files match %s", pattern)
+	all := make(map[string]string)
+	for _, path := range matches {
+		for name, body := range parseSQLQueries(t, path) {
+			if prev, ok := all[name]; ok && prev != body {
+				t.Fatalf("query %s defined in more than one file", name)
+			}
+			all[name] = body
+		}
+	}
+	return all
+}
+
 // TestUnstackedQueriesFilterParity guarantees that the stacked and unstacked
-// query variants in media_nodes.sql and smart_search.sql never drift apart.
+// query variants in media_nodes*.sql and smart_search.sql never drift apart.
 func TestUnstackedQueriesFilterParity(t *testing.T) {
-	mediaQueries := parseSQLQueries(t, filepath.Join("queries", "media_nodes.sql"))
+	mediaQueries := parseSQLQueryGlob(t, filepath.Join("queries", "media_nodes*.sql"))
 	smartQueries := parseSQLQueries(t, filepath.Join("queries", "smart_search.sql"))
 
 	all := make(map[string]string, len(mediaQueries)+len(smartQueries))
@@ -174,7 +191,7 @@ func TestUnstackedQueryPlans(t *testing.T) {
 	database := openTestDB(t)
 	ctx := context.Background()
 
-	mediaQueries := parseSQLQueries(t, filepath.Join("queries", "media_nodes.sql"))
+	mediaQueries := parseSQLQueryGlob(t, filepath.Join("queries", "media_nodes*.sql"))
 	smartQueries := parseSQLQueries(t, filepath.Join("queries", "smart_search.sql"))
 	all := make(map[string]string, len(mediaQueries)+len(smartQueries))
 	for k, v := range mediaQueries {
