@@ -84,6 +84,8 @@ func TestEditorExportStillRejections(t *testing.T) {
 		"child pHash missing":            func(c, _ *Node) { c.PHash = nil },
 		"different serials":              func(c, p *Node) { c.CameraSerial, p.CameraSerial = "A", "B" },
 		"video parent":                   func(_, p *Node) { p.FileExt = "mov" },
+		"XMP parent with stale file_ext": func(_, p *Node) { p.FileName = "IMG_0001.XMP" },
+		"XMP child with stale file_ext":  func(c, _ *Node) { c.FileName = "IMG_0001-edit.xmp" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -307,13 +307,12 @@ func TestTranscribeStatusRoute(t *testing.T) {
 	assert.Equal(t, model, st.Model)
 	assert.EqualValues(t, 1, st.Transcribed)
 	assert.EqualValues(t, 1, st.Skipped)
-	// talk_proxy.mp4 is a proxy (transcribed through its master), the master
-	// and the silent clip carry a matching stamp/model (DONE and SKIPPED),
-	// and only nothing.mp4 has no transcript: one.
-	assert.EqualValues(t, 1, st.Backlog)
+	// The master needs the new filter and nothing.mp4 has no transcript.
+	// The proxy and the silent (SKIPPED) clip are excluded.
+	assert.EqualValues(t, 2, st.Backlog)
 
-	// With word timestamps on, the master's DONE transcript (which never
-	// asked) is a candidate again: it joins the backlog.
+	// With word timestamps on, the master qualifies for both updates
+	// but still contributes just one item to the backlog.
 	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{Transcribe: config.Transcribe{
 		Enabled: true, URL: "http://127.0.0.1:1", Model: model, Language: "auto", MaxDurationMin: 120,
 		WordTimestamps: true,

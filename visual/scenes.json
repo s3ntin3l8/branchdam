@@ -171,6 +171,12 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-toolbar-filters",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "settle": "#toolbar-more-filters"
+    },
+    {
       "name": "assets-orphaned-companion",
       "path": "/assets?q=DSC01305.ARW.xmp",
       "tags": ["check"],

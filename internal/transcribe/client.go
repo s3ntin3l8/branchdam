@@ -92,9 +92,12 @@ func (c *Client) Ping(ctx context.Context) error {
 // Segment is one time-coded piece of a transcript. Times are milliseconds
 // from the start of the audio.
 type Segment struct {
-	StartMs int64
-	EndMs   int64
-	Text    string
+	StartMs          int64
+	EndMs            int64
+	Text             string
+	NoSpeechProb     *float64
+	AvgLogprob       *float64
+	CompressionRatio *float64
 }
 
 // Word is one spoken word with its own time span, in milliseconds from the
@@ -132,10 +135,13 @@ type verboseResponse struct {
 	Duration float64 `json:"duration"`
 	Text     string  `json:"text"`
 	Segments []struct {
-		Start float64       `json:"start"`
-		End   float64       `json:"end"`
-		Text  string        `json:"text"`
-		Words []verboseWord `json:"words"`
+		Start            float64       `json:"start"`
+		End              float64       `json:"end"`
+		Text             string        `json:"text"`
+		Words            []verboseWord `json:"words"`
+		NoSpeechProb     *float64      `json:"no_speech_prob"`
+		AvgLogprob       *float64      `json:"avg_logprob"`
+		CompressionRatio *float64      `json:"compression_ratio"`
 	} `json:"segments"`
 	Words []verboseWord `json:"words"`
 }
@@ -144,9 +150,10 @@ type verboseResponse struct {
 // verbose_json transcript, hinting at language when it is set (empty lets
 // the engine auto-detect). With words set it also asks for word timestamps
 // (timestamp_granularities[]=word next to segment); an engine without
-// support simply answers without words. A transport error or 5xx wraps ErrUnavailable; a
-// 4xx is a plain error (the request or the audio is at fault).
-func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, model, language string, words bool) (Result, error) {
+// support may answer without words. With speechFilter set it asks the
+// engine to skip non-speech via vad_filter=true. A transport error or 5xx
+// wraps ErrUnavailable; a 4xx is a plain error.
+func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, model, language string, words, speechFilter bool) (Result, error) {
 	if filename == "" {
 		filename = "audio.wav"
 	}
@@ -155,7 +162,7 @@ func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, mode
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
 	go func() {
-		_ = pw.CloseWithError(writeMultipart(mw, audio, filename, model, language, words))
+		_ = pw.CloseWithError(writeMultipart(mw, audio, filename, model, language, words, speechFilter))
 	}()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/audio/transcriptions", pr)
@@ -184,10 +191,8 @@ func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename, mode
 }
 
 // writeMultipart writes the request body: model, response_format and the
-// optional language hint, the word-timestamp granularities when asked for,
-// then the audio file part. Without words the body is exactly what it was
-// before the setting existed.
-func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, language string, words bool) error {
+// optional language hint, word granularities and VAD flag, then audio.
+func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, language string, words, speechFilter bool) error {
 	if err := mw.WriteField("model", model); err != nil {
 		return err
 	}
@@ -204,6 +209,11 @@ func writeMultipart(mw *multipart.Writer, audio io.Reader, filename, model, lang
 			if err := mw.WriteField("timestamp_granularities[]", g); err != nil {
 				return err
 			}
+		}
+	}
+	if speechFilter {
+		if err := mw.WriteField("vad_filter", "true"); err != nil {
+			return err
 		}
 	}
 	part, err := mw.CreateFormFile("file", filename)
@@ -238,7 +248,10 @@ func ParseVerbose(raw []byte) (Result, error) {
 		if end < start {
 			end = start
 		}
-		res.Segments = append(res.Segments, Segment{StartMs: start, EndMs: end, Text: text})
+		res.Segments = append(res.Segments, Segment{
+			StartMs: start, EndMs: end, Text: text,
+			NoSpeechProb: s.NoSpeechProb, AvgLogprob: s.AvgLogprob, CompressionRatio: s.CompressionRatio,
+		})
 	}
 	wl := v.Words
 	if len(wl) == 0 {

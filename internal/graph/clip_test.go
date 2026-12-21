@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"testing"
@@ -560,5 +561,31 @@ func TestClipLineageMastersNeedStoredFrames(t *testing.T) {
 	}
 	if len(ids) != 1 || ids[0] != f.inWindow.ID {
 		t.Errorf("masters = %v, want only the in-window master %d", ids, f.inWindow.ID)
+	}
+}
+
+func TestClipLineageSkipsXMPInMasterArchive(t *testing.T) {
+	ctx := context.Background()
+	f := seedClipLibrary(t)
+	dir := t.TempDir()
+	tier3, err := f.database.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "archive", RootPath: dir, Tier: "TIER3_MASTER_ARCHIVE",
+		})
+		return loc.ID, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	xmp := seedNode(t, f.database, tier3, nodeFixture{Path: filepath.Join(dir, "A001.XMP"), FileName: "A001.XMP", FileExt: "mxf"})
+	f.idx.set(f.child.ID, xmp.ID, 0.99, 0, 0)
+
+	engine := clipEngine(f.database, f.idx, clipOn)
+	edges, _, err := engine.ResolveAndCommit(ctx, ToNode(f.child))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edges) != 1 || edges[0].SourceNodeID != f.inWindow.ID {
+		t.Fatalf("edges = %+v, want only a proposal from media node %d", edges, f.inWindow.ID)
 	}
 }

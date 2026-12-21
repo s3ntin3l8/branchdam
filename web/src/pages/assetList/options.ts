@@ -19,6 +19,9 @@ export const SORT_OPTIONS: { value: AssetSort; label: string }[] = [
   { value: "quality", label: "Best quality first" },
 ];
 
+export const SECTION_SORT_HINT = "Each section is ordered newest capture first";
+export const SECTIONS_OFF_HINT = "Sections are off while results are ordered by relevance";
+
 export const QUALITY_THRESHOLDS = [40, 60, 80];
 
 // The colour labels Lightroom and Bridge write to XMP:Label. A file can

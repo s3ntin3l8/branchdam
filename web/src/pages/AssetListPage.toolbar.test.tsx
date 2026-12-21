@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -181,7 +181,7 @@ describe("AssetListPage sticky filter toolbar", () => {
     expect(overflowBtn).toHaveTextContent("+1");
 
     await userEvent.click(overflowBtn);
-    const dropdown = within(toolbar).getByRole("region", { name: "More filters" });
+    const dropdown = within(toolbar).getByRole("region", { name: "Toolbar filters" });
     expect(dropdown).toBeInTheDocument();
 
     const allChips = within(dropdown).getByRole("group", { name: "All active filters" });
@@ -193,7 +193,73 @@ describe("AssetListPage sticky filter toolbar", () => {
     await waitFor(() => expect(currentParams().get("cameraMake")).toBe("Sony"));
 
     await userEvent.keyboard("{Escape}");
-    expect(within(toolbar).queryByRole("region", { name: "More filters" })).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("region", { name: "Toolbar filters" })).not.toBeInTheDocument();
+  });
+
+  it("renders the full filter row inside the toolbar Filters dropdown", async () => {
+    renderWithLocation("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    setFilterCardVisible(false);
+    const toolbar = screen.getByRole("region", { name: "Filter toolbar" });
+    await userEvent.click(within(toolbar).getByRole("button", { name: /^Filters/ }));
+
+    const dropdown = toolbar.querySelector("#toolbar-more-filters") as HTMLElement;
+    expect(dropdown).not.toBeNull();
+    for (const label of ["Captured from", "Captured to", "Added from", "Added to", "Location", "Person"]) {
+      expect(within(dropdown).getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(within(dropdown).getByRole("group", { name: "Type" })).toBeInTheDocument();
+
+    fireEvent.change(within(dropdown).getByLabelText("Captured from"), { target: { value: "2025-01-01" } });
+    await waitFor(() => expect(currentParams().get("capturedFrom")).toBe("2025-01-01"));
+  });
+
+  it("does not repeat any id while the toolbar filter dropdown is open", async () => {
+    const { container } = renderWithLocation("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    setFilterCardVisible(false);
+    const toolbar = screen.getByRole("region", { name: "Filter toolbar" });
+    await userEvent.click(within(toolbar).getByRole("button", { name: /^Filters/ }));
+    expect(toolbar.querySelector("#toolbar-more-filters")).not.toBeNull();
+
+    const ids = Array.from(container.querySelectorAll("[id]"), (el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("labels the filter row as Filters and the view row as View options", async () => {
+    renderWithLocation("/assets?view=grid&sections=none");
+    await screen.findByRole("link", { name: "photo1.jpg" });
+
+    const filtersRegion = screen.getByRole("region", { name: "Filters" });
+    for (const label of ["Search", "Captured from", "Captured to", "Location", "Person"]) {
+      expect(within(filtersRegion).getByLabelText(label)).toBeInTheDocument();
+    }
+    const viewRegion = screen.getByRole("region", { name: "View options" });
+    expect(within(viewRegion).getByLabelText("Sort")).toBeInTheDocument();
+    expect(within(viewRegion).getByLabelText("Sections")).toBeInTheDocument();
+    expect(within(viewRegion).getByRole("checkbox", { name: "Stack versions" })).toBeInTheDocument();
+    expect(within(viewRegion).getByRole("radio", { name: "Table" })).toBeInTheDocument();
+    expect(within(viewRegion).getByRole("radio", { name: "Grid" })).toBeInTheDocument();
+    expect(within(viewRegion).getByRole("slider", { name: "Row height" })).toBeInTheDocument();
+    expect(within(viewRegion).getByRole("button", { name: "Latest ingest" })).toBeInTheDocument();
+    expect(within(viewRegion).queryByRole("button", { name: "Columns" })).not.toBeInTheDocument();
+  });
+
+  it("offers Columns in the view row for the table and Row height for the grid", async () => {
+    const { unmount } = renderWithLocation("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+    const tableView = screen.getByRole("region", { name: "View options" });
+    expect(within(tableView).getByRole("button", { name: "Columns" })).toBeInTheDocument();
+    expect(within(tableView).queryByRole("slider", { name: "Row height" })).not.toBeInTheDocument();
+    unmount();
+
+    renderWithLocation("/assets?view=grid&sections=none");
+    await screen.findByRole("link", { name: "photo1.jpg" });
+    const gridView = screen.getByRole("region", { name: "View options" });
+    expect(within(gridView).getByRole("slider", { name: "Row height" })).toBeInTheDocument();
+    expect(within(gridView).queryByRole("button", { name: "Columns" })).not.toBeInTheDocument();
   });
 
   it("updates sort and view from the toolbar", async () => {

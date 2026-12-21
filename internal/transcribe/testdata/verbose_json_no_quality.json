@@ -1,0 +1,8 @@
+{
+  "language": "english",
+  "duration": 1.5,
+  "text": "Hello there.",
+  "segments": [
+    {"start": 0.0, "end": 1.5, "text": "Hello there."}
+  ]
+}

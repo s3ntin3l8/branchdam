@@ -137,9 +137,11 @@ func TestPanoramaFrames_Exclusions(t *testing.T) {
 	otherDir := panoNode(12, "/elsewhere", "DJI_0012_D.JPG", 2*time.Second)
 	otherPano := panoNode(13, "/s", "DJI_0013_D-Pano.jpg", 3*time.Second)
 	video := panoNode(14, "/s", "DJI_0014_D.MP4", 2*time.Second)
+	xmp := panoNode(15, "/s", "DJI_0015_D.XMP", 2*time.Second)
+	xmp.FileExt = "jpg" // stale extension
 	pano := panoNode(20, "/s", "DJI_0008_D_PANORAMA.tiff", 0)
 	l := &panoLookup{
-		nodes:   []Node{f8, f9, far, otherSerial, otherDir, otherPano, video, pano},
+		nodes:   []Node{f8, f9, far, otherSerial, otherDir, otherPano, video, xmp, pano},
 		parents: map[int64][]Node{20: {f8}},
 	}
 	cands, err := PanoramaFramesResolver{}.Resolve(context.Background(), pano, l)

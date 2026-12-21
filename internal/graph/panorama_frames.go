@@ -59,7 +59,7 @@ func stripPanoramaMarker(base string) (string, bool) {
 // marker. Callers that re-resolve a child after an edge change use it to
 // decide whether PanoramaFramesResolver has anything to add.
 func IsPanoramaName(fileName, fileExt string) bool {
-	if !mediatype.IsImage(fileExt) || mediatype.IsRaw(fileExt) {
+	if !mediatype.IsImage(fileExt) || mediatype.IsRaw(fileExt) || isXMPFile(fileName, fileExt) {
 		return false
 	}
 	_, ok := stripPanoramaMarker(panoramaBase(fileName))
@@ -145,7 +145,7 @@ func panoramaAnchors(ctx context.Context, child Node, lookup Lookup) ([]Node, er
 	}
 	var anchors []Node
 	for _, p := range parents {
-		if p.ID != child.ID && mediatype.IsImage(p.FileExt) {
+		if p.ID != child.ID && mediatype.IsImage(p.FileExt) && !isXMPFile(p.FileName, p.FileExt) {
 			anchors = append(anchors, p)
 		}
 	}
@@ -159,7 +159,7 @@ func panoramaAnchors(ctx context.Context, child Node, lookup Lookup) ([]Node, er
 			return nil, err
 		}
 		matches = slices.DeleteFunc(slices.Clone(matches), func(n Node) bool {
-			return n.ID == child.ID || !mediatype.IsImage(n.FileExt)
+			return n.ID == child.ID || !mediatype.IsImage(n.FileExt) || isXMPFile(n.FileName, n.FileExt)
 		})
 		if len(matches) != 1 {
 			return nil, nil
@@ -183,7 +183,7 @@ func panoramaRun(child, anchor Node, near []Node) []Node {
 		if n.StorageLocationID != anchor.StorageLocationID || !sameDirectory(n.FilePath, anchor.FilePath) {
 			continue
 		}
-		if !mediatype.IsImage(n.FileExt) || !sameCamera(anchor, n) {
+		if !mediatype.IsImage(n.FileExt) || isXMPFile(n.FileName, n.FileExt) || !sameCamera(anchor, n) {
 			continue
 		}
 		if _, isPano := stripPanoramaMarker(panoramaBase(n.FileName)); isPano {

@@ -270,6 +270,20 @@ func main() {
 		log.Info("retired cross-set filename stem edges", "edges", retiredStemEdges)
 	}
 
+	retiredXMPStemEdges, err := graph.RetireXMPStemEdges(ctx, database)
+	if ctx.Err() != nil {
+		closeDatabase(log, database, false)
+		return
+	}
+	if err != nil {
+		log.Error("retire XMP filename stem edges", "err", err)
+		closeDatabase(log, database, false)
+		os.Exit(1)
+	}
+	if retiredXMPStemEdges > 0 {
+		log.Info("retired XMP filename stem edges", "edges", retiredXMPStemEdges)
+	}
+
 	// A single unresolvable mount (M6) does not abort startup -- see
 	// storage.LoadGuard's doc comment. skippedLocationIDs are the
 	// locations LoadGuard excluded; deactivateStorageLocations persists
@@ -1280,7 +1294,7 @@ func transcribeConfig(c *config.Config) transcribe.Config {
 	return transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
 		Language: c.Transcribe.Language, MaxDurationMin: maxDuration,
-		WordTimestamps: c.Transcribe.WordTimestamps,
+		WordTimestamps: c.Transcribe.WordTimestamps, SpeechFilter: c.Transcribe.SpeechFilter,
 	}
 }
 

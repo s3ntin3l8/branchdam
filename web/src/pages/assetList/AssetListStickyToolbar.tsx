@@ -1,10 +1,10 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AssetView } from "../../lib/assetView";
-import { SORT_OPTIONS } from "./options";
+import { SECTION_SORT_HINT, SORT_OPTIONS } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
 import { AssetListMoreFilters } from "./AssetListMoreFilters";
-import { SECTION_SORT_HINT } from "./AssetListFilterCard";
+import { AssetFilterBar } from "./AssetFilterBar";
 
 type Filters = ReturnType<typeof useAssetListFilters>;
 type SearchBox = ReturnType<typeof useAssetSearchBox>;
@@ -31,7 +31,7 @@ export function AssetListStickyToolbar({
   const { mode, searchInput, commitSearch, onSearchChange } = search;
   const {
     hasActiveFilters, activeFilters, removeFilter, sectionSort, sort, changeSort, sortLocked, groupBy,
-    sortOptions, view, clearFilters,
+    sortOptions, view,
   } = filters;
   return (
     <div
@@ -49,11 +49,11 @@ export function AssetListStickyToolbar({
           commitSearch(searchInput);
         }}
       >
-        <label htmlFor="toolbar-asset-search" className="sr-only">
+        <label htmlFor="sticky-asset-search" className="sr-only">
           Search
         </label>
         <input
-          id="toolbar-asset-search"
+          id="sticky-asset-search"
           type="search"
           value={searchInput}
           onChange={(e) => onSearchChange(e.target.value)}
@@ -156,34 +156,18 @@ export function AssetListStickyToolbar({
       {toolbarFiltersOpen && (
         <section
           id="toolbar-more-filters"
-          aria-label="More filters"
+          aria-label="Toolbar filters"
           className="absolute inset-x-0 top-full z-20 mt-1 max-h-[70vh] space-y-4 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl"
         >
-          {hasActiveFilters && (
-            <div role="group" className="flex flex-wrap items-center gap-2 border-b border-neutral-800 pb-3" aria-label="All active filters">
-              {activeFilters.map((filter) => (
-                <span
-                  key={filter.name}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300"
-                >
-                  <span className="truncate">{filter.text}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeFilter(filter)}
-                    aria-label={`Remove ${filter.name} filter`}
-                    className="text-neutral-400 hover:text-neutral-200"
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              {activeFilters.length > 1 && (
-                <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
-                  Clear all
-                </button>
-              )}
-            </div>
-          )}
+          <AssetFilterBar
+            idPrefix="toolbar-"
+            search={search}
+            filters={filters}
+            showMoreFiltersToggle={false}
+            regionLabel="Toolbar filter controls"
+            searchLabel="Toolbar filter search"
+            chipsLabel="All active filters"
+          />
           <AssetListMoreFilters idPrefix="toolbar-" myUserID={myUserID} filters={filters} />
         </section>
       )}

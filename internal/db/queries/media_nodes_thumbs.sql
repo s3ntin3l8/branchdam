@@ -190,4 +190,3 @@ UPDATE media_nodes
 SET thumb_state = 'PENDING', thumb_attempts = 0, thumb_next_attempt_unix = 0,
     thumb_capability = '', thumb_version = '', updated_at = unixepoch()
 WHERE id = ?1;
-

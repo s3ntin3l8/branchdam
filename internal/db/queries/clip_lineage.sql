@@ -44,7 +44,8 @@ WHERE n.id <> sqlc.arg('child_id')
        OR lower(ltrim(n.file_ext, '.')) IN (
           'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
           'braw', 'r3d', 'crm', 'ari', 'mxf'))
-  AND lower(ltrim(n.file_ext, '.')) <> 'lrf'
+  AND lower(ltrim(n.file_ext, '.')) NOT IN ('lrf', 'xmp')
+  AND lower(n.file_name) NOT LIKE '%.xmp'
   AND EXISTS (SELECT 1 FROM node_clip_frames f WHERE f.node_id = n.id)
   AND (n.captured_at_corrected_unix IS NULL
        OR n.captured_at_corrected_unix <= sqlc.arg('child_unix'))

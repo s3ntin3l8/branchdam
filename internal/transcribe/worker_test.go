@@ -31,6 +31,7 @@ type fakeEngine struct {
 	languages     []string
 	filenames     []string
 	wordsAsked    []bool
+	filtersAsked  []bool
 	bytesRead     []int64
 	// wordless makes the engine answer without words even when asked.
 	wordless bool
@@ -43,6 +44,8 @@ type fakeEngine struct {
 	lingerRefused bool
 	release       chan struct{}
 	lingerDone    chan struct{}
+	// dropAll marks every returned segment as repetitive decoder output.
+	dropAll bool
 }
 
 func (f *fakeEngine) Ping(context.Context) error {
@@ -52,10 +55,11 @@ func (f *fakeEngine) Ping(context.Context) error {
 	return nil
 }
 
-func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, model, language string, words bool) (Result, error) {
+func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, model, language string, words, speechFilter bool) (Result, error) {
 	f.mu.Lock()
 	f.calls++
 	f.wordsAsked = append(f.wordsAsked, words)
+	f.filtersAsked = append(f.filtersAsked, speechFilter)
 	f.models = append(f.models, model)
 	f.languages = append(f.languages, language)
 	f.filenames = append(f.filenames, filename)
@@ -104,6 +108,11 @@ func (f *fakeEngine) Transcribe(_ context.Context, audio io.Reader, filename, mo
 			{StartMs: 0, EndMs: 3200, Text: "Guten Tag."},
 			{StartMs: 3400, EndMs: 6100, Text: "Morgen regnet es."},
 		},
+	}
+	if f.dropAll {
+		for i := range res.Segments {
+			res.Segments[i].CompressionRatio = new(3.0)
+		}
 	}
 	if words && !f.wordless {
 		res.Words = []Word{
@@ -158,6 +167,7 @@ func (a *fakeAudio) ExtractAudio(_ context.Context, path string) (string, error)
 type env struct {
 	t        *testing.T
 	db       *db.DB
+	dbPath   string
 	root     string
 	locID    int64
 	cfg      Config
@@ -172,14 +182,15 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	ctx := context.Background()
-	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "transcribe.db"))
+	dbPath := filepath.Join(t.TempDir(), "transcribe.db")
+	database, err := db.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	e := &env{
-		t: t, db: database, root: root,
+		t: t, db: database, dbPath: dbPath, root: root,
 		engine: &fakeEngine{},
 		probe:  fakeProbe{infos: map[string]MediaInfo{}, errs: map[string]error{}},
 		audio:  &fakeAudio{dir: t.TempDir()},
@@ -478,6 +489,8 @@ func TestWorkerEngineUnavailableWritesNothing(t *testing.T) {
 	}
 
 	// The same holds when only the upload fails: the ping succeeded.
+	// An unavailable engine must not trigger either optional-field retry.
+	e.setConfig(func(c *Config) { c.SpeechFilter, c.WordTimestamps = true, true })
 	e.engine.down = false
 	e.engine.pingOnly = true
 	if _, err := e.worker().Run(context.Background()); !errors.Is(err, ErrUnavailable) {
@@ -485,6 +498,9 @@ func TestWorkerEngineUnavailableWritesNothing(t *testing.T) {
 	}
 	if len(e.transcripts()) != 0 {
 		t.Fatalf("upload down wrote %v", e.transcripts())
+	}
+	if calls := e.engine.callCount(); calls != 1 {
+		t.Errorf("engine calls = %d, want 1", calls)
 	}
 }
 
@@ -540,7 +556,7 @@ func TestWorkerFailedIsRetriedThenStops(t *testing.T) {
 		if want > MaxAttempts {
 			want = MaxAttempts
 		}
-		if tr.State != "FAILED" || tr.Attempts != want {
+		if tr.State != "FAILED" || tr.Attempts != want || tr.FilterVersion != FilterVersion {
 			t.Fatalf("pass %d: %+v, want FAILED attempts %d", i, tr, want)
 		}
 	}

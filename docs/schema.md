@@ -278,7 +278,8 @@ Every migration after `00001_init.sql`, in order:
 | `00108_catalog_annotations.sql` | `catalog_annotations` (`app`, `catalog_key` 1-128 characters, `node_id` FK RESTRICT, `rating` 1-5 or NULL, `pick` `pick`/`reject` or NULL, `color_label`, `edited_at`, `edit_tools_json` valid JSON, `updated_at`, `revision` (table-wide, bumped on every content change: the recency order between catalogs), UNIQUE `(app, catalog_key, node_id)`, indexes on `node_id` and `revision`); `asset_tags` (source gains `catalog`) and `asset_fields` (source gains `catalog`, `user_id` NULL for `embedded` and `catalog`) rebuilt (00057 recipe, `NO TRANSACTION`, `legacy_alter_table` on during the renames); `v_asset_fields_effective` and the `asset_tags_fts_*`/`asset_fields_fts_*` triggers recreated | Catalog snapshots (`POST /api/v1/agent/catalog-snapshot`, see "Tags and annotations" and "Asset fields"). The effective view ranks user > catalog > assistant > embedded; nodes with no catalog row keep their old effective value. Auxiliary table: a complete snapshot deletes the rows of nodes it no longer names. Down deletes the `catalog` rows, drops the table and restores the narrower CHECKs |
 | `00109_face_scan_sampling.sql` | `face_scan_state.sampling` (`TEXT NOT NULL DEFAULT ''`) | The scan version and frame sampling (`<scan version>:<interval>:<cap>`, e.g. `1:3:200`, see `faces.Sampling`) a scan stored. A video whose recorded signature differs from `faces.frameIntervalSec`/`maxFramesPerClip` is a scan candidate again; its faces are replaced in one writer transaction (faces a person assigned are kept while the rescan still finds them) and the old ones stay until then. Still images ignore it. Existing rows get `''`, so existing videos are rescanned once in the background. Down drops the column |
 | `00110_face_appearance_frames.sql` | `face_appearance_frames` (`appearance_id`, `frame_ms`, `x1`..`y2`, `score`; PK `(appearance_id, frame_ms)`, `WITHOUT ROWID`), `face_scan_state.sample_step_ms` (`INTEGER NOT NULL DEFAULT 0`) | One row per sampled frame a face track was found in (box as fractions of the frame, detection score), so `seenMs` can say when a person is visible and not only the span. A still image has one row at 0 ms. The FK to `face_appearances` is RESTRICT: every path that deletes an appearance (rescan, forget, wipe, frame-set cleanup) deletes its frame rows first, in the same transaction. `sample_step_ms` is the spacing between the scan's sampled frames (0 for a still or a single sample). `faces.ScanVersion` is bumped to 2, so existing videos are rescanned once in the background and gain their rows. Down drops both |
-| `00111_transcript_summary_speech.sql` | `transcript_summaries` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `SKIPPED` and add `speech_checked` (0 or 1, default 0). The model/state index and RESTRICT FK are recreated | Existing `DONE` summaries are checked once against the speech rule. A `SKIPPED` outcome has empty summary text, empty chapters and a reason, and stays current for its transcript stamp across LLM model changes. Down drops skipped rows and the marker, and restores the narrower CHECK |
+| `00111_transcript_filter_version.sql` | `transcripts.filter_version` (`INTEGER NOT NULL DEFAULT 0`) | The worker records the current speech filter version on every outcome. Candidate queries re-run `DONE` transcripts with an older version once. Down drops the column |
+| `00112_transcript_summary_speech.sql` | `transcript_summaries` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `SKIPPED` and add `speech_checked` (0 or 1, default 0). The model/state index and RESTRICT FK are recreated | Existing `DONE` summaries are checked once against the speech rule. A `SKIPPED` outcome has empty summary text, empty chapters and a reason, and stays current for its transcript stamp across LLM model changes. Down drops skipped rows and the marker, and restores the narrower CHECK |
 
 ### Camera names
 
@@ -359,6 +360,18 @@ transcription because it can hold the clip's only sound.
   `worker_fingerprints` key `graph_cross_set_stem_retire`) to set `is_active = 0` on existing
   `filename_stem` edges in `NEEDS_REVIEW` or `AUTO_ACCEPTED` that meet the same predicate,
   recomputing both endpoints' `graph_status` without touching `CONFIRMED`/`REJECTED` rows.
+
+### XMP sidecar stem exclusion
+
+- `FilenameStemResolver` skips pairs with an XMP sidecar at either endpoint. It checks both
+  `file_ext` and the filename suffix so an agent rebase with stale extension metadata is covered.
+  The `project_sidecar` resolver links the XMP companion.
+- At startup, `RetireXMPStemEdges` uses the `worker_fingerprints` key `graph_xmp_stem_retire`.
+  It deactivates active `filename_stem` edges in `NEEDS_REVIEW` or `AUTO_ACCEPTED` with an XMP
+  endpoint and a JSON string at `$.filename_stem.filename_stem`, the graph engine's nested
+  evidence. Each batch recomputes both endpoints' `graph_status`. Human `CONFIRMED` and
+  `REJECTED` edges, edges without an XMP endpoint, and flat agent evidence are outside the
+  predicate.
 
 ### Timelapse and panorama frame sets
 

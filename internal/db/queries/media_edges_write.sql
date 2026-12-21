@@ -259,6 +259,32 @@ WHERE id = ?1
   AND resolver = 'filename_stem'
   AND review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED');
 
+-- name: DeactivateXMPStemEdgeBatch :many
+-- Retire only active server resolver filename_stem edges with an XMP endpoint.
+-- The graph engine wraps its evidence under the resolver name; the agent
+-- contract also uses this resolver label, with a flat filename_stem value.
+-- Return the affected endpoints for graph_status recomputation in the same tx.
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id IN (
+    SELECT e.id
+    FROM media_edges e
+    JOIN media_nodes s ON s.id = e.source_node_id
+    JOIN media_nodes t ON t.id = e.target_node_id
+    WHERE e.id > sqlc.arg(after_id)
+      AND e.is_active = 1
+      AND e.resolver = 'filename_stem'
+      AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+      AND CASE WHEN json_valid(e.evidence_json)
+               THEN json_type(e.evidence_json, '$.filename_stem.filename_stem') = 'text'
+               ELSE 0 END
+      AND (lower(ltrim(s.file_ext, '.')) = 'xmp' OR lower(s.file_name) LIKE '%.xmp'
+        OR lower(ltrim(t.file_ext, '.')) = 'xmp' OR lower(t.file_name) LIKE '%.xmp')
+    ORDER BY e.id
+    LIMIT sqlc.arg(batch_size)
+)
+RETURNING id, source_node_id, target_node_id;
+
 -- name: ListFrameSetParentIDs :many
 -- Active, accepted FRAME_OF parents of node_id (the set's first frame).
 SELECT DISTINCT source_node_id
