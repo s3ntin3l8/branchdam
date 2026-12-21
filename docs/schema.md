@@ -875,7 +875,7 @@ too, unrotated; the asset list ignores them there in favour of ffprobe's.
 | `QuickTime:StartTimecode` | QuickTime user-data start timecode (`QuickTime:TimeCode` is only the `tmcd` track reference and is not stored) |
 | `QuickTime:AndroidCaptureFPS` | Android capture frame rate |
 | `XML:VideoFormatVideoFrameCaptureFps`, `XML:VideoFormatVideoFrameFormatFps` | Sony XAVC NRT XML capture and format frame rate (capture differs from playback for slow motion) |
-| `XML:LtcChangeTableTcFps`, `XML:LtcChangeTableLtcChangeValue`, `XML:LtcChangeTableLtcChangeFrameCount`, `XML:LtcChangeTableLtcChangeStatus` | Sony NRT XML LTC timecode table, when present. A clip with more than one `LtcChange` entry (a timecode jump) stores only the first: the clip's starting LTC (`FirstValueKeys` in `internal/probe/probe.go`) |
+| `XML:LtcChangeTableTcFps`, `XML:LtcChangeTableLtcChangeValue`, `XML:LtcChangeTableLtcChangeFrameCount`, `XML:LtcChangeTableLtcChangeStatus` | Sony NRT XML LTC timecode table, when present. A clip with more than one `LtcChange` entry (a timecode jump) stores only the first: the clip's starting LTC (`FirstValueKeys` in `internal/probe/probe_exif.go`) |
 | `XMP:StartTimecodeTimeValue`, `XMP:StartTimecodeTimeFormat` | `XMP-xmpDM:StartTimecode` |
 | `XMP:TapeName`, `XMP:AltTapeName`, `XMP:Scene`, `XMP:TakeNumber`, `XMP:ShotName`, `XMP:CameraLabel` | `XMP-xmpDM` production fields. xmpDM has no `Reel` property: the reel is `tapeName` (Premiere's Tape Name), `altTapeName` the alternate reel name. `XMP:Scene` also carries an IPTC Core scene code when that is what the file has |
 

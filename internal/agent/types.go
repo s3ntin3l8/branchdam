@@ -98,7 +98,7 @@ type NodeCreatedPayload struct {
 	// GPSLatitude/GPSLongitude are signed decimal degrees, the same
 	// hemisphere-corrected convention as probe.ExifResult.GPSLatitude/
 	// GPSLongitude (Composite:GPSLatitude/Longitude, not the unsigned
-	// EXIF:GPSLatitude magnitude -- see probe.go's doc comment on that
+	// EXIF:GPSLatitude magnitude -- see probe_exif.go's doc comment on that
 	// distinction). applyNodeCreated writes them into node_metadata with
 	// source="exiftool" so they land in exactly the rows a normal scan's
 	// exifMetadata would have written, even though no exiftool process ever
