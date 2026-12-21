@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
+import { FILTER_CHIP_ORDER } from "./assetList/filterItems";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -227,5 +228,40 @@ describe("AssetListPage + Filter menu and chips", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Rating filter" })).not.toBeInTheDocument();
     expect(chip).toHaveFocus();
+  });
+
+  it("renders active chips in FILTER_CHIP_ORDER and covers every ordered key", async () => {
+    const chipKeys = () =>
+      screen
+        .getAllByRole("group", { name: "Active filters" })
+        .flatMap((group) => Array.from(group.querySelectorAll<HTMLElement>('[id^="chip-"]')))
+        .map((el) => el.id.slice("chip-".length));
+
+    const allButMine =
+      "/assets?q=foo&smart=bar&mediaType=video&minDuration=30s&maxDuration=2m" +
+      "&capturedFrom=2026-01-01&capturedTo=2026-01-02&addedFrom=2026-01-03&addedTo=2026-01-04" +
+      "&location=London&person=Anna&tag=Drone&cameraMake=DJI&cameraModel=NEO2" +
+      "&graphStatus=LINKED&lifecycleState=ACTIVE&storageLocationId=1&minRating=3&label=Red" +
+      "&fps=24&hdr=none&colorProfile=log&orientation=portrait&minQuality=40" +
+      "&minAltitude=100&maxAltitude=500&hasMetadataConflicts=true&editedNotExported=true" +
+      "&unlinkedOnly=true&includeCompanions=true&undescribed=true&uploadedByUserId=7";
+    const first = renderAt(allButMine);
+    await screen.findByText("/scratch/photo1.jpg");
+    const orderedKeys = chipKeys();
+    expect(orderedKeys).toEqual(FILTER_CHIP_ORDER.filter((key) => key !== "myUploads"));
+    expect(new Set(orderedKeys).size).toBe(orderedKeys.length);
+    first.unmount();
+
+    vi.mocked(api.me).mockResolvedValue({
+      kind: "user",
+      authenticated: true,
+      isAdmin: false,
+      attributionUserId: 1,
+    } as never);
+    renderAt("/assets?myUploads=true");
+    await screen.findByText("/scratch/photo1.jpg");
+    const mine = chipKeys();
+    expect(mine).toEqual(["myUploads"]);
+    expect(new Set([...orderedKeys, ...mine])).toEqual(new Set(FILTER_CHIP_ORDER));
   });
 });
