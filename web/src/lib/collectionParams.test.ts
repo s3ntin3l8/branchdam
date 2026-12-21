@@ -141,4 +141,34 @@ describe("collectionHref", () => {
     expect(collectionQueryFromParams(new URLSearchParams("fps=0x18"), 0)).toEqual({});
     expect(collectionQueryFromParams(new URLSearchParams("fps=29.97000000000000000"), 0)).toEqual({});
   });
+
+  it("round-trips multi-value filters as repeated params and collapses single values", () => {
+    const query: CollectionQuery = {
+      person: ["Anna", "Ben"],
+      location: ["Lisbon", "Porto"],
+      label: ["Red", "Blue"],
+      cameraMake: ["DJI", "Sony"],
+      cameraModel: ["A7", "Mavic 3"],
+      graphStatus: ["linked", "unlinked"],
+      lifecycleState: ["ACTIVE", "HIDDEN"],
+      storageLocationId: [1, 3],
+      mediaType: ["photo", "video"],
+      hdr: ["hlg", "pq"],
+      colorProfile: ["log", "normal"],
+      fps: ["24", "29.97"],
+    };
+    const params = new URLSearchParams(collectionHref(7, query).slice("/assets?".length));
+    expect(params.getAll("cameraMake")).toEqual(["DJI", "Sony"]);
+    expect(params.getAll("storageLocationId")).toEqual(["1", "3"]);
+    expect(collectionQueryFromParams(params, 0)).toEqual(query);
+
+    const mixed = new URLSearchParams("mediaType=photo&mediaType=bogus&fps=0&fps=24&hdr=HLG&hdr=pq&storageLocationId=bad&storageLocationId=2&q=first&q=second");
+    expect(collectionQueryFromParams(mixed, 0)).toEqual({
+      q: "first",
+      mediaType: "photo",
+      fps: "24",
+      hdr: "pq",
+      storageLocationId: 2,
+    });
+  });
 });

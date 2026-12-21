@@ -5,7 +5,25 @@ import { localDayStart } from "./fileMetadata";
 // collection stores them typed (internal/httpapi validateListParams).
 // These two functions convert between the shapes.
 
-const STRING_KEYS = ["q", "smart", "tag", "person", "location", "label", "cameraMake", "cameraModel", "graphStatus", "lifecycleState"] as const;
+const SINGLE_STRING_KEYS = ["q", "smart", "tag"] as const;
+const MULTI_STRING_KEYS = ["person", "location", "label", "cameraMake", "cameraModel", "graphStatus", "lifecycleState"] as const;
+const STRING_KEYS = [...SINGLE_STRING_KEYS, ...MULTI_STRING_KEYS] as const;
+
+function collapseValues<T>(values: T[]): T | T[] | undefined {
+  if (values.length === 0) return undefined;
+  return values.length === 1 ? values[0] : values;
+}
+
+function parseMediaType(value: string | null): AssetMediaType | undefined {
+  if (value === "photo" || value === "video" || value === "audio" || value === "timelapse" || value === "panorama") return value;
+}
+
+function parseFps(raw: string | null): string | undefined {
+  const value = raw?.trim();
+  if (!value || value.length > 16 || !/^\d+(\.\d+)?$/.test(value)) return undefined;
+  const n = Number(value);
+  return n > 0 && n <= 1000 ? value : undefined;
+}
 
 export function positiveInt(raw: string | null): number | undefined {
   if (!raw) return undefined;
@@ -26,8 +44,7 @@ export function altitudeFromParams(params: URLSearchParams, key: "minAltitude" |
 }
 
 export function mediaTypeFromParams(params: URLSearchParams): AssetMediaType | undefined {
-  const value = params.get("mediaType");
-  if (value === "photo" || value === "video" || value === "audio" || value === "timelapse" || value === "panorama") return value;
+  return parseMediaType(params.get("mediaType"));
 }
 
 function parseDuration(raw: string): number | undefined {
@@ -85,10 +102,7 @@ export function orientationFromParams(params: URLSearchParams): AssetOrientation
 // accepts (at most 16 characters, above 0 and at most 1000); it keeps the
 // URL's own spelling ("29.97"). Hex, exponents and the like are ignored.
 export function fpsFromParams(params: URLSearchParams): string | undefined {
-  const raw = params.get("fps")?.trim();
-  if (!raw || raw.length > 16 || !/^\d+(\.\d+)?$/.test(raw)) return undefined;
-  const n = Number(raw);
-  return n > 0 && n <= 1000 ? raw : undefined;
+  return parseFps(params.get("fps"));
 }
 
 // collectionQueryFromParams builds the query to save from the list page's
@@ -97,12 +111,21 @@ export function fpsFromParams(params: URLSearchParams): string | undefined {
 // collection means the same uploads for everyone who opens it.
 export function collectionQueryFromParams(params: URLSearchParams, myUserId: number): CollectionQuery {
   const query: CollectionQuery = {};
-  for (const key of STRING_KEYS) {
+  for (const key of SINGLE_STRING_KEYS) {
     const value = params.get(key)?.trim();
     if (value) query[key] = value;
   }
-  const storageLocationId = positiveInt(params.get("storageLocationId"));
-  if (storageLocationId) query.storageLocationId = storageLocationId;
+  for (const key of MULTI_STRING_KEYS) {
+    const value = collapseValues(params.getAll(key).map((v) => v.trim()).filter(Boolean));
+    if (value !== undefined) query[key] = value;
+  }
+  const storageLocationId = collapseValues(
+    params
+      .getAll("storageLocationId")
+      .map(positiveInt)
+      .filter((v): v is number => v !== undefined),
+  );
+  if (storageLocationId !== undefined) query.storageLocationId = storageLocationId;
   if (params.get("unlinkedOnly") === "true") query.unlinkedOnly = true;
   if (params.get("includeCompanions") === "true") query.includeCompanions = true;
   if (params.get("undescribed") === "true") query.undescribed = true;
@@ -131,21 +154,41 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (minAltitude !== undefined) query.minAltitude = minAltitude;
   const maxAltitude = altitudeFromParams(params, "maxAltitude");
   if (maxAltitude !== undefined) query.maxAltitude = maxAltitude;
-  const mediaType = mediaTypeFromParams(params);
-  if (mediaType) query.mediaType = mediaType;
+  const mediaType = collapseValues(
+    params
+      .getAll("mediaType")
+      .map(parseMediaType)
+      .filter((v): v is AssetMediaType => v !== undefined),
+  );
+  if (mediaType !== undefined) query.mediaType = mediaType;
   const { minDuration, maxDuration, invalidRange } = durationFromParams(params);
   if (!invalidRange) {
     if (minDuration !== undefined) query.minDuration = minDuration;
     if (maxDuration !== undefined) query.maxDuration = maxDuration;
   }
-  const hdr = hdrFromParams(params);
-  if (hdr) query.hdr = hdr;
-  const colorProfile = colorProfileFromParams(params);
-  if (colorProfile) query.colorProfile = colorProfile;
+  const hdr = collapseValues(
+    params
+      .getAll("hdr")
+      .map((raw) => HDR_VALUES.find((v) => v === raw))
+      .filter((v): v is VideoHDR => v !== undefined),
+  );
+  if (hdr !== undefined) query.hdr = hdr;
+  const colorProfile = collapseValues(
+    params
+      .getAll("colorProfile")
+      .map((raw) => COLOR_PROFILE_VALUES.find((v) => v === raw))
+      .filter((v): v is VideoColorProfile => v !== undefined),
+  );
+  if (colorProfile !== undefined) query.colorProfile = colorProfile;
   const orientation = orientationFromParams(params);
   if (orientation) query.orientation = orientation;
-  const fps = fpsFromParams(params);
-  if (fps) query.fps = fps;
+  const fps = collapseValues(
+    params
+      .getAll("fps")
+      .map(parseFps)
+      .filter((v): v is string => v !== undefined),
+  );
+  if (fps !== undefined) query.fps = fps;
   return query;
 }
 
