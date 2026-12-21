@@ -30,7 +30,7 @@ function isCurated(value: string): boolean {
 }
 
 // smartSearchModelError mirrors the server's validateFacesModel
-// (internal/settings/registry.go): a non-empty name of at most 64 bytes
+// (internal/settings/registry_ai.go): a non-empty name of at most 64 bytes
 // with no space, tab, newline, "/" or "\". It returns why a name would be
 // rejected, or null, so Save is withheld instead of bouncing off a 400.
 // eslint-disable-next-line react-refresh/only-export-components

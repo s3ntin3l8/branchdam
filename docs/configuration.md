@@ -42,14 +42,14 @@ membership every other write route uses — never a machine/agent principal, on 
 the API behind the Settings page. It exposes every registered
 field's current value, whether it's overridden or coming from `config.yaml`/`.env`
 (`source: "override" | "config"`), and whether it takes effect immediately or needs a restart
-(`applyMode: "live" | "restart"`) — see `internal/settings/registry.go` for the authoritative list.
+(`applyMode: "live" | "restart"`) — see `internal/settings/registry_*.go` for the authoritative list.
 One domain is intentionally excluded from the registry, not just left for later:
 
 - **`authz.groups` is display-only** (`applyMode: "never"`, `editable: false`) — it gates the
   settings route itself, so a UI edit that locked the operator out of every admin group would have
   no recovery path. Change it only via `config.yaml`/`.env`.
 
-`applyMode` per registered field (authoritative: `internal/settings/registry.go`):
+`applyMode` per registered field (authoritative: `internal/settings/registry_*.go`):
 
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`, `immich.autoExport`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`, `trash.removeFromDevicesDefault`,
