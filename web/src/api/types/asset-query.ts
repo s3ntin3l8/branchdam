@@ -76,6 +76,7 @@ export interface AssetQueryParams {
   // 2 decimals ("29.97", "23.976", "30").
   hdr?: VideoHDR;
   colorProfile?: VideoColorProfile;
+  orientation?: AssetOrientation;
   fps?: string;
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
@@ -200,3 +201,6 @@ export type VideoHDR = "pq" | "hlg" | "none";
 
 // VideoColorProfile is the internal:color_profile filter the asset list accepts.
 export type VideoColorProfile = "log" | "hlg" | "normal";
+
+// AssetOrientation is the displayed-orientation filter the asset list accepts.
+export type AssetOrientation = "landscape" | "portrait" | "square";

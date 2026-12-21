@@ -209,6 +209,25 @@ describe("AssetListPage search and sort", () => {
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
   });
 
+  it("reads orientation from the URL, shows the active chip, and removes it", async () => {
+    renderWithLocation("/assets?orientation=portrait");
+    await screen.findByText("/scratch/photo1.jpg");
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ orientation: "portrait", offset: 0 }));
+    expect(screen.getByText("Orientation: Portrait")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove orientation filter" }));
+    await waitFor(() => expect(currentParams().has("orientation")).toBe(false));
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ orientation: undefined, offset: 0 }));
+  });
+
+  it("ignores an invalid orientation in the URL", async () => {
+    renderAt("/assets?orientation=diagonal");
+    await screen.findByText("/scratch/photo1.jpg");
+    const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
+    expect(params.orientation).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+  });
+
   it("sends the search box to the server as q (debounced) and resets to page 1", async () => {
     renderAt("/assets?page=3");
     await screen.findByText("/scratch/photo1.jpg");

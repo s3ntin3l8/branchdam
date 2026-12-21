@@ -222,6 +222,9 @@ function describeQuery(query: CollectionQuery): string {
   if (query.colorProfile) {
     parts.push(query.colorProfile === "log" ? "Log" : query.colorProfile === "hlg" ? "HLG" : "Standard");
   }
+  if (query.orientation) {
+    parts.push(query.orientation === "landscape" ? "Landscape" : query.orientation === "portrait" ? "Portrait" : "Square");
+  }
   if (query.fps) parts.push(`${query.fps} fps`);
   return parts.length > 0 ? parts.join(" · ") : "All assets";
 }

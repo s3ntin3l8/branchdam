@@ -931,6 +931,12 @@ The photo filter excludes both ends of those edges.
 when either bound is present. Both bounds are at least zero, and the maximum must exceed
 the minimum when both are supplied.
 
+`orientation=landscape|portrait|square` keeps assets whose displayed orientation matches
+`probe.DisplaySize`: videos read `ffprobe`'s `width`, `height` and `ffprobe:rotation`
+(quarter turns at `abs(rotation % 180) = 90`), and stills read `exiftool`'s `width`,
+`height` and `EXIF:Orientation` (quarter turns at 5 to 8). Assets with missing, non-positive
+or out-of-range size metadata match none of the three values. Anything else is a 422.
+
 The OCR worker writes a slate's `Scene`/`Take` pair under the same
 `XMP:Scene` / `XMP:TakeNumber` keys with `source = 'ocr_evidence'`
 (migration 00075 and [ocr.md](ocr.md)). `ListNodeMetadata` orders by source,
@@ -1546,7 +1552,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `editedNotExported`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `editedNotExported`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

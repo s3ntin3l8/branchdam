@@ -58,6 +58,7 @@ func listFilters(f mcp.AssetFilterInput) (*ListAssetsInput, error) {
 		MinQuality:           f.MinQuality,
 		HDR:                  f.HDR,
 		ColorProfile:         f.ColorProfile,
+		Orientation:          f.Orientation,
 		FPS:                  f.FPS,
 		Smart:                f.Smart,
 	}

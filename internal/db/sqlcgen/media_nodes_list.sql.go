@@ -59,19 +59,22 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?17 AS TEXT) AS label_query,
                    CAST(?18 AS TEXT) AS hdr_query,
                    CAST(?19 AS TEXT) AS color_profiles,
-                   CAST(?20 AS REAL) AS fps_query,
-                   CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?22 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?23 AS INTEGER) AS undescribed,
+                   CAST(?20 AS TEXT) AS orientation_query,
+                   CAST(?21 AS TEXT) AS video_extensions,
+                   CAST(?22 AS TEXT) AS photo_extensions,
+                   CAST(?23 AS REAL) AS fps_query,
+                   CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?25 AS BOOLEAN) AS edited_not_exported,
+                   CAST(?26 AS INTEGER) AS undescribed,
                    CAST(?2 AS TEXT) AS smart_query,
                    CAST(?3 AS TEXT) AS transcript_matches,
-                   CAST(?24 AS INTEGER) AS collection_id,
-                   CAST(?25 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?26 AS TEXT) AS media_extensions,
-                   CAST(?27 AS TEXT) AS frame_kind,
-                   CAST(?28 AS INTEGER) AS min_duration,
-                   CAST(?29 AS INTEGER) AS max_duration,
-                   CAST(?30 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?27 AS INTEGER) AS collection_id,
+                   CAST(?28 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?29 AS TEXT) AS media_extensions,
+                   CAST(?30 AS TEXT) AS frame_kind,
+                   CAST(?31 AS INTEGER) AS min_duration,
+                   CAST(?32 AS INTEGER) AS max_duration,
+                   CAST(?33 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -197,6 +200,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
          AND ncp.key = 'internal:color_profile'
          AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
+  AND (p.orientation_query IS NULL OR CASE
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
+         SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+         SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
+       ELSE 0 END)
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -254,6 +265,9 @@ type CountMediaNodesSearchParams struct {
 	Label                sql.NullString
 	Hdr                  sql.NullString
 	ColorProfiles        sql.NullString
+	Orientation          sql.NullString
+	VideoExtensions      sql.NullString
+	PhotoExtensions      sql.NullString
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	EditedNotExported    bool
@@ -306,6 +320,9 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.Label,
 		arg.Hdr,
 		arg.ColorProfiles,
+		arg.Orientation,
+		arg.VideoExtensions,
+		arg.PhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -328,13 +345,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?21, '[]')) AS j
+    FROM json_each(coalesce(?24, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?22, '[]')) AS j
+    FROM json_each(coalesce(?25, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -355,19 +372,22 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?14 AS TEXT) AS label_query,
                    CAST(?15 AS TEXT) AS hdr_query,
                    CAST(?16 AS TEXT) AS color_profiles,
-                   CAST(?17 AS REAL) AS fps_query,
-                   CAST(?18 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?19 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?20 AS INTEGER) AS undescribed,
-                   CAST(?21 AS TEXT) AS smart_query,
-                   CAST(?22 AS TEXT) AS transcript_matches,
-                   CAST(?23 AS INTEGER) AS collection_id,
-                   CAST(?24 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?25 AS TEXT) AS media_extensions,
-                   CAST(?26 AS TEXT) AS frame_kind,
-                   CAST(?27 AS INTEGER) AS min_duration,
-                   CAST(?28 AS INTEGER) AS max_duration,
-                   CAST(?29 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?17 AS TEXT) AS orientation_query,
+                   CAST(?18 AS TEXT) AS video_extensions,
+                   CAST(?19 AS TEXT) AS photo_extensions,
+                   CAST(?20 AS REAL) AS fps_query,
+                   CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?22 AS BOOLEAN) AS edited_not_exported,
+                   CAST(?23 AS INTEGER) AS undescribed,
+                   CAST(?24 AS TEXT) AS smart_query,
+                   CAST(?25 AS TEXT) AS transcript_matches,
+                   CAST(?26 AS INTEGER) AS collection_id,
+                   CAST(?27 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?28 AS TEXT) AS media_extensions,
+                   CAST(?29 AS TEXT) AS frame_kind,
+                   CAST(?30 AS INTEGER) AS min_duration,
+                   CAST(?31 AS INTEGER) AS max_duration,
+                   CAST(?32 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -493,6 +513,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
          AND ncp.key = 'internal:color_profile'
          AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
+  AND (p.orientation_query IS NULL OR CASE
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
+         SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+         SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
+       ELSE 0 END)
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -540,6 +568,9 @@ type CountMediaNodesSearchUnstackedParams struct {
 	Label                sql.NullString
 	Hdr                  sql.NullString
 	ColorProfiles        sql.NullString
+	Orientation          sql.NullString
+	VideoExtensions      sql.NullString
+	PhotoExtensions      sql.NullString
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	EditedNotExported    bool
@@ -588,6 +619,9 @@ func (q *Queries) CountMediaNodesSearchUnstacked(ctx context.Context, arg CountM
 		arg.Label,
 		arg.Hdr,
 		arg.ColorProfiles,
+		arg.Orientation,
+		arg.VideoExtensions,
+		arg.PhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -640,19 +674,22 @@ CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
                    CAST(?23 AS TEXT) AS label_query,
                    CAST(?24 AS TEXT) AS hdr_query,
                    CAST(?25 AS TEXT) AS color_profiles,
-                   CAST(?26 AS REAL) AS fps_query,
-                   CAST(?27 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?28 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?29 AS INTEGER) AS undescribed,
+                   CAST(?26 AS TEXT) AS orientation_query,
+                   CAST(?27 AS TEXT) AS video_extensions,
+                   CAST(?28 AS TEXT) AS photo_extensions,
+                   CAST(?29 AS REAL) AS fps_query,
+                   CAST(?30 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?31 AS BOOLEAN) AS edited_not_exported,
+                   CAST(?32 AS INTEGER) AS undescribed,
                    CAST(?9 AS TEXT) AS smart_query,
                    CAST(?10 AS TEXT) AS transcript_matches,
-                   CAST(?30 AS INTEGER) AS collection_id,
-                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?32 AS TEXT) AS media_extensions,
-                   CAST(?33 AS TEXT) AS frame_kind,
-                   CAST(?34 AS INTEGER) AS min_duration,
-                   CAST(?35 AS INTEGER) AS max_duration,
-                   CAST(?36 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?33 AS INTEGER) AS collection_id,
+                   CAST(?34 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?35 AS TEXT) AS media_extensions,
+                   CAST(?36 AS TEXT) AS frame_kind,
+                   CAST(?37 AS INTEGER) AS min_duration,
+                   CAST(?38 AS INTEGER) AS max_duration,
+                   CAST(?39 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -778,6 +815,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
          AND ncp.key = 'internal:color_profile'
          AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
+  AND (p.orientation_query IS NULL OR CASE
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
+         SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+         SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
+       ELSE 0 END)
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -933,6 +978,9 @@ type ListMediaNodesParams struct {
 	Label                sql.NullString
 	Hdr                  sql.NullString
 	ColorProfiles        sql.NullString
+	Orientation          sql.NullString
+	VideoExtensions      sql.NullString
+	PhotoExtensions      sql.NullString
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	EditedNotExported    bool
@@ -1005,6 +1053,9 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.Label,
 		arg.Hdr,
 		arg.ColorProfiles,
+		arg.Orientation,
+		arg.VideoExtensions,
+		arg.PhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -1094,13 +1145,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?24, '[]')) AS j
+    FROM json_each(coalesce(?27, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?25, '[]')) AS j
+    FROM json_each(coalesce(?28, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
@@ -1146,22 +1197,25 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?17 AS TEXT) AS label_query,
                    CAST(?18 AS TEXT) AS hdr_query,
                    CAST(?19 AS TEXT) AS color_profiles,
-                   CAST(?20 AS REAL) AS fps_query,
-                   CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?22 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?23 AS INTEGER) AS undescribed,
-                   CAST(?24 AS TEXT) AS smart_query,
-                   CAST(?25 AS TEXT) AS transcript_matches,
-                   CAST(?26 AS INTEGER) AS collection_id,
-                   CAST(?27 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?28 AS TEXT) AS media_extensions,
-                   CAST(?29 AS TEXT) AS frame_kind,
-                   CAST(?30 AS INTEGER) AS min_duration,
-                   CAST(?31 AS INTEGER) AS max_duration,
-                   CAST(?32 AS BOOLEAN) AS include_companions,
-                   CAST(?33 AS TEXT) AS sort_key,
-                   CAST(?34 AS TEXT) AS group_by,
-                   CAST(?35 AS INTEGER) AS tz_seconds) AS p
+                   CAST(?20 AS TEXT) AS orientation_query,
+                   CAST(?21 AS TEXT) AS video_extensions,
+                   CAST(?22 AS TEXT) AS photo_extensions,
+                   CAST(?23 AS REAL) AS fps_query,
+                   CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?25 AS BOOLEAN) AS edited_not_exported,
+                   CAST(?26 AS INTEGER) AS undescribed,
+                   CAST(?27 AS TEXT) AS smart_query,
+                   CAST(?28 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS media_extensions,
+                   CAST(?32 AS TEXT) AS frame_kind,
+                   CAST(?33 AS INTEGER) AS min_duration,
+                   CAST(?34 AS INTEGER) AS max_duration,
+                   CAST(?35 AS BOOLEAN) AS include_companions,
+                   CAST(?36 AS TEXT) AS sort_key,
+                   CAST(?37 AS TEXT) AS group_by,
+                   CAST(?38 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -1287,6 +1341,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
          AND ncp.key = 'internal:color_profile'
          AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
+  AND (p.orientation_query IS NULL OR CASE
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
+         SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+         SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
+       ELSE 0 END)
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -1398,6 +1460,9 @@ type ListMediaNodesUnstackedParams struct {
 	Label                sql.NullString
 	Hdr                  sql.NullString
 	ColorProfiles        sql.NullString
+	Orientation          sql.NullString
+	VideoExtensions      sql.NullString
+	PhotoExtensions      sql.NullString
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	EditedNotExported    bool
@@ -1460,6 +1525,9 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 		arg.Label,
 		arg.Hdr,
 		arg.ColorProfiles,
+		arg.Orientation,
+		arg.VideoExtensions,
+		arg.PhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -1554,13 +1622,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?24, '[]')) AS j
+    FROM json_each(coalesce(?27, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?25, '[]')) AS j
+    FROM json_each(coalesce(?28, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
@@ -1606,19 +1674,22 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?17 AS TEXT) AS label_query,
                    CAST(?18 AS TEXT) AS hdr_query,
                    CAST(?19 AS TEXT) AS color_profiles,
-                   CAST(?20 AS REAL) AS fps_query,
-                   CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
-                   CAST(?22 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?23 AS INTEGER) AS undescribed,
-                   CAST(?24 AS TEXT) AS smart_query,
-                   CAST(?25 AS TEXT) AS transcript_matches,
-                   CAST(?26 AS INTEGER) AS collection_id,
-                   CAST(?27 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?28 AS TEXT) AS media_extensions,
-                   CAST(?29 AS TEXT) AS frame_kind,
-                   CAST(?30 AS INTEGER) AS min_duration,
-                   CAST(?31 AS INTEGER) AS max_duration,
-                   CAST(?32 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?20 AS TEXT) AS orientation_query,
+                   CAST(?21 AS TEXT) AS video_extensions,
+                   CAST(?22 AS TEXT) AS photo_extensions,
+                   CAST(?23 AS REAL) AS fps_query,
+                   CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
+                   CAST(?25 AS BOOLEAN) AS edited_not_exported,
+                   CAST(?26 AS INTEGER) AS undescribed,
+                   CAST(?27 AS TEXT) AS smart_query,
+                   CAST(?28 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS media_extensions,
+                   CAST(?32 AS TEXT) AS frame_kind,
+                   CAST(?33 AS INTEGER) AS min_duration,
+                   CAST(?34 AS INTEGER) AS max_duration,
+                   CAST(?35 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -1744,6 +1815,14 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHERE ncp.node_id = media_nodes.id AND ncp.source = 'internal'
          AND ncp.key = 'internal:color_profile'
          AND ncp.value IN (SELECT value FROM json_each(p.color_profiles))))
+  AND (p.orientation_query IS NULL OR CASE
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
+         SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+         SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
+         FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
+       ELSE 0 END)
   AND (p.fps_query IS NULL OR EXISTS (
        SELECT 1 FROM node_metadata nf
        WHERE nf.node_id = media_nodes.id AND nf.source = 'ffprobe'
@@ -1798,6 +1877,9 @@ type ListMediaNodesUnstackedDefaultParams struct {
 	Label                sql.NullString
 	Hdr                  sql.NullString
 	ColorProfiles        sql.NullString
+	Orientation          sql.NullString
+	VideoExtensions      sql.NullString
+	PhotoExtensions      sql.NullString
 	Fps                  sql.NullFloat64
 	HasMetadataConflicts bool
 	EditedNotExported    bool
@@ -1857,6 +1939,9 @@ func (q *Queries) ListMediaNodesUnstackedDefault(ctx context.Context, arg ListMe
 		arg.Label,
 		arg.Hdr,
 		arg.ColorProfiles,
+		arg.Orientation,
+		arg.VideoExtensions,
+		arg.PhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,

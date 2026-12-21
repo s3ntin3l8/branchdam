@@ -291,6 +291,7 @@ describe("CollectionsPage", () => {
       maxAltitude: "120",
       hdr: "hlg",
       colorProfile: "log",
+      orientation: "portrait",
       fps: "29.97",
     } satisfies Required<CollectionQuery>;
     const collections = Object.entries(filters).map(([key, value], index) => ({

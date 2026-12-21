@@ -63,6 +63,7 @@ type BulkAssetFilter struct {
 	MaxAltitude          *float64 `json:"maxAltitude,omitempty"`
 	HDR                  string   `json:"hdr,omitempty" enum:"pq,hlg,none"`
 	ColorProfile         string   `json:"colorProfile,omitempty" enum:"log,hlg,normal"`
+	Orientation          string   `json:"orientation,omitempty" enum:"landscape,portrait,square"`
 	FPS                  string   `json:"fps,omitempty" maxLength:"16"`
 	Smart                string   `json:"smart,omitempty" maxLength:"256"`
 	// Collection applies a collection's hand-picked lists, as on
@@ -326,6 +327,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		MinQuality:           filter.MinQuality,
 		HDR:                  filter.HDR,
 		ColorProfile:         filter.ColorProfile,
+		Orientation:          filter.Orientation,
 		FPS:                  filter.FPS,
 		Smart:                filter.Smart,
 	}
