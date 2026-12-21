@@ -11,45 +11,49 @@ import (
 )
 
 func TestFilenameStemKeepsXMPSidecarOutOfLineage(t *testing.T) {
-	ctx := context.Background()
-	database := openTestDB(t)
-	loc := seedLocation(t, database)
-	dir := t.TempDir()
-	raw := seedNode(t, database, loc, nodeFixture{Path: filepath.Join(dir, "A7R07316.ARW"), FileName: "A7R07316.ARW", FileExt: "arw"})
-	jpg := seedNode(t, database, loc, nodeFixture{Path: filepath.Join(dir, "A7R07316.JPG"), FileName: "A7R07316.JPG", FileExt: "jpg"})
 	// A rebased node can retain its previous file_ext.
-	xmp := seedNode(t, database, loc, nodeFixture{Path: filepath.Join(dir, "A7R07316.xmp"), FileName: "A7R07316.xmp", FileExt: "jpg"})
-	if err := os.WriteFile(xmp.FilePath, []byte(`<x:xmpmeta xmlns:x="adobe:ns:meta/"/>`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	lookup := NewLookup(database.Reader)
-	engine := NewEngine(database, nil, NewProjectSidecarResolver(nil), FilenameStemResolver{})
-	var foundSidecar, foundExport bool
-	for _, row := range []sqlcgen.MediaNode{raw, jpg, xmp} {
-		node := ToNode(row)
-		candidates, err := (FilenameStemResolver{}).Resolve(ctx, node, lookup)
-		if err != nil {
-			t.Fatalf("stem candidates for %s: %v", row.FileName, err)
-		}
-		for _, c := range candidates {
-			if c.ParentID == xmp.ID || c.ChildID == xmp.ID {
-				t.Errorf("filename_stem proposed an XMP edge for %s: %+v", row.FileName, c)
+	for _, ext := range []string{"xmp", "jpg"} {
+		t.Run(ext, func(t *testing.T) {
+			ctx := context.Background()
+			database := openTestDB(t)
+			loc := seedLocation(t, database)
+			dir := t.TempDir()
+			raw := seedNode(t, database, loc, nodeFixture{Path: filepath.Join(dir, "A7R07316.ARW"), FileName: "A7R07316.ARW", FileExt: "arw"})
+			jpg := seedNode(t, database, loc, nodeFixture{Path: filepath.Join(dir, "A7R07316.JPG"), FileName: "A7R07316.JPG", FileExt: "jpg"})
+			xmp := seedNode(t, database, loc, nodeFixture{Path: filepath.Join(dir, "A7R07316.xmp"), FileName: "A7R07316.xmp", FileExt: ext})
+			if err := os.WriteFile(xmp.FilePath, []byte(`<x:xmpmeta xmlns:x="adobe:ns:meta/"/>`), 0o600); err != nil {
+				t.Fatal(err)
 			}
-		}
-		edges, _, err := engine.ResolveAndCommit(ctx, node)
-		if err != nil {
-			t.Fatalf("resolve %s: %v", row.FileName, err)
-		}
-		for _, e := range edges {
-			foundSidecar = foundSidecar || (e.SourceNodeID == raw.ID && e.TargetNodeID == xmp.ID &&
-				e.RelationshipType == "PROJECT_SIDECAR" && e.Resolver == "project_sidecar" && e.Confidence == 1)
-			foundExport = foundExport || (e.SourceNodeID == raw.ID && e.TargetNodeID == jpg.ID &&
-				e.RelationshipType == "FINAL_EXPORT" && e.Resolver == "filename_stem")
-		}
-	}
-	if !foundSidecar || !foundExport {
-		t.Fatalf("RAW to XMP sidecar edge found = %t, RAW to JPEG edge found = %t, want both", foundSidecar, foundExport)
+
+			lookup := NewLookup(database.Reader)
+			engine := NewEngine(database, nil, NewProjectSidecarResolver(nil), FilenameStemResolver{})
+			var foundSidecar, foundExport bool
+			for _, row := range []sqlcgen.MediaNode{raw, jpg, xmp} {
+				node := ToNode(row)
+				candidates, err := (FilenameStemResolver{}).Resolve(ctx, node, lookup)
+				if err != nil {
+					t.Fatalf("stem candidates for %s: %v", row.FileName, err)
+				}
+				for _, c := range candidates {
+					if c.ParentID == xmp.ID || c.ChildID == xmp.ID {
+						t.Errorf("filename_stem proposed an XMP edge for %s: %+v", row.FileName, c)
+					}
+				}
+				edges, _, err := engine.ResolveAndCommit(ctx, node)
+				if err != nil {
+					t.Fatalf("resolve %s: %v", row.FileName, err)
+				}
+				for _, e := range edges {
+					foundSidecar = foundSidecar || (e.SourceNodeID == raw.ID && e.TargetNodeID == xmp.ID &&
+						e.RelationshipType == "PROJECT_SIDECAR" && e.Resolver == "project_sidecar" && e.Confidence == 1)
+					foundExport = foundExport || (e.SourceNodeID == raw.ID && e.TargetNodeID == jpg.ID &&
+						e.RelationshipType == "FINAL_EXPORT" && e.Resolver == "filename_stem")
+				}
+			}
+			if !foundSidecar || !foundExport {
+				t.Fatalf("RAW to XMP sidecar edge found = %t, RAW to JPEG edge found = %t, want both", foundSidecar, foundExport)
+			}
+		})
 	}
 }
 

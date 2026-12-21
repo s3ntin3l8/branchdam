@@ -241,6 +241,10 @@ const indexMatchConfidenceCap = 0.89
 // Resolve forces the proxy side to always be the child (see the
 // childNode/parentNode swap below) and inferRelationship labels such a
 // pair PROXY_OF rather than the generic DERIVED_FROM.
+//
+// An XMP sidecar is excluded at either endpoint. The project sidecar
+// resolver links it as a companion. The filename extension also identifies
+// XMP when an agent rebase has left file_ext stale.
 type FilenameStemResolver struct{}
 
 func (FilenameStemResolver) Name() string { return "filename_stem" }
@@ -260,7 +264,6 @@ func isCrossSetFramePair(aRoot, aPath, aName, bRoot, bPath, bName string) bool {
 }
 
 func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
-	// XMP companions are linked by the project sidecar resolver.
 	if child.FilenameStem == "" || isXMPFile(child.FileName, child.FileExt) {
 		return nil, nil
 	}
