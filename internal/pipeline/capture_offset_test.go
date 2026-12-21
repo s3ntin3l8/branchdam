@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
+	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
@@ -207,5 +208,177 @@ func TestCaptureOffsetDualSourceNeighbourCountsOnce(t *testing.T) {
 	}
 	if ok {
 		t.Fatalf("one neighbour node lent offset %d; want none", off)
+	}
+}
+
+func runCaptureOffsetWorker(t *testing.T, database *db.DB) {
+	t.Helper()
+	if err := captureoffset.Process(context.Background(), database, nil); err != nil {
+		t.Fatalf("captureoffset.Process: %v", err)
+	}
+}
+
+// 300 same-uploader geotagged nodes at a few nearby positions in one zone
+// inside the window exceed the old flat row cap (50), yet group into a handful
+// of places so the position-less node resolves to that zone's offset.
+func TestCaptureOffsetBusyDayGroupedNeighbours(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	aliceID := seedAttributionUser(t, database, "alice", "alice-uid")
+	base := time.Date(2026, 8, 7, 22, 49, 0, 0, time.UTC)
+
+	spots := [][2]float64{
+		{-7.251, 112.751},
+		{-7.254, 112.753},
+		{-7.262, 112.748},
+		{-7.271, 112.761},
+	}
+	results := make([]Result, 0, 301)
+	for idx := range 300 {
+		spot := spots[idx%len(spots)]
+		// Vary coordinates slightly within each 2-decimal bucket.
+		lat := spot[0] + float64(idx%3)*0.0004
+		lon := spot[1] + float64(idx%5)*0.0003
+		ts := base.Add(time.Duration(idx-150) * time.Minute)
+		results = append(results, offsetResult(fmt.Sprintf("g%03d.jpg", idx), ts, &lat, &lon))
+	}
+	results = append(results, offsetResult("target.jpg", base, nil, nil))
+	if _, err := Commit(ctx, database, locationID, results, aliceID); err != nil {
+		t.Fatal(err)
+	}
+
+	runCaptureOffsetWorker(t, database)
+
+	target := mustGetLiveNode(t, database, "/exports/target.jpg")
+	if !target.CaptureUtcOffsetMin.Valid || target.CaptureUtcOffsetMin.Int64 != 420 {
+		t.Fatalf("target offset = %+v; want 420 (Asia/Jakarta)", target.CaptureUtcOffsetMin)
+	}
+}
+
+// One same-uploader neighbour in a different zone among 300 agreeing ones
+// must keep the target offset NULL.
+func TestCaptureOffsetBusyDayOneDisagreeingNeighbour(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	aliceID := seedAttributionUser(t, database, "alice", "alice-uid")
+	base := time.Date(2026, 8, 7, 22, 49, 0, 0, time.UTC)
+
+	results := make([]Result, 0, 302)
+	for idx := range 300 {
+		lat := -7.251 + float64(idx%3)*0.0004
+		lon := 112.751 + float64(idx%5)*0.0003
+		ts := base.Add(time.Duration(idx-150) * time.Minute)
+		results = append(results, offsetResult(fmt.Sprintf("g%03d.jpg", idx), ts, &lat, &lon))
+	}
+	baliLat, baliLon := -8.65, 115.2
+	results = append(results, offsetResult("bali.jpg", base.Add(3*time.Hour), &baliLat, &baliLon))
+	results = append(results, offsetResult("target.jpg", base, nil, nil))
+	if _, err := Commit(ctx, database, locationID, results, aliceID); err != nil {
+		t.Fatal(err)
+	}
+
+	runCaptureOffsetWorker(t, database)
+
+	target := mustGetLiveNode(t, database, "/exports/target.jpg")
+	if target.CaptureUtcOffsetMin.Valid {
+		t.Fatalf("target offset = %+v; want NULL with a disagreeing same-uploader neighbour", target.CaptureUtcOffsetMin)
+	}
+}
+
+// Neighbours at the same position straddling a daylight-saving change inside
+// the window must keep the target offset NULL.
+func TestCaptureOffsetNeighboursStraddleDST(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	aliceID := seedAttributionUser(t, database, "alice", "alice-uid")
+	// Europe/Berlin switches from UTC+1 to UTC+2 at 2026-03-29T01:00:00Z.
+	dst := time.Date(2026, 3, 29, 1, 0, 0, 0, time.UTC)
+	berlinLat, berlinLon := 52.52, 13.4
+
+	results := []Result{
+		offsetResult("before.jpg", dst.Add(-30*time.Minute), &berlinLat, &berlinLon),
+		offsetResult("after.jpg", dst.Add(30*time.Minute), &berlinLat, &berlinLon),
+		offsetResult("target.jpg", dst, nil, nil),
+	}
+	if _, err := Commit(ctx, database, locationID, results, aliceID); err != nil {
+		t.Fatal(err)
+	}
+
+	runCaptureOffsetWorker(t, database)
+
+	target := mustGetLiveNode(t, database, "/exports/target.jpg")
+	if target.CaptureUtcOffsetMin.Valid {
+		t.Fatalf("target offset = %+v; want NULL when neighbours straddle DST", target.CaptureUtcOffsetMin)
+	}
+}
+
+// MinNeighbours counts files, not groups: one file at one position plus one
+// file at another position in the same zone resolves, while a single file
+// stays NULL.
+func TestCaptureOffsetTwoGroupsOneFileEach(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	aliceID := seedAttributionUser(t, database, "alice", "alice-uid")
+	base := time.Date(2026, 8, 7, 22, 0, 0, 0, time.UTC)
+	lat1, lon1 := -7.25, 112.75
+	lat2, lon2 := -7.35, 112.80
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		offsetResult("g1.jpg", base.Add(-10*time.Minute), &lat1, &lon1),
+		offsetResult("target.jpg", base, nil, nil),
+	}, aliceID); err != nil {
+		t.Fatal(err)
+	}
+	runCaptureOffsetWorker(t, database)
+	if n := mustGetLiveNode(t, database, "/exports/target.jpg"); n.CaptureUtcOffsetMin.Valid {
+		t.Fatalf("single neighbour offset = %+v; want NULL", n.CaptureUtcOffsetMin)
+	}
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		offsetResult("g2.jpg", base.Add(10*time.Minute), &lat2, &lon2),
+	}, aliceID); err != nil {
+		t.Fatal(err)
+	}
+	runCaptureOffsetWorker(t, database)
+	if n := mustGetLiveNode(t, database, "/exports/target.jpg"); !n.CaptureUtcOffsetMin.Valid || n.CaptureUtcOffsetMin.Int64 != 420 {
+		t.Fatalf("two positions one file each offset = %+v; want 420", n.CaptureUtcOffsetMin)
+	}
+}
+
+// Another uploader's disagreeing files must not block a node whose own
+// uploader has agreeing neighbours.
+func TestCaptureOffsetSameUploaderFirstThroughWorker(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+	aliceID := seedAttributionUser(t, database, "alice", "alice-uid")
+	bobID := seedAttributionUser(t, database, "bob", "bob-uid")
+	base := time.Date(2026, 8, 7, 22, 0, 0, 0, time.UTC)
+	baliLat, baliLon := -8.65, 115.2
+	surabayaLat, surabayaLon := -7.25, 112.75
+
+	if _, err := Commit(ctx, database, locationID, []Result{
+		offsetResult("a1.jpg", base.Add(-10*time.Minute), &baliLat, &baliLon),
+		offsetResult("a2.jpg", base.Add(10*time.Minute), &baliLat, &baliLon),
+		offsetResult("target.jpg", base, nil, nil),
+	}, aliceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Commit(ctx, database, locationID, []Result{
+		offsetResult("b1.jpg", base.Add(-5*time.Minute), &surabayaLat, &surabayaLon),
+		offsetResult("b2.jpg", base.Add(5*time.Minute), &surabayaLat, &surabayaLon),
+	}, bobID); err != nil {
+		t.Fatal(err)
+	}
+
+	runCaptureOffsetWorker(t, database)
+
+	target := mustGetLiveNode(t, database, "/exports/target.jpg")
+	if !target.CaptureUtcOffsetMin.Valid || target.CaptureUtcOffsetMin.Int64 != 480 {
+		t.Fatalf("target offset = %+v; want alice's 480", target.CaptureUtcOffsetMin)
 	}
 }

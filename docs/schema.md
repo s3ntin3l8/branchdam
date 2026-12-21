@@ -752,11 +752,15 @@ wins (`internal/captureoffset`, `Resolve`):
    `internal:capture_file_offset_min`), unless a `cameraClockOffsets` entry applies to the node (an
    offset was needed, so the camera's own zone is not trusted);
 4. geotagged neighbours: live nodes with a first-hand position whose corrected instant is within 6
-   hours, used only when at least 2 exist and the zones at their own positions all give the same
-   offset. A node with an uploader uses that uploader's neighbours when it has any, else everyone's.
-   At most 50 neighbours are read (the uploader's first, then nearest in time); when more exist the
-   read counts as not all agreeing, since a disagreeing one may be hidden, unless the uploader's own
-   set was read whole (the omitted row belongs to another uploader).
+   hours, used only when at least 2 files exist and the zones at their own positions all give the
+   same offset. A node with an uploader uses that uploader's neighbours when it has any, else
+   everyone's. Neighbours are read grouped by `(same_uploader, lat rounded to 2 decimals, lon
+   rounded to 2 decimals)`, each row carrying a real file's position from the group, its file count,
+   and its earliest and latest corrected instants (both checked so a daylight-saving change inside
+   the window counts as a disagreement). At most 200 groups are read (the uploader's first, then
+   nearest in time); when more exist the read counts as not all agreeing, since a disagreeing one
+   may be hidden, unless the uploader's own set was read whole (the omitted row belongs to another
+   uploader).
    A neighbour's stored offset never counts, so two nodes without a position cannot lend each other one;
 5. otherwise `NULL`.
 

@@ -1223,10 +1223,13 @@ type Querier interface {
 	// Backs the camera-name worker's keyset batches (internal/cameranames).
 	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
 	// Live nodes with a first-hand position whose corrected capture instant is
-	// within window seconds of instant. The uploader's own neighbours come first,
-	// then nearest in time, so a row limit never drops them for other uploaders'.
-	// A node never lists itself. same_uploader is 1 when the node and the
-	// neighbour share an uploader.
+	// within window seconds of instant, grouped by uploader match and position
+	// rounded to 2 decimals. Each row returns a real position from the group
+	// (the lowest node id in it), the number of files in the group, and the
+	// earliest and latest corrected capture instants. The uploader's own groups
+	// come first, then nearest in time, so a row limit never drops them for other
+	// uploaders'. A node never lists itself. same_uploader is 1 when the node and
+	// the group share an uploader.
 	ListCaptureOffsetNeighbours(ctx context.Context, arg ListCaptureOffsetNeighboursParams) ([]ListCaptureOffsetNeighboursRow, error)
 	// Capture-time zone backfill: live nodes whose capture time was read from a
 	// zone-less tag (internal:capture_time_source = exif_local), after the cursor

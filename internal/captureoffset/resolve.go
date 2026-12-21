@@ -21,18 +21,22 @@ const (
 	NeighbourWindow = 6 * time.Hour
 	// MinNeighbours is how many agreeing neighbours the last step needs.
 	MinNeighbours = 2
-	// MaxNeighbours bounds how many neighbours are read per node, nearest in
-	// time first.
-	MaxNeighbours = 50
+	// MaxNeighbours bounds how many neighbour place groups are read per node,
+	// nearest in time first.
+	MaxNeighbours = 200
 )
 
-// Neighbour is a live node with its own first-hand position, shot near the
-// node being resolved.
+// Neighbour is a place group of live nodes with their own first-hand
+// position, shot near the node being resolved.
 type Neighbour struct {
 	Lat, Lon float64
-	// Unix is the neighbour's own corrected capture instant.
-	Unix int64
-	// SameUploader is true when the neighbour and the node share an uploader.
+	// EarliestUnix and LatestUnix are the group's earliest and latest
+	// corrected capture instants.
+	EarliestUnix int64
+	LatestUnix   int64
+	// Count is the number of files in the group.
+	Count int
+	// SameUploader is true when the group and the node share an uploader.
 	SameUploader bool
 }
 
@@ -130,18 +134,31 @@ func fromNeighbours(in Input) (int, bool) {
 		count  int
 	)
 	for _, n := range pool {
-		if d := n.Unix - in.Unix; d > window || d < -window {
+		if n.Count <= 0 {
 			continue
 		}
-		off, ok := offsetAt(n.Lat, n.Lon, n.Unix)
+		if d := n.EarliestUnix - in.Unix; d > window || d < -window {
+			continue
+		}
+		if d := n.LatestUnix - in.Unix; d > window || d < -window {
+			continue
+		}
+		offEarly, ok := offsetAt(n.Lat, n.Lon, n.EarliestUnix)
 		if !ok {
 			continue
 		}
-		if count > 0 && off != offset {
+		offLate, ok := offsetAt(n.Lat, n.Lon, n.LatestUnix)
+		if !ok {
+			continue
+		}
+		if offEarly != offLate {
 			return 0, false
 		}
-		offset = off
-		count++
+		if count > 0 && offEarly != offset {
+			return 0, false
+		}
+		offset = offEarly
+		count += n.Count
 	}
 	if count < MinNeighbours {
 		return 0, false
