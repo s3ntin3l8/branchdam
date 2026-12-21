@@ -171,7 +171,8 @@ export default function GradedVideo({ lut, videoRef, className, videoClassName, 
         <div
           role="group"
           aria-label="Colour"
-          className="absolute right-2 top-2 inline-flex rounded-md border border-neutral-700 bg-neutral-900/80 p-0.5 text-[11px] backdrop-blur"
+          data-expanded-control
+          className="absolute right-2 top-2 z-[1] inline-flex rounded-md border border-neutral-700 bg-neutral-900/80 p-0.5 text-[11px] backdrop-blur"
         >
           {([false, true] as const).map((value) => (
             <button

@@ -5,8 +5,10 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetPeek from "./AssetPeek";
 import PeekButton from "./PeekButton";
+import PeekProvider from "./PeekProvider";
+import { usePeek } from "../hooks/usePeek";
 import { api } from "../api/client";
-import type { Asset, AssetDetail, FrameSet } from "../api/types";
+import type { Asset, AssetDetail, DisplayLut, FrameSet } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -15,6 +17,7 @@ vi.mock("../api/client", () => ({
     listAssetFrames: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
     streamUrl: vi.fn((id: number) => `/api/v1/assets/${id}/stream`),
+    lutUrl: vi.fn((lut: DisplayLut) => `/api/v1/luts/${lut.profile}?v=${lut.etag}`),
   },
 }));
 
@@ -239,5 +242,103 @@ describe("AssetPeek on a frame set", () => {
   it("names a panorama in the details", async () => {
     await openPeek("panorama", 12);
     expect(screen.getByText(/Panorama · 12 frames · spanning 0:55/)).toBeInTheDocument();
+  });
+});
+
+describe("AssetPeek Log/Graded toggle", () => {
+  const cube = [
+    "LUT_3D_SIZE 2",
+    "0 0 0", "1 0 0", "0 1 0", "1 1 0", "0 0 1", "1 0 1", "0 1 1", "1 1 1",
+  ].join("\n");
+
+  beforeEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+    const gl = new Proxy({} as Record<string, unknown>, {
+      get(target, prop: string) {
+        if (prop in target) return target[prop];
+        if (/^[A-Z0-9_]+$/.test(prop)) return prop;
+        return vi.fn(() => {
+          if (prop === "getError") return "NO_ERROR";
+          if (prop === "getShaderParameter" || prop === "getProgramParameter") return true;
+          if (prop.startsWith("create")) return {};
+          return undefined;
+        });
+      },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      (() => gl) as unknown as HTMLCanvasElement["getContext"],
+    );
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    vi.spyOn(console, "debug").mockImplementation(() => {});
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(cube, { status: 200 })),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("switches colour and leaves the peek open", async () => {
+    const video: Asset = {
+      id: 200,
+      nodeUuid: "uuid-200",
+      filePath: "/card/CLIP_0001.MP4",
+      fileName: "CLIP_0001.MP4",
+      fileExt: ".mp4",
+      sizeBytes: 1024,
+      indexingStatus: "INDEXED_FULL",
+      graphStatus: "UNLINKED",
+      lifecycleState: "ACTIVE",
+      storageLocationId: 1,
+      thumbState: "READY",
+      orphanedCompanion: false,
+      displayWidth: 1920,
+      displayHeight: 1080,
+      displayLut: { profile: "dlog_m", camera: "Osmo Pocket 3", etag: "peek-etag-1" },
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Trigger() {
+      const peek = usePeek();
+      return (
+        <PeekButton
+          asset={video}
+          className=""
+          onClick={(e) => peek?.toggle({ asset: video, anchor: e.currentTarget, returnTo: e.currentTarget })}
+        />
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <PeekProvider>
+            <Trigger />
+          </PeekProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Preview CLIP_0001\.MP4/i }));
+    const dialog = await screen.findByRole("dialog", { name: /Preview of CLIP_0001\.MP4/i });
+    const log = await screen.findByRole("button", { name: "Log" });
+    const graded = screen.getByRole("button", { name: "Graded" });
+    expect(graded).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(log);
+    expect(log).toHaveAttribute("aria-pressed", "true");
+    expect(graded).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "false");
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.click(graded);
+    expect(graded).toHaveAttribute("aria-pressed", "true");
+    expect(log).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("graded-video")).toHaveAttribute("data-graded", "true");
+    expect(dialog).toBeInTheDocument();
   });
 });

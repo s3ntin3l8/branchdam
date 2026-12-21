@@ -18,6 +18,12 @@ import { stickyHeight } from "./useGridWindow";
 const SETTLE_MS = 1000;
 const MOVE_MS = 200;
 
+// Interactive controls rendered inside an expanded tile. Clicks and
+// double-clicks originating inside one belong to the control, not the tile
+// link or its expand/select/open handlers.
+export const TILE_CONTROL_SELECTOR =
+  "[data-expanded-control], button, input, select, a[href]";
+
 // Where the tile that took over from another expanded one was on screen: its
 // x in the grid and the viewport y of its top. The preview opens there.
 export interface ExpandedAnchor {
@@ -237,8 +243,12 @@ export function useExpandedTile({
   // second click no longer finds.
   const clicked = useRef<number | null | undefined>(undefined);
   const linkedId = (e: MouseEvent) => {
-    const link = (e.target as Element).closest("[data-tile-link]");
-    const id = link?.closest<HTMLElement>("[data-tile]")?.dataset.tile;
+    const target = e.target as Element;
+    const link = target.closest("[data-tile-link]");
+    if (!link) return null;
+    const control = target.closest(TILE_CONTROL_SELECTOR);
+    if (control && control !== link) return null;
+    const id = link.closest<HTMLElement>("[data-tile]")?.dataset.tile;
     return id === undefined ? null : Number(id);
   };
   const clickProps = {
