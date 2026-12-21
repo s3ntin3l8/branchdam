@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install-hooks web-stub web-ensure contract-fixtures geo-data tz-data ocr-tag test-ocr-tag dev dev-api dev-web dev-all dev-config \
+.PHONY: file-length file-length-update help install-hooks web-stub web-ensure contract-fixtures geo-data tz-data ocr-tag test-ocr-tag dev dev-api dev-web dev-all dev-config \
 	demo screenshots screenshots-landing screenshots-audit visual-check test-demo \
 	test test-coverage lint fmt vet tidy vulncheck build build-embed golangci-lint \
 	web-lint web-typecheck web-build web-test check check-web sqlc-generate sqlc-diff clean
@@ -130,6 +130,14 @@ test: web-stub ## Run tests with race detector
 	go test -tags sqlite_fts5 -race -coverprofile=coverage.txt -covermode=atomic -coverpkg=./... ./...
 
 test-coverage: test ## Alias for test (coverage.txt is always produced)
+
+FILELENGTH ?= GOTOOLCHAIN=auto go run github.com/s3ntin3l8/filelength/cmd/filelength@v0.1.0
+
+file-length: ## Check that no file grew past 1200 code lines (ratchet baseline: scripts/file-length-baseline.json)
+	$(FILELENGTH)
+
+file-length-update: ## After a split: lower or drop baseline entries that shrank
+	$(FILELENGTH) -update
 
 lint: ## Run pre-commit on all files
 	pre-commit run --all-files
