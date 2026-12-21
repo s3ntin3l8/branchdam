@@ -20,6 +20,7 @@ vi.mock("../api/client", () => ({
 function baseAgent(overrides: Partial<import("../api/types").AgentScratchHealth> = {}): import("../api/types").AgentScratchHealth {
   return {
     agentId: "workstation-macbook",
+    label: "",
     clientVersion: "1.2.0",
     timestampUnix: Math.floor(Date.now() / 1000) - 120,
     mountPath: "/Volumes/ResolveScratch",
@@ -1037,7 +1038,7 @@ describe("StorageHealthPage", () => {
     expect(screen.queryByText(/Failed to dismiss/)).not.toBeInTheDocument();
   });
 
-  it("renders mobile companion device with MOBILE_COMPANION badge", async () => {
+  it("renders every scratch card with TIER1_SCRATCH badge regardless of agent id", async () => {
     vi.mocked(api.getStorageHealth).mockResolvedValue({
       locations: [baseLocation()],
       queues: emptyQueues(),
@@ -1047,8 +1048,79 @@ describe("StorageHealthPage", () => {
     renderWithClient(<StorageHealthPage />);
     await waitFor(() => expect(screen.getByText("pixel-9-pro")).toBeInTheDocument());
 
-    expect(screen.getByText("MOBILE_COMPANION")).toBeInTheDocument();
+    expect(screen.getByText("TIER1_SCRATCH")).toBeInTheDocument();
     expect(screen.getByText("v2.0.0")).toBeInTheDocument();
+  });
+
+  it("shows the pairing label as the heading and the agent id below it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [baseAgent({ agentId: "dev-7e991d55", label: "macbook" })],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    const heading = await screen.findByRole("heading", { name: "macbook" });
+    expect(heading).toBeInTheDocument();
+    expect(screen.getByText("dev-7e991d55")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByRole("dialog", { name: "Dismiss macbook?" })).toBeInTheDocument();
+  });
+
+  it("shows 'No local edit drive set' and no capacity badge when mountPath is empty and totalBytes is 0", async () => {
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [
+        baseAgent({
+          agentId: "dev-nolocal",
+          label: "windows-pc",
+          mountPath: "",
+          totalBytes: 0,
+          usedBytes: 0,
+          freeBytes: 0,
+        }),
+      ],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    const heading = await screen.findByRole("heading", { name: "windows-pc" });
+    const card = heading.closest("div.rounded-lg") as HTMLElement;
+    expect(within(card).getByText("No local edit drive set")).toBeInTheDocument();
+    expect(within(card).queryByText(/Capacity Used:/)).not.toBeInTheDocument();
+    expect(within(card).queryByText("HEALTHY")).not.toBeInTheDocument();
+    expect(within(card).queryByText("LOW SPACE")).not.toBeInTheDocument();
+    expect(within(card).queryByText("CRITICAL SPACE")).not.toBeInTheDocument();
+  });
+
+  it("renders unreported pairings under 'Paired, not reported yet'", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    vi.mocked(api.getStorageHealth).mockResolvedValue({
+      locations: [baseLocation()],
+      queues: emptyQueues(),
+      agents: [],
+      phones: [],
+      unreported: [
+        {
+          agentId: "dev-desk1234",
+          label: "desktop",
+          pairedAtUnix: now - 3600,
+          lastSeenUnix: now - 30,
+          lastUploadUnix: now - 60,
+          uploadCount: 3,
+        },
+      ],
+    });
+
+    renderWithClient(<StorageHealthPage />);
+    const section = await screen.findByRole("region", { name: "Paired, not reported yet" });
+    expect(within(section).getByText("desktop")).toBeInTheDocument();
+    expect(within(section).getByText("dev-desk1234")).toBeInTheDocument();
+    expect(within(section).getByText("NOT REPORTED")).toBeInTheDocument();
+    expect(within(section).getByText(/appears under workstations or phones once it sends its first status report/i)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Phones" })).not.toBeInTheDocument();
   });
 
   it("guards against accidental navigation when a storage location has unsaved edits", async () => {

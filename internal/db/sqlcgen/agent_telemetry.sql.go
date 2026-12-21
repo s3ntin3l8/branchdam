@@ -95,20 +95,58 @@ func (q *Queries) ListAgentMobileTelemetry(ctx context.Context) ([]AgentMobileTe
 }
 
 const listAgentScratchTelemetry = `-- name: ListAgentScratchTelemetry :many
-SELECT agent_id, client_version, timestamp_unix, mount_path, total_bytes, free_bytes, used_bytes, mirrors_size_bytes, render_cache_size_bytes, proxies_size_bytes, prunable_bytes, last_prune_timestamp_unix, last_reclaimed_bytes, last_prune_duration_ms, pruned_item_counts, updated_at
-FROM agent_scratch_telemetry
-ORDER BY agent_id ASC
+SELECT
+    t.agent_id,
+    t.client_version,
+    t.timestamp_unix,
+    t.mount_path,
+    t.total_bytes,
+    t.free_bytes,
+    t.used_bytes,
+    t.mirrors_size_bytes,
+    t.render_cache_size_bytes,
+    t.proxies_size_bytes,
+    t.prunable_bytes,
+    t.last_prune_timestamp_unix,
+    t.last_reclaimed_bytes,
+    t.last_prune_duration_ms,
+    t.pruned_item_counts,
+    t.updated_at,
+    CAST(COALESCE(p.friendly_label, '') AS TEXT) AS label
+FROM agent_scratch_telemetry t
+LEFT JOIN device_pairings p ON p.agent_id = t.agent_id AND p.revoked_at IS NULL
+ORDER BY t.agent_id ASC
 `
 
-func (q *Queries) ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratchTelemetry, error) {
+type ListAgentScratchTelemetryRow struct {
+	AgentID                string
+	ClientVersion          string
+	TimestampUnix          int64
+	MountPath              string
+	TotalBytes             int64
+	FreeBytes              int64
+	UsedBytes              int64
+	MirrorsSizeBytes       int64
+	RenderCacheSizeBytes   int64
+	ProxiesSizeBytes       int64
+	PrunableBytes          int64
+	LastPruneTimestampUnix int64
+	LastReclaimedBytes     int64
+	LastPruneDurationMs    int64
+	PrunedItemCounts       string
+	UpdatedAt              int64
+	Label                  string
+}
+
+func (q *Queries) ListAgentScratchTelemetry(ctx context.Context) ([]ListAgentScratchTelemetryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAgentScratchTelemetry)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AgentScratchTelemetry{}
+	items := []ListAgentScratchTelemetryRow{}
 	for rows.Next() {
-		var i AgentScratchTelemetry
+		var i ListAgentScratchTelemetryRow
 		if err := rows.Scan(
 			&i.AgentID,
 			&i.ClientVersion,
@@ -126,6 +164,7 @@ func (q *Queries) ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratch
 			&i.LastPruneDurationMs,
 			&i.PrunedItemCounts,
 			&i.UpdatedAt,
+			&i.Label,
 		); err != nil {
 			return nil, err
 		}
@@ -169,10 +208,6 @@ WHERE p.revoked_at IS NULL
   AND (
     p.agent_id IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'PHONE')
     OR p.agent_id IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
-    OR (
-      p.agent_id NOT IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'WORKSTATION')
-      AND p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
-    )
   )
 ORDER BY p.friendly_label ASC, p.id ASC
 `
@@ -189,12 +224,12 @@ type ListPhonePairingsRow struct {
 }
 
 // The pairings the Phones card shows: active ones whose telemetry marked
-// them a PHONE, plus active ones of unknown kind that never sent workstation
-// scratch telemetry (a phone that has paired but not reported yet). A
-// WORKSTATION marker excludes a pairing even after its scratch row was
-// dismissed. Upload figures come from node_creators (indexed by agent_id);
-// verified_* is what the server itself holds from this device: live nodes
-// the device created whose full_hash is server-computed.
+// them a PHONE, or that have an agent_mobile_telemetry row. Pairings of
+// unknown kind with no reports are returned by ListUnreportedPairings so
+// unreported desktops are never mislabelled as phones. Upload figures come
+// from node_creators (indexed by agent_id); verified_* is what the server
+// itself holds from this device: live nodes the device created whose
+// full_hash is server-computed.
 func (q *Queries) ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPhonePairings)
 	if err != nil {
@@ -213,6 +248,64 @@ func (q *Queries) ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow
 			&i.LastUploadAt,
 			&i.VerifiedCount,
 			&i.VerifiedBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreportedPairings = `-- name: ListUnreportedPairings :many
+SELECT
+    p.agent_id,
+    p.friendly_label,
+    p.created_at AS paired_at,
+    CAST(COALESCE((SELECT sn.last_seen_at FROM device_pairing_seen sn WHERE sn.agent_id = p.agent_id), 0) AS INTEGER) AS last_seen_at,
+    CAST((SELECT COUNT(*) FROM node_creators nc WHERE nc.agent_id = p.agent_id) AS INTEGER) AS upload_count,
+    CAST(COALESCE((SELECT MAX(nc.created_at) FROM node_creators nc WHERE nc.agent_id = p.agent_id), 0) AS INTEGER) AS last_upload_at
+FROM device_pairings p
+WHERE p.revoked_at IS NULL
+  AND p.agent_id NOT IN (SELECT k.agent_id FROM device_pairing_kind k)
+  AND p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
+  AND p.agent_id NOT IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
+ORDER BY p.friendly_label ASC, p.id ASC
+`
+
+type ListUnreportedPairingsRow struct {
+	AgentID       string
+	FriendlyLabel string
+	PairedAt      int64
+	LastSeenAt    int64
+	UploadCount   int64
+	LastUploadAt  int64
+}
+
+// Active pairings with no device_pairing_kind row, no scratch telemetry row,
+// and no mobile telemetry row. The server does not guess whether they are
+// workstations or phones until their first status report arrives.
+func (q *Queries) ListUnreportedPairings(ctx context.Context) ([]ListUnreportedPairingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnreportedPairings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnreportedPairingsRow{}
+	for rows.Next() {
+		var i ListUnreportedPairingsRow
+		if err := rows.Scan(
+			&i.AgentID,
+			&i.FriendlyLabel,
+			&i.PairedAt,
+			&i.LastSeenAt,
+			&i.UploadCount,
+			&i.LastUploadAt,
 		); err != nil {
 			return nil, err
 		}

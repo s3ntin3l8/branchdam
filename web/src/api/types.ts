@@ -1066,6 +1066,7 @@ export interface StorageQueueHealth extends IngestQueues {
 
 export interface AgentScratchHealth {
   agentId: string;
+  label: string;
   clientVersion: string;
   timestampUnix: number;
   mountPath: string;
@@ -1120,11 +1121,23 @@ export interface PhoneHealth {
   telemetry?: PhoneTelemetry;
 }
 
+// An active pairing that has not sent a status report yet, so the server does
+// not classify it as a workstation or a phone. A *Unix field of 0 means never.
+export interface UnreportedPairing {
+  agentId: string;
+  label: string;
+  pairedAtUnix: number;
+  lastSeenUnix: number;
+  lastUploadUnix: number;
+  uploadCount: number;
+}
+
 export interface StorageHealth {
   locations: StorageLocationHealth[];
   queues: StorageQueueHealth;
   agents?: AgentScratchHealth[];
   phones?: PhoneHealth[];
+  unreported?: UnreportedPairing[];
 }
 
 export type StorageLocationMediaKind =

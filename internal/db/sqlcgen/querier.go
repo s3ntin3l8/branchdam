@@ -1087,7 +1087,7 @@ type Querier interface {
 	// predicate ListMediaNodeStatusesByUUIDs reports.
 	ListAgentAssets(ctx context.Context, arg ListAgentAssetsParams) ([]ListAgentAssetsRow, error)
 	ListAgentMobileTelemetry(ctx context.Context) ([]AgentMobileTelemetry, error)
-	ListAgentScratchTelemetry(ctx context.Context) ([]AgentScratchTelemetry, error)
+	ListAgentScratchTelemetry(ctx context.Context) ([]ListAgentScratchTelemetryRow, error)
 	// Global pending list -- used by the admin-UI pending-resets panel
 	// (PR #408). The query is intentionally cheap: the
 	// password_reset_tokens_user_idx covers user_id + created_at, and the
@@ -2009,12 +2009,12 @@ type Querier interface {
 	// asset list. Best-scoring appearance first within a node.
 	ListPersonAppearancesForNodes(ctx context.Context, arg ListPersonAppearancesForNodesParams) ([]ListPersonAppearancesForNodesRow, error)
 	// The pairings the Phones card shows: active ones whose telemetry marked
-	// them a PHONE, plus active ones of unknown kind that never sent workstation
-	// scratch telemetry (a phone that has paired but not reported yet). A
-	// WORKSTATION marker excludes a pairing even after its scratch row was
-	// dismissed. Upload figures come from node_creators (indexed by agent_id);
-	// verified_* is what the server itself holds from this device: live nodes
-	// the device created whose full_hash is server-computed.
+	// them a PHONE, or that have an agent_mobile_telemetry row. Pairings of
+	// unknown kind with no reports are returned by ListUnreportedPairings so
+	// unreported desktops are never mislabelled as phones. Upload figures come
+	// from node_creators (indexed by agent_id); verified_* is what the server
+	// itself holds from this device: live nodes the device created whose
+	// full_hash is server-computed.
 	ListPhonePairings(ctx context.Context) ([]ListPhonePairingsRow, error)
 	ListPlaceFacets(ctx context.Context) ([]ListPlaceFacetsRow, error)
 	// Upload naming: paths of live frames under a timelapse or panorama set folder
@@ -2261,6 +2261,10 @@ type Querier interface {
 	// filename (e.g. "IMG_0001.JPG") cannot fan out unboundedly.
 	ListUnlinkedNodesByReferenceBaseName(ctx context.Context, arg ListUnlinkedNodesByReferenceBaseNameParams) ([]MediaNode, error)
 	ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]ListUnnamedUnhiddenFaceAppearancesRow, error)
+	// Active pairings with no device_pairing_kind row, no scratch telemetry row,
+	// and no mobile telemetry row. The server does not guess whether they are
+	// workstations or phones until their first status report arrives.
+	ListUnreportedPairings(ctx context.Context) ([]ListUnreportedPairingsRow, error)
 	// Returns active nodes whose last_seen_at predates a scan's started_at so the
 	// pipeline can exclude housekeeping filenames (which the walk intentionally
 	// skips) from the MISSING sweep using mediatype.IsHousekeepingFile.

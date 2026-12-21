@@ -1,7 +1,25 @@
 -- name: ListAgentScratchTelemetry :many
-SELECT *
-FROM agent_scratch_telemetry
-ORDER BY agent_id ASC;
+SELECT
+    t.agent_id,
+    t.client_version,
+    t.timestamp_unix,
+    t.mount_path,
+    t.total_bytes,
+    t.free_bytes,
+    t.used_bytes,
+    t.mirrors_size_bytes,
+    t.render_cache_size_bytes,
+    t.proxies_size_bytes,
+    t.prunable_bytes,
+    t.last_prune_timestamp_unix,
+    t.last_reclaimed_bytes,
+    t.last_prune_duration_ms,
+    t.pruned_item_counts,
+    t.updated_at,
+    CAST(COALESCE(p.friendly_label, '') AS TEXT) AS label
+FROM agent_scratch_telemetry t
+LEFT JOIN device_pairings p ON p.agent_id = t.agent_id AND p.revoked_at IS NULL
+ORDER BY t.agent_id ASC;
 
 -- name: GetAgentScratchTelemetry :one
 SELECT *
@@ -115,12 +133,12 @@ ON CONFLICT (agent_id) DO UPDATE SET kind = excluded.kind;
 
 -- name: ListPhonePairings :many
 -- The pairings the Phones card shows: active ones whose telemetry marked
--- them a PHONE, plus active ones of unknown kind that never sent workstation
--- scratch telemetry (a phone that has paired but not reported yet). A
--- WORKSTATION marker excludes a pairing even after its scratch row was
--- dismissed. Upload figures come from node_creators (indexed by agent_id);
--- verified_* is what the server itself holds from this device: live nodes
--- the device created whose full_hash is server-computed.
+-- them a PHONE, or that have an agent_mobile_telemetry row. Pairings of
+-- unknown kind with no reports are returned by ListUnreportedPairings so
+-- unreported desktops are never mislabelled as phones. Upload figures come
+-- from node_creators (indexed by agent_id); verified_* is what the server
+-- itself holds from this device: live nodes the device created whose
+-- full_hash is server-computed.
 SELECT
     p.agent_id,
     p.friendly_label,
@@ -149,9 +167,23 @@ WHERE p.revoked_at IS NULL
   AND (
     p.agent_id IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'PHONE')
     OR p.agent_id IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
-    OR (
-      p.agent_id NOT IN (SELECT k.agent_id FROM device_pairing_kind k WHERE k.kind = 'WORKSTATION')
-      AND p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
-    )
   )
+ORDER BY p.friendly_label ASC, p.id ASC;
+
+-- name: ListUnreportedPairings :many
+-- Active pairings with no device_pairing_kind row, no scratch telemetry row,
+-- and no mobile telemetry row. The server does not guess whether they are
+-- workstations or phones until their first status report arrives.
+SELECT
+    p.agent_id,
+    p.friendly_label,
+    p.created_at AS paired_at,
+    CAST(COALESCE((SELECT sn.last_seen_at FROM device_pairing_seen sn WHERE sn.agent_id = p.agent_id), 0) AS INTEGER) AS last_seen_at,
+    CAST((SELECT COUNT(*) FROM node_creators nc WHERE nc.agent_id = p.agent_id) AS INTEGER) AS upload_count,
+    CAST(COALESCE((SELECT MAX(nc.created_at) FROM node_creators nc WHERE nc.agent_id = p.agent_id), 0) AS INTEGER) AS last_upload_at
+FROM device_pairings p
+WHERE p.revoked_at IS NULL
+  AND p.agent_id NOT IN (SELECT k.agent_id FROM device_pairing_kind k)
+  AND p.agent_id NOT IN (SELECT s.agent_id FROM agent_scratch_telemetry s)
+  AND p.agent_id NOT IN (SELECT m.agent_id FROM agent_mobile_telemetry m)
 ORDER BY p.friendly_label ASC, p.id ASC;
