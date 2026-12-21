@@ -210,8 +210,9 @@ func (s *Server) applyPersonID(ctx context.Context, personID string, f *assetFil
 	case "":
 		return nil
 	case noGroupKey:
-		f.person = sql.NullString{String: personNoneSentinel, Valid: true}
-		return nil
+		var err error
+		f.person, err = encodeStringFilterJSON([]string{personNoneSentinel})
+		return err
 	}
 	id, err := strconv.ParseInt(personID, 10, 64)
 	if err != nil || id <= 0 {
@@ -222,11 +223,12 @@ func (s *Server) applyPersonID(ctx context.Context, personID string, f *assetFil
 	case errors.Is(err, sql.ErrNoRows) || (err == nil && (!c.PersonName.Valid || c.Hidden != 0)):
 		// A forgotten, unnamed or hidden person tags nothing. A name that
 		// cannot occur selects nothing.
-		f.person = sql.NullString{String: "\x00no such person", Valid: true}
+		f.person, err = encodeStringFilterJSON([]string{"\x00no such person"})
+		return err
 	case err != nil:
 		return huma.Error500InternalServerError("look up person", err)
 	default:
-		f.person = c.PersonName
+		f.person, err = encodeStringFilterJSON([]string{c.PersonName.String})
+		return err
 	}
-	return nil
 }

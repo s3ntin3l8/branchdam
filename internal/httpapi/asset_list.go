@@ -21,17 +21,17 @@ import (
 )
 
 type ListAssetsInput struct {
-	Limit             int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
-	Offset            int64  `query:"offset" default:"0" minimum:"0"`
-	CameraMake        string `query:"cameraMake"`
-	CameraModel       string `query:"cameraModel"`
-	GraphStatus       string `query:"graphStatus"`
-	StorageLocationID int64  `query:"storageLocationId"`
-	LifecycleState    string `query:"lifecycleState" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
-	UnlinkedOnly      bool   `query:"unlinkedOnly"`
-	IncludeCompanions bool   `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) that are normally folded under a live parent"`
+	Limit             int64    `query:"limit" default:"50" minimum:"1" maximum:"500"`
+	Offset            int64    `query:"offset" default:"0" minimum:"0"`
+	CameraMake        []string `query:"cameraMake,explode"`
+	CameraModel       []string `query:"cameraModel,explode"`
+	GraphStatus       []string `query:"graphStatus,explode"`
+	StorageLocationID []int64  `query:"storageLocationId,explode"`
+	LifecycleState    []string `query:"lifecycleState,explode" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
+	UnlinkedOnly      bool     `query:"unlinkedOnly"`
+	IncludeCompanions bool     `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) that are normally folded under a live parent"`
 
-	MediaType   string        `query:"mediaType" enum:"photo,video,audio,timelapse,panorama"`
+	MediaType   []string      `query:"mediaType,explode" enum:"photo,video,audio,timelapse,panorama"`
 	MinDuration durationParam `query:"minDuration" minimum:"0" doc:"Minimum duration in seconds (inclusive)"`
 	MaxDuration durationParam `query:"maxDuration" minimum:"0" doc:"Maximum duration in seconds (inclusive); greater than minDuration when both are set"`
 
@@ -49,8 +49,8 @@ type ListAssetsInput struct {
 	Tag string `query:"tag" maxLength:"64"`
 	// Location matches a resolved city, region, country (name or ISO
 	// code) or named place, case-insensitively. Blank disables it.
-	Location string `query:"location" maxLength:"128"`
-	Person   string `query:"person" maxLength:"128"`
+	Location []string `query:"location,explode" maxLength:"128"`
+	Person   []string `query:"person,explode" maxLength:"128"`
 	// PersonID selects one named person by face cluster id (a stable alias
 	// for the person name, which is unique), or "none" for the assets
 	// without a named person. It replaces person when both are given. An id that no longer
@@ -74,7 +74,7 @@ type ListAssetsInput struct {
 	MinRating int64 `query:"minRating" default:"0" minimum:"0" maximum:"5"`
 	// Label matches the effective colour label (a user value outranks the
 	// file's XMP:Label, e.g. "Red"), case-insensitively. Blank disables it.
-	Label string `query:"label" maxLength:"64"`
+	Label []string `query:"label,explode" maxLength:"64"`
 	// Undescribed keeps assets with no description from any source
 	// (user or assistant). false disables it.
 	Undescribed          bool `query:"undescribed"`
@@ -94,11 +94,11 @@ type ListAssetsInput struct {
 	// HDR keeps videos whose dynamic range (node_metadata ffprobe:hdr,
 	// docs/schema.md "Video production fields") is pq, hlg or none. Blank
 	// disables it.
-	HDR string `query:"hdr" enum:"pq,hlg,none"`
+	HDR []string `query:"hdr,explode" enum:"pq,hlg,none"`
 	// ColorProfile keeps videos whose camera-recorded colour profile
 	// (node_metadata internal:color_profile) is log (any profile in
 	// probe.LogColorProfiles), hlg or normal. Blank disables it.
-	ColorProfile string `query:"colorProfile" enum:"log,hlg,normal"`
+	ColorProfile []string `query:"colorProfile,explode" enum:"log,hlg,normal"`
 	// Orientation keeps assets whose displayed size (after video rotation
 	// or EXIF orientation, matching probe.DisplaySize) is landscape,
 	// portrait or square. Unknown sizes match none. Blank disables it.
@@ -106,7 +106,7 @@ type ListAssetsInput struct {
 	// FPS keeps videos whose frame rate (ffprobe:fps) equals this at 2
 	// decimals, so 29.97 matches a stored 29.97 and 23.976 a stored 23.976
 	// but 30 never matches 29.97. Blank disables it.
-	FPS string `query:"fps" maxLength:"16"`
+	FPS []string `query:"fps,explode" maxLength:"16"`
 	// Smart is a semantic search (docs/smart-search.md): assets whose
 	// frames look like the text, e.g. "red car on a bridge". It combines
 	// with every other filter (only the filtered assets are ranked) and is
@@ -193,7 +193,7 @@ type metadataFilters struct {
 	orientation              sql.NullString
 	videoExtensions          sql.NullString
 	photoExtensions          sql.NullString
-	fps                      sql.NullFloat64
+	fps                      sql.NullString
 }
 
 // metadataFilterParams validates and converts the capture-range, rating
@@ -244,10 +244,13 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	if in.MinRating > 0 {
 		f.minRating = sql.NullInt64{Int64: in.MinRating, Valid: true}
 	}
-	if len(in.Label) > 64 {
-		return f, huma.Error422UnprocessableEntity("label is too long")
+	labels, err := normalizeStringFilterList("label", in.Label, 64, nil)
+	if err != nil {
+		return f, err
 	}
-	f.label = nameQueryParam(in.Label)
+	if f.label, err = encodeStringFilterJSON(labels); err != nil {
+		return f, err
+	}
 	if in.Undescribed {
 		f.undescribed = sql.NullInt64{Int64: 1, Valid: true}
 	}
@@ -277,31 +280,35 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	if f.minAltitude.Valid && f.maxAltitude.Valid && f.maxAltitude.Float64 < f.minAltitude.Float64 {
 		return f, huma.Error422UnprocessableEntity("maxAltitude must be at least minAltitude")
 	}
-	// hdr and fps are checked here as well as by Huma's tags: the bulk
-	// filter and the MCP backend reach this without query validation.
-	switch in.HDR {
-	case "":
-	case "pq", "hlg", "none":
-		f.hdr = sql.NullString{String: in.HDR, Valid: true}
-	default:
-		return f, huma.Error422UnprocessableEntity("hdr must be one of pq, hlg, none")
+	// hdr, colorProfile and fps are checked here as well as by Huma's tags:
+	// the bulk filter and the MCP backend reach this without query validation.
+	hdrVals, err := normalizeStringFilterList("hdr", in.HDR, 0, []string{"pq", "hlg", "none"})
+	if err != nil {
+		return f, err
+	}
+	if f.hdr, err = encodeStringFilterJSON(hdrVals); err != nil {
+		return f, err
+	}
+	cpInputs, err := normalizeStringFilterList("colorProfile", in.ColorProfile, 0, []string{"log", probe.ColorProfileHLG, probe.ColorProfileNormal})
+	if err != nil {
+		return f, err
 	}
 	var colorProfiles []string
-	switch in.ColorProfile {
-	case "":
-	case "log":
-		colorProfiles = probe.LogColorProfiles
-	case probe.ColorProfileHLG, probe.ColorProfileNormal:
-		colorProfiles = []string{in.ColorProfile}
-	default:
-		return f, huma.Error422UnprocessableEntity("colorProfile must be one of log, hlg, normal")
-	}
-	if len(colorProfiles) > 0 {
-		raw, err := json.Marshal(colorProfiles)
-		if err != nil {
-			return f, huma.Error500InternalServerError("encode colorProfile filter", err)
+	for _, cp := range cpInputs {
+		var expanded []string
+		if cp == "log" {
+			expanded = probe.LogColorProfiles
+		} else {
+			expanded = []string{cp}
 		}
-		f.colorProfiles = sql.NullString{String: string(raw), Valid: true}
+		for _, e := range expanded {
+			if !slices.Contains(colorProfiles, e) {
+				colorProfiles = append(colorProfiles, e)
+			}
+		}
+	}
+	if f.colorProfiles, err = encodeStringFilterJSON(colorProfiles); err != nil {
+		return f, err
 	}
 	switch in.Orientation {
 	case "":
@@ -320,7 +327,12 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	default:
 		return f, huma.Error422UnprocessableEntity("orientation must be one of landscape, portrait, square")
 	}
-	if raw := strings.TrimSpace(in.FPS); raw != "" {
+	fpsInputs, err := normalizeStringFilterList("fps", in.FPS, 16, nil)
+	if err != nil {
+		return f, err
+	}
+	var fpsVals []float64
+	for _, raw := range fpsInputs {
 		// A plain decimal only: ParseFloat alone would also take 1e1, +30
 		// and 0x1p-2, which the SPA's fpsFromParams rejects.
 		if !fpsDecimalRe.MatchString(raw) {
@@ -330,7 +342,10 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 		if err != nil || v <= 0 || v > 1000 {
 			return f, huma.Error422UnprocessableEntity(fpsInvalidMsg)
 		}
-		f.fps = sql.NullFloat64{Float64: v, Valid: true}
+		fpsVals = append(fpsVals, v)
+	}
+	if f.fps, err = encodeFloat64FilterList(fpsVals); err != nil {
+		return f, err
 	}
 	return f, nil
 }
@@ -617,7 +632,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
@@ -625,7 +640,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			ids, err = s.db.Reader.ListMediaNodeIDsSearchUnstacked(ctx, sqlcgen.ListMediaNodeIDsSearchUnstackedParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
@@ -637,7 +652,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
@@ -647,7 +662,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			ids, err = s.db.Reader.ListMediaNodeIDsFilteredUnstacked(ctx, sqlcgen.ListMediaNodeIDsFilteredUnstackedParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person,
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
@@ -715,7 +730,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			Stack:             f.stack,
 			PreviewExtensions: previewExtensions,
 			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy, TzSeconds: f.tzOffsetSec,
-			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
@@ -724,7 +739,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 				rows, err := s.db.Reader.ListMediaNodesUnstackedDefault(ctx, sqlcgen.ListMediaNodesUnstackedDefaultParams{
 					PreviewExtensions: previewExtensions,
 					Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-					MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+					MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 					Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 					CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 				})
@@ -739,7 +754,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			rows, err := s.db.Reader.ListMediaNodesUnstacked(ctx, sqlcgen.ListMediaNodesUnstackedParams{
 				PreviewExtensions: previewExtensions,
 				Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy, TzSeconds: f.tzOffsetSec,
-				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
@@ -774,6 +789,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Transcript:           f.transcript,
 		IncludeCompanions:    f.includeCompanions,
 		MediaExtensions:      f.mediaExtensions,
+		PhotoExtensions:      f.photoExtensions,
 		FrameKind:            f.frameKind,
 		MinDuration:          f.meta.minDuration,
 		MaxDuration:          f.meta.maxDuration,
@@ -822,6 +838,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 				Transcript:           f.transcript,
 				IncludeCompanions:    params.IncludeCompanions,
 				MediaExtensions:      params.MediaExtensions,
+				PhotoExtensions:      params.PhotoExtensions,
 				FrameKind:            params.FrameKind,
 				MinDuration:          params.MinDuration,
 				MaxDuration:          params.MaxDuration,
@@ -871,6 +888,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			Transcript:           f.transcript,
 			IncludeCompanions:    params.IncludeCompanions,
 			MediaExtensions:      params.MediaExtensions,
+			PhotoExtensions:      params.PhotoExtensions,
 			FrameKind:            params.FrameKind,
 			MinDuration:          params.MinDuration,
 			MaxDuration:          params.MaxDuration,
@@ -934,7 +952,8 @@ type pageColumns struct {
 // the list and count queries take.
 type assetFilters struct {
 	lifecycleState, graphStatus, cameraMake, cameraModel sql.NullString
-	storageLocationID, uploadedByUserID                  sql.NullInt64
+	storageLocationID                                    sql.NullString
+	uploadedByUserID                                     sql.NullInt64
 	nameQuery, ftsQuery, tag, location                   sql.NullString
 	person                                               sql.NullString
 	// smart is the encoded [[nodeID, score], ...] matches of a smart
@@ -957,6 +976,7 @@ type assetFilters struct {
 	// "Version stacks").
 	stack           bool
 	mediaExtensions sql.NullString
+	photoExtensions sql.NullString
 	frameKind       sql.NullString
 	sortKey         string
 	// groupBy is the list's group dimension, "" for none. With it set,
@@ -984,52 +1004,68 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	var f assetFilters
 	f.includeCompanions = in.IncludeCompanions
 	f.stack = in.Stack
-	var extensions []string
-	switch in.MediaType {
-	case "":
-	case "photo":
-		extensions = mediatype.PhotoExtensions()
-		f.frameKind = sql.NullString{String: in.MediaType, Valid: true}
-	case "video":
-		extensions = mediatype.VideoExtensions()
-	case "audio":
-		extensions = mediatype.AudioExtensions()
-	case "timelapse", "panorama":
-		f.frameKind = sql.NullString{String: in.MediaType, Valid: true}
-	default:
-		return f, huma.Error422UnprocessableEntity("mediaType must be one of photo, video, audio, timelapse, panorama")
+	mediaTypes, err := normalizeStringFilterList("mediaType", in.MediaType, 0, []string{"photo", "video", "audio", "timelapse", "panorama"})
+	if err != nil {
+		return f, err
 	}
-	if extensions != nil {
-		encoded, err := json.Marshal(extensions)
-		if err != nil {
-			return f, huma.Error500InternalServerError("encode media extensions", err)
+	var extensions, photoExtensions []string
+	for _, mt := range mediaTypes {
+		switch mt {
+		case "photo":
+			photoExtensions = mediatype.PhotoExtensions()
+		case "video":
+			extensions = append(extensions, mediatype.VideoExtensions()...)
+		case "audio":
+			extensions = append(extensions, mediatype.AudioExtensions()...)
 		}
-		f.mediaExtensions = sql.NullString{String: string(encoded), Valid: true}
 	}
-	if in.LifecycleState != "" {
-		f.lifecycleState = sql.NullString{String: in.LifecycleState, Valid: true}
+	if f.frameKind, err = encodeStringFilterJSON(mediaTypes); err != nil {
+		return f, err
+	}
+	if f.mediaExtensions, err = encodeStringFilterJSON(extensions); err != nil {
+		return f, err
+	}
+	if f.photoExtensions, err = encodeStringFilterJSON(photoExtensions); err != nil {
+		return f, err
+	}
+	if f.lifecycleState, err = encodeExactStringFilterList("lifecycleState", in.LifecycleState); err != nil {
+		return f, err
 	}
 	if in.UnlinkedOnly {
-		f.graphStatus = sql.NullString{String: "UNLINKED", Valid: true}
-	} else if in.GraphStatus != "" {
-		f.graphStatus = sql.NullString{String: in.GraphStatus, Valid: true}
+		if f.graphStatus, err = encodeStringFilterJSON([]string{"UNLINKED"}); err != nil {
+			return f, err
+		}
+	} else if f.graphStatus, err = encodeExactStringFilterList("graphStatus", in.GraphStatus); err != nil {
+		return f, err
 	}
-	if in.CameraMake != "" {
-		f.cameraMake = sql.NullString{String: in.CameraMake, Valid: true}
+	if f.cameraMake, err = encodeExactStringFilterList("cameraMake", in.CameraMake); err != nil {
+		return f, err
 	}
-	if in.CameraModel != "" {
-		f.cameraModel = sql.NullString{String: in.CameraModel, Valid: true}
+	if f.cameraModel, err = encodeExactStringFilterList("cameraModel", in.CameraModel); err != nil {
+		return f, err
 	}
-	if in.StorageLocationID > 0 {
-		f.storageLocationID = sql.NullInt64{Int64: in.StorageLocationID, Valid: true}
+	if f.storageLocationID, err = encodeInt64FilterList("storageLocationId", in.StorageLocationID); err != nil {
+		return f, err
 	}
 	if in.UploadedByUserID > 0 {
 		f.uploadedByUserID = sql.NullInt64{Int64: in.UploadedByUserID, Valid: true}
 	}
 	f.nameQuery = nameQueryParam(in.Q)
 	f.ftsQuery = assetFTSQuery(in.Q)
-	f.location = nameQueryParam(in.Location)
-	f.person = nameQueryParam(in.Person)
+	locations, err := normalizeStringFilterList("location", in.Location, 128, nil)
+	if err != nil {
+		return f, err
+	}
+	if f.location, err = encodeStringFilterJSON(locations); err != nil {
+		return f, err
+	}
+	persons, err := normalizeStringFilterList("person", in.Person, 128, nil)
+	if err != nil {
+		return f, err
+	}
+	if f.person, err = encodeStringFilterJSON(persons); err != nil {
+		return f, err
+	}
 	tag, err := tagQueryParam(in.Tag)
 	if err != nil {
 		return assetFilters{}, err
@@ -1074,14 +1110,14 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		params := sqlcgen.CountMediaNodesSearchParams{
 			Stack:     f.stack,
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-			MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
 		if !f.stack {
 			return s.db.Reader.CountMediaNodesSearchUnstacked(ctx, sqlcgen.CountMediaNodesSearchUnstackedParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
-				MediaExtensions: f.mediaExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
+				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, PhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
@@ -1099,6 +1135,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Transcript:           f.transcript,
 		IncludeCompanions:    f.includeCompanions,
 		MediaExtensions:      f.mediaExtensions,
+		PhotoExtensions:      f.photoExtensions,
 		FrameKind:            f.frameKind,
 		MinDuration:          f.meta.minDuration,
 		MaxDuration:          f.meta.maxDuration,
@@ -1140,6 +1177,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 			Transcript:           f.transcript,
 			IncludeCompanions:    params.IncludeCompanions,
 			MediaExtensions:      params.MediaExtensions,
+			PhotoExtensions:      params.PhotoExtensions,
 			FrameKind:            params.FrameKind,
 			MinDuration:          params.MinDuration,
 			MaxDuration:          params.MaxDuration,

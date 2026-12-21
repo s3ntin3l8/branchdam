@@ -50,6 +50,7 @@ var listParamsUnstored = map[string]bool{"limit": true, "offset": true, "sort": 
 type listFilterField struct {
 	index       int
 	kind        reflect.Kind
+	sliceElem   reflect.Kind
 	optionalInt bool
 	maxLength   int
 	enum        []string
@@ -64,7 +65,7 @@ var listFilterFields = func() map[string]listFilterField {
 	out := map[string]listFilterField{}
 	for i := range t.NumField() {
 		sf := t.Field(i)
-		name := sf.Tag.Get("query")
+		name := strings.Split(sf.Tag.Get("query"), ",")[0]
 		if name == "" {
 			continue
 		}
@@ -75,6 +76,12 @@ var listFilterFields = func() map[string]listFilterField {
 		}
 		switch f.kind {
 		case reflect.String, reflect.Int64, reflect.Bool:
+		case reflect.Slice:
+			elem := sf.Type.Elem().Kind()
+			if elem != reflect.String && elem != reflect.Int64 {
+				panic(fmt.Sprintf("httpapi: ListAssetsInput.%s has unsupported slice element kind %s for collections", sf.Name, elem))
+			}
+			f.sliceElem = elem
 		default:
 			panic(fmt.Sprintf("httpapi: ListAssetsInput.%s has unsupported kind %s for collections", sf.Name, f.kind))
 		}
@@ -99,22 +106,43 @@ var listFilterFields = func() map[string]listFilterField {
 
 // checkListField applies one field's tag rules to v.
 func checkListField(name string, f listFilterField, v reflect.Value) error {
-	switch f.kind {
-	case reflect.String:
-		s := v.String()
+	checkString := func(s string) error {
 		if f.maxLength > 0 && utf8.RuneCountInString(s) > f.maxLength {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be at most %d characters", name, f.maxLength))
 		}
 		if len(f.enum) > 0 && s != "" && !slices.Contains(f.enum, s) {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be one of %s", name, strings.Join(f.enum, ", ")))
 		}
-	case reflect.Int64:
-		n := float64(v.Int())
+		return nil
+	}
+	checkInt := func(n float64) error {
 		if f.min != nil && n < *f.min {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be >= %v", name, *f.min))
 		}
 		if f.max != nil && n > *f.max {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s must be <= %v", name, *f.max))
+		}
+		return nil
+	}
+	switch f.kind {
+	case reflect.String:
+		return checkString(v.String())
+	case reflect.Int64:
+		return checkInt(float64(v.Int()))
+	case reflect.Slice:
+		if err := checkMultiFilterCap(name, v.Len()); err != nil {
+			return err
+		}
+		for i := range v.Len() {
+			if f.sliceElem == reflect.String {
+				if err := checkString(v.Index(i).String()); err != nil {
+					return err
+				}
+			} else {
+				if err := checkInt(float64(v.Index(i).Int())); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
@@ -203,12 +231,80 @@ func validateListParams(params map[string]any) (ListAssetsInput, error) {
 			} else {
 				field.SetInt(n)
 			}
+		case reflect.Slice:
+			if f.sliceElem == reflect.String {
+				vals, err := jsonStringSlice(name, raw)
+				if err != nil {
+					return ListAssetsInput{}, err
+				}
+				field.Set(reflect.ValueOf(vals))
+			} else {
+				vals, err := jsonIntSlice(name, raw)
+				if err != nil {
+					return ListAssetsInput{}, err
+				}
+				field.Set(reflect.ValueOf(vals))
+			}
 		}
 	}
 	if err := checkListFilters(&in); err != nil {
 		return ListAssetsInput{}, err
 	}
 	return in, nil
+}
+
+// jsonStringSlice accepts a single JSON string or an array of strings so
+// collections saved before multi-value filters keep validating unchanged.
+func jsonStringSlice(name string, raw any) ([]string, error) {
+	switch v := raw.(type) {
+	case string:
+		return []string{v}, nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, elem := range v {
+			s, ok := elem.(string)
+			if !ok {
+				return nil, huma.Error422UnprocessableEntity(name + " must be a string or array of strings")
+			}
+			out = append(out, s)
+		}
+		return out, nil
+	case []string:
+		return v, nil
+	default:
+		return nil, huma.Error422UnprocessableEntity(name + " must be a string or array of strings")
+	}
+}
+
+// jsonIntSlice accepts a single JSON integer or an array of integers so
+// collections saved before multi-value filters keep validating unchanged.
+func jsonIntSlice(name string, raw any) ([]int64, error) {
+	switch v := raw.(type) {
+	case []any:
+		out := make([]int64, 0, len(v))
+		for _, elem := range v {
+			n, ok := jsonInt(elem)
+			if !ok {
+				return nil, huma.Error422UnprocessableEntity(name + " must be an integer or array of integers")
+			}
+			if n < 0 {
+				return nil, huma.Error422UnprocessableEntity(name + " must be >= 0")
+			}
+			out = append(out, n)
+		}
+		return out, nil
+	case []int64:
+		return v, nil
+	default:
+		n, ok := jsonInt(raw)
+		if !ok {
+			return nil, huma.Error422UnprocessableEntity(name + " must be an integer or array of integers")
+		}
+		if n < 0 {
+			return nil, huma.Error422UnprocessableEntity(name + " must be >= 0")
+		}
+		return []int64{n}, nil
+	}
 }
 
 // jsonInt accepts a JSON number (float64 from encoding/json, or
@@ -250,6 +346,15 @@ func listParamsMap(in ListAssetsInput) map[string]any {
 		}
 		if v.IsZero() {
 			continue
+		}
+		if f.kind == reflect.Slice {
+			if v.Len() == 0 {
+				continue
+			}
+			if v.Len() == 1 {
+				out[name] = v.Index(0).Interface()
+				continue
+			}
 		}
 		out[name] = v.Interface()
 	}

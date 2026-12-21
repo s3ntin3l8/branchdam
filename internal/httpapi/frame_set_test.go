@@ -780,7 +780,7 @@ func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
 	kinds := mediatype.Kinds()
 	var accepted []string
 	for _, kind := range kinds {
-		_, err := buildAssetFilters(&ListAssetsInput{MediaType: kind})
+		_, err := buildAssetFilters(&ListAssetsInput{MediaType: []string{kind}})
 		if kind == "other" {
 			require.Error(t, err)
 			continue
@@ -788,7 +788,7 @@ func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
 		require.NoError(t, err)
 		accepted = append(accepted, kind)
 	}
-	for _, input := range []reflect.Type{reflect.TypeFor[ListAssetsInput](), reflect.TypeFor[BulkAssetFilter]()} {
+	for _, input := range []reflect.Type{reflect.TypeFor[ListAssetsInput](), reflect.TypeFor[ListLocationPointsInput]()} {
 		field, ok := input.FieldByName("MediaType")
 		require.True(t, ok)
 		assert.ElementsMatch(t, accepted, strings.Split(field.Tag.Get("enum"), ","))

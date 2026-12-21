@@ -852,8 +852,8 @@ func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobI
 		// query, is what lets the warning be conditioned on "there was
 		// something to lose" instead of firing unconditionally.
 		priorActive, err := deps.DB.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
-			LifecycleState:    sql.NullString{String: "ACTIVE", Valid: true},
-			StorageLocationID: sql.NullInt64{Int64: location.ID, Valid: true},
+			LifecycleState:    sql.NullString{String: `["ACTIVE"]`, Valid: true},
+			StorageLocationID: sql.NullString{String: fmt.Sprintf("[%d]", location.ID), Valid: true},
 		})
 		if err != nil {
 			// Can't tell whether prior live nodes exist -- err on the side of

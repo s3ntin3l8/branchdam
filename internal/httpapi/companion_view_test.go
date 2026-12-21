@@ -188,7 +188,7 @@ func TestCompanionRuleAcrossSurfaces(t *testing.T) {
 		}, unfolded, all},
 		{"smart-search ids filtered", func(t *testing.T, include bool) []string {
 			got, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-				IncludeCompanions: include, GraphStatus: sql.NullString{String: "UNLINKED", Valid: true},
+				IncludeCompanions: include, GraphStatus: sql.NullString{String: `["UNLINKED"]`, Valid: true},
 			})
 			require.NoError(t, err)
 			return nameList(got)

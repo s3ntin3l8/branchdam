@@ -22,7 +22,7 @@ func TestBroadFTSSearchIsBounded(t *testing.T) {
 	}
 	name := sql.NullString{String: "clip", Valid: true}
 	fts := sql.NullString{String: `"clip"*`, Valid: true}
-	active := sql.NullString{String: "ACTIVE", Valid: true}
+	active := sql.NullString{String: `["ACTIVE"]`, Valid: true}
 	checks := []struct {
 		name string
 		run  func(context.Context) (int64, error)

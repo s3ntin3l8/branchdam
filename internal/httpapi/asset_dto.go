@@ -250,7 +250,14 @@ type personMatchDTO struct {
 // the filtered person. Several appearances of one person in a clip merge into
 // one span; the best frame is the best-scoring appearance's.
 func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids []int64) (map[int64]personMatchDTO, error) {
-	if !person.Valid || strings.HasPrefix(person.String, "\x00") || len(ids) == 0 {
+	if !person.Valid || len(ids) == 0 {
+		return nil, nil
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(person.String), &names); err != nil {
+		return nil, nil
+	}
+	if len(names) != 1 || strings.HasPrefix(names[0], "\x00") {
 		return nil, nil
 	}
 	raw, err := json.Marshal(ids)
@@ -258,7 +265,7 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 		return nil, huma.Error500InternalServerError("list person appearances", err)
 	}
 	rows, err := s.db.Reader.ListPersonAppearancesForNodes(ctx, sqlcgen.ListPersonAppearancesForNodesParams{
-		PersonName: person, NodeIds: string(raw),
+		PersonName: sql.NullString{String: names[0], Valid: true}, NodeIds: string(raw),
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list person appearances", err)
