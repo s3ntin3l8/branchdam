@@ -42,23 +42,55 @@ WHERE n.id = ?;
 
 -- name: ListCaptureOffsetNeighbours :many
 -- Live nodes with a first-hand position whose corrected capture instant is
--- within window seconds of instant. The uploader's own neighbours come first,
--- then nearest in time, so a row limit never drops them for other uploaders'.
--- A node never lists itself. same_uploader is 1 when the node and the
--- neighbour share an uploader.
-SELECT p.lat AS lat, p.lon AS lon, n.captured_at_corrected_unix AS captured_at,
-       CAST(coalesce(n.uploaded_by_user_id = a.uploader, 0) AS INTEGER) AS same_uploader
-FROM (SELECT CAST(sqlc.arg('instant') AS INTEGER) AS instant,
-             CAST(sqlc.arg('window') AS INTEGER) AS win,
-             CAST(sqlc.arg('self_id') AS INTEGER) AS self_id,
-             CAST(sqlc.narg('uploader') AS INTEGER) AS uploader) AS a
-CROSS JOIN media_nodes n
-JOIN v_node_first_hand_position p ON p.node_id = n.id
-  AND p.priority = (SELECT min(q.priority) FROM v_node_first_hand_position q WHERE q.node_id = n.id)
-WHERE n.id <> a.self_id
-  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-  AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win
-ORDER BY same_uploader DESC, abs(n.captured_at_corrected_unix - a.instant), n.id
+-- within window seconds of instant, grouped by uploader match and position
+-- rounded to 2 decimals. Each row returns a real position from the group
+-- (the lowest node id in it), the number of files in the group, and the
+-- earliest and latest corrected capture instants. The uploader's own groups
+-- come first, then nearest in time, so a row limit never drops them for other
+-- uploaders'. A node never lists itself. same_uploader is 1 when the node and
+-- the group share an uploader.
+WITH matched AS (
+    SELECT n.id AS node_id,
+           p.lat AS lat,
+           p.lon AS lon,
+           n.captured_at_corrected_unix AS captured_at,
+           abs(n.captured_at_corrected_unix - a.instant) AS delta,
+           CAST(coalesce(n.uploaded_by_user_id = a.uploader, 0) AS INTEGER) AS same_uploader,
+           round(p.lat, 2) AS lat_bucket,
+           round(p.lon, 2) AS lon_bucket
+    FROM (SELECT CAST(sqlc.arg('instant') AS INTEGER) AS instant,
+                 CAST(sqlc.arg('window') AS INTEGER) AS win,
+                 CAST(sqlc.arg('self_id') AS INTEGER) AS self_id,
+                 CAST(sqlc.narg('uploader') AS INTEGER) AS uploader) AS a
+    CROSS JOIN media_nodes n
+    JOIN v_node_first_hand_position p ON p.node_id = n.id
+      AND p.priority = (SELECT min(q.priority) FROM v_node_first_hand_position q WHERE q.node_id = n.id)
+    WHERE n.id <> a.self_id
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win
+    LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
+),
+grouped AS (
+    SELECT same_uploader,
+           lat_bucket,
+           lon_bucket,
+           min(node_id) AS rep_id,
+           CAST(count(*) AS INTEGER) AS file_count,
+           CAST(min(captured_at) AS INTEGER) AS min_captured_at,
+           CAST(max(captured_at) AS INTEGER) AS max_captured_at,
+           min(delta) AS min_delta
+    FROM matched
+    GROUP BY same_uploader, lat_bucket, lon_bucket
+)
+SELECT CAST(r.lat AS REAL) AS lat,
+       CAST(r.lon AS REAL) AS lon,
+       g.file_count AS file_count,
+       g.min_captured_at AS min_captured_at,
+       g.max_captured_at AS max_captured_at,
+       g.same_uploader AS same_uploader
+FROM grouped g
+JOIN matched r ON r.node_id = g.rep_id
+ORDER BY g.same_uploader DESC, g.min_delta, g.rep_id
 LIMIT sqlc.arg('max_rows');
 
 -- name: QueueCaptureOffsetNeighbours :exec

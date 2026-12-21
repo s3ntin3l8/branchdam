@@ -19,20 +19,25 @@ const (
 	// NeighbourWindow is how far, either side of a node's capture instant, a
 	// geotagged neighbour may be shot to lend its offset.
 	NeighbourWindow = 6 * time.Hour
-	// MinNeighbours is how many agreeing neighbours the last step needs.
+	// MinNeighbours is how many agreeing neighbour files (summed across place
+	// groups) the last step needs.
 	MinNeighbours = 2
-	// MaxNeighbours bounds how many neighbours are read per node, nearest in
-	// time first.
-	MaxNeighbours = 50
+	// MaxNeighbours bounds how many neighbour place groups are read per node,
+	// nearest in time first.
+	MaxNeighbours = 200
 )
 
-// Neighbour is a live node with its own first-hand position, shot near the
-// node being resolved.
+// Neighbour is a place group of live nodes with their own first-hand
+// position, shot near the node being resolved.
 type Neighbour struct {
 	Lat, Lon float64
-	// Unix is the neighbour's own corrected capture instant.
-	Unix int64
-	// SameUploader is true when the neighbour and the node share an uploader.
+	// EarliestUnix and LatestUnix are the group's earliest and latest
+	// corrected capture instants.
+	EarliestUnix int64
+	LatestUnix   int64
+	// Count is the number of files in the group.
+	Count int
+	// SameUploader is true when the group and the node share an uploader.
 	SameUploader bool
 }
 
@@ -56,14 +61,15 @@ type Input struct {
 	ClockOffsetApplies bool
 	// HasUploader is true when the node has an uploader.
 	HasUploader bool
-	// Neighbours are the geotagged nodes near the instant, the same uploader's
-	// first.
+	// Neighbours are the geotagged neighbour place groups near the instant,
+	// the same uploader's first.
 	Neighbours []Neighbour
-	// Truncated is true when more neighbours existed than were read.
+	// Truncated is true when more neighbour place groups existed than were
+	// read.
 	Truncated bool
-	// TruncatedSame is true when the first row left out was the same
+	// TruncatedSame is true when the first place group left out was the same
 	// uploader's, so the read was cut inside that uploader's set. A cut among
-	// other uploaders' rows leaves a complete same-uploader set.
+	// other uploaders' groups leaves a complete same-uploader set.
 	TruncatedSame bool
 }
 
@@ -73,11 +79,13 @@ type Input struct {
 //  1. the zone at the node's own position, at the capture instant;
 //  2. the recorded zone of an exif_local node, at the capture instant;
 //  3. the offset the file states, unless a clock offset applies to the node;
-//  4. geotagged neighbours within NeighbourWindow, used only when at least
-//     MinNeighbours exist and all agree. A node with an uploader uses that
-//     uploader's neighbours when it has any, else everyone's. A neighbour
-//     counts by the zone at its own position: a stored offset, which may
-//     itself be borrowed, never counts.
+//  4. geotagged neighbour place groups within NeighbourWindow, used only when
+//     at least MinNeighbours files (summed across groups) exist and all agree.
+//     A node with an uploader uses that uploader's groups when it has any, else
+//     everyone's. Each group counts by the zone at its representative position,
+//     checked at both EarliestUnix and LatestUnix so a daylight-saving change
+//     inside the window disagrees; a stored offset, which may itself be
+//     borrowed, never counts.
 func Resolve(in Input) (int, bool) {
 	if in.Lat != nil && in.Lon != nil {
 		if off, ok := offsetAt(*in.Lat, *in.Lon, in.Unix); ok {
@@ -130,18 +138,31 @@ func fromNeighbours(in Input) (int, bool) {
 		count  int
 	)
 	for _, n := range pool {
-		if d := n.Unix - in.Unix; d > window || d < -window {
+		if n.Count <= 0 {
 			continue
 		}
-		off, ok := offsetAt(n.Lat, n.Lon, n.Unix)
+		if d := n.EarliestUnix - in.Unix; d > window || d < -window {
+			continue
+		}
+		if d := n.LatestUnix - in.Unix; d > window || d < -window {
+			continue
+		}
+		offEarly, ok := offsetAt(n.Lat, n.Lon, n.EarliestUnix)
 		if !ok {
 			continue
 		}
-		if count > 0 && off != offset {
+		offLate, ok := offsetAt(n.Lat, n.Lon, n.LatestUnix)
+		if !ok {
+			continue
+		}
+		if offEarly != offLate {
 			return 0, false
 		}
-		offset = off
-		count++
+		if count > 0 && offEarly != offset {
+			return 0, false
+		}
+		offset = offEarly
+		count += n.Count
 	}
 	if count < MinNeighbours {
 		return 0, false

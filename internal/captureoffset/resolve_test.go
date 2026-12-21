@@ -92,7 +92,8 @@ func TestResolveFileOffsetSkippedWhenClockOffsetApplies(t *testing.T) {
 func neighbours(lat, lon *float64, unix int64, n int, same bool) []Neighbour {
 	out := make([]Neighbour, n)
 	for k := range out {
-		out[k] = Neighbour{Lat: *lat, Lon: *lon, Unix: unix + int64(k*60), SameUploader: same}
+		ts := unix + int64(k*60)
+		out[k] = Neighbour{Lat: *lat, Lon: *lon, EarliestUnix: ts, LatestUnix: ts, Count: 1, SameUploader: same}
 	}
 	return out
 }
@@ -131,7 +132,11 @@ func TestResolveNeighboursOutsideTheWindow(t *testing.T) {
 func TestResolveNeighbourWithoutPositionCountsForNothing(t *testing.T) {
 	base := at("2026-08-07T22:22:00Z")
 	// A (0, 0) neighbour is not a first-hand position, so nothing is lent.
-	ns := []Neighbour{{Lat: 0, Lon: 0, Unix: base}, {Lat: 0, Lon: 0, Unix: base + 60}, {Lat: 0, Lon: 0, Unix: base + 120}}
+	ns := []Neighbour{
+		{Lat: 0, Lon: 0, EarliestUnix: base, LatestUnix: base, Count: 1},
+		{Lat: 0, Lon: 0, EarliestUnix: base + 60, LatestUnix: base + 60, Count: 1},
+		{Lat: 0, Lon: 0, EarliestUnix: base + 120, LatestUnix: base + 120, Count: 1},
+	}
 	if got, ok := Resolve(Input{Unix: base, Neighbours: ns}); ok {
 		t.Errorf("no-fix neighbours = %d; want none", got)
 	}
@@ -203,5 +208,36 @@ func TestResolveTruncatedAtTheUploaderBoundary(t *testing.T) {
 	in.TruncatedSame = true
 	if got, ok := Resolve(in); ok {
 		t.Errorf("cut inside the uploader's set = %d; want none", got)
+	}
+}
+
+func TestResolveNeighbourGroupStraddlesDST(t *testing.T) {
+	// Europe/Berlin switches from UTC+1 to UTC+2 at 2026-03-29T01:00:00Z.
+	base := at("2026-03-29T01:00:00Z")
+	ns := []Neighbour{{
+		Lat: *berlinLat, Lon: *berlinLon,
+		EarliestUnix: base - 30*60,
+		LatestUnix:   base + 30*60,
+		Count:        10,
+	}}
+	if got, ok := Resolve(Input{Unix: base, Neighbours: ns}); ok {
+		t.Errorf("group straddling DST = %d; want none", got)
+	}
+}
+
+func TestResolveNeighbourCountsFilesNotGroups(t *testing.T) {
+	base := at("2026-08-07T22:22:00Z")
+	// One group holding 2 files satisfies MinNeighbours.
+	ns := []Neighbour{{Lat: *surabayaLat, Lon: *surabayaLon, EarliestUnix: base - 60, LatestUnix: base, Count: 2}}
+	if got, ok := Resolve(Input{Unix: base, Neighbours: ns}); !ok || got != 420 {
+		t.Errorf("one group with 2 files = %d, %v; want 420", got, ok)
+	}
+	// Two groups with 1 file each also satisfy MinNeighbours.
+	ns = []Neighbour{
+		{Lat: *surabayaLat, Lon: *surabayaLon, EarliestUnix: base - 60, LatestUnix: base - 60, Count: 1},
+		{Lat: *surabayaLat + 0.05, Lon: *surabayaLon, EarliestUnix: base + 60, LatestUnix: base + 60, Count: 1},
+	}
+	if got, ok := Resolve(Input{Unix: base, Neighbours: ns}); !ok || got != 420 {
+		t.Errorf("two groups with 1 file each = %d, %v; want 420", got, ok)
 	}
 }

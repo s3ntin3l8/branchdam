@@ -68,10 +68,14 @@ func Load(ctx context.Context, q *sqlcgen.Queries, id int64, withNeighbours bool
 			rows = rows[:MaxNeighbours]
 		}
 		for _, n := range rows {
-			if !n.CapturedAt.Valid {
-				continue
-			}
-			in.Neighbours = append(in.Neighbours, Neighbour{Lat: n.Lat, Lon: n.Lon, Unix: n.CapturedAt.Int64, SameUploader: n.SameUploader == 1})
+			in.Neighbours = append(in.Neighbours, Neighbour{
+				Lat:          n.Lat,
+				Lon:          n.Lon,
+				EarliestUnix: n.MinCapturedAt,
+				LatestUnix:   n.MaxCapturedAt,
+				Count:        int(n.FileCount),
+				SameUploader: n.SameUploader == 1,
+			})
 		}
 	}
 	return in, row, nil
