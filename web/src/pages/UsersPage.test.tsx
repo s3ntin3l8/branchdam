@@ -8,7 +8,7 @@ import type { AttributionUser, ListUsersResponse, Me } from "../api/types";
 
 // Mock the api client at the module level (same pattern as
 // CompanionPairingsPage/AssetListPage tests) so the real
-// hooks/queries.ts useMutation instances run. That exercises the actual
+// hooks/queries/users.ts useMutation instances run. That exercises the actual
 // error / pending / reset semantics ConfirmDialog is wired to, instead
 // of stubbing the hook layer.
 const meMock = vi.fn<() => Promise<Me>>();
