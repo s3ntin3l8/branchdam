@@ -177,6 +177,15 @@
       "settle": "#toolbar-more-filters"
     },
     {
+      "name": "assets-date-popover",
+      "path": "/assets",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "button:text-is(\"Any date\")" }],
+      "settle": "[role=\"dialog\"][aria-label=\"Date filter\"]",
+      "target": "[role=\"dialog\"][aria-label=\"Date filter\"]",
+      "padding": 16
+    },
+    {
       "name": "assets-orphaned-companion",
       "path": "/assets?q=DSC01305.ARW.xmp",
       "tags": ["check"],
