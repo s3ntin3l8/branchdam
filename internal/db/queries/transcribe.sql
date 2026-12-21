@@ -45,10 +45,10 @@ WHERE n.id > sqlc.arg('after_id')
            AND t.words_requested = 0)
        OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version'))
        OR (t.state = 'DONE'
-           AND t.language <> ''
+           AND trim(t.language) <> ''
            AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> ''
            AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> '[]'
-           AND lower(t.language) NOT IN (
+           AND lower(trim(t.language)) NOT IN (
                SELECT value FROM json_each(CAST(sqlc.arg('allowed_langs') AS TEXT)))))
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
@@ -77,10 +77,10 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
            AND t.words_requested = 0)
        OR (t.state = 'DONE' AND t.filter_version < sqlc.arg('filter_version'))
        OR (t.state = 'DONE'
-           AND t.language <> ''
+           AND trim(t.language) <> ''
            AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> ''
            AND CAST(sqlc.arg('allowed_langs') AS TEXT) <> '[]'
-           AND lower(t.language) NOT IN (
+           AND lower(trim(t.language)) NOT IN (
                SELECT value FROM json_each(CAST(sqlc.arg('allowed_langs') AS TEXT)))));
 
 -- name: UpsertTranscript :exec

@@ -621,7 +621,7 @@
       "path": "/settings/transcription",
       "tags": ["check", "audit"],
       "settle": "section[aria-labelledby=\"transcribe-status-heading\"] dl",
-      "target": "section[aria-labelledby=\"transcribe-status-heading\"]",
+      "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
     {

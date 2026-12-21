@@ -1155,3 +1155,155 @@ func TestWorkerAllowedLanguagesRescansExistingOutsideListOnce(t *testing.T) {
 		t.Fatalf("second rescan caused extra calls: %d, want 2", got)
 	}
 }
+
+func TestWorkerAllowedLanguagesNormalizesStoredLanguage(t *testing.T) {
+	t.Run("first call padded allowed language stored normalized without loop", func(t *testing.T) {
+		e := newEnv(t)
+		ctx := context.Background()
+		id := wordsClip(t, e)
+		e.setConfig(func(c *Config) {
+			c.Language = "auto"
+			c.Languages = []string{"de", "en"}
+		})
+		eng := &scriptEngine{reply: func(int, string) Result {
+			return Result{
+				Language: " DE ",
+				Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Hallo."}},
+			}
+		}}
+		w := e.workerWith(eng)
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := eng.langs(); len(got) != 1 || got[0] != "" {
+			t.Fatalf("engine languages = %v, want single auto call", got)
+		}
+		if got := e.transcripts()[id].Language; got != "de" {
+			t.Fatalf("stored language = %q, want %q", got, "de")
+		}
+		// Second Run must not re-select the normalized row.
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(eng.langs()); got != 1 {
+			t.Fatalf("second Run caused extra calls: %d, want 1", got)
+		}
+	})
+
+	t.Run("second call padded allowed language stored normalized", func(t *testing.T) {
+		e := newEnv(t)
+		ctx := context.Background()
+		id := wordsClip(t, e)
+		e.setConfig(func(c *Config) {
+			c.Language = "auto"
+			c.Languages = []string{"de", "en"}
+		})
+		eng := &scriptEngine{reply: func(call int, _ string) Result {
+			if call == 0 {
+				return Result{Language: "fr", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Bonjour."}}}
+			}
+			return Result{Language: " en ", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Hello."}}}
+		}}
+		w := e.workerWith(eng)
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.transcripts()[id].Language; got != "en" {
+			t.Fatalf("stored language = %q, want %q", got, "en")
+		}
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(eng.langs()); got != 2 {
+			t.Fatalf("second Run caused extra calls: %d, want 2", got)
+		}
+	})
+
+	t.Run("candidate queries trim stored language", func(t *testing.T) {
+		e := newEnv(t)
+		ctx := context.Background()
+		frID := e.clipFile("pad_fr.mp4")
+		deID := e.clipFile("pad_de.mp4")
+		e.tx(func(q *sqlcgen.Queries) error {
+			if err := q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+				NodeID: frID, Language: " FR ", Model: e.cfg.Model, Stamp: "1000:100", State: "DONE",
+			}); err != nil {
+				return err
+			}
+			return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+				NodeID: deID, Language: " DE ", Model: e.cfg.Model, Stamp: "1000:100", State: "DONE",
+			})
+		})
+		args := sqlcgen.ListTranscribeScanCandidatesParams{
+			AfterID: 0, Model: e.cfg.Model, Exts: CandidateExtensionsJSON(),
+			MaxAttempts: MaxAttempts, MaxDuration: DefaultMaxDurationMin,
+			AllowedLangs: `["de","en"]`, Lim: 10,
+		}
+		rows, err := e.db.Reader.ListTranscribeScanCandidates(ctx, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].ID != frID {
+			t.Fatalf("candidates = %+v, want only frID=%d", rows, frID)
+		}
+		cnt, err := e.db.Reader.CountTranscribeScanBacklog(ctx, sqlcgen.CountTranscribeScanBacklogParams{
+			Model: e.cfg.Model, Exts: CandidateExtensionsJSON(),
+			MaxAttempts: MaxAttempts, MaxDuration: DefaultMaxDurationMin,
+			AllowedLangs: `["de","en"]`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cnt != 1 {
+			t.Fatalf("backlog count = %d, want 1", cnt)
+		}
+	})
+}
+
+type deadlineEngine struct {
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (d *deadlineEngine) Ping(context.Context) error { return nil }
+
+func (d *deadlineEngine) Transcribe(ctx context.Context, audio io.Reader, _, _, _ string, _, _ bool) (Result, error) {
+	if _, err := io.Copy(io.Discard, audio); err != nil {
+		return Result{}, err
+	}
+	dl, ok := ctx.Deadline()
+	if !ok {
+		return Result{}, errors.New("missing deadline")
+	}
+	d.mu.Lock()
+	call := len(d.deadlines)
+	d.deadlines = append(d.deadlines, dl)
+	d.mu.Unlock()
+	if call == 0 {
+		time.Sleep(25 * time.Millisecond)
+		return Result{Language: "fr", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Bonjour."}}}, nil
+	}
+	return Result{Language: "de", Segments: []Segment{{StartMs: 0, EndMs: 1000, Text: "Hallo."}}}, nil
+}
+
+func TestWorkerAllowedLanguagesRetryGetsFreshDeadline(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	wordsClip(t, e)
+	e.setConfig(func(c *Config) {
+		c.Language = "auto"
+		c.Languages = []string{"de", "en"}
+	})
+	eng := &deadlineEngine{}
+	if _, err := e.workerWith(eng).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	if len(eng.deadlines) != 2 {
+		t.Fatalf("calls = %d, want 2", len(eng.deadlines))
+	}
+	if !eng.deadlines[1].After(eng.deadlines[0]) {
+		t.Fatalf("retry deadline %v is not after first deadline %v", eng.deadlines[1], eng.deadlines[0])
+	}
+}

@@ -607,8 +607,8 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	// could never meet.
 	clip := time.Duration(info.DurationSeconds * float64(time.Second))
 	tctx, cancel := context.WithTimeout(ctx, transcribeTimeout(clip))
-	defer cancel()
 	res, err := transcribeWithFallback(tctx, eng, f, audioPath, cfg, cfg.languageHint())
+	cancel()
 	if ctx.Err() != nil {
 		return scanResult{}, ctx.Err()
 	}
@@ -618,14 +618,18 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		}
 		return scanResult{state: "FAILED", reason: "transcribe: " + err.Error()}, nil
 	}
-	language := res.Language
-	if allowed := cfg.allowedLanguages(); len(allowed) > 0 && strings.TrimSpace(language) != "" && !containsLanguage(allowed, language) {
+	language := strings.ToLower(strings.TrimSpace(res.Language))
+	if allowed := cfg.allowedLanguages(); len(allowed) > 0 && language != "" && !containsLanguage(allowed, language) {
 		mainLang := allowed[0]
 		f2, openErr := os.Open(audioPath)
 		if openErr != nil {
 			return scanResult{state: "FAILED", reason: "open audio: " + openErr.Error()}, nil
 		}
-		res2, err2 := transcribeWithFallback(tctx, eng, f2, audioPath, cfg, mainLang)
+		// Give the second transcription its own full HTTP deadline so a slow
+		// first call cannot starve it.
+		tctx2, cancel2 := context.WithTimeout(ctx, transcribeTimeout(clip))
+		res2, err2 := transcribeWithFallback(tctx2, eng, f2, audioPath, cfg, mainLang)
+		cancel2()
 		_ = f2.Close()
 		if ctx.Err() != nil {
 			return scanResult{}, ctx.Err()
@@ -637,13 +641,13 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 			return scanResult{state: "FAILED", reason: "transcribe: " + err2.Error()}, nil
 		}
 		res = res2
-		language = res.Language
-		if strings.TrimSpace(language) == "" || !containsLanguage(allowed, language) {
+		language = strings.ToLower(strings.TrimSpace(res.Language))
+		if language == "" || !containsLanguage(allowed, language) {
 			language = mainLang
 		}
 	}
 	if language == "" {
-		language = cfg.languageHint()
+		language = strings.ToLower(strings.TrimSpace(cfg.languageHint()))
 	}
 	var words []Word
 	if cfg.WordTimestamps {

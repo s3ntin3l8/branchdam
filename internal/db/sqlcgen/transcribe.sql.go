@@ -32,10 +32,10 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
            AND t.words_requested = 0)
        OR (t.state = 'DONE' AND t.filter_version < ?6)
        OR (t.state = 'DONE'
-           AND t.language <> ''
+           AND trim(t.language) <> ''
            AND CAST(?7 AS TEXT) <> ''
            AND CAST(?7 AS TEXT) <> '[]'
-           AND lower(t.language) NOT IN (
+           AND lower(trim(t.language)) NOT IN (
                SELECT value FROM json_each(CAST(?7 AS TEXT)))))
 `
 
@@ -280,10 +280,10 @@ WHERE n.id > ?2
            AND t.words_requested = 0)
        OR (t.state = 'DONE' AND t.filter_version < ?7)
        OR (t.state = 'DONE'
-           AND t.language <> ''
+           AND trim(t.language) <> ''
            AND CAST(?8 AS TEXT) <> ''
            AND CAST(?8 AS TEXT) <> '[]'
-           AND lower(t.language) NOT IN (
+           AND lower(trim(t.language)) NOT IN (
                SELECT value FROM json_each(CAST(?8 AS TEXT)))))
 ORDER BY n.id
 LIMIT ?9
