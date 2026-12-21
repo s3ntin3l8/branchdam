@@ -177,6 +177,81 @@ func (q *Queries) ListCaptureZoneNeighbours(ctx context.Context, arg ListCapture
 	return items, nil
 }
 
+const listDefaultCaptureTZCandidates = `-- name: ListDefaultCaptureTZCandidates :many
+SELECT n.id, n.captured_at_unix, n.uploaded_by_user_id, n.camera_serial, n.camera_model,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLatitude'), '') AS TEXT) AS own_lat,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz'), '') AS TEXT) AS applied_tz
+FROM media_nodes n
+JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
+    AND src.key = 'internal:capture_time_source' AND src.value = 'exif_local'
+JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
+    AND tzs.key = 'internal:capture_tz_source' AND tzs.value = 'default'
+WHERE n.id > ?1
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.captured_at_unix IS NOT NULL
+ORDER BY n.id
+LIMIT ?2
+`
+
+type ListDefaultCaptureTZCandidatesParams struct {
+	AfterID  int64
+	PageSize int64
+}
+
+type ListDefaultCaptureTZCandidatesRow struct {
+	ID               int64
+	CapturedAtUnix   sql.NullInt64
+	UploadedByUserID sql.NullInt64
+	CameraSerial     sql.NullString
+	CameraModel      sql.NullString
+	CameraModelRaw   string
+	OwnLat           string
+	OwnLon           string
+	AppliedTz        string
+}
+
+// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
+// the default, so geotagged neighbours that arrived later can settle them.
+// Keyset-paged; skips nodes already resolved from gps, camera or neighbours.
+func (q *Queries) ListDefaultCaptureTZCandidates(ctx context.Context, arg ListDefaultCaptureTZCandidatesParams) ([]ListDefaultCaptureTZCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDefaultCaptureTZCandidates, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDefaultCaptureTZCandidatesRow{}
+	for rows.Next() {
+		var i ListDefaultCaptureTZCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CapturedAtUnix,
+			&i.UploadedByUserID,
+			&i.CameraSerial,
+			&i.CameraModel,
+			&i.CameraModelRaw,
+			&i.OwnLat,
+			&i.OwnLon,
+			&i.AppliedTz,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setNodeCapturedAt = `-- name: SetNodeCapturedAt :exec
 UPDATE media_nodes
 SET captured_at_unix = ?2,

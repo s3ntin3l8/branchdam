@@ -65,3 +65,27 @@ WHERE n.captured_at_unix >= sqlc.arg(from_unix)
   AND COALESCE(tzs.value, '') NOT IN ('default', 'neighbours')
   AND NOT (src.value = 'exif_local' AND COALESCE(tzs.value, '') = '')
 ORDER BY n.id;
+
+-- name: ListDefaultCaptureTZCandidates :many
+-- Automatic zone re-resolution: live exif_local nodes whose zone fell back to
+-- the default, so geotagged neighbours that arrived later can settle them.
+-- Keyset-paged; skips nodes already resolved from gps, camera or neighbours.
+SELECT n.id, n.captured_at_unix, n.uploaded_by_user_id, n.camera_serial, n.camera_model,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'), '') AS TEXT) AS camera_model_raw,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLatitude'), '') AS TEXT) AS own_lat,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude'), '') AS TEXT) AS own_lon,
+       CAST(COALESCE((SELECT m.value FROM node_metadata m
+                      WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz'), '') AS TEXT) AS applied_tz
+FROM media_nodes n
+JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
+    AND src.key = 'internal:capture_time_source' AND src.value = 'exif_local'
+JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
+    AND tzs.key = 'internal:capture_tz_source' AND tzs.value = 'default'
+WHERE n.id > sqlc.arg(after_id)
+  AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND n.captured_at_unix IS NOT NULL
+ORDER BY n.id
+LIMIT sqlc.arg(page_size);

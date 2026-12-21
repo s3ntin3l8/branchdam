@@ -59,6 +59,7 @@ type Worker struct {
 	// reresolve re-runs edge resolution for the live node at path and returns
 	// how many edges it created; nil skips it.
 	reresolve func(ctx context.Context, path string) int
+	onMoved   func(moved []string)
 	notify    func()
 	batch     int
 
@@ -74,6 +75,12 @@ type Option func(*Worker)
 // WithReresolve sets the edge re-resolution hook (see Worker).
 func WithReresolve(fn func(ctx context.Context, path string) int) Option {
 	return func(w *Worker) { w.reresolve = fn }
+}
+
+// WithOnMoved sets a callback fired after a batch commits nodes whose capture
+// time moved (for example, to rewind the location-suggestion sweep).
+func WithOnMoved(fn func(moved []string)) Option {
+	return func(w *Worker) { w.onMoved = fn }
 }
 
 // WithNotify sets a callback fired when job state changes.
@@ -246,6 +253,9 @@ func (w *Worker) process(ctx context.Context, jobID int64, p *progress) error {
 		}
 		p.seen += int64(len(rows))
 		p.changed += int64(len(moved))
+		if w.onMoved != nil && len(moved) > 0 {
+			w.onMoved(moved)
+		}
 		// Edge re-resolution after the transaction: a changed capture time
 		// can move a Tier-3 spatio-temporal match. It goes through the same
 		// engine a scan uses, which leaves human-reviewed edges alone.
@@ -328,6 +338,9 @@ func (w *Worker) apply(ctx context.Context, plan []change) (moved []string, skip
 			if c.newUnix != cur.Int64 {
 				if err := q.SetNodeCapturedAt(ctx, sqlcgen.SetNodeCapturedAtParams{ID: c.row.ID, CapturedAtUnix: sql.NullInt64{Int64: c.newUnix, Valid: true}}); err != nil {
 					return fmt.Errorf("set capture time of node %d: %w", c.row.ID, err)
+				}
+				if err := q.ExpirePendingSuggestionForNode(ctx, c.row.ID); err != nil {
+					return fmt.Errorf("expire pending suggestion of node %d: %w", c.row.ID, err)
 				}
 				moved = append(moved, c.row.FilePath)
 			}

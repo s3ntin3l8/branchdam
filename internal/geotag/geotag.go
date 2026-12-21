@@ -140,6 +140,7 @@ type Worker struct {
 	batchSize       int
 	inheritBudget   int
 	cameraNames     func() *cameramodel.Names
+	captureZones    func() pipeline.ZoneSettings
 	suggestBudget   int
 	telemetryBudget int
 	minGap          time.Duration
@@ -187,6 +188,14 @@ func WithAutoInherit(enabled func() bool, prober *probe.Prober) Option {
 // backfilled camera_model with. Nil keeps the built-in defaults only.
 func WithCameraNames(fn func() *cameramodel.Names) Option {
 	return func(w *Worker) { w.cameraNames = fn }
+}
+
+// WithCaptureZones enables automatic neighbour-based zone re-resolution for
+// exif_local nodes that fell back to the default zone at ingest. It runs
+// after the location pass and before suggest(), so any corrected instant is
+// seen by the suggestion pass in the same run.
+func WithCaptureZones(fn func() pipeline.ZoneSettings) Option {
+	return func(w *Worker) { w.captureZones = fn }
 }
 
 // WithTelemetryReader sets the reader used to extract embedded per-frame
@@ -421,8 +430,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return total, err
 	}
 	var notified, telemetryChanged bool
+	var zonesChanged int
 	hasChanges := func() bool {
-		return telemetryChanged || total.Written+total.Removed+total.Suggested+total.Expired > 0
+		return telemetryChanged || zonesChanged > 0 || total.Written+total.Removed+total.Suggested+total.Expired > 0
 	}
 	defer func() {
 		if !notified && hasChanges() {
@@ -444,6 +454,15 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if s.Written+s.Removed == 0 {
 			break
 		}
+	}
+	// Re-resolve exif_local nodes stuck in the default zone now that the
+	// location pass may have written first-hand geotagged neighbours.
+	zonesChanged, err = w.resolveDefaultZones(ctx)
+	if err != nil {
+		return total, err
+	}
+	if zonesChanged > 0 {
+		w.rewindSuggest.Store(true)
 	}
 	// Suggestions run after the location pass, so the neighbours they
 	// match on already carry their points. They never write

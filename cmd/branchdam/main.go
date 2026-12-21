@@ -572,6 +572,7 @@ func main() {
 		geotag.WithEnabled(func() bool { return settingsStore.Effective().Metadata.AutoLocation }),
 		geotag.WithAutoInherit(func() bool { return settingsStore.Effective().Metadata.AutoInherit }, prober),
 		geotag.WithCameraNames(cameraNames),
+		geotag.WithCaptureZones(captureZones),
 		geotag.WithTelemetryReader(prober),
 		geotag.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),
 		geotag.WithKicks(geotagKicks))
@@ -685,6 +686,7 @@ func main() {
 	}
 	tzBackfillWorker := tzbackfill.New(database, guard, captureZones, log,
 		tzbackfill.WithNotify(func() { hub.Broadcast(); captureOffsetWorker.Kick() }),
+		tzbackfill.WithOnMoved(func(_ []string) { geotagWorker.RewindSuggestions() }),
 		tzbackfill.WithReresolve(func(ctx context.Context, path string) int {
 			return pipeline.ResolveNodeEdges(ctx, tzBackfillDeps, path, nil)
 		}))
