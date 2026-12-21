@@ -34,38 +34,38 @@ const (
 // BulkAssetFilter mirrors ListAssetsInput's filter parameters (without
 // paging or sort) for targeting assets by filter in POST /api/v1/assets/bulk.
 type BulkAssetFilter struct {
-	CameraMake           string   `json:"cameraMake,omitempty"`
-	CameraModel          string   `json:"cameraModel,omitempty"`
-	MediaType            string   `json:"mediaType,omitempty" enum:"photo,video,audio,timelapse,panorama"`
-	MinDuration          *int64   `json:"minDuration,omitempty" minimum:"0"`
-	MaxDuration          *int64   `json:"maxDuration,omitempty" minimum:"0"`
-	GraphStatus          string   `json:"graphStatus,omitempty"`
-	StorageLocationID    int64    `json:"storageLocationId,omitempty"`
-	LifecycleState       string   `json:"lifecycleState,omitempty"`
-	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty"`
-	IncludeCompanions    bool     `json:"includeCompanions,omitempty"`
-	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty"`
-	Q                    string   `json:"q,omitempty" maxLength:"256"`
-	Tag                  string   `json:"tag,omitempty" maxLength:"64"`
-	Location             string   `json:"location,omitempty" maxLength:"128"`
-	Person               string   `json:"person,omitempty" maxLength:"128"`
-	CapturedFrom         string   `json:"capturedFrom,omitempty" maxLength:"64"`
-	CapturedTo           string   `json:"capturedTo,omitempty" maxLength:"64"`
-	AddedFrom            string   `json:"addedFrom,omitempty" maxLength:"64"`
-	AddedTo              string   `json:"addedTo,omitempty" maxLength:"64"`
-	MinRating            int64    `json:"minRating,omitempty" minimum:"0" maximum:"5"`
-	Label                string   `json:"label,omitempty" maxLength:"64"`
-	Undescribed          bool     `json:"undescribed,omitempty"`
-	HasMetadataConflicts bool     `json:"hasMetadataConflicts,omitempty"`
-	EditedNotExported    bool     `json:"editedNotExported,omitempty"`
-	MinQuality           int64    `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
-	MinAltitude          *float64 `json:"minAltitude,omitempty"`
-	MaxAltitude          *float64 `json:"maxAltitude,omitempty"`
-	HDR                  string   `json:"hdr,omitempty" enum:"pq,hlg,none"`
-	ColorProfile         string   `json:"colorProfile,omitempty" enum:"log,hlg,normal"`
-	Orientation          string   `json:"orientation,omitempty" enum:"landscape,portrait,square"`
-	FPS                  string   `json:"fps,omitempty" maxLength:"16"`
-	Smart                string   `json:"smart,omitempty" maxLength:"256"`
+	CameraMake           stringList `json:"cameraMake,omitempty"`
+	CameraModel          stringList `json:"cameraModel,omitempty"`
+	MediaType            stringList `json:"mediaType,omitempty"`
+	MinDuration          *int64     `json:"minDuration,omitempty" minimum:"0"`
+	MaxDuration          *int64     `json:"maxDuration,omitempty" minimum:"0"`
+	GraphStatus          stringList `json:"graphStatus,omitempty"`
+	StorageLocationID    int64List  `json:"storageLocationId,omitempty"`
+	LifecycleState       stringList `json:"lifecycleState,omitempty"`
+	UnlinkedOnly         bool       `json:"unlinkedOnly,omitempty"`
+	IncludeCompanions    bool       `json:"includeCompanions,omitempty"`
+	UploadedByUserID     int64      `json:"uploadedByUserId,omitempty"`
+	Q                    string     `json:"q,omitempty" maxLength:"256"`
+	Tag                  string     `json:"tag,omitempty" maxLength:"64"`
+	Location             stringList `json:"location,omitempty"`
+	Person               stringList `json:"person,omitempty"`
+	CapturedFrom         string     `json:"capturedFrom,omitempty" maxLength:"64"`
+	CapturedTo           string     `json:"capturedTo,omitempty" maxLength:"64"`
+	AddedFrom            string     `json:"addedFrom,omitempty" maxLength:"64"`
+	AddedTo              string     `json:"addedTo,omitempty" maxLength:"64"`
+	MinRating            int64      `json:"minRating,omitempty" minimum:"0" maximum:"5"`
+	Label                stringList `json:"label,omitempty"`
+	Undescribed          bool       `json:"undescribed,omitempty"`
+	HasMetadataConflicts bool       `json:"hasMetadataConflicts,omitempty"`
+	EditedNotExported    bool       `json:"editedNotExported,omitempty"`
+	MinQuality           int64      `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
+	MinAltitude          *float64   `json:"minAltitude,omitempty"`
+	MaxAltitude          *float64   `json:"maxAltitude,omitempty"`
+	HDR                  stringList `json:"hdr,omitempty"`
+	ColorProfile         stringList `json:"colorProfile,omitempty"`
+	Orientation          string     `json:"orientation,omitempty" enum:"landscape,portrait,square"`
+	FPS                  stringList `json:"fps,omitempty"`
+	Smart                string     `json:"smart,omitempty" maxLength:"256"`
 	// Collection applies a collection's hand-picked lists, as on
 	// GET /api/v1/assets; CollectionPreview takes membership from this
 	// filter instead of the stored query.

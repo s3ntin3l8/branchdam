@@ -461,7 +461,7 @@ func TestBulkAssets_AuditWrittenOnCancelledContext(t *testing.T) {
 	require.NoError(t, err)
 
 	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
+		StorageLocationID: sql.NullString{String: fmt.Sprintf("[%d]", locID), Valid: true},
 	})
 	require.NoError(t, err)
 	require.Len(t, ids, count)
@@ -531,7 +531,7 @@ func TestBulkAssets_ExplicitNodeIDsCursorPagination(t *testing.T) {
 	require.NoError(t, err)
 
 	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
+		StorageLocationID: sql.NullString{String: fmt.Sprintf("[%d]", locID), Valid: true},
 	})
 	require.NoError(t, err)
 	require.Len(t, ids, count)
@@ -616,7 +616,7 @@ func TestBulkAssets_InheritTimeBudgetPagination(t *testing.T) {
 	require.NoError(t, err)
 
 	ids, err := database.Reader.ListMediaNodeIDsFiltered(ctx, sqlcgen.ListMediaNodeIDsFilteredParams{
-		StorageLocationID: sql.NullInt64{Int64: locID, Valid: true},
+		StorageLocationID: sql.NullString{String: fmt.Sprintf("[%d]", locID), Valid: true},
 	})
 	require.NoError(t, err)
 	require.Len(t, ids, count)

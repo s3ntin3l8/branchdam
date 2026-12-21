@@ -1507,6 +1507,8 @@ type Querier interface {
 	ListFilenameStemsForBackfill(ctx context.Context, arg ListFilenameStemsForBackfillParams) ([]ListFilenameStemsForBackfillRow, error)
 	// Same bbox, companion exclusion and ordering as ListLocationsInBBox,
 	// restricted to the asset list's filtered node ids (JSON array).
+	// Lifecycle filtering is already applied when computing the ids set, so
+	// explicitly requested ARCHIVED/TRASHED nodes are preserved.
 	ListFilteredLocationsInBBox(ctx context.Context, arg ListFilteredLocationsInBBoxParams) ([]ListFilteredLocationsInBBoxRow, error)
 	// The nodes whose file_path starts with a directory prefix: path_from is
 	// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not

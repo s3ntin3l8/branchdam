@@ -408,7 +408,7 @@ func TestValidateListParams(t *testing.T) {
 	}
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {
-		name := rt.Field(i).Tag.Get("query")
+		name := strings.Split(rt.Field(i).Tag.Get("query"), ",")[0]
 		if name == "" || listParamsUnstored[name] {
 			continue
 		}
@@ -420,6 +420,12 @@ func TestValidateListParams(t *testing.T) {
 			v = true
 		case reflect.Int64:
 			v = float64(3)
+		case reflect.Slice:
+			if rt.Field(i).Type.Elem().Kind() == reflect.String {
+				v = "x"
+			} else {
+				v = float64(3)
+			}
 		}
 		if sample, ok := samples[name]; ok {
 			v = sample
@@ -429,6 +435,9 @@ func TestValidateListParams(t *testing.T) {
 		expected := reflect.ValueOf(in).Field(i).Interface()
 		if bound, ok := expected.(durationParam); ok {
 			expected = bound.Int64
+		}
+		if rv := reflect.ValueOf(expected); rv.Kind() == reflect.Slice && rv.Len() == 1 {
+			expected = rv.Index(0).Interface()
 		}
 		assert.Equal(t, map[string]any{name: expected}, listParamsMap(in), name)
 	}

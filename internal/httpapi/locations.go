@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -523,37 +524,37 @@ type ListLocationPointsInput struct {
 	BBox string `query:"bbox" doc:"Bounding box minLon,minLat,maxLon,maxLat"`
 	Zoom string `query:"zoom" doc:"Map zoom level (0..22)"`
 
-	CameraMake           string        `query:"cameraMake"`
-	CameraModel          string        `query:"cameraModel"`
-	GraphStatus          string        `query:"graphStatus"`
-	StorageLocationID    int64         `query:"storageLocationId"`
-	LifecycleState       string        `query:"lifecycleState"`
+	CameraMake           []string      `query:"cameraMake,explode"`
+	CameraModel          []string      `query:"cameraModel,explode"`
+	GraphStatus          []string      `query:"graphStatus,explode"`
+	StorageLocationID    []int64       `query:"storageLocationId,explode"`
+	LifecycleState       []string      `query:"lifecycleState,explode"`
 	UnlinkedOnly         bool          `query:"unlinkedOnly"`
 	IncludeCompanions    bool          `query:"includeCompanions"`
-	MediaType            string        `query:"mediaType" enum:"photo,video,audio,timelapse,panorama"`
+	MediaType            []string      `query:"mediaType,explode" enum:"photo,video,audio,timelapse,panorama"`
 	MinDuration          durationParam `query:"minDuration" minimum:"0"`
 	MaxDuration          durationParam `query:"maxDuration" minimum:"0"`
 	UploadedByUserID     int64         `query:"uploadedByUserId" default:"0"`
 	Q                    string        `query:"q" maxLength:"256"`
 	Tag                  string        `query:"tag" maxLength:"64"`
-	Location             string        `query:"location" maxLength:"128"`
-	Person               string        `query:"person" maxLength:"128"`
+	Location             []string      `query:"location,explode" maxLength:"128"`
+	Person               []string      `query:"person,explode" maxLength:"128"`
 	CapturedFrom         string        `query:"capturedFrom" maxLength:"64"`
 	CapturedTo           string        `query:"capturedTo" maxLength:"64"`
 	AddedFrom            string        `query:"addedFrom" maxLength:"64"`
 	AddedTo              string        `query:"addedTo" maxLength:"64"`
 	MinRating            int64         `query:"minRating" default:"0" minimum:"0" maximum:"5"`
-	Label                string        `query:"label" maxLength:"64"`
+	Label                []string      `query:"label,explode" maxLength:"64"`
 	Undescribed          bool          `query:"undescribed"`
 	HasMetadataConflicts bool          `query:"hasMetadataConflicts"`
 	EditedNotExported    bool          `query:"editedNotExported"`
 	MinQuality           int64         `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
 	MinAltitude          string        `query:"minAltitude" maxLength:"32"`
 	MaxAltitude          string        `query:"maxAltitude" maxLength:"32"`
-	HDR                  string        `query:"hdr" enum:"pq,hlg,none"`
-	ColorProfile         string        `query:"colorProfile" enum:"log,hlg,normal"`
+	HDR                  []string      `query:"hdr,explode" enum:"pq,hlg,none"`
+	ColorProfile         []string      `query:"colorProfile,explode" enum:"log,hlg,normal"`
 	Orientation          string        `query:"orientation" enum:"landscape,portrait,square"`
-	FPS                  string        `query:"fps" maxLength:"16"`
+	FPS                  []string      `query:"fps,explode" maxLength:"16"`
 	Smart                string        `query:"smart" maxLength:"256"`
 	Collection           int64         `query:"collection" default:"0" minimum:"0"`
 }
@@ -716,7 +717,7 @@ func (s *Server) handleListLocationPoints(ctx context.Context, in *ListLocationP
 
 	listIn := in.toListAssetsInput()
 	var rows []sqlcgen.ListLocationsInBBoxRow
-	if listIn == (ListAssetsInput{}) {
+	if reflect.ValueOf(listIn).IsZero() {
 		// Bounded by maxLocationRows so large libraries do not pull the full table
 		// per pan; clusters are sampled from those rows.
 		rows, err = s.db.Reader.ListLocationsInBBox(ctx, sqlcgen.ListLocationsInBBoxParams{

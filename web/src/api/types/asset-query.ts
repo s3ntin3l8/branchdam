@@ -14,15 +14,15 @@ export interface AssetQueryParams {
   collectionPreview?: boolean;
   limit?: number;
   offset?: number;
-  cameraMake?: string;
-  cameraModel?: string;
-  mediaType?: AssetMediaType;
+  cameraMake?: string | string[];
+  cameraModel?: string | string[];
+  mediaType?: AssetMediaType | AssetMediaType[];
   // Inclusive duration bounds in whole seconds.
   minDuration?: number;
   maxDuration?: number;
-  graphStatus?: Asset["graphStatus"];
-  storageLocationId?: number;
-  lifecycleState?: Asset["lifecycleState"];
+  graphStatus?: Asset["graphStatus"] | Asset["graphStatus"][];
+  storageLocationId?: number | number[];
+  lifecycleState?: Asset["lifecycleState"] | Asset["lifecycleState"][];
   unlinkedOnly?: boolean;
   includeCompanions?: boolean;
   // uploadedByUserId, when set, restricts the list to assets that
@@ -37,8 +37,8 @@ export interface AssetQueryParams {
   tag?: string;
   // location matches a resolved city, region, country (name or ISO code)
   // or named place, case-insensitively.
-  location?: string;
-  person?: string;
+  location?: string | string[];
+  person?: string | string[];
   // personId selects one named person by id (names are unique), or
   // "none" for the assets without a named person; it replaces person. Set by
   // the grid's person sections only.
@@ -57,7 +57,7 @@ export interface AssetQueryParams {
   minRating?: number;
   // label is the effective colour label (user > assistant > file),
   // case-insensitive.
-  label?: string;
+  label?: string | string[];
   // undescribed keeps assets with no description from any source.
   undescribed?: boolean;
   hasMetadataConflicts?: boolean;
@@ -74,10 +74,10 @@ export interface AssetQueryParams {
   // hdr keeps videos whose dynamic range (node_metadata ffprobe:hdr) is
   // this; fps keeps videos whose frame rate (ffprobe:fps) equals this at
   // 2 decimals ("29.97", "23.976", "30").
-  hdr?: VideoHDR;
-  colorProfile?: VideoColorProfile;
+  hdr?: VideoHDR | VideoHDR[];
+  colorProfile?: VideoColorProfile | VideoColorProfile[];
   orientation?: AssetOrientation;
-  fps?: string;
+  fps?: string | string[];
   // smart is a semantic search by what the footage shows (CLIP); it
   // combines with the other filters. 503 while smart search is off.
   smart?: string;

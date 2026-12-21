@@ -3,6 +3,7 @@ package geotag
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -480,8 +481,12 @@ func TestPlacesMembershipAndSearch(t *testing.T) {
 	}
 
 	search := func(location string) []int64 {
+		raw, err := json.Marshal([]string{location})
+		if err != nil {
+			t.Fatal(err)
+		}
 		rows, err := e.db.Reader.ListMediaNodes(ctx, sqlcgen.ListMediaNodesParams{
-			Limit: 50, Location: sql.NullString{String: location, Valid: true},
+			Limit: 50, Location: sql.NullString{String: string(raw), Valid: true},
 		})
 		if err != nil {
 			t.Fatal(err)

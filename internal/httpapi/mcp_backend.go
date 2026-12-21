@@ -27,39 +27,53 @@ type mcpBackend struct {
 	s *Server
 }
 
+func singleStringSlice(v string) []string {
+	if v == "" {
+		return nil
+	}
+	return []string{v}
+}
+
+func singleInt64Slice(v int64) []int64 {
+	if v <= 0 {
+		return nil
+	}
+	return []int64{v}
+}
+
 // listFilters maps the filters shared by search_assets and group_assets onto
 // a ListAssetsInput and validates them.
 func listFilters(f mcp.AssetFilterInput) (*ListAssetsInput, error) {
 	l := &ListAssetsInput{
-		CameraMake:           f.CameraMake,
-		CameraModel:          f.CameraModel,
-		MediaType:            f.MediaType,
+		CameraMake:           singleStringSlice(f.CameraMake),
+		CameraModel:          singleStringSlice(f.CameraModel),
+		MediaType:            singleStringSlice(f.MediaType),
 		MinDuration:          durationFromPointer(f.MinDuration),
 		MaxDuration:          durationFromPointer(f.MaxDuration),
-		GraphStatus:          f.GraphStatus,
-		StorageLocationID:    f.StorageLocationID,
-		LifecycleState:       f.LifecycleState,
+		GraphStatus:          singleStringSlice(f.GraphStatus),
+		StorageLocationID:    singleInt64Slice(f.StorageLocationID),
+		LifecycleState:       singleStringSlice(f.LifecycleState),
 		UnlinkedOnly:         f.UnlinkedOnly,
 		IncludeCompanions:    f.IncludeCompanions,
 		UploadedByUserID:     f.UploadedByUserID,
 		Q:                    f.Q,
 		Tag:                  f.Tag,
-		Location:             f.Location,
-		Person:               f.Person,
+		Location:             singleStringSlice(f.Location),
+		Person:               singleStringSlice(f.Person),
 		CapturedFrom:         f.CapturedFrom,
 		CapturedTo:           f.CapturedTo,
 		AddedFrom:            f.AddedFrom,
 		AddedTo:              f.AddedTo,
 		MinRating:            f.MinRating,
-		Label:                f.Label,
+		Label:                singleStringSlice(f.Label),
 		Undescribed:          f.Undescribed,
 		HasMetadataConflicts: f.HasMetadataConflicts,
 		EditedNotExported:    f.EditedNotExported,
 		MinQuality:           f.MinQuality,
-		HDR:                  f.HDR,
-		ColorProfile:         f.ColorProfile,
+		HDR:                  singleStringSlice(f.HDR),
+		ColorProfile:         singleStringSlice(f.ColorProfile),
 		Orientation:          f.Orientation,
-		FPS:                  f.FPS,
+		FPS:                  singleStringSlice(f.FPS),
 		Smart:                f.Smart,
 	}
 	if f.MinAltitude != nil {

@@ -16,33 +16,50 @@ import { localDayStart } from "./fileMetadata";
 // ListAssetsInput) as query params. The asset list sends these plus paging;
 // the metadata export sends exactly the same params without paging, so the
 // two can never drift apart.
+function appendStringParam(qs: URLSearchParams, key: string, value?: string | string[], trim = false): void {
+  if (value === undefined) return;
+  const list = Array.isArray(value) ? value : [value];
+  for (const item of list) {
+    const v = trim ? item.trim() : item;
+    if (v) qs.append(key, v);
+  }
+}
+
+function appendNumberParam(qs: URLSearchParams, key: string, value?: number | number[]): void {
+  if (value === undefined) return;
+  const list = Array.isArray(value) ? value : [value];
+  for (const item of list) {
+    if (item) qs.append(key, String(item));
+  }
+}
+
 export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   const qs = new URLSearchParams();
   if (params.collection) qs.set("collection", String(params.collection));
   if (params.collection && params.collectionPreview) qs.set("collectionPreview", "true");
-  if (params.cameraMake) qs.set("cameraMake", params.cameraMake);
-  if (params.cameraModel) qs.set("cameraModel", params.cameraModel);
-  if (params.mediaType) qs.set("mediaType", params.mediaType);
+  appendStringParam(qs, "cameraMake", params.cameraMake);
+  appendStringParam(qs, "cameraModel", params.cameraModel);
+  appendStringParam(qs, "mediaType", params.mediaType);
   if (params.minDuration !== undefined) qs.set("minDuration", String(params.minDuration));
   if (params.maxDuration !== undefined) qs.set("maxDuration", String(params.maxDuration));
-  if (params.graphStatus) qs.set("graphStatus", params.graphStatus);
-  if (params.storageLocationId) qs.set("storageLocationId", String(params.storageLocationId));
-  if (params.lifecycleState) qs.set("lifecycleState", params.lifecycleState);
+  appendStringParam(qs, "graphStatus", params.graphStatus);
+  appendNumberParam(qs, "storageLocationId", params.storageLocationId);
+  appendStringParam(qs, "lifecycleState", params.lifecycleState);
   if (params.unlinkedOnly) qs.set("unlinkedOnly", "true");
   if (params.includeCompanions) qs.set("includeCompanions", "true");
   if (params.stack === false) qs.set("stack", "false");
   if (params.uploadedByUserId) qs.set("uploadedByUserId", String(params.uploadedByUserId));
   if (params.q?.trim()) qs.set("q", params.q.trim());
   if (params.tag?.trim()) qs.set("tag", params.tag.trim());
-  if (params.person?.trim()) qs.set("person", params.person.trim());
+  appendStringParam(qs, "person", params.person, true);
   if (params.personId) qs.set("personId", params.personId);
-  if (params.location?.trim()) qs.set("location", params.location.trim());
+  appendStringParam(qs, "location", params.location, true);
   if (params.capturedFrom) qs.set("capturedFrom", params.capturedFrom);
   if (params.capturedTo) qs.set("capturedTo", params.capturedTo);
   if (params.addedFrom) qs.set("addedFrom", params.addedFrom);
   if (params.addedTo) qs.set("addedTo", params.addedTo);
   if (params.minRating) qs.set("minRating", String(params.minRating));
-  if (params.label?.trim()) qs.set("label", params.label.trim());
+  appendStringParam(qs, "label", params.label, true);
   if (params.undescribed) qs.set("undescribed", "true");
   if (params.hasMetadataConflicts) qs.set("hasMetadataConflicts", "true");
   if (params.editedNotExported) qs.set("editedNotExported", "true");
@@ -53,10 +70,10 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.maxAltitude !== undefined && Number.isFinite(params.maxAltitude)) {
     qs.set("maxAltitude", String(params.maxAltitude));
   }
-  if (params.hdr) qs.set("hdr", params.hdr);
-  if (params.colorProfile) qs.set("colorProfile", params.colorProfile);
+  appendStringParam(qs, "hdr", params.hdr);
+  appendStringParam(qs, "colorProfile", params.colorProfile);
   if (params.orientation) qs.set("orientation", params.orientation);
-  if (params.fps?.trim()) qs.set("fps", params.fps.trim());
+  appendStringParam(qs, "fps", params.fps, true);
   if (params.smart?.trim()) qs.set("smart", params.smart.trim());
   // With smart the server defaults to relevance, so an explicit "newest"
   // must be sent; without it "newest" is the default and stays implicit.
