@@ -43,6 +43,12 @@ export const COLOR_PROFILE_OPTIONS: { value: string; label: string }[] = [
   { value: "normal", label: "Standard" },
 ];
 
+export const ORIENTATION_OPTIONS: { value: string; label: string }[] = [
+  { value: "landscape", label: "Landscape" },
+  { value: "portrait", label: "Portrait" },
+  { value: "square", label: "Square" },
+];
+
 // Common frame rates. The server matches ffprobe:fps at 2 decimals; a
 // ?fps= outside this list (a link from an asset's own rate) is kept as an
 // extra option.

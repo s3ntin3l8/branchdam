@@ -23,6 +23,7 @@ import {
   hdrFromParams,
   mediaTypeFromParams,
   minQualityFromParams,
+  orientationFromParams,
 } from "../../lib/collectionParams";
 import { assetViewFrom, clampRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../../lib/assetView";
 import { isDateGroup, sectionsFrom } from "../../lib/assetSections";
@@ -36,6 +37,7 @@ import {
   HDR_OPTIONS,
   isISOInstant,
   MEDIA_TYPE_OPTIONS,
+  ORIENTATION_OPTIONS,
   sameFps,
   SORT_OPTIONS,
   type ActiveFilter,
@@ -124,6 +126,7 @@ export function useAssetListFilters({
   const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
   const hdr = hdrFromParams(searchParams);
   const colorProfile = colorProfileFromParams(searchParams);
+  const orientation = orientationFromParams(searchParams);
   const fps = fpsFromParams(searchParams);
   // The select's value is the listed rate the URL's one equals, so
   // ?fps=29.970 still shows "29.97".
@@ -208,6 +211,7 @@ export function useAssetListFilters({
     editedNotExported: editedNotExported || undefined,
     hdr,
     colorProfile,
+    orientation,
     fps,
     smart: smart || undefined,
     // Dropped once the loaded collections lack the id (deleted or
@@ -401,6 +405,12 @@ export function useAssetListFilters({
     ["colorProfile"],
     true,
   );
+  addFilter(
+    orientation,
+    "orientation",
+    `Orientation: ${ORIENTATION_OPTIONS.find((o) => o.value === orientation)?.label}`,
+    ["orientation"],
+  );
   addFilter(minQuality, "minimum quality", `Quality ≥ ${minQuality}`, ["minQuality"], true);
   addFilter(minAltitude, "min altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"], true);
   addFilter(maxAltitude, "max altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"], true);
@@ -485,6 +495,7 @@ export function useAssetListFilters({
     maxAltitude,
     hdr,
     colorProfile,
+    orientation,
     fps,
     fpsOption,
     defaultSort,
