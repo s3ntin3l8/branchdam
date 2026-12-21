@@ -27,7 +27,7 @@ export const DEMO_TAG_RULE_SCORES = [
 ];
 
 /**
- * The preview response (TagRulePreview, web/src/api/types.ts) for threshold
+ * The preview response (TagRulePreview, web/src/api/types/tag-rules.ts) for threshold
  * over the demo's assets. A file with no master in assets is left out.
  */
 export function cannedTagRulePreview(assets, threshold) {

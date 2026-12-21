@@ -10,7 +10,7 @@ import (
 // CameraDTO is one camera model among the live assets: the model a file
 // reported (RawModel), the name it is stored under (Name), where that name
 // came from (Source: "default", "user" or "none") and how many live assets
-// carry it. Mirrored by CameraSummary in web/src/api/types.ts.
+// carry it. Mirrored by CameraSummary in web/src/api/types/settings.ts.
 type CameraDTO struct {
 	Make     string `json:"make"`
 	RawModel string `json:"rawModel"`
