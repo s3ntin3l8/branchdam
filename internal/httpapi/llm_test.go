@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/llm"
+	"github.com/s3ntin3l8/branchdam/internal/summarize"
 )
 
 type summaryOut struct {
@@ -109,6 +111,88 @@ func TestTranscriptSummaryRoutes(t *testing.T) {
 
 	// An asset without a transcript has no summary to act on.
 	assert.Equal(t, http.StatusNotFound, call(http.MethodDelete, path(seed.none.ID)+"/summary", admin))
+}
+
+func TestSkippedTranscriptSummaryRoutes(t *testing.T) {
+	t.Parallel()
+	srv, database, patSvc, _ := newMCPReviewServer(t)
+	seed := seedTranscript(t, database)
+	ctx := context.Background()
+	const model = "qwen2.5:7b"
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.DeleteTranscriptSegments(ctx, seed.node.ID); err != nil {
+			return err
+		}
+		if err := q.InsertTranscriptSegment(ctx, sqlcgen.InsertTranscriptSegmentParams{
+			NodeID: seed.node.ID, StartMs: 0, EndMs: 3200, Text: "Guten Tag.",
+		}); err != nil {
+			return err
+		}
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: seed.node.ID, Stamp: "2000:100", Language: "german", Model: "whisper", State: "DONE",
+		})
+	}))
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("short transcript caused an LLM request to %s", r.URL.Path)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(endpoint.Close)
+	worker := summarize.NewWorker(database, func() llm.Config {
+		return llm.Config{Enabled: true, SummariesEnabled: true, BaseURL: endpoint.URL, Model: model}
+	}, nil)
+	_, err := worker.Run(ctx)
+	require.NoError(t, err)
+	row, err := database.Reader.GetTranscriptSummary(ctx, seed.node.ID)
+	require.NoError(t, err)
+	require.Equal(t, "SKIPPED", row.State)
+
+	handler := srv.Handler()
+	admin, adminID := mintSessionForUser(t, database, srv.localAuth.users, "skip-admin", true, "local")
+	path := "/api/v1/assets/" + strconv.FormatInt(seed.node.ID, 10) + "/transcript"
+	got := getJSON[map[string]any](t, handler, withSessionCookie(http.MethodGet, path, admin, nil))
+	assert.NotContains(t, got, "summary")
+	assert.Len(t, got["segments"], 1)
+	enrichmentPath := "/api/v1/assets/" + strconv.FormatInt(seed.node.ID, 10) + "/enrichment"
+	status := getJSON[struct{ Summary enrichmentEntryDTO }](t, handler, withSessionCookie(http.MethodGet, enrichmentPath, admin, nil))
+	assert.Equal(t, entryOf(enrichNotApplicable, ""), status.Summary)
+
+	token, _, err := patSvc.Mint(ctx, adminID, "read", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	session := dialMCP(t, handler, token)
+	args := map[string]any{"id": seed.node.ID}
+	for _, tool := range []string{"get_transcript", "get_asset"} {
+		res := callMCP(t, session, tool, args)
+		require.False(t, res.IsError, "%s: %s", tool, mcpText(res))
+		body := structuredMap(t, res)
+		if tool == "get_asset" {
+			body, _ = body["transcript"].(map[string]any)
+			require.NotNil(t, body)
+		}
+		assert.NotContains(t, body, "summary")
+	}
+
+	failed, err := database.Reader.CountFailedSummary(ctx, sqlcgen.CountFailedSummaryParams{Model: model})
+	require.NoError(t, err)
+	assert.Zero(t, failed)
+	failures, err := database.Reader.ListFailedSummary(ctx, sqlcgen.ListFailedSummaryParams{Model: model, Lim: 10})
+	require.NoError(t, err)
+	assert.Empty(t, failures)
+	backlogParams := sqlcgen.CountSummaryBacklogParams{Model: model, MaxAttempts: summarize.MaxAttempts}
+	backlog, err := database.Reader.CountSummaryBacklog(ctx, backlogParams)
+	require.NoError(t, err)
+	assert.Zero(t, backlog)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, withSessionCookie(http.MethodPost, path+"/summary", admin, nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	backlog, err = database.Reader.CountSummaryBacklog(ctx, backlogParams)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, backlog)
+	_, err = worker.Run(ctx)
+	require.NoError(t, err)
+	row, err = database.Reader.GetTranscriptSummary(ctx, seed.node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "SKIPPED", row.State)
 }
 
 // The summary actions are not MCP read routes.

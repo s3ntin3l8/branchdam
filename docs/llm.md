@@ -39,7 +39,7 @@ Code: `internal/llm` (client, health check, private-endpoint check) and
 
 | | What | When |
 |---|---|---|
-| **Always sent** (while the feature is on) | Transcript segment text with each segment's start time in milliseconds; the file name (never the path); the summary language (German or English) | `llm.enabled` **and** the feature's switch (`llm.summaries.enabled`) are on |
+| **Sent for each summary request** | Transcript segment text with each segment's start time in milliseconds; the file name (never the path); the summary language (German or English) | `llm.enabled` and `llm.summaries.enabled` are on and the transcript has enough speech |
 | **Sent only behind a switch** | Confirmed person names; images (frames, thumbnails) | Not sent by anything today. Each switch ships with the first feature that sends it |
 | **Never sent** | Face embeddings, CLIP vectors, original file bytes, file paths beyond the filename, credentials, user accounts | Never |
 
@@ -82,8 +82,18 @@ key again.
 
 The summary worker (`internal/summarize`) runs like the transcription worker:
 
-- It picks live assets whose transcript is `DONE`, has segments and has no
-  summary for the current transcript and `llm.model`.
+- It picks live assets with a `DONE` transcript and no current summary for
+  `llm.model`. It also checks summaries written before the speech rule once.
+  Existing summaries for the current transcript and model are kept when
+  they pass.
+- Fewer than 12 words in total or fewer than 6 distinct words across the
+  segments leaves too little speech for a summary. Punctuation separates
+  words, with apostrophes inside words ignored, and distinct words are
+  counted case-insensitively. The worker
+  records `SKIPPED` for that transcript version without sending an LLM
+  request, replacing any summary for it. A skip stays out of the failure
+  count and backlog. Retranscription or an explicit re-queue checks the
+  speech again.
 - The transcript is sent as lines `[startMs] text`. A transcript longer than a
   fixed budget (12,000 characters per request) is split into chunks, each
   chunk is summarised with its chapters, and the chunk summaries are combined
@@ -149,7 +159,7 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 
 | Route | |
 |---|---|
-| `GET /api/v1/assets/{id}/transcript` | Gains `summary {text, chapters[{startMs, title}], model, createdAt}`; absent when there is none (or it was removed, failed or is stale). A proxy resolves to its master. |
+| `GET /api/v1/assets/{id}/transcript` | Includes `summary {text, chapters[{startMs, title}], model, createdAt}` when a current summary exists. The field is absent for skipped, removed, failed or stale summaries. A proxy resolves to its master. |
 | `DELETE /api/v1/assets/{id}/transcript/summary` | Removes the summary; not regenerated until the transcript changes. Admin. |
 | `POST /api/v1/assets/{id}/transcript/summary` | Re-queues it (also after a removal or a final failure). Admin. |
 | `GET /api/v1/llm/status` | `enabled`, `summariesEnabled`, `configured`, `reachable`, `model`, `host`, `privateEndpoint`, and the `summarized`/`backlog`/`failed` counts for the current model. `reachable` reuses the last health check for the same URL and key for 30 seconds. Admin. |
@@ -157,9 +167,9 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 | `GET /api/v1/llm/models` | The model ids the saved endpoint lists (`GET /v1/models`), for Settings' model dropdown. Answers 200 with an `error` and no models when the LLM is off, no URL is set or the endpoint fails. Admin. |
 
 `GET /api/v1/assets/{id}/enrichment` reports an asset's `summary` state next to the other
-enrichments (see [transcription.md](transcription.md#per-asset-status)); it waits for a
-finished transcript, and reports `notApplicable` ("transcription is off") while
-transcription is off.
+enrichments (see [transcription.md](transcription.md#per-asset-status)). It waits for a
+finished transcript and reports `notApplicable` when transcription is off or
+the summary was skipped for too little speech.
 
 The health check sends the bearer key, so the status route only pings, and
 Test connection only runs, while `llm.enabled` is on. Turn the LLM on, then
