@@ -1,0 +1,26 @@
+{
+  "limit": 1200,
+  "note": "The ratchet: each file already over the limit is recorded at its code-line count and may only shrink. Entries are lowered or removed (go run ./scripts/filelength -update), never raised. Code lines exclude blank and comment-only lines. See AGENTS.md, \"File size\".",
+  "files": {
+    "internal/agent/drainer_test.go": 1976,
+    "internal/db/queries/media_nodes.sql": 3268,
+    "internal/faces/worker_test.go": 1528,
+    "internal/geotag/geotag_test.go": 1821,
+    "internal/graph/engine_test.go": 2878,
+    "internal/httpapi/routes.go": 5429,
+    "internal/httpapi/routes_test.go": 5726,
+    "internal/httpapi/upload_engine.go": 1229,
+    "internal/pipeline/commit_test.go": 1831,
+    "internal/pipeline/scan_test.go": 2649,
+    "internal/probe/probe.go": 1426,
+    "internal/settings/registry.go": 1628,
+    "internal/thumbs/worker_test.go": 1291,
+    "web/src/api/types.ts": 1740,
+    "web/src/hooks/queries.ts": 1601,
+    "web/src/pages/AssetDetailPage.test.tsx": 1366,
+    "web/src/pages/AssetListPage.tsx": 2530,
+    "web/src/pages/AuditQueuePage.tsx": 1630,
+    "web/src/pages/SettingsPage.test.tsx": 1284,
+    "web/src/pages/StorageHealthPage.tsx": 1342
+  }
+}

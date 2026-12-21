@@ -45,6 +45,15 @@ repos:
         files: ^(deploy/ocr/(Dockerfile|ocr_config\.yaml)|compose\.yaml|scripts/ocr-image-tag\.sh)$
         pass_filenames: false
 
+      # File-size ratchet (scripts/filelength, AGENTS.md "File size"): no file
+      # over 1200 code lines may grow, and no new one may cross the limit.
+      - id: file-length
+        name: file-length ratchet (1200 code lines)
+        entry: go run ./scripts/filelength
+        language: system
+        always_run: true
+        pass_filenames: false
+
       - id: sqlc-diff
         name: sqlc diff (generated code up to date)
         entry: bash -c 'command -v sqlc >/dev/null 2>&1 && sqlc diff || true'
