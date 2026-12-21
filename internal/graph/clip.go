@@ -154,7 +154,7 @@ func (r *ClipSimilarityResolver) Propose(ctx context.Context, child Node, lookup
 		return nil, nil
 	}
 	cfg := r.config()
-	if !cfg.active() || !isExportExt(child.FileExt) || !r.index.Has(child.ID) {
+	if !cfg.active() || !isExportExt(child.FileExt) || isXMPFile(child.FileName, child.FileExt) || !r.index.Has(child.ID) {
 		return nil, nil
 	}
 	info, ok, err := lookup.ClipChild(ctx, child.ID)

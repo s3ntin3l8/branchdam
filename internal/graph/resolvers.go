@@ -61,6 +61,11 @@ func isSrtExt(ext string) bool {
 	return strings.EqualFold(strings.TrimPrefix(ext, "."), "srt")
 }
 
+func isXMPFile(fileName, ext string) bool {
+	return strings.EqualFold(strings.TrimPrefix(ext, "."), "xmp") ||
+		strings.EqualFold(filepath.Ext(fileName), ".xmp")
+}
+
 // isDJITelemetryVideo limits DJI telemetry pairing to MP4 and MOV.
 func isDJITelemetryVideo(ext string) bool {
 	norm := strings.ToLower(strings.TrimPrefix(ext, "."))
@@ -255,7 +260,8 @@ func isCrossSetFramePair(aRoot, aPath, aName, bRoot, bPath, bName string) bool {
 }
 
 func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
-	if child.FilenameStem == "" {
+	// XMP companions are linked by the project sidecar resolver.
+	if child.FilenameStem == "" || isXMPFile(child.FileName, child.FileExt) {
 		return nil, nil
 	}
 	parents, err := lookup.ByFilenameStem(ctx, child.FilenameStem)
@@ -270,7 +276,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 
 	var candidates []Candidate
 	for _, parent := range parents {
-		if parent.ID == child.ID {
+		if parent.ID == child.ID || isXMPFile(parent.FileName, parent.FileExt) {
 			continue
 		}
 		if childIsFrame {
@@ -540,7 +546,7 @@ func (HeuristicSpatialTemporalResolver) Name() string { return "heuristic_spatia
 func (HeuristicSpatialTemporalResolver) Tier() int    { return 3 }
 
 func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
-	if child.CapturedAt == nil {
+	if child.CapturedAt == nil || isXMPFile(child.FileName, child.FileExt) {
 		return nil, nil
 	}
 
@@ -565,7 +571,7 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 	bestHamming := math.MaxInt
 	bestDeltaSec := math.MaxFloat64
 	for _, parent := range parents {
-		if parent.ID == child.ID || parent.CapturedAt == nil {
+		if parent.ID == child.ID || parent.CapturedAt == nil || isXMPFile(parent.FileName, parent.FileExt) {
 			continue
 		}
 		if !tier3FilePair(parent.FileExt, child.FileExt) {
@@ -742,7 +748,7 @@ func bestEditorExportParent(child Node, parents []Node) (*Candidate, int, float6
 	bestDelta := math.MaxFloat64
 	for _, parent := range parents {
 		if parent.ID == child.ID || parent.CapturedAt == nil || parent.PHash == nil ||
-			!mediatype.IsImage(parent.FileExt) || editorOf(parent) != "" ||
+			!mediatype.IsImage(parent.FileExt) || isXMPFile(parent.FileName, parent.FileExt) || editorOf(parent) != "" ||
 			parent.CameraModel == "" || parent.CameraModel != child.CameraModel {
 			continue
 		}
@@ -911,7 +917,7 @@ func (r *ProjectSidecarResolver) ResolveWithReferences(ctx context.Context, chil
 
 	// For .xmp sidecars without explicit internal references (or where references didn't match),
 	// link to sibling media sharing the same stem in the same directory (#249).
-	if strings.EqualFold(child.FileExt, "xmp") || strings.HasSuffix(strings.ToLower(child.FileName), ".xmp") {
+	if isXMPFile(child.FileName, child.FileExt) {
 		stem := child.FilenameStem
 		if stem == "" {
 			stem = naming.Stem(child.FileName)
@@ -934,7 +940,7 @@ func (r *ProjectSidecarResolver) ResolveWithReferences(ctx context.Context, chil
 				if n.ID == child.ID || seenParents[n.ID] {
 					continue
 				}
-				if strings.EqualFold(n.FileExt, "xmp") || strings.HasSuffix(strings.ToLower(n.FileName), ".xmp") {
+				if isXMPFile(n.FileName, n.FileExt) {
 					continue
 				}
 				if filepath.Dir(n.FilePath) != childDir {

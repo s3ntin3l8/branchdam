@@ -480,6 +480,11 @@ type Querier interface {
 	// matches nothing; this one would silently deactivate every location in
 	// the database on a misconfigured or empty config.yaml).
 	DeactivateStorageLocationsNotIn(ctx context.Context, currentRootPaths string) (int64, error)
+	// Retire only active server resolver filename_stem edges with an XMP endpoint.
+	// The graph engine wraps its evidence under the resolver name; the agent
+	// contract also uses this resolver label, with a flat filename_stem value.
+	// Return the affected endpoints for graph_status recomputation in the same tx.
+	DeactivateXMPStemEdgeBatch(ctx context.Context, arg DeactivateXMPStemEdgeBatchParams) ([]DeactivateXMPStemEdgeBatchRow, error)
 	// Record a failed regeneration that will be retried. The row stays READY with
 	// its old thumb_version and JPEG; thumb_capability holds the version the
 	// attempts were made for. Do not clear it while the retry is outstanding: the

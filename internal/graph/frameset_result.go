@@ -201,6 +201,7 @@ func (p resultPlan) empty() bool { return len(p.retire) == 0 && len(p.write) == 
 // rendered result: a video or still that is neither a frame nor a proxy.
 func resultCandidateFile(fileName, ext string) bool {
 	return (mediatype.IsVideo(ext) || mediatype.IsImage(ext)) &&
+		!isXMPFile(fileName, ext) &&
 		!isProxyExt(ext) && !strings.Contains(strings.ToLower(fileName), "_proxy") &&
 		!naming.IsFrameName(fileName)
 }
@@ -229,7 +230,7 @@ func planFrameSetResult(ctx context.Context, r resultReader, firstID int64) (res
 	}
 	rootPath := storageLocationRoot(ctx, r, first.StorageLocationID)
 	info, ok := frameInfoInLocation(rootPath, first.FilePath, first.FileName)
-	if !ok || first.SupersededBy.Valid || !first.CapturedAtCorrectedUnix.Valid {
+	if !ok || isXMPFile(first.FileName, first.FileExt) || first.SupersededBy.Valid || !first.CapturedAtCorrectedUnix.Valid {
 		return plan, nil
 	}
 
@@ -491,7 +492,7 @@ func expandSetMembers(ctx context.Context, r resultReader, headID int64, members
 // camera captured between the head and 10 minutes after the set's last frame.
 func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sqlcgen.MediaNode) (bool, error) {
 	if _, ok := frameInfoInLocation(storageLocationRoot(ctx, q, frame.StorageLocationID), frame.FilePath, frame.FileName); !ok ||
-		target.SupersededBy.Valid {
+		isXMPFile(frame.FileName, frame.FileExt) || target.SupersededBy.Valid {
 		return false, nil
 	}
 	head := frame
@@ -520,7 +521,7 @@ func IsFrameSetResult(ctx context.Context, q *sqlcgen.Queries, frame, target sql
 		return false, err
 	}
 	info, ok := frameInfoInLocation(storageLocationRoot(ctx, q, head.StorageLocationID), head.FilePath, head.FileName)
-	if !ok || head.SupersededBy.Valid || !head.CapturedAtCorrectedUnix.Valid || len(members) == 1 || !members[frame.ID] {
+	if !ok || isXMPFile(head.FileName, head.FileExt) || head.SupersededBy.Valid || !head.CapturedAtCorrectedUnix.Valid || len(members) == 1 || !members[frame.ID] {
 		return false, nil
 	}
 	if !resultOfKind(info.Kind, target.FileExt) ||

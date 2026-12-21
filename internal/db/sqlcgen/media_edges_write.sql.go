@@ -230,6 +230,67 @@ func (q *Queries) DeactivateFrameSetResultEdge(ctx context.Context, id int64) er
 	return err
 }
 
+const deactivateXMPStemEdgeBatch = `-- name: DeactivateXMPStemEdgeBatch :many
+UPDATE media_edges
+SET is_active = 0, updated_at = unixepoch()
+WHERE id IN (
+    SELECT e.id
+    FROM media_edges e
+    JOIN media_nodes s ON s.id = e.source_node_id
+    JOIN media_nodes t ON t.id = e.target_node_id
+    WHERE e.id > ?1
+      AND e.is_active = 1
+      AND e.resolver = 'filename_stem'
+      AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+      AND CASE WHEN json_valid(e.evidence_json)
+               THEN json_type(e.evidence_json, '$.filename_stem.filename_stem') = 'text'
+               ELSE 0 END
+      AND (lower(ltrim(s.file_ext, '.')) = 'xmp' OR lower(s.file_name) LIKE '%.xmp'
+        OR lower(ltrim(t.file_ext, '.')) = 'xmp' OR lower(t.file_name) LIKE '%.xmp')
+    ORDER BY e.id
+    LIMIT ?2
+)
+RETURNING id, source_node_id, target_node_id
+`
+
+type DeactivateXMPStemEdgeBatchParams struct {
+	AfterID   int64
+	BatchSize int64
+}
+
+type DeactivateXMPStemEdgeBatchRow struct {
+	ID           int64
+	SourceNodeID int64
+	TargetNodeID int64
+}
+
+// Retire only active server resolver filename_stem edges with an XMP endpoint.
+// The graph engine wraps its evidence under the resolver name; the agent
+// contract also uses this resolver label, with a flat filename_stem value.
+// Return the affected endpoints for graph_status recomputation in the same tx.
+func (q *Queries) DeactivateXMPStemEdgeBatch(ctx context.Context, arg DeactivateXMPStemEdgeBatchParams) ([]DeactivateXMPStemEdgeBatchRow, error) {
+	rows, err := q.db.QueryContext(ctx, deactivateXMPStemEdgeBatch, arg.AfterID, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeactivateXMPStemEdgeBatchRow{}
+	for rows.Next() {
+		var i DeactivateXMPStemEdgeBatchRow
+		if err := rows.Scan(&i.ID, &i.SourceNodeID, &i.TargetNodeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMediaEdge = `-- name: GetMediaEdge :one
 SELECT id, source_node_id, target_node_id, relationship_type, confidence,
        tier, resolver, evidence_json, review_state, reviewed_at, reviewed_by,
