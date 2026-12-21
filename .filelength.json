@@ -1,0 +1,8 @@
+{
+  "baseline": "scripts/file-length-baseline.json",
+  "exclude": [
+    "internal/db/sqlcgen/",
+    "internal/db/migrations/",
+    "docs/contract/"
+  ]
+}
