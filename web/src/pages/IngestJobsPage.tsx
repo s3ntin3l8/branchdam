@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useJobs, useCancelJob, useStorageLocations, useUploads, useImports, useDismissImport } from "../hooks/queries";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -163,7 +163,21 @@ export default function IngestJobsPage() {
 
   const { data: importsData } = useImports();
   const agentImports = importsData?.imports ?? [];
-  const dismissImport = useDismissImport();
+  const {
+    mutate: dismissImport,
+    reset: resetDismiss,
+    isPending: dismissPending,
+    error: dismissError,
+    variables: dismissTarget,
+  } = useDismissImport();
+  const dismissTargetGone =
+    importsData !== undefined &&
+    dismissTarget !== undefined &&
+    !importsData.imports.some((imp) => imp.agentId === dismissTarget.agentId && imp.runId === dismissTarget.runId);
+
+  useEffect(() => {
+    if (dismissError && dismissTargetGone) resetDismiss();
+  }, [dismissError, dismissTargetGone, resetDismiss]);
 
   // Location names for the jobs table; a job whose location isn't in the
   // list (or before the list loads) shows its id.
@@ -233,9 +247,9 @@ export default function IngestJobsPage() {
               {agentImports.length} {agentImports.length === 1 ? "run" : "runs"}
             </div>
           </div>
-          {dismissImport.isError && (
+          {dismissError && !dismissTargetGone && (
             <p role="alert" className="text-xs text-red-400">
-              Failed to dismiss import. {dismissImport.error.message}
+              Failed to dismiss import. {dismissError.message}
             </p>
           )}
 
@@ -289,8 +303,11 @@ export default function IngestJobsPage() {
                       {imp.stalled && (
                         <button
                           type="button"
-                          disabled={dismissImport.isPending}
-                          onClick={() => dismissImport.mutate({ agentId: imp.agentId, runId: imp.runId })}
+                          disabled={dismissPending}
+                          onClick={() => {
+                            resetDismiss();
+                            dismissImport({ agentId: imp.agentId, runId: imp.runId });
+                          }}
                           className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 font-sans text-[11px] font-medium text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
                         >
                           Dismiss

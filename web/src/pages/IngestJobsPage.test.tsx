@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import IngestJobsPage from "./IngestJobsPage";
 import { api } from "../api/client";
+import type { AgentImport } from "../api/types";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -349,6 +350,48 @@ describe("IngestJobsPage: agent imports", () => {
     await waitFor(() => {
       expect(screen.queryByText("/Users/me/Videos/card-01")).not.toBeInTheDocument();
     });
+  });
+
+  it("clears a dismissal error when the refetched list no longer contains the run", async () => {
+    const stalledRun: AgentImport = {
+      runId: "run-1",
+      agentId: "workstation-01",
+      device: "",
+      source: "/Videos/expired",
+      state: "paused",
+      startedAt: "2026-12-09T23:11:27Z",
+      updatedAt: "2026-12-09T23:15:00Z",
+      stalled: true,
+      filesDone: 6,
+      filesTotal: 68,
+      filesFailed: 0,
+      filesQueued: 0,
+      bytesDone: 0,
+      bytesTotal: 0,
+    };
+    const otherRun = { ...stalledRun, agentId: "workstation-02", source: "/Videos/other", stalled: false };
+    vi.mocked(api.listJobs).mockResolvedValueOnce({ jobs: [], total: 0 });
+    vi.mocked(api.deleteImport)
+      .mockRejectedValueOnce(new Error("Service unavailable"))
+      .mockRejectedValueOnce(new Error("import run not found"));
+    vi.mocked(api.listImports)
+      .mockResolvedValueOnce({ imports: [stalledRun, otherRun] })
+      .mockResolvedValueOnce({ imports: [stalledRun, otherRun] })
+      .mockResolvedValueOnce({ imports: [otherRun] });
+
+    renderWithClient(<IngestJobsPage />);
+
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+    await user.click(dismiss);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to dismiss import. Service unavailable");
+
+    await user.click(dismiss);
+    await waitFor(() => {
+      expect(screen.queryByText(stalledRun.source)).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(otherRun.source)).toBeInTheDocument();
   });
 
   it("uses the full available width without a max-w-6xl cap on its root", async () => {
