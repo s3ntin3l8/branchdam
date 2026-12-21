@@ -206,12 +206,14 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     const dropdown = toolbar.querySelector("#toolbar-more-filters") as HTMLElement;
     expect(dropdown).not.toBeNull();
-    for (const label of ["Captured from", "Captured to", "Added from", "Added to", "Location", "Person"]) {
+    for (const label of ["Location", "Person"]) {
       expect(within(dropdown).getByLabelText(label)).toBeInTheDocument();
     }
     expect(within(dropdown).getByRole("group", { name: "Type" })).toBeInTheDocument();
+    await userEvent.click(within(dropdown).getByRole("button", { name: "Any date" }));
+    const dateDialog = within(dropdown).getByRole("dialog", { name: "Date filter" });
 
-    fireEvent.change(within(dropdown).getByLabelText("Captured from"), { target: { value: "2025-01-01" } });
+    fireEvent.change(within(dateDialog).getByLabelText("From"), { target: { value: "2025-01-01" } });
     await waitFor(() => expect(currentParams().get("capturedFrom")).toBe("2025-01-01"));
   });
 
@@ -233,9 +235,10 @@ describe("AssetListPage sticky filter toolbar", () => {
     await screen.findByRole("link", { name: "photo1.jpg" });
 
     const filtersRegion = screen.getByRole("region", { name: "Filters" });
-    for (const label of ["Search", "Captured from", "Captured to", "Location", "Person"]) {
+    for (const label of ["Search", "Location", "Person"]) {
       expect(within(filtersRegion).getByLabelText(label)).toBeInTheDocument();
     }
+    expect(within(filtersRegion).getByRole("button", { name: "Any date" })).toBeInTheDocument();
     const viewRegion = screen.getByRole("region", { name: "View options" });
     expect(within(viewRegion).getByLabelText("Sort")).toBeInTheDocument();
     expect(within(viewRegion).getByLabelText("Sections")).toBeInTheDocument();

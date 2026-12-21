@@ -1,5 +1,6 @@
 import { usePeople } from "../../hooks/queries";
 import LocationSelect from "../../components/LocationSelect";
+import { DateFilter } from "./DateFilter";
 import { DURATION_FIELDS, MEDIA_TYPE_OPTIONS } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
@@ -35,7 +36,7 @@ export function AssetFilterBar({
   const {
     mediaType, updateFilters, showDurationFilters, invalidRange, invalidMin, invalidMax, minLength, maxLength,
     invalidDuration, capturedFrom, capturedTo, addedFromDay, addedToDay, location, person,
-    panelOpen, setPanelOpen, panelFilterCount, hasActiveFilters, activeFilters, removeFilter, clearFilters,
+    addedFromRaw, addedToRaw, panelOpen, setPanelOpen, panelFilterCount, hasActiveFilters, activeFilters, removeFilter, clearFilters,
   } = filters;
   const searchId = `${idPrefix}asset-search`;
   const typeLabelId = `${idPrefix}media-type-label`;
@@ -138,52 +139,16 @@ export function AssetFilterBar({
             {invalidRange ? "Max length must be greater than min length." : "Enter a length like 30s, 2m or 1:30."}
           </p>
         )}
-        {/* Capture date range: whole days, both ends inclusive. */}
-        <div>
-          <label htmlFor={`${idPrefix}captured-from-filter`} className="block text-neutral-400 mb-1">Captured from</label>
-          <input
-            id={`${idPrefix}captured-from-filter`}
-            type="date"
-            value={capturedFrom}
-            max={capturedTo || undefined}
-            onChange={(e) => updateFilters({ capturedFrom: e.target.value })}
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-          />
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}captured-to-filter`} className="block text-neutral-400 mb-1">Captured to</label>
-          <input
-            id={`${idPrefix}captured-to-filter`}
-            type="date"
-            value={capturedTo}
-            min={capturedFrom || undefined}
-            onChange={(e) => updateFilters({ capturedTo: e.target.value })}
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-          />
-        </div>
-        {/* Added date range: whole days, both ends inclusive. */}
-        <div>
-          <label htmlFor={`${idPrefix}added-from-filter`} className="block text-neutral-400 mb-1">Added from</label>
-          <input
-            id={`${idPrefix}added-from-filter`}
-            type="date"
-            value={addedFromDay}
-            max={addedToDay || undefined}
-            onChange={(e) => updateFilters({ addedFrom: e.target.value })}
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-          />
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}added-to-filter`} className="block text-neutral-400 mb-1">Added to</label>
-          <input
-            id={`${idPrefix}added-to-filter`}
-            type="date"
-            value={addedToDay}
-            min={addedFromDay || undefined}
-            onChange={(e) => updateFilters({ addedTo: e.target.value })}
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500"
-          />
-        </div>
+        <DateFilter
+          idPrefix={idPrefix}
+          capturedFrom={capturedFrom}
+          capturedTo={capturedTo}
+          addedFromDay={addedFromDay}
+          addedToDay={addedToDay}
+          addedFromRaw={addedFromRaw}
+          addedToRaw={addedToRaw}
+          updateFilters={updateFilters}
+        />
 
         <div className="w-44">
           <label htmlFor={`${idPrefix}location-filter`} className="block text-neutral-400 mb-1">Location</label>

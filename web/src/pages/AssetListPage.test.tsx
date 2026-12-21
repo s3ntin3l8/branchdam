@@ -7,6 +7,7 @@ import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset, SmartSearchStatus } from "../api/types";
 import { ASSET_COLUMNS_STORAGE_KEY } from "../hooks/useAssetColumns";
+import { dateButtonLabel, presetRange } from "./assetList/dateRange";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -796,9 +797,10 @@ describe("AssetListPage compact filter bar", () => {
 
   it("shows only the primary controls without filters", () => {
     renderAt("/assets");
-    for (const label of ["Search", "Sort", "Captured from", "Captured to", "Location", "Person"]) {
+    for (const label of ["Search", "Sort", "Location", "Person"]) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
+    expect(screen.getByRole("button", { name: "Any date" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Type" })).toBeInTheDocument();
     for (const label of ["Camera Make", "Camera Model", "Rating", "Undescribed Only", "My Uploads"]) {
@@ -875,6 +877,99 @@ describe("AssetListPage compact filter bar", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
     expect(query().has("q")).toBe(false);
     expect(screen.getByLabelText("Search")).toHaveValue("");
+  });
+
+  it("shows a compact date label and opens the popover with focus inside", async () => {
+    renderAt("/assets?capturedFrom=2024-06-01&capturedTo=2024-06-30");
+    const trigger = screen.getByRole("button", { name: "Jun 2024" });
+    await userEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "Captured" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByLabelText("From")).toHaveValue("2024-06-01");
+    expect(within(dialog).getByLabelText("To")).toHaveValue("2024-06-30");
+    expect(within(dialog).getByLabelText("From")).toHaveAttribute("max", "2024-06-30");
+    expect(within(dialog).getByLabelText("To")).toHaveAttribute("min", "2024-06-01");
+  });
+
+  it("applies the Last 7 days preset to the URL and the button label", async () => {
+    renderAt("/assets");
+    await userEvent.click(screen.getByRole("button", { name: "Any date" }));
+    const expected = presetRange("last7");
+    await userEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    await waitFor(() => {
+      expect(query().get("capturedFrom")).toBe(expected.from);
+      expect(query().get("capturedTo")).toBe(expected.to);
+    });
+    expect(screen.getByRole("button", { name: dateButtonLabel("captured", expected.from, expected.to) })).toBeInTheDocument();
+  });
+
+  it("moves the range to Added when switching the date field", async () => {
+    renderAt("/assets?capturedFrom=2025-01-01&capturedTo=2025-01-31");
+    await userEvent.click(screen.getByRole("button", { name: "Jan 2025" }));
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Added" }));
+    await waitFor(() => {
+      expect(query().has("capturedFrom")).toBe(false);
+      expect(query().has("capturedTo")).toBe(false);
+      expect(query().get("addedFrom")).toBe("2025-01-01");
+      expect(query().get("addedTo")).toBe("2025-01-31");
+    });
+    expect(screen.getByRole("button", { name: "Added: Jan 2025" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Added" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clears both date values and closes on Escape with focus returned", async () => {
+    renderAt("/assets?addedFrom=2025-01-01&addedTo=2025-01-31");
+    const trigger = screen.getByRole("button", { name: "Added: Jan 2025" });
+    await userEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
+    await waitFor(() => {
+      expect(query().has("addedFrom")).toBe(false);
+      expect(query().has("addedTo")).toBe(false);
+    });
+    expect(screen.getByRole("button", { name: "Any date" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Date filter" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("defaults the popover to Added when only added days are set", async () => {
+    renderAt("/assets?addedFrom=2024-06-01&addedTo=2024-06-30");
+    await userEvent.click(screen.getByRole("button", { name: "Added: Jun 2024" }));
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
+    expect(within(dialog).getByRole("button", { name: "Added" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByLabelText("From")).toHaveValue("2024-06-01");
+  });
+
+  it("labels a Latest-ingest instant range in local time and defaults to Added", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    try {
+      renderAt("/assets?addedFrom=2026-03-09T02:30:00Z&addedTo=2026-03-09T03:30:00Z");
+      await userEvent.click(screen.getByRole("button", { name: "Added: 8 Mar 2026" }));
+      const dialog = screen.getByRole("dialog", { name: "Date filter" });
+      expect(within(dialog).getByRole("button", { name: "Added" })).toHaveAttribute("aria-pressed", "true");
+      expect(within(dialog).getByLabelText("From")).toHaveValue("2026-03-08");
+      expect(within(dialog).getByLabelText("To")).toHaveValue("2026-03-08");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("moves the range back to Captured when switching from Added", async () => {
+    renderAt("/assets?addedFrom=2025-01-01&addedTo=2025-01-31");
+    await userEvent.click(screen.getByRole("button", { name: "Added: Jan 2025" }));
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Captured" }));
+    await waitFor(() => {
+      expect(query().has("addedFrom")).toBe(false);
+      expect(query().has("addedTo")).toBe(false);
+      expect(query().get("capturedFrom")).toBe("2025-01-01");
+      expect(query().get("capturedTo")).toBe("2025-01-31");
+    });
+    expect(screen.getByRole("button", { name: "Jan 2025" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Captured" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 

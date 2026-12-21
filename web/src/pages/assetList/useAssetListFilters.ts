@@ -106,6 +106,8 @@ export function useAssetListFilters({
   const rawAddedTo = searchParams.get("addedTo") || "";
   const addedFromDay = localDayStart(rawAddedFrom) ? rawAddedFrom : "";
   const addedToDay = localDayStart(rawAddedTo) ? rawAddedTo : "";
+  const addedFromRaw = addedFromDay || (isISOInstant(rawAddedFrom) ? rawAddedFrom : "");
+  const addedToRaw = addedToDay || (isISOInstant(rawAddedTo) ? rawAddedTo : "");
   const addedFromAPI = addedFromDay ? localDayStart(addedFromDay) : isISOInstant(rawAddedFrom) ? rawAddedFrom : undefined;
   const addedToAPI = addedToDay ? localDayStart(addedToDay, 1) : isISOInstant(rawAddedTo) ? rawAddedTo : undefined;
   const rawMinRating = Number(searchParams.get("minRating"));
@@ -473,6 +475,8 @@ export function useAssetListFilters({
     capturedTo,
     addedFromDay,
     addedToDay,
+    addedFromRaw,
+    addedToRaw,
     minRating,
     label,
     hasMetadataConflicts,

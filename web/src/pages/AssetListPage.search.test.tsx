@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -384,12 +384,17 @@ describe("AssetListPage latest ingest and added range", () => {
     });
   });
 
-  it("renders Added from and Added to inputs in More filters", async () => {
+  it("opens the Date popover with custom From and To inputs for Added", async () => {
     const user = userEvent.setup();
     renderWithLocation("/assets");
-    await user.click(screen.getByRole("button", { name: /More filters/ }));
+    await user.click(screen.getByRole("button", { name: "Any date" }));
+    const dialog = screen.getByRole("dialog", { name: "Date filter" });
 
-    expect(screen.getByLabelText("Added from")).toBeInTheDocument();
-    expect(screen.getByLabelText("Added to")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("From")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("To")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Added" }));
+    fireEvent.change(within(dialog).getByLabelText("From"), { target: { value: "2025-01-01" } });
+    await waitFor(() => expect(currentParams().get("addedFrom")).toBe("2025-01-01"));
+    expect(currentParams().has("capturedFrom")).toBe(false);
   });
 });
