@@ -15,6 +15,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
@@ -92,7 +93,86 @@ func (b mcpBackend) SearchAssets(ctx context.Context, in mcp.SearchAssetsInput) 
 	if err != nil {
 		return nil, err
 	}
+	if in.Compact {
+		rows := make([]compactAssetDTO, len(out.Body.Assets))
+		for i, a := range out.Body.Assets {
+			rows[i] = toCompactAssetDTO(a)
+		}
+		return struct {
+			Assets []compactAssetDTO `json:"assets"`
+			Total  int64             `json:"total"`
+		}{Assets: rows, Total: out.Body.Total}, nil
+	}
 	return out.Body, nil
+}
+
+// compactAssetDTO is the reduced search_assets row returned when compact is
+// true. Built explicitly from assetDTO so a field added to the full row later
+// stays out of compact responses unless added here on purpose.
+type compactAssetDTO struct {
+	ID                  int64               `json:"id"`
+	FileName            string              `json:"fileName"`
+	MediaType           string              `json:"mediaType"`
+	CameraModel         string              `json:"cameraModel,omitempty"`
+	CapturedAtUnix      *int64              `json:"capturedAtUnix,omitempty"`
+	CaptureUtcOffsetMin *int64              `json:"captureUtcOffsetMin,omitempty"`
+	DurationSeconds     *float64            `json:"durationSeconds,omitempty"`
+	Width               int                 `json:"width,omitempty"`
+	Height              int                 `json:"height,omitempty"`
+	FPS                 float64             `json:"fps,omitempty"`
+	Place               string              `json:"place,omitempty"`
+	SuggestedPlace      *string             `json:"suggestedPlace,omitempty"`
+	Tags                []string            `json:"tags,omitempty"`
+	QualityScore        *float64            `json:"qualityScore,omitempty"`
+	ColorProfile        string              `json:"colorProfile,omitempty"`
+	PreviewNodeID       int64               `json:"previewNodeId,omitempty"`
+	CompanionCount      int64               `json:"companionCount,omitempty"`
+	SmartMatch          *smartMatchDTO      `json:"smartMatch,omitempty"`
+	PersonMatch         *personMatchDTO     `json:"personMatch,omitempty"`
+	TranscriptMatch     *transcriptMatchDTO `json:"transcriptMatch,omitempty"`
+	OcrMatch            *ocrMatchDTO        `json:"ocrMatch,omitempty"`
+}
+
+func compactMediaType(ext string) string {
+	switch {
+	case mediatype.IsImage(ext):
+		return "photo"
+	case mediatype.IsVideo(ext):
+		return "video"
+	case mediatype.IsAudio(ext):
+		return "audio"
+	default:
+		return "other"
+	}
+}
+
+func toCompactAssetDTO(a assetDTO) compactAssetDTO {
+	c := compactAssetDTO{
+		ID:                  a.ID,
+		FileName:            a.FileName,
+		MediaType:           compactMediaType(a.FileExt),
+		CameraModel:         a.CameraModel,
+		CapturedAtUnix:      a.CapturedAtUnix,
+		CaptureUtcOffsetMin: a.CaptureUtcOffsetMin,
+		QualityScore:        a.QualityScore,
+		ColorProfile:        a.ColorProfile,
+		PreviewNodeID:       a.PreviewNodeID,
+		CompanionCount:      a.CompanionCount,
+		SmartMatch:          a.SmartMatch,
+		PersonMatch:         a.PersonMatch,
+		TranscriptMatch:     a.TranscriptMatch,
+		OcrMatch:            a.OcrMatch,
+	}
+	if a.AssetListFields != nil {
+		c.DurationSeconds = a.DurationSeconds
+		c.Width = a.Width
+		c.Height = a.Height
+		c.FPS = a.FPS
+		c.Place = a.Place
+		c.SuggestedPlace = a.SuggestedPlace
+		c.Tags = a.Tags
+	}
+	return c
 }
 
 // GroupAssets is handleListAssetGroups without the list offsets, which

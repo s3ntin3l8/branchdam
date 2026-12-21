@@ -87,9 +87,10 @@ type AssetFilterInput struct {
 // HTTP defaults (50 and 0).
 type SearchAssetsInput struct {
 	AssetFilterInput
-	Sort   string `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc, size_asc, size_desc, camera_asc, camera_desc or quality (best quality score first, for culling; unscored assets last)"`
-	Limit  int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
-	Offset int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
+	Sort    string `json:"sort,omitempty" jsonschema:"newest, relevance (smart only; the default with smart), name_asc, name_desc, created_asc, created_desc, captured_asc, captured_desc, size_asc, size_desc, camera_asc, camera_desc or quality (best quality score first, for culling; unscored assets last)"`
+	Limit   int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 500; omitted means 50"`
+	Offset  int64  `json:"offset,omitempty" jsonschema:"number of assets to skip; omitted means 0"`
+	Compact bool   `json:"compact,omitempty" jsonschema:"when true, return compact rows (id, fileName, mediaType, cameraModel, capturedAtUnix, captureUtcOffsetMin, durationSeconds, width, height, fps, place, suggestedPlace, tags, qualityScore, colorProfile, previewNodeId, companionCount and any match object) instead of full grid rows; recommended when browsing many results"`
 }
 
 // GroupAssetsInput is group_assets: the search filters plus the grouping.
