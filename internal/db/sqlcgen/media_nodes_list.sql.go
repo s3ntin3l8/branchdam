@@ -61,7 +61,7 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?19 AS TEXT) AS color_profiles,
                    CAST(?20 AS TEXT) AS orientation_query,
                    CAST(?21 AS TEXT) AS video_extensions,
-                   CAST(?22 AS TEXT) AS photo_extensions,
+                   CAST(?22 AS TEXT) AS orientation_photo_extensions,
                    CAST(?23 AS TEXT) AS fps_query,
                    CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?25 AS BOOLEAN) AS edited_not_exported,
@@ -71,11 +71,11 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?27 AS INTEGER) AS collection_id,
                    CAST(?28 AS BOOLEAN) AS hand_picked_only,
                    CAST(?29 AS TEXT) AS media_extensions,
-                   CAST(?22 AS TEXT) AS photo_extensions,
-                   CAST(?30 AS TEXT) AS frame_kind,
-                   CAST(?31 AS INTEGER) AS min_duration,
-                   CAST(?32 AS INTEGER) AS max_duration,
-                   CAST(?33 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?30 AS TEXT) AS photo_extensions,
+                   CAST(?31 AS TEXT) AS frame_kind,
+                   CAST(?32 AS INTEGER) AS min_duration,
+                   CAST(?33 AS INTEGER) AS max_duration,
+                   CAST(?34 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -220,7 +220,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
          SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
-       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.orientation_photo_extensions)) THEN (
          SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
        ELSE 0 END)
@@ -264,39 +264,40 @@ WHERE NOT CAST(?1 AS BOOLEAN)
 `
 
 type CountMediaNodesSearchParams struct {
-	Stack                bool
-	Smart                interface{}
-	Transcript           interface{}
-	NameQuery            sql.NullString
-	FtsQuery             sql.NullString
-	Tag                  sql.NullString
-	Person               sql.NullString
-	Location             sql.NullString
-	CapturedFrom         sql.NullInt64
-	CapturedTo           sql.NullInt64
-	AddedFrom            sql.NullInt64
-	AddedTo              sql.NullInt64
-	MinRating            sql.NullInt64
-	MinQuality           sql.NullFloat64
-	MinAltitude          sql.NullFloat64
-	MaxAltitude          sql.NullFloat64
-	Label                sql.NullString
-	Hdr                  sql.NullString
-	ColorProfiles        sql.NullString
-	Orientation          sql.NullString
-	VideoExtensions      sql.NullString
-	PhotoExtensions      sql.NullString
-	Fps                  sql.NullString
-	HasMetadataConflicts bool
-	EditedNotExported    bool
-	Undescribed          sql.NullInt64
-	Collection           sql.NullInt64
-	HandPickedOnly       bool
-	MediaExtensions      sql.NullString
-	FrameKind            sql.NullString
-	MinDuration          sql.NullInt64
-	MaxDuration          sql.NullInt64
-	IncludeCompanions    bool
+	Stack                      bool
+	Smart                      interface{}
+	Transcript                 interface{}
+	NameQuery                  sql.NullString
+	FtsQuery                   sql.NullString
+	Tag                        sql.NullString
+	Person                     sql.NullString
+	Location                   sql.NullString
+	CapturedFrom               sql.NullInt64
+	CapturedTo                 sql.NullInt64
+	AddedFrom                  sql.NullInt64
+	AddedTo                    sql.NullInt64
+	MinRating                  sql.NullInt64
+	MinQuality                 sql.NullFloat64
+	MinAltitude                sql.NullFloat64
+	MaxAltitude                sql.NullFloat64
+	Label                      sql.NullString
+	Hdr                        sql.NullString
+	ColorProfiles              sql.NullString
+	Orientation                sql.NullString
+	VideoExtensions            sql.NullString
+	OrientationPhotoExtensions sql.NullString
+	Fps                        sql.NullString
+	HasMetadataConflicts       bool
+	EditedNotExported          bool
+	Undescribed                sql.NullInt64
+	Collection                 sql.NullInt64
+	HandPickedOnly             bool
+	MediaExtensions            sql.NullString
+	PhotoExtensions            sql.NullString
+	FrameKind                  sql.NullString
+	MinDuration                sql.NullInt64
+	MaxDuration                sql.NullInt64
+	IncludeCompanions          bool
 }
 
 // Backs GET /api/v1/assets' search-aware total (q, no structural filter;
@@ -340,7 +341,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.ColorProfiles,
 		arg.Orientation,
 		arg.VideoExtensions,
-		arg.PhotoExtensions,
+		arg.OrientationPhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -348,6 +349,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.PhotoExtensions,
 		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
@@ -392,7 +394,7 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?16 AS TEXT) AS color_profiles,
                    CAST(?17 AS TEXT) AS orientation_query,
                    CAST(?18 AS TEXT) AS video_extensions,
-                   CAST(?19 AS TEXT) AS photo_extensions,
+                   CAST(?19 AS TEXT) AS orientation_photo_extensions,
                    CAST(?20 AS TEXT) AS fps_query,
                    CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?22 AS BOOLEAN) AS edited_not_exported,
@@ -402,11 +404,11 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?26 AS INTEGER) AS collection_id,
                    CAST(?27 AS BOOLEAN) AS hand_picked_only,
                    CAST(?28 AS TEXT) AS media_extensions,
-                   CAST(?19 AS TEXT) AS photo_extensions,
-                   CAST(?29 AS TEXT) AS frame_kind,
-                   CAST(?30 AS INTEGER) AS min_duration,
-                   CAST(?31 AS INTEGER) AS max_duration,
-                   CAST(?32 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?29 AS TEXT) AS photo_extensions,
+                   CAST(?30 AS TEXT) AS frame_kind,
+                   CAST(?31 AS INTEGER) AS min_duration,
+                   CAST(?32 AS INTEGER) AS max_duration,
+                   CAST(?33 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -551,7 +553,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
          SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
-       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.orientation_photo_extensions)) THEN (
          SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
        ELSE 0 END)
@@ -588,38 +590,39 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 `
 
 type CountMediaNodesSearchUnstackedParams struct {
-	NameQuery            sql.NullString
-	FtsQuery             sql.NullString
-	Tag                  sql.NullString
-	Person               sql.NullString
-	Location             sql.NullString
-	CapturedFrom         sql.NullInt64
-	CapturedTo           sql.NullInt64
-	AddedFrom            sql.NullInt64
-	AddedTo              sql.NullInt64
-	MinRating            sql.NullInt64
-	MinQuality           sql.NullFloat64
-	MinAltitude          sql.NullFloat64
-	MaxAltitude          sql.NullFloat64
-	Label                sql.NullString
-	Hdr                  sql.NullString
-	ColorProfiles        sql.NullString
-	Orientation          sql.NullString
-	VideoExtensions      sql.NullString
-	PhotoExtensions      sql.NullString
-	Fps                  sql.NullString
-	HasMetadataConflicts bool
-	EditedNotExported    bool
-	Undescribed          sql.NullInt64
-	Smart                sql.NullString
-	Transcript           sql.NullString
-	Collection           sql.NullInt64
-	HandPickedOnly       bool
-	MediaExtensions      sql.NullString
-	FrameKind            sql.NullString
-	MinDuration          sql.NullInt64
-	MaxDuration          sql.NullInt64
-	IncludeCompanions    bool
+	NameQuery                  sql.NullString
+	FtsQuery                   sql.NullString
+	Tag                        sql.NullString
+	Person                     sql.NullString
+	Location                   sql.NullString
+	CapturedFrom               sql.NullInt64
+	CapturedTo                 sql.NullInt64
+	AddedFrom                  sql.NullInt64
+	AddedTo                    sql.NullInt64
+	MinRating                  sql.NullInt64
+	MinQuality                 sql.NullFloat64
+	MinAltitude                sql.NullFloat64
+	MaxAltitude                sql.NullFloat64
+	Label                      sql.NullString
+	Hdr                        sql.NullString
+	ColorProfiles              sql.NullString
+	Orientation                sql.NullString
+	VideoExtensions            sql.NullString
+	OrientationPhotoExtensions sql.NullString
+	Fps                        sql.NullString
+	HasMetadataConflicts       bool
+	EditedNotExported          bool
+	Undescribed                sql.NullInt64
+	Smart                      sql.NullString
+	Transcript                 sql.NullString
+	Collection                 sql.NullInt64
+	HandPickedOnly             bool
+	MediaExtensions            sql.NullString
+	PhotoExtensions            sql.NullString
+	FrameKind                  sql.NullString
+	MinDuration                sql.NullInt64
+	MaxDuration                sql.NullInt64
+	IncludeCompanions          bool
 }
 
 // Unstacked variant of CountMediaNodesSearch (stack=false): avoids materializing
@@ -657,7 +660,7 @@ func (q *Queries) CountMediaNodesSearchUnstacked(ctx context.Context, arg CountM
 		arg.ColorProfiles,
 		arg.Orientation,
 		arg.VideoExtensions,
-		arg.PhotoExtensions,
+		arg.OrientationPhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -667,6 +670,7 @@ func (q *Queries) CountMediaNodesSearchUnstacked(ctx context.Context, arg CountM
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.PhotoExtensions,
 		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
@@ -712,7 +716,7 @@ CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
                    CAST(?25 AS TEXT) AS color_profiles,
                    CAST(?26 AS TEXT) AS orientation_query,
                    CAST(?27 AS TEXT) AS video_extensions,
-                   CAST(?28 AS TEXT) AS photo_extensions,
+                   CAST(?28 AS TEXT) AS orientation_photo_extensions,
                    CAST(?29 AS TEXT) AS fps_query,
                    CAST(?30 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?31 AS BOOLEAN) AS edited_not_exported,
@@ -722,11 +726,11 @@ CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
                    CAST(?33 AS INTEGER) AS collection_id,
                    CAST(?34 AS BOOLEAN) AS hand_picked_only,
                    CAST(?35 AS TEXT) AS media_extensions,
-                   CAST(?28 AS TEXT) AS photo_extensions,
-                   CAST(?36 AS TEXT) AS frame_kind,
-                   CAST(?37 AS INTEGER) AS min_duration,
-                   CAST(?38 AS INTEGER) AS max_duration,
-                   CAST(?39 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?36 AS TEXT) AS photo_extensions,
+                   CAST(?37 AS TEXT) AS frame_kind,
+                   CAST(?38 AS INTEGER) AS min_duration,
+                   CAST(?39 AS INTEGER) AS max_duration,
+                   CAST(?40 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -871,7 +875,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
          SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
-       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.orientation_photo_extensions)) THEN (
          SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
        ELSE 0 END)
@@ -1007,45 +1011,46 @@ CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 `
 
 type ListMediaNodesParams struct {
-	Limit                int64
-	Offset               int64
-	PreviewExtensions    interface{}
-	Sort                 string
-	GroupBy              string
-	TzSeconds            int64
-	FtsQuery             sql.NullString
-	Stack                bool
-	Smart                interface{}
-	Transcript           interface{}
-	NameQuery            sql.NullString
-	Tag                  sql.NullString
-	Person               sql.NullString
-	Location             sql.NullString
-	CapturedFrom         sql.NullInt64
-	CapturedTo           sql.NullInt64
-	AddedFrom            sql.NullInt64
-	AddedTo              sql.NullInt64
-	MinRating            sql.NullInt64
-	MinQuality           sql.NullFloat64
-	MinAltitude          sql.NullFloat64
-	MaxAltitude          sql.NullFloat64
-	Label                sql.NullString
-	Hdr                  sql.NullString
-	ColorProfiles        sql.NullString
-	Orientation          sql.NullString
-	VideoExtensions      sql.NullString
-	PhotoExtensions      sql.NullString
-	Fps                  sql.NullString
-	HasMetadataConflicts bool
-	EditedNotExported    bool
-	Undescribed          sql.NullInt64
-	Collection           sql.NullInt64
-	HandPickedOnly       bool
-	MediaExtensions      sql.NullString
-	FrameKind            sql.NullString
-	MinDuration          sql.NullInt64
-	MaxDuration          sql.NullInt64
-	IncludeCompanions    bool
+	Limit                      int64
+	Offset                     int64
+	PreviewExtensions          interface{}
+	Sort                       string
+	GroupBy                    string
+	TzSeconds                  int64
+	FtsQuery                   sql.NullString
+	Stack                      bool
+	Smart                      interface{}
+	Transcript                 interface{}
+	NameQuery                  sql.NullString
+	Tag                        sql.NullString
+	Person                     sql.NullString
+	Location                   sql.NullString
+	CapturedFrom               sql.NullInt64
+	CapturedTo                 sql.NullInt64
+	AddedFrom                  sql.NullInt64
+	AddedTo                    sql.NullInt64
+	MinRating                  sql.NullInt64
+	MinQuality                 sql.NullFloat64
+	MinAltitude                sql.NullFloat64
+	MaxAltitude                sql.NullFloat64
+	Label                      sql.NullString
+	Hdr                        sql.NullString
+	ColorProfiles              sql.NullString
+	Orientation                sql.NullString
+	VideoExtensions            sql.NullString
+	OrientationPhotoExtensions sql.NullString
+	Fps                        sql.NullString
+	HasMetadataConflicts       bool
+	EditedNotExported          bool
+	Undescribed                sql.NullInt64
+	Collection                 sql.NullInt64
+	HandPickedOnly             bool
+	MediaExtensions            sql.NullString
+	PhotoExtensions            sql.NullString
+	FrameKind                  sql.NullString
+	MinDuration                sql.NullInt64
+	MaxDuration                sql.NullInt64
+	IncludeCompanions          bool
 }
 
 type ListMediaNodesRow struct {
@@ -1109,7 +1114,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.ColorProfiles,
 		arg.Orientation,
 		arg.VideoExtensions,
-		arg.PhotoExtensions,
+		arg.OrientationPhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -1117,6 +1122,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.PhotoExtensions,
 		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
@@ -1253,7 +1259,7 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?19 AS TEXT) AS color_profiles,
                    CAST(?20 AS TEXT) AS orientation_query,
                    CAST(?21 AS TEXT) AS video_extensions,
-                   CAST(?22 AS TEXT) AS photo_extensions,
+                   CAST(?22 AS TEXT) AS orientation_photo_extensions,
                    CAST(?23 AS TEXT) AS fps_query,
                    CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?25 AS BOOLEAN) AS edited_not_exported,
@@ -1263,14 +1269,14 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?29 AS INTEGER) AS collection_id,
                    CAST(?30 AS BOOLEAN) AS hand_picked_only,
                    CAST(?31 AS TEXT) AS media_extensions,
-                   CAST(?22 AS TEXT) AS photo_extensions,
-                   CAST(?32 AS TEXT) AS frame_kind,
-                   CAST(?33 AS INTEGER) AS min_duration,
-                   CAST(?34 AS INTEGER) AS max_duration,
-                   CAST(?35 AS BOOLEAN) AS include_companions,
-                   CAST(?36 AS TEXT) AS sort_key,
-                   CAST(?37 AS TEXT) AS group_by,
-                   CAST(?38 AS INTEGER) AS tz_seconds) AS p
+                   CAST(?32 AS TEXT) AS photo_extensions,
+                   CAST(?33 AS TEXT) AS frame_kind,
+                   CAST(?34 AS INTEGER) AS min_duration,
+                   CAST(?35 AS INTEGER) AS max_duration,
+                   CAST(?36 AS BOOLEAN) AS include_companions,
+                   CAST(?37 AS TEXT) AS sort_key,
+                   CAST(?38 AS TEXT) AS group_by,
+                   CAST(?39 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -1415,7 +1421,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
          SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
-       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.orientation_photo_extensions)) THEN (
          SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
        ELSE 0 END)
@@ -1513,44 +1519,45 @@ CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 `
 
 type ListMediaNodesUnstackedParams struct {
-	Limit                int64
-	Offset               int64
-	PreviewExtensions    interface{}
-	NameQuery            sql.NullString
-	FtsQuery             sql.NullString
-	Tag                  sql.NullString
-	Person               sql.NullString
-	Location             sql.NullString
-	CapturedFrom         sql.NullInt64
-	CapturedTo           sql.NullInt64
-	AddedFrom            sql.NullInt64
-	AddedTo              sql.NullInt64
-	MinRating            sql.NullInt64
-	MinQuality           sql.NullFloat64
-	MinAltitude          sql.NullFloat64
-	MaxAltitude          sql.NullFloat64
-	Label                sql.NullString
-	Hdr                  sql.NullString
-	ColorProfiles        sql.NullString
-	Orientation          sql.NullString
-	VideoExtensions      sql.NullString
-	PhotoExtensions      sql.NullString
-	Fps                  sql.NullString
-	HasMetadataConflicts bool
-	EditedNotExported    bool
-	Undescribed          sql.NullInt64
-	Smart                sql.NullString
-	Transcript           sql.NullString
-	Collection           sql.NullInt64
-	HandPickedOnly       bool
-	MediaExtensions      sql.NullString
-	FrameKind            sql.NullString
-	MinDuration          sql.NullInt64
-	MaxDuration          sql.NullInt64
-	IncludeCompanions    bool
-	Sort                 string
-	GroupBy              string
-	TzSeconds            int64
+	Limit                      int64
+	Offset                     int64
+	PreviewExtensions          interface{}
+	NameQuery                  sql.NullString
+	FtsQuery                   sql.NullString
+	Tag                        sql.NullString
+	Person                     sql.NullString
+	Location                   sql.NullString
+	CapturedFrom               sql.NullInt64
+	CapturedTo                 sql.NullInt64
+	AddedFrom                  sql.NullInt64
+	AddedTo                    sql.NullInt64
+	MinRating                  sql.NullInt64
+	MinQuality                 sql.NullFloat64
+	MinAltitude                sql.NullFloat64
+	MaxAltitude                sql.NullFloat64
+	Label                      sql.NullString
+	Hdr                        sql.NullString
+	ColorProfiles              sql.NullString
+	Orientation                sql.NullString
+	VideoExtensions            sql.NullString
+	OrientationPhotoExtensions sql.NullString
+	Fps                        sql.NullString
+	HasMetadataConflicts       bool
+	EditedNotExported          bool
+	Undescribed                sql.NullInt64
+	Smart                      sql.NullString
+	Transcript                 sql.NullString
+	Collection                 sql.NullInt64
+	HandPickedOnly             bool
+	MediaExtensions            sql.NullString
+	PhotoExtensions            sql.NullString
+	FrameKind                  sql.NullString
+	MinDuration                sql.NullInt64
+	MaxDuration                sql.NullInt64
+	IncludeCompanions          bool
+	Sort                       string
+	GroupBy                    string
+	TzSeconds                  int64
 }
 
 type ListMediaNodesUnstackedRow struct {
@@ -1599,7 +1606,7 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 		arg.ColorProfiles,
 		arg.Orientation,
 		arg.VideoExtensions,
-		arg.PhotoExtensions,
+		arg.OrientationPhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -1609,6 +1616,7 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.PhotoExtensions,
 		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
@@ -1748,7 +1756,7 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?19 AS TEXT) AS color_profiles,
                    CAST(?20 AS TEXT) AS orientation_query,
                    CAST(?21 AS TEXT) AS video_extensions,
-                   CAST(?22 AS TEXT) AS photo_extensions,
+                   CAST(?22 AS TEXT) AS orientation_photo_extensions,
                    CAST(?23 AS TEXT) AS fps_query,
                    CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?25 AS BOOLEAN) AS edited_not_exported,
@@ -1758,11 +1766,11 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?29 AS INTEGER) AS collection_id,
                    CAST(?30 AS BOOLEAN) AS hand_picked_only,
                    CAST(?31 AS TEXT) AS media_extensions,
-                   CAST(?22 AS TEXT) AS photo_extensions,
-                   CAST(?32 AS TEXT) AS frame_kind,
-                   CAST(?33 AS INTEGER) AS min_duration,
-                   CAST(?34 AS INTEGER) AS max_duration,
-                   CAST(?35 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?32 AS TEXT) AS photo_extensions,
+                   CAST(?33 AS TEXT) AS frame_kind,
+                   CAST(?34 AS INTEGER) AS min_duration,
+                   CAST(?35 AS INTEGER) AS max_duration,
+                   CAST(?36 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -1907,7 +1915,7 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.video_extensions)) THEN (
          SELECT vw > 0 AND vh > 0 AND ((p.orientation_query = 'square' AND vw = vh) OR (p.orientation_query = 'landscape' AND CASE WHEN abs(vrot % 180) = 90 THEN vh > vw ELSE vw > vh END) OR (p.orientation_query = 'portrait' AND CASE WHEN abs(vrot % 180) = 90 THEN vw > vh ELSE vh > vw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'width'), 0) AS vw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'height'), 0) AS vh, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'ffprobe' AND m.key = 'ffprobe:rotation'), 0) AS vrot))
-       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.photo_extensions)) THEN (
+       WHEN lower(ltrim(media_nodes.file_ext, '.')) IN (SELECT value FROM json_each(p.orientation_photo_extensions)) THEN (
          SELECT iw > 0 AND ih > 0 AND iori BETWEEN 0 AND 8 AND ((p.orientation_query = 'square' AND iw = ih) OR (p.orientation_query = 'landscape' AND CASE WHEN iori >= 5 THEN ih > iw ELSE iw > ih END) OR (p.orientation_query = 'portrait' AND CASE WHEN iori >= 5 THEN iw > ih ELSE ih > iw END))
          FROM (SELECT COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'width'), 0) AS iw, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'height'), 0) AS ih, COALESCE((SELECT CAST(m.value AS INTEGER) FROM node_metadata m WHERE m.node_id = media_nodes.id AND m.source = 'exiftool' AND m.key = 'EXIF:Orientation'), 0) AS iori))
        ELSE 0 END)
@@ -1948,41 +1956,42 @@ CROSS JOIN media_nodes ON media_nodes.id = page.page_id
 `
 
 type ListMediaNodesUnstackedDefaultParams struct {
-	Limit                int64
-	Offset               int64
-	PreviewExtensions    interface{}
-	NameQuery            sql.NullString
-	FtsQuery             sql.NullString
-	Tag                  sql.NullString
-	Person               sql.NullString
-	Location             sql.NullString
-	CapturedFrom         sql.NullInt64
-	CapturedTo           sql.NullInt64
-	AddedFrom            sql.NullInt64
-	AddedTo              sql.NullInt64
-	MinRating            sql.NullInt64
-	MinQuality           sql.NullFloat64
-	MinAltitude          sql.NullFloat64
-	MaxAltitude          sql.NullFloat64
-	Label                sql.NullString
-	Hdr                  sql.NullString
-	ColorProfiles        sql.NullString
-	Orientation          sql.NullString
-	VideoExtensions      sql.NullString
-	PhotoExtensions      sql.NullString
-	Fps                  sql.NullString
-	HasMetadataConflicts bool
-	EditedNotExported    bool
-	Undescribed          sql.NullInt64
-	Smart                sql.NullString
-	Transcript           sql.NullString
-	Collection           sql.NullInt64
-	HandPickedOnly       bool
-	MediaExtensions      sql.NullString
-	FrameKind            sql.NullString
-	MinDuration          sql.NullInt64
-	MaxDuration          sql.NullInt64
-	IncludeCompanions    bool
+	Limit                      int64
+	Offset                     int64
+	PreviewExtensions          interface{}
+	NameQuery                  sql.NullString
+	FtsQuery                   sql.NullString
+	Tag                        sql.NullString
+	Person                     sql.NullString
+	Location                   sql.NullString
+	CapturedFrom               sql.NullInt64
+	CapturedTo                 sql.NullInt64
+	AddedFrom                  sql.NullInt64
+	AddedTo                    sql.NullInt64
+	MinRating                  sql.NullInt64
+	MinQuality                 sql.NullFloat64
+	MinAltitude                sql.NullFloat64
+	MaxAltitude                sql.NullFloat64
+	Label                      sql.NullString
+	Hdr                        sql.NullString
+	ColorProfiles              sql.NullString
+	Orientation                sql.NullString
+	VideoExtensions            sql.NullString
+	OrientationPhotoExtensions sql.NullString
+	Fps                        sql.NullString
+	HasMetadataConflicts       bool
+	EditedNotExported          bool
+	Undescribed                sql.NullInt64
+	Smart                      sql.NullString
+	Transcript                 sql.NullString
+	Collection                 sql.NullInt64
+	HandPickedOnly             bool
+	MediaExtensions            sql.NullString
+	PhotoExtensions            sql.NullString
+	FrameKind                  sql.NullString
+	MinDuration                sql.NullInt64
+	MaxDuration                sql.NullInt64
+	IncludeCompanions          bool
 }
 
 type ListMediaNodesUnstackedDefaultRow struct {
@@ -2031,7 +2040,7 @@ func (q *Queries) ListMediaNodesUnstackedDefault(ctx context.Context, arg ListMe
 		arg.ColorProfiles,
 		arg.Orientation,
 		arg.VideoExtensions,
-		arg.PhotoExtensions,
+		arg.OrientationPhotoExtensions,
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
@@ -2041,6 +2050,7 @@ func (q *Queries) ListMediaNodesUnstackedDefault(ctx context.Context, arg ListMe
 		arg.Collection,
 		arg.HandPickedOnly,
 		arg.MediaExtensions,
+		arg.PhotoExtensions,
 		arg.FrameKind,
 		arg.MinDuration,
 		arg.MaxDuration,
