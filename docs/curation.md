@@ -1,0 +1,501 @@
+# Curate, publish and retire
+
+> **Status: approved design (#871), not implemented yet.** It is the data model, API and settings behind
+> epic #870. Text marked **Open** still needs the owner's decision. Where this document and a
+> sub-issue of #870 disagree, this document wins.
+
+## 1. The model
+
+- **The archive (Tier 3) is the truth.** Originals, edits and finals live there permanently.
+- **Exports (Tier 2) is a view of it.** It holds only what Immich should show, and can be rebuilt
+  from the archive at any time. Files branchDAM did not put there are never touched.
+- **The inbox is the way back in.** Edits and renders arrive there, get filed in the archive, and
+  are published from the archive.
+- **Nothing is published because it was uploaded.** A person or a rule has to say so.
+- **Nothing in the archive is trashed by default** without a person choosing it.
+
+```text
+phone, card, browser, scan ──► ARCHIVE ──► publish decision ──► EXPORTS ──► Immich
+                                 ▲  │
+editor / Resolve ──► INBOX ──────┘  └──► review list ──► keep | remove from Immich | trash
+```
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| **Original** | The root file of a group: a photo, a clip, or a RAW with its camera JPEG. |
+| **Edit** | A file derived from exactly one original, filed next to it. |
+| **Final** | A render filed under `finals/`, usually cut from many clips. |
+| **Group** | An original and its edits. Publishing is decided per group (§3.1). |
+| **Published copy** | A file in exports that the reconciler created and recorded. |
+| **Unmanaged file** | Any other file in exports, such as a render saved straight there. |
+
+## 2. Signals
+
+### 2.1 Pick and reject
+
+A new `asset_fields` field, `pick`, with the values `pick`, `reject` and `none`.
+
+- **Precedence** is the existing one: user > catalog > assistant > embedded.
+- **`none`** is a stored user value, so a person can clear a catalog's reject. Deleting the user
+  row instead falls back to the next source.
+- **Embedded:** `lc:flag` maps directly (`pick`, `reject`; `none` stores no row). Without `lc:flag`,
+  `xmp:Rating = -1` means `reject`. The rating field itself keeps the file's value.
+- **Catalog:** projected from `catalog_annotations.pick`, like rating and label.
+- **Filter:** the asset list's `pick` filter reads the effective field instead of
+  `catalog_annotations`. Its parameter and values do not change.
+- **Tags:** the projected `pick` and `reject` catalog tags stay, so saved filters keep working.
+- **Sidecar write-back** writes a user's `pick` as `lc:flag`, under the existing loop-breaking rule.
+
+### 2.2 Where a file came from
+
+New table `node_origins`, one row per node, written when the node is created:
+
+| Column | Values |
+|---|---|
+| `kind` | `mobile`, `agent`, `browser`, `scan`, `inbox` |
+| `agent_id` | The device, NULL for `browser` and `scan` |
+
+- Both values come from the authenticated principal, never from the payload.
+- The first writer wins. A later scan does not change the origin.
+- Backfill: nodes in `node_creators` get their device and its pairing kind; the rest have no row and
+  match no origin filter. `node_creators` stays the authority for ownership checks.
+- New list and collection filters: `origin` and `device`, both any-of.
+
+### 2.3 Finals
+
+New list and collection filter `final=true`: files recorded as finals (§5.4). It lets a rule publish
+finished films without publishing every clip.
+
+## 3. The publish decision
+
+### 3.1 Groups
+
+A group is an original plus every live node reached from it through active, `AUTO_ACCEPTED` or
+`CONFIRMED` edges of type `DERIVED_FROM`, `FINAL_EXPORT` or `CAMERA_PAIR`, with these exceptions:
+
+- **Published copies** are not members.
+- **Finals** are their own group. They link to their clips with `USED_IN` (§5.4).
+- **A node with more than one root**, such as a stitched panorama, is its own group.
+- **Companions** (`.srt`, `.lrf`, `.xmp`, `.aac`, frame-set frames) are not members and are never published.
+- **A video derived from a still** is the motion half of a Live Photo, not an edit. It is published
+  and removed with its still.
+
+`NEEDS_REVIEW` edges never join a group: a guess must not replace an original in Immich.
+
+### 3.2 Which signal wins
+
+For each file, the first line that applies decides:
+
+1. **Manual choice on this file:** publish or unpublish.
+2. **Unpublish on the original:** hides the whole group.
+3. **Reject on this file, or an open device-delete candidate** (§6.3): hidden.
+4. **Publish on the original:** the group is published.
+5. **A publish rule matches** any member that is not rejected: the group is published.
+6. **Otherwise** it is not published.
+
+- **Rejecting or unpublishing an edit** hides only that edit.
+- **Rejecting an original** hides that file, not its edits.
+- **Unpublishing an original** also clears manual "publish" choices on its edits, in the same
+  transaction, so line 1 cannot keep one of them visible.
+
+### 3.3 Which files of a published group appear
+
+1. **The latest version of each edit** (§5.3). A hidden latest version hides that edit; it does not
+   bring back an older version. Trashing the latest version does.
+2. **The original**, if no edit is shown, or if it is **pinned**.
+3. **A RAW is never published itself.** In its place: its camera JPEG, else a JPEG made from its
+   embedded preview with EXIF date, camera and GPS. A preview whose long edge is below
+   `publish.minPreviewEdge` is not published; the group shows "awaiting export".
+
+**Awaiting export:** a file with develop settings or catalog edits but no exported edit publishes
+its original and is marked "awaiting export". The mark clears when an edit arrives. An export older
+than the latest settings change is marked "outdated". Sources are `catalog_annotations.edited_at`
+and `lc:settings` in the XMP sidecar.
+
+### 3.4 Rules
+
+A rule is a collection with "Publish to Immich" switched on.
+
+- **Admins only.** Only an admin can switch it on or off, change the filters or hand-picked items of
+  a publishing collection, or delete it. All rules write to one shared Immich library.
+- **Shared.** Switching it on makes the collection shared, so everyone can see why a file is public.
+- **Several rules** add up: a file is published while any rule matches.
+- **Refused filters (422):**
+  - `smart`: results are capped and fail when the ML service is down, which would unpublish files.
+  - `lifecycleState`: only `ACTIVE` files are ever published.
+- **Videos** are published only when a rule matches them. The web form suggests photos by default.
+- **Dry run first.** Every change to a rule is previewed (§7.2) and applied only with that preview's token.
+
+### 3.5 Re-evaluation
+
+- A write that can change a decision (pick, rating, label, tag, edge review, lifecycle, item, override,
+  origin) adds its group to `publish_dirty` in the same transaction.
+- The reconciler evaluates dirty groups only, by running each rule's list query limited to those node ids.
+- A changed rule is evaluated over the whole library once.
+- A daily full pass catches signals that do not mark groups dirty, such as faces, places and transcripts.
+- If a rule query fails, the group stays dirty and its published files stay as they are.
+
+## 4. The reconciler
+
+A background worker that makes exports match the decisions. It joins on shutdown like the Immich supervisor.
+
+### 4.1 Paths
+
+- Path: `<immich.exportPath>/yyyy/yyyy-mm-dd/<archive file name>`, from the corrected capture time in
+  UTC, as `ingest.namingTemplate` does.
+- It is rendered once, at first publish, and stored. A later rename, re-path or date correction in the
+  archive does not move it, because Immich ties albums and favourites to the path.
+- On a name collision: `_2`, `_3` and so on, checked against stored paths and against disk.
+- Unpublishing keeps the stored path reserved. Publishing again reuses it.
+
+### 4.2 Publishing
+
+1. Reserve the path in `published_copies` as `PENDING` (transaction).
+2. Hardlink through `storage.Guard`. If that fails because the filesystems differ, make a staged
+   copy and log it. No filesystem call runs inside a transaction.
+3. Mark it `PUBLISHED`, insert or re-activate the copy's node, and add its `FINAL_EXPORT` edge with
+   resolver `immich_export` from the file it copies (transaction).
+4. Trigger the Immich library scan, once per batch.
+
+A crash between steps leaves a `PENDING` row, which the next pass completes or cleans up.
+
+### 4.3 Removing
+
+A file is removed only if it has a `published_copies` row **and** what is on disk is still what the
+reconciler wrote: the same inode as the source for a hardlink, else the recorded size, mtime and
+hash. Otherwise the row becomes `CONFLICT`, the file stays, and the UI shows it.
+
+- The copy's node becomes `ARCHIVED`. It cannot be restored by hand; only the reconciler re-activates it.
+- Trashing a source marks its group dirty, and the reconciler removes the copy. `TrashAsset` no longer
+  moves reconciler copies into `.trash/`. Restoring the source publishes it again at the same path.
+- Unmanaged exports keep today's trash cascade.
+
+### 4.4 Stale copies
+
+Writing metadata into an archive file replaces the file, so a hardlink in exports keeps the old
+bytes. `published_copies.source_hash` detects this and the copy is replaced at the same path.
+
+### 4.5 Replacing an original with an edit
+
+The edit has a new path, so Immich sees a new asset. The reconciler publishes the edit, waits until
+Immich has indexed it, copies albums, favourite, shared links, stack and sidecar with
+`PUT /api/assets/copy`, and only then removes the original's copy. On failure both stay visible and
+it retries.
+
+**Open:** what this keeps in practice depends on the test in #872. Until then (#881), replacing an
+original loses its albums and favourite in Immich.
+
+## 5. Inbox, edits and finals
+
+### 5.1 The inbox
+
+- **Configuration:** `inbox: true` on one writable storage location of tier `TIER1_LOCAL_SCRATCH`.
+  Tier 0 cannot be used: it is virtual and refuses writes. The location is not scanned, watched, swept or pruned.
+- **Network share:** mount it over SMB or NFS and export into it. The server polls it, because file
+  events are unreliable on network mounts. A file is taken once its size and mtime are unchanged
+  across two polls.
+- **Agent folder:** the desktop agent watches a local folder and uploads new files into the same
+  inbox. It works offline through its queue and never deletes local files.
+- **Filing:** copy to a staged file in the archive, hash it, move it into place, commit, then remove
+  the inbox file. If anything fails, the inbox file stays.
+- **Duplicates:** a file whose hash matches a node's `full_hash` or `ingest_full_hash` is not filed again.
+
+Each file has an `inbox_items` row:
+
+| State | Meaning |
+|---|---|
+| `WAITING` | Still being written, or being processed |
+| `HELD` | Needs a person: no match, several matches, or a video without a manifest |
+| `FILED` | In the archive |
+| `DISMISSED` | A person said not to file it; the file stays in the inbox |
+| `FAILED` | Error, with a reason; retryable |
+
+### 5.2 Edit or final?
+
+| Arrives | Filed as |
+|---|---|
+| A video with a `<name>.dam.json` manifest | Final |
+| A still or video with exactly one match | Edit |
+| A video with no manifest and no match | `HELD`; the person picks an original or "This is a final" |
+| Anything ambiguous | `HELD` |
+
+A manifest that arrives after its render re-evaluates the held video.
+
+### 5.3 Edits
+
+- **Matching:** XMP document ids first, then filename stem plus capture time plus camera model.
+  A free suffix after the original's full stem is allowed (`IMG_1_bw` matches `IMG_1`), because
+  capture time and camera must match too. Exactly one candidate is needed. branchDAM never guesses.
+- **Name:** `<original stem>_edit_N<ext>` in the original's folder, with the next free N. The original
+  is never modified and nothing is overwritten.
+- **Lineage:** an `AUTO_ACCEPTED` `DERIVED_FROM` edge with resolver `edit_inbox`, or `CONFIRMED` when a
+  person picked the original. `xmpMM:DerivedFrom` and `xmpMM:OriginalDocumentID` are written into the
+  staged copy before hashing. The hash of the file as it arrived is kept in `ingest_full_hash`, so
+  sending it again does not create another edit.
+- **Versions:** an edit is identified by its original and its inbox filename (case-insensitive).
+  Exporting to the same name again files a new version, and the newest is published. A different
+  name is a separate edit.
+
+| Exported as | Filed as | In Immich |
+|---|---|---|
+| `IMG_1.jpg` | `IMG_1_edit_1.jpg` | `_edit_1` |
+| `IMG_1.jpg` again | `IMG_1_edit_2.jpg` | `_edit_2`; `_edit_1` stays in the archive |
+| `IMG_1_bw.jpg` | `IMG_1_edit_3.jpg` | `_edit_2` and `_edit_3` |
+
+Edits saved straight into the archive over the LAN have no inbox name, so each one is a separate
+edit. An opt-in sweep finds them (#889).
+
+### 5.4 Finals
+
+- **Path:** `finals/yyyy/yyyy-mm-dd/<render name>` in the archive, dated by the render's file time. On
+  a name collision: `_2`, `_3` and so on. The manifest is filed beside it.
+- **Links to clips:** each clip in the manifest gets an edge clip → final of a **new relationship
+  type, `USED_IN`**, `AUTO_ACCEPTED` at confidence 1.00. A person can add more by hand.
+- **Unknown clips:** the final is filed anyway. Unresolved references stay in `node_references` and
+  link when the clip arrives. Workstation paths are translated by `pathRewrites`.
+
+**Why a new type:** today a manifest links the clips to the *manifest*, not to the render. Reusing
+`DERIVED_FROM` or `FINAL_EXPORT` would fold a film under its first clip as a "version", and
+trashing a RAW source could take the film with it. `USED_IN` never stacks, never cascades a trash
+and never authorises pruning.
+
+**Resolve setup:** set the render target to the inbox, or to the agent's folder. The existing render
+hook already writes the manifest beside the render. The agent folder must upload both files.
+
+**Renders already in exports** stay untouched. "Move to archive" files one as a final or an edit,
+verifies the copy, and removes the exports file once the published copy exists.
+
+## 6. The review list
+
+### 6.1 Rejected and used are separate
+
+| | Rejected | Used in a final | Deleted on a device |
+|---|---|---|---|
+| Meaning | Bad shot | Good footage Immich no longer needs | Someone removed it on a phone |
+| In Immich | Hidden at once | Still visible | Hidden at once |
+| Batch actions | Keep, move to trash | Keep, remove from Immich | Keep, remove from Immich, move to trash |
+| Archive file | Trashed after confirmation | **Always kept** | Trashed after confirmation |
+
+- The server refuses "move to trash" for a used-in-final candidate. A single clip can still be
+  trashed from its own page.
+- **Rejected and used in a final:** "used" wins. The file is flagged and left out of batch trash.
+- **RAW+JPEG:** rejecting one half lists that half. The page shows the other half, not selected.
+
+Actions:
+
+- **Keep** closes the candidate. For a device delete, the file returns to Immich if a rule or manual
+  choice publishes it. A rejected file stays hidden until its flag is cleared. A kept file is listed
+  again only on new evidence: a new reject, another final, or another device delete.
+- **Remove from Immich** sets a manual unpublish on that file.
+- **Move to trash** runs the trash flow, companions included, and moves archive files (§6.5).
+
+### 6.2 When a file is listed
+
+- **Rejected:** its effective `pick` becomes `reject`.
+- **Used in a final,** when all of these hold:
+  - the final is `ACTIVE` in the archive with a server-verified `full_hash`;
+  - the clip's `USED_IN` edge is `AUTO_ACCEPTED` or `CONFIRMED`;
+  - the clip is published;
+  - it is not a still RAW or camera-raw video;
+  - it is not picked, rated, pinned or manually published.
+- **Deleted on a device:** §6.3.
+
+If the reason goes away (the flag is cleared, the link rejected, the final trashed, the photo
+restored), an open candidate is withdrawn.
+
+### 6.3 Device deletes
+
+The default stays **ask**, as decided in #1247. One option is added per device: **hide and review**.
+
+- `EVENT_NODE_DELETED` gains the scope `review`: hide the file from Immich and list it. As with
+  `everywhere`, the device need not own the node.
+- `EVENT_NODE_RESTORED` from the same device withdraws the open candidate.
+- **Older apps** do not know the new option. The handshake gets a new field `deleteAction` with the
+  full value, while `deleteDefault` keeps sending only `ignore`, `trash` or `ask`, and sends `ask`
+  for a device set to "hide and review". An older app therefore keeps asking.
+- A delete without a scope from a device set to "hide and review" is treated as `review`, for nodes that device created.
+
+### 6.4 Guards no setting can override
+
+1. Nothing is purged directly. The most any action does is trash.
+2. Used-in-final never trashes, and never lists RAWs.
+3. A picked, rated or pinned file is never trashed automatically.
+4. Every guard is re-checked on the writer when the action runs, not only when the file was listed.
+   Files that fail are reported one by one; the rest of the batch continues.
+
+### 6.5 What "trash" does to an archive file
+
+Before this design, trashing an archive file only marks it `TRASHED`: the bytes stay at their path
+and are never deleted, so no disk space is freed.
+
+**Decided:** "Move to trash" on the review page moves the bytes of archive files into the archive's
+`.trash/`. They are deleted after `trash.retentionDays` (30 by default) and can be restored until then.
+
+- Only a batch a person confirmed on the review page does this. Every other archive trash (single
+  asset, device, automatic) stays logical.
+- On a read-only archive it stays logical too, and the page says that no space is freed.
+- The confirmation states how many files will be deleted, and when.
+- This changes a documented invariant (skill §3), so it gets its own issue, which updates that text.
+
+## 7. API
+
+Browser routes, all under `/api/v1`. Assistants are refused on every write. Writes are audited and
+broadcast over SSE.
+
+### 7.1 Publish state (admin writes)
+
+| Route | Purpose |
+|---|---|
+| `POST /publish/overrides` | `{ids or filter, action}`; action is `publish`, `unpublish`, `pin`, `unpin` or `clear` |
+| `GET /assets/{id}/publish` | State, the deciding reason, matching rules, copies, "awaiting export" |
+| `GET /publish/status` | Counts, pending work, conflicts, errors |
+
+The asset list gets a `published` filter (`yes`, `no`, `pending`, `conflict`), and its rows get a publish badge.
+
+Any signed-in person can already set fields, so any of them can reject a file and thereby hide it
+from Immich. Trashing still needs an admin.
+
+### 7.2 Rules and activation (admin)
+
+| Route | Purpose |
+|---|---|
+| `POST /publish/preview` | Body: the proposed rule change or activation. Returns `{toPublish, toUnpublish, byReason, token}` |
+| `PUT /collections/{id}/publish` | `{enabled, token}` |
+| `POST /publish/activate` | `{token}`: turns publishing on (§9) |
+
+The token covers the proposed change and the resulting file set. If the library has changed so that the set
+differs, applying returns 409 and the person previews again. Editing the filters or items of a
+publishing collection needs a token too.
+
+### 7.3 Inbox (admin)
+
+| Route | Purpose |
+|---|---|
+| `GET /inbox` | Items by state, with match candidates |
+| `POST /inbox/{id}/file` | `{as: "edit", originalId}` or `{as: "final"}` |
+| `POST /inbox/{id}/dismiss`, `POST /inbox/{id}/retry` | |
+| `POST /assets/{id}/move-to-archive` | For unmanaged exports (§5.4) |
+
+### 7.4 Review list (admin writes)
+
+| Route | Purpose |
+|---|---|
+| `GET /retire` | Candidates, filtered by trigger and state |
+| `POST /retire/actions` | `{ids, action}`; action is `keep`, `unpublish` or `trash`. Returns a result per item |
+
+### 7.5 Agent API
+
+| Change | Detail |
+|---|---|
+| `POST /agent/inbox` | Streams a file into the inbox. The device comes from the key. Returns the item id and state |
+| `GET /agent/inbox` | This device's items, so the agent can show held ones |
+| `EVENT_NODE_DELETED` | New scope `review` |
+| Handshake | New field `deleteAction`; new flag saying whether an inbox is configured |
+| New error code | `INBOX_NOT_CONFIGURED` |
+
+Picks, ratings and edit state already arrive through `POST /agent/catalog-snapshot`. Sending XMP
+changes from local edit copies (agent#433) adds an app to that endpoint's allow-list instead of a new route.
+
+## 8. Data model and settings
+
+### 8.1 Tables
+
+Every foreign key is `RESTRICT`. No triggers, no `CASCADE`.
+
+| Table | Key columns |
+|---|---|
+| `node_origins` | `node_id` PK, `kind`, `agent_id`, `created_at` |
+| `publish_overrides` | `node_id` PK, `action` (`PUBLISH`, `UNPUBLISH`, NULL), `pinned`, `user_id`, `updated_at` |
+| `published_copies` | `id`, `source_node_id`, `copy_node_id`, `path` UNIQUE, `method` (`LINK`, `COPY`, `PREVIEW`), `source_hash`, `size_bytes`, `mtime_unix`, `state` (`PENDING`, `PUBLISHED`, `REMOVING`, `REMOVED`, `CONFLICT`, `FAILED`), `error`, retry columns |
+| `publish_dirty` | `node_id` PK, `created_at` |
+| `inbox_items` | `id`, `file_name`, `path`, `origin_kind`, `agent_id`, `full_hash`, `state`, `reason`, `candidates_json`, `filed_node_id` |
+| `edit_versions` | `node_id` PK, `original_node_id`, `export_name`, `sequence`; UNIQUE (`original_node_id`, `export_name`, `sequence`) |
+| `finals` | `node_id` PK, `rendered_at`, `manifest_node_id` |
+| `retire_candidates` | `id`, `node_id`, `trigger` (`REJECTED`, `USED_IN_FINAL`, `DEVICE_DELETE`), `evidence_json`, `state` (`OPEN`, `KEPT`, `UNPUBLISHED`, `TRASHED`, `WITHDRAWN`), `resolved_by`, timestamps; one `OPEN` row per node and trigger |
+
+Changed tables:
+
+- `saved_searches`: `publish_enabled`; a CHECK requires `shared = 1` with it.
+- `asset_fields`: `field` CHECK gains `pick` (table rebuild).
+- `media_edges`: `relationship_type` CHECK gains `USED_IN` (table rebuild, recreating its views as 00114 did).
+- `device_pairings`: `delete_default` CHECK gains `hide_and_review`.
+- `storage_locations`: `inbox`.
+
+When a node is superseded, its override, edit version and final rows are copied to its successor in the
+same transaction, as collection items are today.
+
+### 8.2 Settings
+
+| Key | Default | Effect |
+|---|---|---|
+| `publish.enabled` | `false` | Set only by activation (§9) |
+| `publish.minPreviewEdge` | `2000` | Smallest RAW preview worth publishing, in pixels |
+| `retire.onReject` | `review` | `ignore` (hide only), `review`, or `trash` |
+| `retire.onUsedInFinal` | `review` | `ignore`, `review`, or `hide_and_review` |
+| `storageLocations[].inbox` | `false` | Marks the inbox location |
+| `immich.autoExport` | unchanged | Used only until activation, then removed (§9) |
+
+`retire.onReject = trash` obeys §6.4, skips files used in a final, and is a logical trash (§6.5).
+Device deletes are set per device on the Companion pairing page.
+
+## 9. Turning it on
+
+Until activation nothing changes: `immich.autoExport` works as today, and rejects hide and list nothing.
+
+Activation is one admin action with a dry run over the whole library. The preview shows what would be
+published, unpublished and listed, including the effect of **every reject already in the catalogs**.
+These can be many: one real catalog had 484 rejects among 998 images.
+
+- **Automatic export is off, no exports exist:** nothing is published until a rule or a manual choice says so.
+- **Automatic export is on:** activation offers a rule "Photos to Immich", owned by the activating
+  admin, so new photos keep appearing. New videos no longer do.
+- **Existing automatic exports** (edge resolver `immich_export`) are adopted at their current paths as
+  published and kept, whatever the rules say, until an admin chooses "Apply rules to existing
+  exports", with its own dry run.
+- **Every other file in exports** stays unmanaged.
+
+## 10. Order of work
+
+Next free migration: `00117`. One migration per step:
+
+1. `pick` field (#873)
+2. `node_origins` and its filters (#874)
+3. `publish_overrides`, `published_copies`, `publish_dirty` (#875), then the reconciler (#876)
+4. `saved_searches.publish_enabled` (#878), web controls (#879), then activation and adoption (#877)
+5. Inbox and edits: `storage_locations.inbox`, `inbox_items`, `edit_versions` (#882)
+6. Finals: `USED_IN`, `finals` (**new issue**)
+7. `retire_candidates` (#883), page (#888), settings (#886)
+8. `hide_and_review` and the `review` scope (#887)
+
+#877 moves behind #878: activation offers a rule, so rules must exist first.
+
+### What happens to the existing issues
+
+| Issue | Change when rewritten |
+|---|---|
+| #873 | The catalog flag and filter exist. Left: the field, user edits, XMP, bulk edit, web |
+| #874 | The device is in `node_creators`. Left: origin kind and the filters |
+| #876 | Path collisions, stale copies and trash hand-over as in §4 |
+| #877 | Becomes activation and adoption; blocked by #878 |
+| #882 | Inbox and single-source edits only; finals split out |
+| #883, #888 | Separate actions per trigger; no archive trash for used clips |
+| #884 | Delivered by #1330; close after checking nothing is left |
+| #885 | The "edited, not exported" filter exists. Left: `lc:settings`, "outdated", the publish mark |
+| #886, #887 | Extend the per-device default from #1260; drop plain `hide` |
+| agent#430 | Upload through `POST /agent/inbox`, including `.dam.json` |
+| agent#431, agent#432 | Delivered by agent#516, as far as its spec shows; check, then close |
+| agent#433 | Send through the catalog snapshot |
+| mobile#369 | Also send the restore after a `review` delete |
+| **New** | Finals and `USED_IN` (step 6) |
+| **New** | "Move to archive" for renders already in exports |
+| **New** | Review-page trash moves archive files into `.trash/` (§6.5); blocks #888 |
+| **New** (mobile, agent) | Support `deleteAction: hide_and_review` |
+
+## 11. Out of scope
+
+- Reading changes back from Immich (#891).
+- Rendering RAW files.
+- Releasing local Mac or phone copies. It never touches exports or the archive (agent#434).
+- More than one Immich library.
