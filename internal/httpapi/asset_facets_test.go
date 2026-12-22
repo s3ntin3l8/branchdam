@@ -31,6 +31,7 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 	ctx := context.Background()
 	handler := srv.Handler()
 	adminCookie, adminUser := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+	_ = adminUser
 
 	var loc1ID, loc2ID int64
 	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -74,7 +75,9 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n1, Field: "label", Value: "Red"}))
 		require.NoError(t, q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n1, Field: "rating", Value: "5"}))
-		_, err = q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: n1, Tag: "pick", Source: "user", CreatedByUserID: adminUser})
+		_, err = q.UpsertCatalogAnnotation(ctx, sqlcgen.UpsertCatalogAnnotationParams{
+			App: "lightroom", CatalogKey: "cat-1", NodeID: n1, Pick: sql.NullString{String: "pick", Valid: true},
+		})
 		require.NoError(t, err)
 		require.NoError(t, q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: n1, Source: "ffprobe", Key: "ffprobe:fps", Value: "29.97"}))
 		require.NoError(t, q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: n1, Source: "ffprobe", Key: "ffprobe:hdr", Value: "pq"}))
@@ -89,13 +92,17 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n2, Field: "label", Value: "Green"}))
 		require.NoError(t, q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n2, Field: "rating", Value: "3"}))
-		_, err = q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: n2, Tag: "reject", Source: "user", CreatedByUserID: adminUser})
+		_, err = q.UpsertCatalogAnnotation(ctx, sqlcgen.UpsertCatalogAnnotationParams{
+			App: "lightroom", CatalogKey: "cat-1", NodeID: n2, Pick: sql.NullString{String: "reject", Valid: true},
+		})
 		require.NoError(t, err)
 
-		// 3: Sony A7IV, Bob, rating 1, audio, loc2
+		// 3: Sony A7IV, Bob, rating 1, audio, loc2 (user tag "pick" without catalog annotation must not count in flag facet)
 		n3 := insertNode(3, loc2ID, "sony_2.wav", ".wav", "Sony", "A7IV", "ACTIVE", "UNLINKED")
 		require.NoError(t, q.InsertNodePerson(ctx, sqlcgen.InsertNodePersonParams{NodeID: n3, PersonName: "Bob", Source: "faces"}))
 		require.NoError(t, q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: n3, Field: "rating", Value: "1"}))
+		_, err = q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{NodeID: n3, Tag: "pick", Source: "user", CreatedByUserID: adminUser})
+		require.NoError(t, err)
 
 		// 4: ARCHIVED Canon R5 (hidden by default lifecycle filter)
 		n4 := insertNode(4, loc2ID, "canon_arch.jpg", ".jpg", "Canon", "R5", "ARCHIVED", "UNLINKED")
@@ -159,8 +166,8 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 		assert.Equal(t, map[string]int64{"1": 1, "2": 1, "3": 1, "4": 1, "5": 1}, facetCountsMap(f.Body.Rating))
 	})
 
-	t.Run("flag self-excludes tag=pick", func(t *testing.T) {
-		f := getFacets("tag=pick")
+	t.Run("flag self-excludes pick=pick", func(t *testing.T) {
+		f := getFacets("pick=pick")
 		assert.Equal(t, map[string]int64{"pick": 1, "reject": 1}, facetCountsMap(f.Body.Flag))
 		assert.Equal(t, map[string]int64{"DJI": 1}, facetCountsMap(f.Body.CameraMake))
 	})
@@ -171,6 +178,53 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 		assert.Equal(t, map[string]int64{"Carol": 1}, facetCountsMap(f.Body.Person))
 		// Lifecycle facet excludes its own filter and reverts to default live states.
 		assert.Equal(t, map[string]int64{"ACTIVE": 3}, facetCountsMap(f.Body.LifecycleState))
+	})
+
+	t.Run("flag uses newest catalog revision and matches pick filter", func(t *testing.T) {
+		var nRev int64
+		require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				StorageLocationID: loc1ID,
+				NodeUuid:          "uuid-facet-rev",
+				FilePath:          "/main/rev.jpg",
+				FileName:          "rev.jpg",
+				FileExt:           ".jpg",
+				IndexingStatus:    "INDEXED_FULL",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			nRev = n.ID
+			if _, err := q.UpsertCatalogAnnotation(ctx, sqlcgen.UpsertCatalogAnnotationParams{
+				App: "lightroom", CatalogKey: "cat-1", NodeID: nRev, Pick: sql.NullString{String: "pick", Valid: true},
+			}); err != nil {
+				return err
+			}
+			// Newer catalog revision overrides pick -> reject.
+			if _, err := q.UpsertCatalogAnnotation(ctx, sqlcgen.UpsertCatalogAnnotationParams{
+				App: "captureone", CatalogKey: "cat-2", NodeID: nRev, Pick: sql.NullString{String: "reject", Valid: true},
+			}); err != nil {
+				return err
+			}
+			// User-source pick tag on the same node must not override catalog pick.
+			_, err = q.InsertAssetTag(ctx, sqlcgen.InsertAssetTagParams{
+				NodeID: nRev, Tag: "pick", Source: "user", CreatedByUserID: adminUser,
+			})
+			return err
+		}))
+		f := getFacets("")
+		assert.Equal(t, map[string]int64{"pick": 1, "reject": 2}, facetCountsMap(f.Body.Flag))
+		req := withSessionCookie(http.MethodGet, "/api/v1/assets?pick=reject", adminCookie, nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		var list struct {
+			Total int64 `json:"total"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &list))
+		assert.Equal(t, int64(2), list.Total)
 	})
 }
 
