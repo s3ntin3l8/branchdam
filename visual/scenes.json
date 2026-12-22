@@ -28,6 +28,13 @@
       "settle": "[aria-label=\"Active filters\"]"
     },
     {
+      "name": "assets-saved-filters",
+      "path": "/assets?cameraMake=DJI",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "button:text-is(\"Saved\")" }],
+      "settle": "[aria-label=\"Saved filters\"] button:text-is(\"Drone, DJI\")"
+    },
+    {
       "name": "assets-frame-set",
       "path": "/assets?q=framesets",
       "tags": ["check", "audit"],

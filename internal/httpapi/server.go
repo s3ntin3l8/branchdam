@@ -1037,19 +1037,19 @@ func isOwnPATManagement(r *http.Request) bool {
 }
 
 // isUserEnrichment reports whether r is an authenticated user writing
-// or reading tags, annotations, a manual location, named places or asset
-// fields, other than the admin-only revert. Location, place and field
-// handlers still refuse assistants (locationEditor, handlePutAssetField),
-// and their PAT writes stay in the admin group, so only a person gets
-// through for those. Collection handlers
-// likewise refuse assistants (collectionEditor). POST /api/v1/trash/purge
-// refuses assistants and lets a non-admin delete only assets they
-// uploaded (handlePurgeTrash).
+// or reading tags, annotations, a manual location, named places, asset
+// fields, collections or saved filters, other than the admin-only revert.
+// Location, place and field handlers still refuse assistants
+// (locationEditor, handlePutAssetField), and their PAT writes stay in
+// the admin group, so only a person gets through for those. Collection
+// and saved filter handlers likewise refuse assistants (collectionEditor,
+// savedFilterOwner). POST /api/v1/trash/purge refuses assistants and lets
+// a non-admin delete only assets they uploaded (handlePurgeTrash).
 // GET already bypasses RequireAdmin; the skip matters for POST, PUT
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path) && !isCollectionsAPI(r.URL.Path) && !isFieldsAPI(r.URL.Path) && r.URL.Path != trashPurgePath) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path) && !isCollectionsAPI(r.URL.Path) && !isSavedFiltersAPI(r.URL.Path) && !isFieldsAPI(r.URL.Path) && r.URL.Path != trashPurgePath) {
 		return false
 	}
 	p, ok := auth.From(r.Context())

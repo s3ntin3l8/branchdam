@@ -139,6 +139,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
           }
         }
         void queryClient.invalidateQueries({ queryKey: ["collections"] });
+        void queryClient.invalidateQueries({ queryKey: ["saved-filters"] });
         // Smart search status (Settings card, the asset list's search mode):
         // a settings write or an index change elsewhere.
         void queryClient.invalidateQueries({ queryKey: ["smart-search-status"] });
