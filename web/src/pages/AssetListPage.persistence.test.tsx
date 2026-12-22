@@ -7,6 +7,7 @@ import { Layout } from "../App";
 import AssetListPage from "./AssetListPage";
 import AssetDetailPage from "./AssetDetailPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import { storeAssetListQuery, storedAssetListQuery } from "../lib/assetView";
 
 vi.mock("../hooks/useEventStream", () => ({
@@ -35,7 +36,7 @@ vi.mock("../api/client", async (importOriginal) => {
       listAssets: vi.fn(),
       listPeople: vi.fn().mockResolvedValue({ people: [] }),
       getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-      getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+      getAssetFacets: vi.fn(),
       listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
       listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
       listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -77,6 +78,7 @@ function renderApp(initialEntries: string[] = ["/assets"]) {
 
 describe("AssetListPage filter persistence across navigation", () => {
   beforeEach(() => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
     window.sessionStorage.clear();
     vi.clearAllMocks();
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [], total: 0 });

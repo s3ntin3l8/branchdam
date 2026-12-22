@@ -15,7 +15,7 @@ vi.mock("../api/client", () => ({
     bulkAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: ["Sony A7IV"], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),

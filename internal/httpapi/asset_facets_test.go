@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 )
 
 func facetCountsMap(opts []facetOptionDTO) map[string]int64 {
@@ -173,6 +174,68 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 	})
 }
 
+func TestAssetFacetsSmartSelfExclusion(t *testing.T) {
+	t.Parallel()
+	srv, database, _, _ := newMCPReviewServer(t)
+	ctx := context.Background()
+	handler := srv.Handler()
+	adminCookie, _ := mintSessionForUser(t, database, srv.localAuth.users, "alice", true, "local")
+
+	const model = "ViT-B-32__openai"
+	cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid:3003", Model: model, MinScore: 0.18, MaxResults: 10}
+	idx := smartsearch.NewIndex()
+	idx.Reset(model)
+	fake := &fakeCLIP{}
+	srv.smartSearch = smartsearch.NewSearcher(idx, func() smartsearch.Config { return cfg }, func(smartsearch.Config) smartsearch.Encoder { return fake })
+
+	var djiID, sonyID, canonLowID int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "smart-facets", RootPath: "/smart-facets", Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		insert := func(uuid, name, make_ string) int64 {
+			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				StorageLocationID: loc.ID,
+				NodeUuid:          uuid,
+				FilePath:          "/smart-facets/" + name,
+				FileName:          name,
+				FileExt:           ".jpg",
+				IndexingStatus:    "INDEXED_FULL",
+				GraphStatus:       "UNLINKED",
+				LifecycleState:    "ACTIVE",
+				CameraMake:        sql.NullString{String: make_, Valid: true},
+			})
+			require.NoError(t, err)
+			return n.ID
+		}
+		djiID = insert("sf-dji", "dji.jpg", "DJI")
+		sonyID = insert("sf-sony", "sony.jpg", "Sony")
+		canonLowID = insert("sf-canon", "canon.jpg", "Canon")
+		return nil
+	}))
+
+	require.NoError(t, idx.Set(model, djiID, []smartsearch.Frame{{Vec: scoreVec(0.8)}}))
+	require.NoError(t, idx.Set(model, sonyID, []smartsearch.Frame{{Vec: scoreVec(0.7)}}))
+	require.NoError(t, idx.Set(model, canonLowID, []smartsearch.Frame{{Vec: scoreVec(0.05)}}))
+
+	req := withSessionCookie(http.MethodGet, "/api/v1/assets/facets?smart=beach&cameraMake=DJI", adminCookie, nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+
+	var out AssetFacetsOutput
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out.Body))
+
+	// cameraMake excludes its own filter so Sony (above MinScore) stays visible,
+	// while Canon (below MinScore) is still excluded by the smart query.
+	assert.Equal(t, map[string]int64{"DJI": 1, "Sony": 1}, facetCountsMap(out.Body.CameraMake))
+	// EncodeText is cached across the base and cleared-filter scoring passes.
+	assert.Equal(t, int64(1), fake.calls.Load())
+}
+
 func TestAssetFacets10kTiming(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping 10k-row facet timing test in -short mode")
@@ -250,10 +313,8 @@ func TestAssetFacets10kTiming(t *testing.T) {
 	handler.ServeHTTP(rr, req)
 	elapsed := time.Since(start)
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-	t.Logf("GET /api/v1/assets/facets?cameraMake=DJI on %d rows took %s", total, elapsed)
-	// Non-race runs finish in ~42ms filtered / ~61ms unfiltered (well under 300ms).
-	// Allow headroom under -race -coverpkg=./... CI runs which add ~5x overhead.
-	assert.Less(t, elapsed, 1500*time.Millisecond, "facet response exceeded budget")
+	t.Logf("GET /api/v1/assets/facets?cameraMake=DJI on %d rows took %s (budget %s)", total, elapsed, assetFacets10kBudget)
+	assert.Less(t, elapsed, assetFacets10kBudget, "facet response exceeded budget")
 
 	reqAll := withSessionCookie(http.MethodGet, "/api/v1/assets/facets", adminCookie, nil)
 	rrAll := httptest.NewRecorder()
@@ -261,6 +322,6 @@ func TestAssetFacets10kTiming(t *testing.T) {
 	handler.ServeHTTP(rrAll, reqAll)
 	elapsedAll := time.Since(startAll)
 	require.Equal(t, http.StatusOK, rrAll.Code, "body=%s", rrAll.Body.String())
-	t.Logf("GET /api/v1/assets/facets (unfiltered) on %d rows took %s", total, elapsedAll)
-	assert.Less(t, elapsedAll, 1500*time.Millisecond, "unfiltered facet response exceeded budget")
+	t.Logf("GET /api/v1/assets/facets (unfiltered) on %d rows took %s (budget %s)", total, elapsedAll, assetFacets10kBudget)
+	assert.Less(t, elapsedAll, assetFacets10kBudget, "unfiltered facet response exceeded budget")
 }

@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, Collection } from "../api/types";
 import { collectionHref } from "../lib/collectionParams";
 
@@ -14,7 +15,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listAssetGroups: vi.fn().mockResolvedValue({ groups: [], truncated: false }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -83,6 +84,7 @@ function renderAt(url: string) {
 
 describe("AssetListPage smart collections", () => {
   beforeEach(() => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
     vi.mocked(api.listAssets).mockReset().mockResolvedValue({ assets: [], total: 0 });
     vi.mocked(api.createCollection).mockClear();
     vi.mocked(api.updateCollectionItems).mockReset().mockResolvedValue(MINE);

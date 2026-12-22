@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import ListStepper from "../components/ListStepper";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import { SECTION_HEADER_HEIGHT } from "../lib/assetSections";
 import { encodeListContext, LIST_CONTEXT_PARAM } from "../lib/listContext";
 import type { Asset, AssetGroup, AssetListParams } from "../api/types";
@@ -20,7 +21,7 @@ vi.mock("../api/client", () => ({
     listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0 }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -131,6 +132,7 @@ const rowTop = async (id: number) => parseFloat((await tile(id)).closest<HTMLEle
 const backToList = () => userEvent.click(screen.getByRole("link", { name: "Back to list" }));
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   window.localStorage.clear();
   window.sessionStorage.clear();
   vi.mocked(api.listAssets).mockReset();

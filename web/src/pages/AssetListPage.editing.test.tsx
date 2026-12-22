@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, AssetField, Me } from "../api/types";
 import { ASSET_COLUMNS_STORAGE_KEY } from "../hooks/useAssetColumns";
 
@@ -14,7 +15,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [{ tag: "travel", count: 2 }] }),
@@ -66,6 +67,7 @@ function show(columns: string[] = []) {
 let listed: Asset;
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   vi.clearAllMocks();
   localStorage.clear();
   listed = { ...clip };

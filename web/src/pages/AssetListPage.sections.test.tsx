@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import { createAssetListRefresh } from "../hooks/queries";
 import type { Asset, AssetGroup, AssetListParams } from "../api/types";
 
@@ -19,7 +20,7 @@ vi.mock("../api/client", () => ({
     getFaceStatus: vi.fn().mockResolvedValue({ enabled: false }),
     listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0 }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -120,6 +121,7 @@ const month = (key: string) =>
   new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`));
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   window.localStorage.clear();
   scroller().scrollTop = 0;
   vi.mocked(api.listAssets).mockReset();

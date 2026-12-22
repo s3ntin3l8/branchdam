@@ -7,12 +7,14 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
@@ -57,17 +59,19 @@ func (s *Server) handleListAssetFacets(ctx context.Context, in *ListAssetsInput)
 		return nil, err
 	}
 
+	smartText := strings.TrimSpace(in.Smart)
+
 	// Request-scoped helper: computes the matching node ID JSON array for f.
-	// When smart search is active, intersects with smartBy so we never re-run ML.
-	idsJSON := func(f assetFilters) (string, error) {
+	// Uses the given match map when smart search is active (nil without smart search).
+	idsJSON := func(f assetFilters, matches map[int64]smartsearch.Match) (string, error) {
 		ids, err := s.listAssetIDs(ctx, f)
 		if err != nil {
 			return "", err
 		}
-		if smartBy != nil {
+		if matches != nil {
 			filtered := make([]int64, 0, len(ids))
 			for _, id := range ids {
-				if _, ok := smartBy[id]; ok {
+				if _, ok := matches[id]; ok {
 					filtered = append(filtered, id)
 				}
 			}
@@ -80,19 +84,30 @@ func (s *Server) handleListAssetFacets(ctx context.Context, in *ListAssetsInput)
 		return string(raw), nil
 	}
 
-	baseJSON, err := idsJSON(base)
+	baseJSON, err := idsJSON(base, smartBy)
 	if err != nil {
 		return nil, err
 	}
 
 	// Reuse baseJSON whenever a facet's own filter is not active.
+	// When smart search is active and a facet's own filter is active, re-score
+	// over the cleared filter set so self-exclusion works under MaxResults and
+	// collection-included rules (EncodeText is cached, so ML is not re-run).
 	excluding := func(active bool, clear func(*assetFilters)) (string, error) {
 		if !active {
 			return baseJSON, nil
 		}
 		f := base
 		clear(&f)
-		return idsJSON(f)
+		matches := smartBy
+		if smartText != "" {
+			var err error
+			matches, _, err = s.scoreSmartFilter(ctx, smartText, f)
+			if err != nil {
+				return "", err
+			}
+		}
+		return idsJSON(f, matches)
 	}
 
 	makes, err := s.db.Reader.ListCameraMakeFacets(ctx)

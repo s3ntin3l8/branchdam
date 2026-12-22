@@ -570,45 +570,10 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 
 	var smartBy map[int64]smartsearch.Match
 	if text := strings.TrimSpace(in.Smart); text != "" {
-		// Score only the assets the list's other filters let through, so
-		// smart=beach&person=Anna ranks all of Anna's clips rather than
-		// intersecting with a global top-N. With no other filter this is
-		// every live asset: the maxResults cap then counts only assets the
-		// list can show (never a trashed or superseded one).
-		// Ranking sees every node: stacking applies to what matched.
-		unstacked := f
-		unstacked.stack = false
-		ids, err := s.listAssetIDs(ctx, unstacked)
+		var pairs [][2]float64
+		smartBy, pairs, err = s.scoreSmartFilter(ctx, text, f)
 		if err != nil {
 			return f, nil, err
-		}
-		// A collection's included assets are listed whatever they score, so
-		// they are ranked apart and never take a maxResults slot from an
-		// asset that has to match the filter.
-		var included []int64
-		if f.collection.Valid {
-			picked, err := s.db.Reader.ListSavedSearchIncludedIDs(ctx, f.collection.Int64)
-			if err != nil {
-				return f, nil, huma.Error500InternalServerError("list included assets", err)
-			}
-			ids, included = splitIDs(ids, picked)
-		}
-		matches, err := s.smartSearchMatches(ctx, text, ids)
-		if err != nil {
-			return f, nil, err
-		}
-		if len(included) > 0 {
-			extra, err := s.smartSearchMatches(ctx, text, included)
-			if err != nil {
-				return f, nil, err
-			}
-			matches = append(matches, extra...)
-		}
-		smartBy = make(map[int64]smartsearch.Match, len(matches))
-		pairs := make([][2]float64, len(matches))
-		for i, m := range matches {
-			smartBy[m.NodeID] = m
-			pairs[i] = [2]float64{float64(m.NodeID), m.Score}
 		}
 		raw, err := json.Marshal(pairs)
 		if err != nil {
@@ -619,6 +584,53 @@ func (s *Server) prepareAssetSearch(ctx context.Context, in *ListAssetsInput) (a
 		f.smart = sql.NullString{String: string(raw), Valid: true}
 	}
 	return f, smartBy, nil
+}
+
+// scoreSmartFilter ranks the assets allowed by f (unstacked, with a
+// collection's hand-picked included assets scored separately so they never
+// consume a maxResults slot) and returns the match map and encoded score pairs.
+func (s *Server) scoreSmartFilter(ctx context.Context, text string, f assetFilters) (map[int64]smartsearch.Match, [][2]float64, error) {
+	// Score only the assets the list's other filters let through, so
+	// smart=beach&person=Anna ranks all of Anna's clips rather than
+	// intersecting with a global top-N. With no other filter this is
+	// every live asset: the maxResults cap then counts only assets the
+	// list can show (never a trashed or superseded one).
+	// Ranking sees every node: stacking applies to what matched.
+	unstacked := f
+	unstacked.stack = false
+	ids, err := s.listAssetIDs(ctx, unstacked)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A collection's included assets are listed whatever they score, so
+	// they are ranked apart and never take a maxResults slot from an
+	// asset that has to match the filter.
+	var included []int64
+	if f.collection.Valid {
+		picked, err := s.db.Reader.ListSavedSearchIncludedIDs(ctx, f.collection.Int64)
+		if err != nil {
+			return nil, nil, huma.Error500InternalServerError("list included assets", err)
+		}
+		ids, included = splitIDs(ids, picked)
+	}
+	matches, err := s.smartSearchMatches(ctx, text, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(included) > 0 {
+		extra, err := s.smartSearchMatches(ctx, text, included)
+		if err != nil {
+			return nil, nil, err
+		}
+		matches = append(matches, extra...)
+	}
+	smartBy := make(map[int64]smartsearch.Match, len(matches))
+	pairs := make([][2]float64, len(matches))
+	for i, m := range matches {
+		smartBy[m.NodeID] = m
+		pairs[i] = [2]float64{float64(m.NodeID), m.Score}
+	}
+	return smartBy, pairs, nil
 }
 
 // listAssetIDs is every id the list's filters let through, unordered and
