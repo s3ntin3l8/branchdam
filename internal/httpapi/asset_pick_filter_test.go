@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -245,7 +246,7 @@ func TestAssetPickFilter(t *testing.T) {
 	})
 
 	t.Run("facets route self-excludes repeated pick", func(t *testing.T) {
-		req := withSessionCookie(http.MethodGet, "/api/v1/assets/facets?pick=pick", adminCookie, nil)
+		req := withSessionCookie(http.MethodGet, "/api/v1/assets/facets?pick=pick&pick=reject", adminCookie, nil)
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, req)
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -260,5 +261,32 @@ func TestAssetPickFilter(t *testing.T) {
 		}
 		assert.Equal(t, int64(2), flagCounts["pick"])
 		assert.Equal(t, int64(2), flagCounts["reject"])
+	})
+
+	t.Run("saved collection honours repeated pick", func(t *testing.T) {
+		body := []byte(`{"name":"Flagged","query":{"pick":["pick","reject"]}}`)
+		created := getJSON[collectionDTO](t, handler, withSessionCookie(http.MethodPost, "/api/v1/collections", adminCookie, body))
+		assert.Equal(t, map[string]any{
+			"pick": []any{"pick", "reject"},
+		}, created.Query)
+
+		path := fmt.Sprintf("/api/v1/collections/%d", created.ID)
+		count := getJSON[collectionCountOut](t, handler, withSessionCookie(http.MethodGet, path+"/count", adminCookie, nil))
+		assets := getJSON[struct {
+			Assets []assetDTO `json:"assets"`
+			Total  int64      `json:"total"`
+		}](t, handler, withSessionCookie(http.MethodGet, path+"/assets", adminCookie, nil))
+		gotNames := make([]string, len(assets.Assets))
+		for i, a := range assets.Assets {
+			gotNames[i] = a.FileName
+		}
+		assert.Equal(t, int64(4), count.Total)
+		assert.Equal(t, count.Total, assets.Total)
+		assert.ElementsMatch(t, []string{"picked.jpg", "rejected.jpg", "overridden.jpg", "null-newer.jpg"}, gotNames)
+
+		badBody := []byte(`{"name":"Bad pick","query":{"pick":["pick","bogus"]}}`)
+		rrBad := httptest.NewRecorder()
+		handler.ServeHTTP(rrBad, withSessionCookie(http.MethodPost, "/api/v1/collections", adminCookie, badBody))
+		assert.Equal(t, http.StatusBadRequest, rrBad.Code, rrBad.Body.String())
 	})
 }

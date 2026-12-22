@@ -86,10 +86,6 @@ export function pickValuesFromParams(params: URLSearchParams): AssetPick[] {
   return out;
 }
 
-export function pickFromParams(params: URLSearchParams): AssetPick | undefined {
-  return pickValuesFromParams(params)[0];
-}
-
 const HDR_VALUES: readonly VideoHDR[] = ["pq", "hlg", "none"];
 
 // hdrFromParams is ?hdr= when it is a value the server accepts; anything
