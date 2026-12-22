@@ -15,6 +15,11 @@ const inputClass =
 
 const LIFECYCLE_STATES = ["ACTIVE", "MISSING", "ARCHIVED", "TRASHED", "HIDDEN"];
 
+const PICK_OPTIONS = [
+  { value: "pick", label: "Picked" },
+  { value: "reject", label: "Rejected" },
+] as const;
+
 // FilterField is one filter's editor control, shared by the chip editor
 // popover (FilterChipEditor) and the phone filter sheet (each listed inline).
 export function FilterField({
@@ -39,7 +44,7 @@ export function FilterField({
   const fieldId = (suffix: string) => `${idPrefix}chip-${editorKey}-${suffix}`;
   const {
     cameraMakeValues, cameraModelValues, graphStatusValues, unlinkedOnly,
-    lifecycleStateValues, storageLocationIdValues, mediaType, pick, minRating, labelValues,
+    lifecycleStateValues, storageLocationIdValues, mediaType, pickValues, minRating, labelValues,
     fpsValues, hdrValues, colorProfileValues, minQuality, minAltitude, maxAltitude, tag, tagCounts,
     locationValues, personValues, minLength, maxLength, invalidMin, invalidMax, invalidRange,
     facetsData, updateFilters,
@@ -58,34 +63,33 @@ export function FilterField({
       ...facetOptions.filter((o) => !LIFECYCLE_STATES.includes(o.value)),
     ];
   }, [lifecycleFacetOptions]);
+  const flagFacetOptions = facetsData?.flag;
+  const pickOptions = useMemo(() => {
+    const counts = new Map((flagFacetOptions ?? []).map((o) => [o.value, o.count]));
+    return PICK_OPTIONS.map((o) => ({
+      value: o.value,
+      label: o.label,
+      count: counts.get(o.value),
+    }));
+  }, [flagFacetOptions]);
   const closeOnEmpty = (value: string) => {
     if (!value) onClose?.(false);
   };
 
   if (editorKey === "pick") {
-    const flagOptions = facetsData?.flag ?? [];
-    const flagCount = (value: "pick" | "reject") => flagOptions.find((o) => o.value === value)?.count;
-    const optionLabel = (value: "pick" | "reject", label: string) => {
-      const count = flagCount(value);
-      return count !== undefined ? `${label} · ${count.toLocaleString()}` : label;
-    };
     return (
-      <>
-        <label htmlFor={fieldId("pick")} className="block text-neutral-400 mb-1">Pick/reject flag</label>
-        <select
-          id={fieldId("pick")}
-          value={pick ?? ""}
-          onChange={(e) => {
-            updateFilters({ pick: e.target.value || null });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">Any flag</option>
-          <option value="pick">{optionLabel("pick", "Picked")}</option>
-          <option value="reject">{optionLabel("reject", "Rejected")}</option>
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("pick")}
+        label="Pick/reject flag"
+        searchPlaceholder="Search pick/reject flags…"
+        options={pickOptions}
+        selected={pickValues}
+        onChange={(next) => updateFilters({ pick: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        showZeroCounts
+        inline
+      />
     );
   } else if (editorKey === "minRating") {
     const ratingOptions = facetsData?.rating ?? [];

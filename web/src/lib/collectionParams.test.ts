@@ -93,6 +93,14 @@ describe("collectionHref", () => {
     const back = new URLSearchParams(collectionHref(5, query).slice("/assets?".length));
     expect(back.get("undescribed")).toBe("true");
     expect(collectionQueryFromParams(back, 0)).toEqual(query);
+  });
+
+  it("round-trips repeated pick filter values", () => {
+    const query = collectionQueryFromParams(new URLSearchParams("pick=pick&pick=reject&pick=pick&pick=invalid"), 0);
+    expect(query).toEqual({ pick: ["pick", "reject"] });
+    const back = new URLSearchParams(collectionHref(5, query).slice("/assets?".length));
+    expect(back.getAll("pick")).toEqual(["pick", "reject"]);
+    expect(collectionQueryFromParams(back, 0)).toEqual(query);
     expect(collectionQueryFromParams(new URLSearchParams("undescribed=false"), 0)).toEqual({});
   });
 

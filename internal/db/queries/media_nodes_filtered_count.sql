@@ -217,9 +217,10 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
            AND xn.superseded_by IS NULL)))
   -- pick matches the effective catalog pick flag from the most recently
   -- revised catalog_annotations row with a non-NULL pick.
-  AND (p.pick_query IS NULL OR EXISTS (
+  AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
        SELECT 1 FROM catalog_annotations ca
-       WHERE ca.node_id = media_nodes.id AND ca.pick = p.pick_query
+       WHERE ca.node_id = media_nodes.id
+         AND ca.pick IN (SELECT value FROM json_each(p.pick_query))
          AND NOT EXISTS (
            SELECT 1 FROM catalog_annotations ca2
            WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
@@ -506,9 +507,10 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
            AND xn.superseded_by IS NULL)))
   -- pick matches the effective catalog pick flag from the most recently
   -- revised catalog_annotations row with a non-NULL pick.
-  AND (p.pick_query IS NULL OR EXISTS (
+  AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
        SELECT 1 FROM catalog_annotations ca
-       WHERE ca.node_id = media_nodes.id AND ca.pick = p.pick_query
+       WHERE ca.node_id = media_nodes.id
+         AND ca.pick IN (SELECT value FROM json_each(p.pick_query))
          AND NOT EXISTS (
            SELECT 1 FROM catalog_annotations ca2
            WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL

@@ -8,7 +8,7 @@ import {
   hdrFromParams,
   mediaTypeFromParams,
   minQualityFromParams,
-  pickFromParams,
+  pickValuesFromParams,
   positiveInt,
 } from "./collectionParams";
 import { localDayStart } from "./fileMetadata";
@@ -64,7 +64,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.undescribed) qs.set("undescribed", "true");
   if (params.hasMetadataConflicts) qs.set("hasMetadataConflicts", "true");
   if (params.editedNotExported) qs.set("editedNotExported", "true");
-  if (params.pick) qs.set("pick", params.pick);
+  appendStringParam(qs, "pick", params.pick);
   if (params.minQuality) qs.set("minQuality", String(params.minQuality));
   if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
     qs.set("minAltitude", String(params.minAltitude));
@@ -188,8 +188,9 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (searchParams.get("undescribed") === "true") filters.undescribed = true;
   if (searchParams.get("hasMetadataConflicts") === "true") filters.hasMetadataConflicts = true;
   if (searchParams.get("editedNotExported") === "true") filters.editedNotExported = true;
-  const pick = pickFromParams(searchParams);
-  if (pick) filters.pick = pick;
+  const pick = pickValuesFromParams(searchParams);
+  if (pick.length === 1) filters.pick = pick[0];
+  else if (pick.length > 1) filters.pick = pick;
   const minQuality = minQualityFromParams(searchParams);
   if (minQuality !== undefined) filters.minQuality = minQuality;
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");

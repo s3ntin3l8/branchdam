@@ -73,9 +73,21 @@ export function durationFromParams(params: URLSearchParams) {
 
 const PICK_VALUES: readonly AssetPick[] = ["pick", "reject"];
 
+export function pickValuesFromParams(params: URLSearchParams): AssetPick[] {
+  const seen = new Set<AssetPick>();
+  const out: AssetPick[] = [];
+  for (const raw of params.getAll("pick")) {
+    const value = PICK_VALUES.find((v) => v === raw);
+    if (value && !seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
+  }
+  return out;
+}
+
 export function pickFromParams(params: URLSearchParams): AssetPick | undefined {
-  const raw = params.get("pick");
-  return PICK_VALUES.find((v) => v === raw);
+  return pickValuesFromParams(params)[0];
 }
 
 const HDR_VALUES: readonly VideoHDR[] = ["pq", "hlg", "none"];
@@ -138,8 +150,8 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (params.get("undescribed") === "true") query.undescribed = true;
   if (params.get("hasMetadataConflicts") === "true") query.hasMetadataConflicts = true;
   if (params.get("editedNotExported") === "true") query.editedNotExported = true;
-  const pick = pickFromParams(params);
-  if (pick) query.pick = pick;
+  const pick = collapseValues(pickValuesFromParams(params));
+  if (pick !== undefined) query.pick = pick;
   const uploadedBy = params.get("myUploads") === "true" && myUserId > 0 ? myUserId : positiveInt(params.get("uploadedByUserId"));
   if (uploadedBy) query.uploadedByUserId = uploadedBy;
   // The page's capture days are inclusive local dates; the API (and so the
@@ -224,7 +236,7 @@ export function collectionSearchParams(id: number, query: CollectionQuery): URLS
   if (query.undescribed) params.set("undescribed", "true");
   if (query.hasMetadataConflicts) params.set("hasMetadataConflicts", "true");
   if (query.editedNotExported) params.set("editedNotExported", "true");
-  if (query.pick) params.set("pick", query.pick);
+  appendValue(params, "pick", query.pick);
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
   const { from, to } = collectionCaptureDays(query);
   if (from) params.set("capturedFrom", localDay(from));

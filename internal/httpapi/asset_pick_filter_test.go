@@ -133,13 +133,24 @@ func TestAssetPickFilter(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, body)
 		assert.ElementsMatch(t, []string{"rejected.jpg", "overridden.jpg"}, names)
 
-		// Filtered query path (with cameraMake) also honours pick.
+		// Repeated any-of pick matches both effective picks and rejects, excluding unpicked.
+		code, names, body = listNames("pick=pick&pick=reject")
+		require.Equal(t, http.StatusOK, code, body)
+		assert.ElementsMatch(t, []string{"picked.jpg", "rejected.jpg", "overridden.jpg", "null-newer.jpg"}, names)
+
+		// Filtered query path (with cameraMake) also honours pick and repeated pick.
 		code, names, body = listNames("pick=pick&cameraMake=Canon")
 		require.Equal(t, http.StatusOK, code, body)
 		assert.ElementsMatch(t, []string{"picked.jpg"}, names)
 
-		// Invalid value returns 400.
+		code, names, body = listNames("pick=pick&pick=reject&cameraMake=Canon")
+		require.Equal(t, http.StatusOK, code, body)
+		assert.ElementsMatch(t, []string{"picked.jpg", "rejected.jpg", "overridden.jpg"}, names)
+
+		// Invalid value in single or repeated parameter returns 400.
 		code, _, body = listNames("pick=maybe")
+		assert.Equal(t, http.StatusBadRequest, code, body)
+		code, _, body = listNames("pick=pick&pick=maybe")
 		assert.Equal(t, http.StatusBadRequest, code, body)
 	})
 
@@ -158,6 +169,20 @@ func TestAssetPickFilter(t *testing.T) {
 			}
 		}
 		assert.ElementsMatch(t, []int64{nodeIDs["picked.jpg"], nodeIDs["null-newer.jpg"]}, ids)
+
+		reqBoth := withSessionCookie(http.MethodGet, "/api/v1/locations/points?bbox=11.0,48.0,12.0,49.0&zoom=15&pick=pick&pick=reject", adminCookie, nil)
+		rrBoth := httptest.NewRecorder()
+		handler.ServeHTTP(rrBoth, reqBoth)
+		require.Equal(t, http.StatusOK, rrBoth.Code, rrBoth.Body.String())
+		var bothPoints []locationPointDTO
+		require.NoError(t, json.Unmarshal(rrBoth.Body.Bytes(), &bothPoints))
+		var bothIDs []int64
+		for _, p := range bothPoints {
+			if p.AssetID != nil {
+				bothIDs = append(bothIDs, *p.AssetID)
+			}
+		}
+		assert.ElementsMatch(t, []int64{nodeIDs["picked.jpg"], nodeIDs["rejected.jpg"], nodeIDs["overridden.jpg"], nodeIDs["null-newer.jpg"]}, bothIDs)
 
 		reqBad := withSessionCookie(http.MethodGet, "/api/v1/locations/points?bbox=11.0,48.0,12.0,49.0&zoom=15&pick=invalid", adminCookie, nil)
 		rrBad := httptest.NewRecorder()
@@ -188,11 +213,52 @@ func TestAssetPickFilter(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, body)
 		assert.ElementsMatch(t, []string{"rejected.jpg", "overridden.jpg"}, names)
 
+		arrayPayload := []byte(`{"filter":{"pick":["pick","reject"]},"operations":{"addTags":["bulk-any"]}}`)
+		reqArr := withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, arrayPayload)
+		reqArr.Header.Set("Content-Type", "application/json")
+		rrArr := httptest.NewRecorder()
+		handler.ServeHTTP(rrArr, reqArr)
+		require.Equal(t, http.StatusOK, rrArr.Code, rrArr.Body.String())
+		var arrOut struct {
+			Total     int `json:"total"`
+			Succeeded int `json:"succeeded"`
+			Failed    int `json:"failed"`
+		}
+		require.NoError(t, json.Unmarshal(rrArr.Body.Bytes(), &arrOut))
+		assert.Equal(t, 4, arrOut.Total)
+		assert.Equal(t, 4, arrOut.Succeeded)
+		assert.Equal(t, 0, arrOut.Failed)
+
 		badPayload := []byte(`{"filter":{"pick":"bogus"},"operations":{"addTags":["x"]}}`)
 		reqBad := withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, badPayload)
 		reqBad.Header.Set("Content-Type", "application/json")
 		rrBad := httptest.NewRecorder()
 		handler.ServeHTTP(rrBad, reqBad)
 		assert.Equal(t, http.StatusBadRequest, rrBad.Code, rrBad.Body.String())
+
+		badArrPayload := []byte(`{"filter":{"pick":["pick","bogus"]},"operations":{"addTags":["x"]}}`)
+		reqBadArr := withSessionCookie(http.MethodPost, "/api/v1/assets/bulk", adminCookie, badArrPayload)
+		reqBadArr.Header.Set("Content-Type", "application/json")
+		rrBadArr := httptest.NewRecorder()
+		handler.ServeHTTP(rrBadArr, reqBadArr)
+		assert.Equal(t, http.StatusBadRequest, rrBadArr.Code, rrBadArr.Body.String())
+	})
+
+	t.Run("facets route self-excludes repeated pick", func(t *testing.T) {
+		req := withSessionCookie(http.MethodGet, "/api/v1/assets/facets?pick=pick", adminCookie, nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		var facets struct {
+			Flag []facetOptionDTO `json:"flag"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &facets))
+		flagCounts := map[string]int64{}
+		for _, opt := range facets.Flag {
+			flagCounts[opt.Value] = opt.Count
+		}
+		assert.Equal(t, int64(2), flagCounts["pick"])
+		assert.Equal(t, int64(2), flagCounts["reject"])
 	})
 }

@@ -699,8 +699,8 @@ detail lists the edit state as `catalogEdits` (`app`, `editedAt` in unix
 seconds, raw `tools`), one entry per catalog row with `edited_at` set, most
 recently changed first.
 
-`pick=pick|reject` keeps nodes whose most recently revised `catalog_annotations`
-row with a non-NULL `pick` has that value; nodes with no catalog pick annotation
+`pick=pick|reject` (repeatable for any-of) keeps nodes whose most recently revised `catalog_annotations`
+row with a non-NULL `pick` has one of those values; nodes with no catalog pick annotation
 match neither.
 
 `minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`

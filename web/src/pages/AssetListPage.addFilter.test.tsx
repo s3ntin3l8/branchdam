@@ -315,17 +315,19 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(query().getAll("lifecycleState")).toEqual(["TRASHED", "ARCHIVED"]);
   });
 
-  it("choosing Curation -> Pick/reject flag opens its editor, writes ?pick=, shows a chip, and ✕ removes it", async () => {
+  it("choosing Curation -> Pick/reject flag opens FacetPicker, selects Picked and Rejected, shows a chip, and ✕ removes it", async () => {
     renderAt();
     await screen.findByText("/scratch/photo1.jpg");
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
     const curation = screen.getByRole("group", { name: "Curation" });
     await userEvent.click(within(curation).getByRole("menuitem", { name: "Pick/reject flag" }));
     const dialog = screen.getByRole("dialog", { name: "Pick/reject flag filter" });
-    expect(within(dialog).getByLabelText("Pick/reject flag")).toHaveValue("");
-    await userEvent.selectOptions(within(dialog).getByLabelText("Pick/reject flag"), "pick");
-    expect(query().get("pick")).toBe("pick");
+    await userEvent.click(within(dialog).getByRole("option", { name: "Picked" }));
+    expect(query().getAll("pick")).toEqual(["pick"]);
     expect(screen.getByRole("button", { name: "Pick/reject: Picked" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("option", { name: "Rejected" }));
+    expect(query().getAll("pick")).toEqual(["pick", "reject"]);
+    expect(screen.getByRole("button", { name: "Pick/reject: Picked, Rejected" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove pick/reject filter" }));
     expect(query().has("pick")).toBe(false);
     expect(screen.queryByRole("button", { name: "Remove pick/reject filter" })).not.toBeInTheDocument();
@@ -347,7 +349,7 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(item).toHaveTextContent("7 picked · 2 rejected");
     await userEvent.click(item);
     const dialog = screen.getByRole("dialog", { name: "Pick/reject flag filter" });
-    expect(within(dialog).getByRole("option", { name: "Picked · 7" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Rejected · 2" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("option", { name: /Picked.*7/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("option", { name: /Rejected.*2/ })).toBeInTheDocument();
   });
 });
