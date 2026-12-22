@@ -767,6 +767,28 @@ func (q *Queries) GetTrashedNodeByContentHash(ctx context.Context, fullHash *str
 	return i, err
 }
 
+const hasAssetAltitudeFacet = `-- name: HasAssetAltitudeFacet :one
+SELECT EXISTS (
+  SELECT 1
+  FROM node_metadata nm
+  JOIN media_nodes n ON n.id = nm.node_id
+  WHERE nm.source = 'internal'
+    AND nm.key IN ('DJISRT:MaxAltRel', 'DJISRT:MaxAltAbs')
+    AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+) AS has_altitude
+`
+
+// Whether any live asset records an altitude. The altitude filter reads the
+// internal DJI track max altitude (DJISRT:MaxAltRel, falling back to
+// DJISRT:MaxAltAbs), and archived or trashed nodes are hidden by default, so
+// only an altitude on a live node offers the filter.
+func (q *Queries) HasAssetAltitudeFacet(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasAssetAltitudeFacet)
+	var has_altitude bool
+	err := row.Scan(&has_altitude)
+	return has_altitude, err
+}
+
 const hasLiveNodeByFastHash = `-- name: HasLiveNodeByFastHash :one
 SELECT CAST((
     EXISTS(

@@ -369,7 +369,6 @@ function AssetList() {
         filterCardRef={filterCardRef}
         search={searchBox}
         filters={filters}
-        myUserID={myUserID}
         columns={columns}
         offeredColumns={offeredColumns}
         latestIngestPending={latestIngestPending}
@@ -387,7 +386,6 @@ function AssetList() {
               toolbarRef={toolbarRef}
               search={searchBox}
               filters={filters}
-              myUserID={myUserID}
               changeView={changeView}
               toolbarFiltersOpen={toolbarFiltersOpen}
               setToolbarFiltersOpen={setToolbarFiltersOpen}

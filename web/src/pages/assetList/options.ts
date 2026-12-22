@@ -120,14 +120,14 @@ export function addedChipLabel(from: string, to: string): string {
   return "Added";
 }
 
-// One active filter of the list, shown as a removable chip. `updates` is
-// what its ✕ hands to updateFilters; `inPanel` marks a filter whose control
-// lives under "More filters".
+// One active filter of the list, shown as a removable chip. `key` matches
+// the filter's chip editor (see filterItems.ts); `updates` is what its ✕
+// hands to updateFilters.
 export interface ActiveFilter {
+  key: string;
   name: string;
   text: string;
   updates: Record<string, null>;
-  inPanel?: boolean;
 }
 
 export const MEDIA_TYPE_OPTIONS = [

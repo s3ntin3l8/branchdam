@@ -15,7 +15,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
+    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -151,7 +151,8 @@ describe("AssetListPage scroll position", () => {
   it("starts at the top when a filter changes", async () => {
     renderApp();
     await row(1);
-    await userEvent.click(screen.getByRole("button", { name: /More filters/ }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Colour label" }));
     scrollTo(640);
 
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Colour label" }), "Red");

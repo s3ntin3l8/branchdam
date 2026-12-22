@@ -6,6 +6,7 @@ import type {
   AdminResetPasswordResponse,
   Asset,
   AssetDetail,
+  AssetFacets,
   AssetFramesResponse,
   AssetAnnotation,
   AssetGraph,
@@ -533,7 +534,7 @@ export const api = {
   updateCollectionItems: (id: number, body: CollectionItemsInput) =>
     request<Collection>(`/api/v1/collections/${id}/items`, { method: "POST", body: JSON.stringify(body) }),
   deleteCollection: (id: number) => request<{ ok: boolean }>(`/api/v1/collections/${id}`, { method: "DELETE" }),
-  getAssetFacets: () => request<{ cameraMakes: string[]; cameraModels: string[] }>("/api/v1/assets/facets"),
+  getAssetFacets: () => request<AssetFacets>("/api/v1/assets/facets"),
   getAsset: (id: number) => request<AssetDetail>(`/api/v1/assets/${id}`),
   listAssetFrames: (id: number, params: { limit: number; offset: number }) =>
     request<AssetFramesResponse>(`/api/v1/assets/${id}/frames?limit=${params.limit}&offset=${params.offset}`),

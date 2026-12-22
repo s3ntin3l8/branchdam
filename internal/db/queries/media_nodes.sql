@@ -15,6 +15,20 @@ FROM media_nodes
 WHERE camera_make IS NOT NULL AND camera_make != '' AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 ORDER BY camera_make ASC;
 
+-- name: HasAssetAltitudeFacet :one
+-- Whether any live asset records an altitude. The altitude filter reads the
+-- internal DJI track max altitude (DJISRT:MaxAltRel, falling back to
+-- DJISRT:MaxAltAbs), and archived or trashed nodes are hidden by default, so
+-- only an altitude on a live node offers the filter.
+SELECT EXISTS (
+  SELECT 1
+  FROM node_metadata nm
+  JOIN media_nodes n ON n.id = nm.node_id
+  WHERE nm.source = 'internal'
+    AND nm.key IN ('DJISRT:MaxAltRel', 'DJISRT:MaxAltAbs')
+    AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+) AS has_altitude;
+
 -- name: GetMediaNodeByID :one
 -- Includes archived rows, unlike GetLiveNodeByPath -- used to verify a
 -- superseded node's post-archive state (superseded_by, lifecycle_state).

@@ -459,10 +459,10 @@ export async function settle({ page, scene }) {
     });
     const toolbar = page.locator('[aria-label="Filter toolbar"]');
     await toolbar.waitFor();
-    if ((await page.locator("#toolbar-more-filters").count()) === 0) {
+    if ((await page.locator("#toolbar-filters").count()) === 0) {
       await toolbar.getByRole("button", { name: /^Filters/ }).click();
     }
-    await page.locator("#toolbar-more-filters").waitFor();
+    await page.locator("#toolbar-filters").waitFor();
   }
 
   // Thumbnails are lazy (`loading="lazy"`) and fade in. A full-page shot would catch the ones below the fold unloaded,
