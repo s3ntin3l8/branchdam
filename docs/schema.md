@@ -281,6 +281,7 @@ Every migration after `00001_init.sql`, in order:
 | `00111_transcript_filter_version.sql` | `transcripts.filter_version` (`INTEGER NOT NULL DEFAULT 0`) | The worker records the current speech filter version on every outcome. Candidate queries re-run `DONE` transcripts with an older version once. Down drops the column |
 | `00112_transcript_summary_speech.sql` | `transcript_summaries` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `SKIPPED` and add `speech_checked` (0 or 1, default 0). The model/state index and RESTRICT FK are recreated | Existing `DONE` summaries are checked once against the speech rule. A `SKIPPED` outcome has empty summary text, empty chapters and a reason, and stays current for its transcript stamp across LLM model changes. Down drops skipped rows and the marker, and restores the narrower CHECK |
 | `00114_camera_pair_edge.sql` | Rebuilds `media_edges` to add `CAMERA_PAIR` to the `relationship_type` CHECK | Drops and recreates every view that reads `media_edges` (`v_media_edges_resolved`, the companion views, `preview_clip_candidates` and the version-stack views) and its indexes; the version views list `CAMERA_PAIR` beside `DERIVED_FROM` and `FINAL_EXPORT`. Down converts remaining `CAMERA_PAIR` rows to `DERIVED_FROM`, and drops one that would collide with an existing `DERIVED_FROM` row for the same pair. See "In-camera RAW+JPEG pairs" |
+| `00115_companion_camera_pair.sql` | Replaces `companion_edges` (and `companion_nodes` on top of it) | Adds accepted or human-decided `CAMERA_PAIR` edges from a still RAW to a `jpg`/`jpeg`/`heic`/`heif` target, folding the camera JPEG/HEIC under its RAW instead of forming a JPEG-cover version stack. See "Companion files" and "In-camera RAW+JPEG pairs". Down restores the 00089/00114 rule |
 
 ### Camera names
 
@@ -401,7 +402,9 @@ keeping its id and review state, so `CAMERA_PAIR` always runs RAW -> still. The 
 versioned (now `2`), so databases that ran the earlier pass re-run it to reorient such edges.
 
 Where the type counts: tag lineage, people lineage and location inheritance follow it as they
-follow `FINAL_EXPORT`; version stacks fold the RAW under the JPEG as before. It is not an export
+follow `FINAL_EXPORT`; accepted `CAMERA_PAIR` edges from a still RAW to a `jpg`/`jpeg`/`heic`/`heif`
+fold the camera JPEG/HEIC under the RAW as a companion (00115) instead of forming a JPEG-cover
+version stack. It is not an export
 for the "edited, not exported" filter, and a camera JPEG is a face-scan original, not an export.
 It is not in `pipeline.ValidParentRelationships`, so inherit-metadata does not stamp a
 `DerivedFrom` from the RAW into the camera JPEG.
@@ -1635,6 +1638,10 @@ accepted ones only. Add a new kind of companion to `companion_edges` only.
   - `DERIVED_FROM` from a video to an `.aac` target. The audio keeps its own transcript.
   - `FRAME_OF` for any target, the frames of a timelapse or panorama set. A `NEEDS_REVIEW`
     one does not fold its target.
+  - `CAMERA_PAIR` from a still RAW (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`,
+    `heic` or `heif` target, the camera's own still of an in-camera RAW+JPEG pair (00115). A
+    `NEEDS_REVIEW` one does not fold its target. The extension list matches `rawExts` in
+    `internal/mediatype/mediatype.go`.
 
 - **Live parent:** an edge source whose `lifecycle_state` is `ACTIVE` or `HIDDEN`.
 - **Folded:** a live (`ACTIVE` or `HIDDEN`) companion with at least one live parent. Hidden from
@@ -1659,7 +1666,10 @@ view `version_edges(parent_id, node_id)` (00092): an active (`is_active = 1`),
 `PROXY_OF` or `DUPLICATE_OF` that is not a companion edge (`companion_edges`; companions are folded as
 above).
 
-- **RAW+JPEG cover:** the JPEG of an in-camera pair is the cover row and the RAW folds under it.
+- **RAW+JPEG cover:** for pair edges that are not folded as companions (`DERIVED_FROM` or
+  `FINAL_EXPORT`; accepted `CAMERA_PAIR` edges from a still RAW to a `jpg`/`jpeg`/`heic`/`heif`
+  enter `companion_edges` in 00115 and are excluded from `version_edges`), the JPEG of an in-camera
+  pair is the cover row and the RAW folds under it.
   A pair edge is a version edge of type `DERIVED_FROM`, `FINAL_EXPORT` or `CAMERA_PAIR` from a still RAW
   (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`, `heic` or `heif`, where both
   nodes have `captured_at_corrected_unix` and the two differ by at most 2 seconds. The view

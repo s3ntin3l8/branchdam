@@ -29,7 +29,7 @@ type ListAssetsInput struct {
 	StorageLocationID []int64  `query:"storageLocationId,explode"`
 	LifecycleState    []string `query:"lifecycleState,explode" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool     `query:"unlinkedOnly"`
-	IncludeCompanions bool     `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) that are normally folded under a live parent"`
+	IncludeCompanions bool     `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames, camera RAW+JPEG pairs) that are normally folded under a live parent"`
 
 	MediaType   []string      `query:"mediaType,explode" enum:"photo,video,audio,timelapse,panorama"`
 	MinDuration durationParam `query:"minDuration" minimum:"0" doc:"Minimum duration in seconds (inclusive)"`

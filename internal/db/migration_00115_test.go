@@ -39,6 +39,9 @@ func TestMigration00115FoldsCameraPairCompanions(t *testing.T) {
 		{"3", "jpg"},
 		{"4", "heic"},
 		{"5", "jpg"},
+		{"6", "png"},
+		{"7", "jpg"},
+		{"8", "jpg"},
 	} {
 		exec(`INSERT INTO media_nodes (id, node_uuid, storage_location_id, file_path, file_name, file_ext, captured_at_unix)
 			VALUES (` + n.id + `, '018f0000-0000-7000-8000-00000000000` + n.id + `', 1, '/a/` + n.id + `.` + n.ext + `', '` + n.id + `.` + n.ext + `', '` + n.ext + `', 1000)`)
@@ -51,9 +54,14 @@ func TestMigration00115FoldsCameraPairCompanions(t *testing.T) {
 		VALUES (1, 4, 'CAMERA_PAIR', 0.9, 2, 'filename_stem', 'CONFIRMED', 100)`)
 	exec(`INSERT INTO media_edges (source_node_id, target_node_id, relationship_type, confidence, tier, resolver, review_state, reviewed_at)
 		VALUES (1, 5, 'CAMERA_PAIR', 0.9, 2, 'filename_stem', 'REJECTED', 100)`)
+	// Non-JPEG/HEIC target and non-RAW source must not fold as CAMERA_PAIR companions.
+	exec(`INSERT INTO media_edges (source_node_id, target_node_id, relationship_type, confidence, tier, resolver, review_state)
+		VALUES (1, 6, 'CAMERA_PAIR', 0.9, 2, 'manual', 'AUTO_ACCEPTED')`)
+	exec(`INSERT INTO media_edges (source_node_id, target_node_id, relationship_type, confidence, tier, resolver, review_state)
+		VALUES (7, 8, 'CAMERA_PAIR', 0.9, 2, 'manual', 'AUTO_ACCEPTED')`)
 
 	const folded = `SELECT coalesce(group_concat(node_id, ','), '') FROM (SELECT node_id FROM companion_nodes ORDER BY node_id)`
-	const versions = `SELECT coalesce(group_concat(parent_id || '>' || node_id, ','), '') FROM version_edges`
+	const versions = `SELECT coalesce(group_concat(parent_id || '>' || node_id, ','), '') FROM (SELECT parent_id, node_id FROM version_edges ORDER BY parent_id, node_id)`
 
 	if got := query(folded); got != "" {
 		t.Fatalf("before 00115: companion_nodes = %q, want empty", got)
@@ -64,8 +72,8 @@ func TestMigration00115FoldsCameraPairCompanions(t *testing.T) {
 	if got := query(folded); got != "2,4" {
 		t.Errorf("after up: companion_nodes = %q, want 2,4", got)
 	}
-	if got := query(versions); got != "" {
-		t.Errorf("after up: version_edges = %q, want empty", got)
+	if got := query(versions); got != "1>6,7>8" {
+		t.Errorf("after up: version_edges = %q, want 1>6,7>8", got)
 	}
 	if err := goose.DownTo(writerDB, migrationsDir, 114); err != nil {
 		t.Fatalf("migrate down: %v", err)

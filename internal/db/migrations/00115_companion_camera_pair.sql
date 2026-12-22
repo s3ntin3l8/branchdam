@@ -31,9 +31,12 @@ WHERE (e.relationship_type = 'PROXY_OF' AND lower(ltrim(n.file_ext, '.')) IN ('s
    -- proposal must not hide a photo. REJECTED stays for version carry-over;
    -- companion_nodes drops it.
    OR (e.relationship_type = 'FRAME_OF' AND e.review_state <> 'NEEDS_REVIEW')
-   -- Same guard for CAMERA_PAIR: only an accepted or human-decided pair folds
-   -- the camera JPEG/HEIC under its RAW.
-   OR (e.relationship_type = 'CAMERA_PAIR' AND e.review_state <> 'NEEDS_REVIEW');
+   -- Same guard for CAMERA_PAIR: only an accepted or human-decided pair from
+   -- a still RAW to a camera JPEG/HEIC folds the target under its RAW.
+   -- The RAW list mirrors rawExts in internal/mediatype/mediatype.go.
+   OR (e.relationship_type = 'CAMERA_PAIR' AND e.review_state <> 'NEEDS_REVIEW'
+       AND lower(ltrim(pn.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+       AND lower(ltrim(n.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif'));
 
 CREATE VIEW companion_nodes AS
 SELECT node_id, parent_id
