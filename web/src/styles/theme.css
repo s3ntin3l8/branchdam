@@ -135,6 +135,7 @@
 
   /* Pink (frame-set edge strokes) */
   --color-pink-400: #f472b6;
+  --color-teal-400: #2dd4bf;
 
   /* Slate (graph labels -- readable on dark node fills) */
   --color-slate-300: #cbd5e1;
@@ -170,6 +171,7 @@
   --graph-edge-sidecar: var(--color-orange-400);
   --graph-edge-duplicate: var(--color-red-400);
   --graph-edge-frame: var(--color-pink-400);
+  --graph-edge-camera: var(--color-teal-400);
   --graph-edge-default: var(--color-neutral-500);
 
   /* Graph text/labels */
@@ -278,6 +280,7 @@
   --color-violet-400: #a78bfa;
   --color-orange-400: #fb923c;
   --color-pink-400: #f472b6;
+  --color-teal-400: #2dd4bf;
 
   /* Slate (graph labels) */
   --color-slate-300: #cbd5e1;
@@ -313,6 +316,7 @@
   --graph-edge-sidecar: var(--color-orange-400);
   --graph-edge-duplicate: var(--color-red-400);
   --graph-edge-frame: var(--color-pink-400);
+  --graph-edge-camera: var(--color-teal-400);
   --graph-edge-default: var(--color-neutral-500);
 
   /* Graph text: dark slate for readable labels on pastel fills */

@@ -81,7 +81,7 @@ type ListAssetsInput struct {
 	HasMetadataConflicts bool `query:"hasMetadataConflicts" doc:"Only assets whose sidecar and embedded metadata disagree"`
 	// EditedNotExported keeps live assets a desktop photo catalog marks as edited
 	// (catalog_annotations.edited_at) that have no live child linked by a
-	// FINAL_EXPORT or DERIVED_FROM edge that is not REJECTED. false disables it.
+	// FINAL_EXPORT or DERIVED_FROM edge that is not REJECTED (a CAMERA_PAIR camera JPEG is no export). false disables it.
 	EditedNotExported bool `query:"editedNotExported" doc:"Only edited assets with no export"`
 	// MinQuality keeps assets whose quality score (0-100, computed by the
 	// smart-search worker; docs/smart-search.md "Quality scores") is at

@@ -505,7 +505,10 @@ these rules (issue #504). Every violation marks the event `FAILED` without retry
 - **UUIDs only.** Both nodes are named by canonical UUID. `sourceNodeId`/`targetNodeId` (integer
   row IDs) are refused if present at all, even next to valid UUIDs.
 - **`relationshipType`** must be one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,
-  `PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF`. Empty defaults to `DERIVED_FROM`.
+  `PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF`, `CAMERA_PAIR`. Empty defaults to `DERIVED_FROM`.
+  An edge with resolver `android_camera_pair` and type `DERIVED_FROM` (the phone's in-camera
+  RAW+JPEG pair) is stored as `CAMERA_PAIR`, which never authorises pruning; the contract and the
+  app are unchanged.
 - **`tier`** is clamped to 1 or 2 (0 or absent means 1, anything above 2 is stored as 2). Tier 3's
   lower auto-accept threshold belongs to the server's own heuristics.
 - **`confidence`** is required, in `(0, 1]`, and must be `>=` the `needsReviewFloor` (0.50).

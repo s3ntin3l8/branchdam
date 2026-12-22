@@ -164,6 +164,16 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-mobile-filter-sheet",
+      "path": "/assets?view=grid",
+      "viewports": ["phone"],
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "button:text-is(\"Filters (0)\")" }
+      ],
+      "settle": "[role=\"dialog\"]"
+    },
+    {
       "name": "assets-grid-scrolled",
       "path": "/assets?view=grid&mediaType=photo",
       "viewports": ["desktop", "phone"],
@@ -629,8 +639,8 @@
       "name": "settings-transcription",
       "path": "/settings/transcription",
       "tags": ["check", "audit"],
-      "settle": "section[aria-labelledby=\"transcribe-status-heading\"] dl",
-      "target": "section[aria-labelledby=\"transcribe-status-heading\"]",
+      "settle": "[data-testid=\"settings-page\"]:has([data-testid^=\"field-row-\"]):has(section[aria-labelledby=\"transcribe-status-heading\"] dl)",
+      "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
     {

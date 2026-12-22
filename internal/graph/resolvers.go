@@ -120,14 +120,51 @@ func inferRelationship(childFileName, childExt, parentExt string) string {
 	return "DERIVED_FROM"
 }
 
-// inferNodeRelationship is inferRelationship plus the Pixel RAW+JPEG case: a
-// Pixel's RAW+JPEG pair is DERIVED_FROM (DNG -> JPEG), the type the phone
-// sends, so no Tier-2 source adds a second edge of another type. The bool
-// reports that the Pixel rewrite applied.
+// cameraPairWindow is the largest capture-time gap between the RAW and the
+// JPEG/HEIC a camera writes for one shutter release.
+const cameraPairWindow = time.Second
+
+// cameraPairStillExts are the stills a camera writes next to its RAW.
+var cameraPairStillExts = map[string]bool{"jpg": true, "jpeg": true, "heic": true, "heif": true}
+
+// isCameraPair reports whether parent and child are the two originals of one
+// in-camera RAW+JPEG shot: a still RAW and a jpg/jpeg/heic/heif in the same
+// directory with no index or role suffix on either name, the same non-empty
+// camera model, capture times within a second, and no photo editor named in the child's own tags (an editor's output is an
+// export, not a camera original).
+func isCameraPair(child, parent Node) bool {
+	if !mediatype.IsRaw(parent.FileExt) ||
+		!cameraPairStillExts[strings.ToLower(strings.TrimPrefix(child.FileExt, "."))] {
+		return false
+	}
+	if !sameDirectory(child.FilePath, parent.FilePath) {
+		return false
+	}
+	// A camera names both files alike; an index or role suffix ("_edit",
+	// "-2") marks a derivative or a copy.
+	if _, kind := naming.Analyze(child.FileName); kind != naming.SuffixNone {
+		return false
+	}
+	if _, kind := naming.Analyze(parent.FileName); kind != naming.SuffixNone {
+		return false
+	}
+	if child.CameraModel == "" || child.CameraModel != parent.CameraModel {
+		return false
+	}
+	if child.CapturedAt == nil || parent.CapturedAt == nil ||
+		child.CapturedAt.Sub(*parent.CapturedAt).Abs() > cameraPairWindow {
+		return false
+	}
+	return editorOf(child) == ""
+}
+
+// inferNodeRelationship is inferRelationship plus the in-camera RAW+JPEG case:
+// a pair that isCameraPair is CAMERA_PAIR, not the FINAL_EXPORT or DERIVED_FROM
+// the extensions alone give. The bool reports that CAMERA_PAIR applied.
 func inferNodeRelationship(child, parent Node) (string, bool) {
 	rel := inferRelationship(child.FileName, child.FileExt, parent.FileExt)
-	if rel == "FINAL_EXPORT" && naming.IsPixelRawBurst(child.FileName) && naming.IsPixelRawBurst(parent.FileName) {
-		return "DERIVED_FROM", true
+	if rel != "PROXY_OF" && isCameraPair(child, parent) {
+		return "CAMERA_PAIR", true
 	}
 	return rel, false
 }
@@ -437,7 +474,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
 			childNode, parentNode = parent, child
-		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && isExportExt(parent.FileExt) {
+		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && (isExportExt(parent.FileExt) || isCameraPair(parent, child)) {
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}
@@ -468,10 +505,10 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			confidence = AutoAcceptThresholdForTier(2)
 			evidence["audio_companion"] = true
 		} else {
-			var pixelPair bool
-			rel, pixelPair = inferNodeRelationship(childNode, parentNode)
-			if pixelPair {
-				evidence["pixel_raw_pair"] = true
+			var cameraPair bool
+			rel, cameraPair = inferNodeRelationship(childNode, parentNode)
+			if cameraPair {
+				evidence["camera_pair"] = true
 			}
 		}
 		if indexGated {
@@ -643,10 +680,13 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 			confidence = 0.89
 		}
 
+		// The same in-camera pair the stem resolver types CAMERA_PAIR must not
+		// come back here as a FINAL_EXPORT of the RAW.
+		heuristicRel, _ := inferNodeRelationship(child, parent)
 		candidate := Candidate{
 			ParentID:          parent.ID,
 			ChildID:           child.ID,
-			Rel:               inferRelationship(child.FileName, child.FileExt, parent.FileExt),
+			Rel:               heuristicRel,
 			Confidence:        confidence,
 			Tier:              3,
 			Resolver:          "heuristic_spatial_temporal",

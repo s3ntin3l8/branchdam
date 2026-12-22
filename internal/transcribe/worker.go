@@ -74,6 +74,11 @@ type Config struct {
 	// Language hints the engine ("de", "en", ...); empty or "auto" lets it
 	// detect the language of each clip.
 	Language string
+	// Languages restricts transcription to these ISO 639-1 codes (e.g.
+	// ["de", "en"]). Empty allows any language. Has no effect when
+	// Language is a fixed code instead of "auto". The first entry is the
+	// main language used when re-asking the engine.
+	Languages []string
 	// MaxDurationMin skips longer clips; 0 means DefaultMaxDurationMin.
 	MaxDurationMin int
 	// WordTimestamps asks the engine for word-level timestamps and stores
@@ -94,6 +99,61 @@ func (c Config) languageHint() string {
 		return l
 	}
 	return ""
+}
+
+// allowedLanguages returns the normalized, deduplicated list of allowed
+// ISO 639-1 codes when languageHint() is empty (auto), or nil when
+// unrestricted or when a fixed Language hint is set.
+func (c Config) allowedLanguages() []string {
+	if c.languageHint() != "" {
+		return nil
+	}
+	return normalizeLanguages(c.Languages)
+}
+
+// AllowedLanguagesJSON returns the effective allowed-language list as a JSON
+// array string for the candidate queries ("[]" when unrestricted or when a
+// fixed Language hint is set).
+func (c Config) AllowedLanguagesJSON() string {
+	allowed := c.allowedLanguages()
+	if len(allowed) == 0 {
+		return "[]"
+	}
+	raw, _ := json.Marshal(allowed)
+	return string(raw)
+}
+
+func normalizeLanguages(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		code := strings.ToLower(strings.TrimSpace(raw))
+		if code == "" {
+			continue
+		}
+		if _, ok := seen[code]; ok {
+			continue
+		}
+		seen[code] = struct{}{}
+		out = append(out, code)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func containsLanguage(allowed []string, lang string) bool {
+	code := strings.ToLower(strings.TrimSpace(lang))
+	for _, a := range allowed {
+		if a == code {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxDurationMinutes is the effective clip cap in minutes:
@@ -324,7 +384,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			AfterID: after, Model: cfg.Model, Lim: int64(w.batchSize),
 			Exts: CandidateExtensionsJSON(), MaxAttempts: MaxAttempts,
 			MaxDuration: int64(cfg.MaxDurationMinutes()), Words: boolInt(cfg.WordTimestamps),
-			FilterVersion: FilterVersion,
+			FilterVersion: FilterVersion, AllowedLangs: cfg.AllowedLanguagesJSON(),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list transcription candidates: %w", err)
@@ -356,7 +416,8 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		for _, row := range rows {
 			row := row
 			// Config is live: a change stops the pass before the next asset.
-			if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model || now.SpeechFilter != cfg.SpeechFilter {
+			if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model || now.SpeechFilter != cfg.SpeechFilter ||
+				now.Language != cfg.Language || now.AllowedLanguagesJSON() != cfg.AllowedLanguagesJSON() {
 				break
 			}
 			if !w.pooled {
@@ -382,7 +443,8 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		if firstErr != nil {
 			return stats, firstErr
 		}
-		if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model || now.SpeechFilter != cfg.SpeechFilter {
+		if now := w.cfg(); !now.Usable() || now.URL != cfg.URL || now.Model != cfg.Model || now.SpeechFilter != cfg.SpeechFilter ||
+			now.Language != cfg.Language || now.AllowedLanguagesJSON() != cfg.AllowedLanguagesJSON() {
 			return stats, nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -545,8 +607,8 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	// could never meet.
 	clip := time.Duration(info.DurationSeconds * float64(time.Second))
 	tctx, cancel := context.WithTimeout(ctx, transcribeTimeout(clip))
-	defer cancel()
-	res, err := transcribeWithFallback(tctx, eng, f, audioPath, cfg)
+	res, err := transcribeWithFallback(tctx, eng, f, audioPath, cfg, cfg.languageHint())
+	cancel()
 	if ctx.Err() != nil {
 		return scanResult{}, ctx.Err()
 	}
@@ -556,9 +618,36 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		}
 		return scanResult{state: "FAILED", reason: "transcribe: " + err.Error()}, nil
 	}
-	language := res.Language
+	language := strings.ToLower(strings.TrimSpace(res.Language))
+	if allowed := cfg.allowedLanguages(); len(allowed) > 0 && language != "" && !containsLanguage(allowed, language) {
+		mainLang := allowed[0]
+		f2, openErr := os.Open(audioPath)
+		if openErr != nil {
+			return scanResult{state: "FAILED", reason: "open audio: " + openErr.Error()}, nil
+		}
+		// Give the second transcription its own full HTTP deadline so a slow
+		// first call cannot starve it.
+		tctx2, cancel2 := context.WithTimeout(ctx, transcribeTimeout(clip))
+		res2, err2 := transcribeWithFallback(tctx2, eng, f2, audioPath, cfg, mainLang)
+		cancel2()
+		_ = f2.Close()
+		if ctx.Err() != nil {
+			return scanResult{}, ctx.Err()
+		}
+		if err2 != nil {
+			if errors.Is(err2, ErrUnavailable) {
+				return scanResult{}, err2
+			}
+			return scanResult{state: "FAILED", reason: "transcribe: " + err2.Error()}, nil
+		}
+		res = res2
+		language = strings.ToLower(strings.TrimSpace(res.Language))
+		if language == "" || !containsLanguage(allowed, language) {
+			language = mainLang
+		}
+	}
 	if language == "" {
-		language = cfg.languageHint()
+		language = strings.ToLower(strings.TrimSpace(cfg.languageHint()))
 	}
 	var words []Word
 	if cfg.WordTimestamps {
@@ -576,11 +665,11 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 
 // transcribeWithFallback removes optional request fields in order when an
 // engine refuses them. The run still counts as having asked for word times.
-func transcribeWithFallback(ctx context.Context, eng Transcriber, audio io.Reader, path string, cfg Config) (Result, error) {
+func transcribeWithFallback(ctx context.Context, eng Transcriber, audio io.Reader, path string, cfg Config, language string) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	filename, language := filepath.Base(path), cfg.languageHint()
+	filename := filepath.Base(path)
 	res, err := eng.Transcribe(ctx, audio, filename, cfg.Model, language, cfg.WordTimestamps, cfg.SpeechFilter)
 	retry := func(words bool) {
 		if err == nil || errors.Is(err, ErrUnavailable) || ctx.Err() != nil {

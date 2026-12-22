@@ -37,7 +37,12 @@ var relationshipTypes = map[string]bool{
 	"PROJECT_SIDECAR": true,
 	"DUPLICATE_OF":    true,
 	"FRAME_OF":        true,
+	"CAMERA_PAIR":     true,
 }
+
+// AndroidCameraPairResolver is the resolver name branchdam-mobile gives the
+// in-camera RAW+JPEG pair it sends as DERIVED_FROM.
+const AndroidCameraPairResolver = "android_camera_pair"
 
 // IsValidRelationshipType reports whether rel is a schema-legal
 // media_edges.relationship_type.

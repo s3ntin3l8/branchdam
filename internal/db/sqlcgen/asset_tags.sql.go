@@ -415,7 +415,7 @@ WITH RECURSIVE live_edge AS (
     JOIN media_nodes p ON p.id = e.source_node_id
     JOIN media_nodes c ON c.id = e.target_node_id
     WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
       AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
       AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
 ), walk(node_id, tag, origin_id) AS (
@@ -444,7 +444,7 @@ type ListDerivedTagLineageRow struct {
 
 // The lineage rows the graph calls for. Tags follow lineage down only:
 // parent (edge source) to child (edge target) over active, accepted
-// PROXY_OF/DERIVED_FROM/FINAL_EXPORT edges between live nodes, chaining
+// PROXY_OF/DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR edges between live nodes, chaining
 // (master -> render -> export -> proxy). The walk starts from every
 // non-lineage row on a live node. A node reachable from several parents
 // gets the union; origin_id is the originating node (lowest id on a tie).
@@ -481,7 +481,7 @@ WITH RECURSIVE live_edge AS (
     JOIN media_nodes p ON p.id = e.source_node_id
     JOIN media_nodes c ON c.id = e.target_node_id
     WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
       AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
       AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
 ), scope(node_id) AS (
@@ -772,7 +772,7 @@ WITH RECURSIVE live_edge AS (
     JOIN media_nodes p ON p.id = e.source_node_id
     JOIN media_nodes c ON c.id = e.target_node_id
     WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT')
+      AND e.relationship_type IN ('PROXY_OF', 'DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
       AND p.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND p.superseded_by IS NULL
       AND c.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND c.superseded_by IS NULL
 ), down(node_id) AS (

@@ -93,7 +93,7 @@ func (l *dbLookup) ByOriginalDocumentID(ctx context.Context, documentID string) 
 			"cap", documentIDCandidateCap,
 		)
 	}
-	return toNodes(rows), nil
+	return l.withEditorTags(ctx, toNodes(rows)), nil
 }
 
 func (l *dbLookup) ByFilenameStem(ctx context.Context, stem string) ([]Node, error) {
@@ -112,7 +112,21 @@ func (l *dbLookup) ByFilenameStem(ctx context.Context, stem string) ([]Node, err
 		slog.Warn("graph: filename_stem candidate lookup hit its cap, results may be truncated",
 			"stem", stem, "cap", filenameStemCandidateCap)
 	}
-	return toNodes(rows), nil
+	return l.withEditorTags(ctx, toNodes(rows)), nil
+}
+
+// withEditorTags fills Software and CreatorTool of the still nodes, so a
+// resolver can tell a camera original from an editor's export whichever side
+// of the pair is the candidate.
+func (l *dbLookup) withEditorTags(ctx context.Context, nodes []Node) []Node {
+	var stills []*Node
+	for i := range nodes {
+		if mediatype.IsImage(nodes[i].FileExt) {
+			stills = append(stills, &nodes[i])
+		}
+	}
+	loadEditorTags(ctx, l.q, stills...)
+	return nodes
 }
 
 func (l *dbLookup) BySpatialTemporal(ctx context.Context, cameraSerial, cameraModel string, capturedAt time.Time, window time.Duration, excludeID int64) ([]Node, error) {

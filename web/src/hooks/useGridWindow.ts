@@ -1,10 +1,10 @@
 // The windowing the asset grids share: their sizes, and which part is mounted.
 import { useCallback, useLayoutEffect, useState, type RefObject } from "react";
+import { SMALL_SCREEN_PX } from "../lib/breakpoints";
 import { scrollParentOf } from "../lib/scrollParent";
 
 export const GAP = 4;
-// Below this viewport width the grid is three columns of squares.
-const SMALL_SCREEN_PX = 640;
+// Below SMALL_SCREEN_PX the grid is three columns of squares.
 export const SMALL_SCREEN_COLUMNS = 3;
 // From this width on the timeline scrubber has room beside the grid.
 const WIDE_SCREEN_PX = 1024;

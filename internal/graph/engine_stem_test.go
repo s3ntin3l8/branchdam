@@ -112,8 +112,8 @@ func TestFilenameStemAllBoostsReachesAutoAccept(t *testing.T) {
 	if edges[0].Confidence != 0.90 {
 		t.Errorf("confidence = %v, want 0.90 (clamped)", edges[0].Confidence)
 	}
-	if edges[0].RelationshipType != "FINAL_EXPORT" {
-		t.Errorf("relationship_type = %q, want FINAL_EXPORT", edges[0].RelationshipType)
+	if edges[0].RelationshipType != "CAMERA_PAIR" {
+		t.Errorf("relationship_type = %q, want CAMERA_PAIR", edges[0].RelationshipType)
 	}
 	if edges[0].ReviewState != "AUTO_ACCEPTED" {
 		t.Errorf("review_state = %q, want AUTO_ACCEPTED", edges[0].ReviewState)
@@ -1118,7 +1118,7 @@ func seedPixelPair(t *testing.T, database *db.DB) (dng, jpg sqlcgen.MediaNode) {
 }
 
 // TestFilenameStemPairsPixelRawWithJPEG: a Pixel's .RAW-01 JPEG and
-// .RAW-02.ORIGINAL.dng share a stem; the DNG is the parent as DERIVED_FROM
+// .RAW-02.ORIGINAL.dng share a stem; the DNG is the parent as CAMERA_PAIR
 // (not FINAL_EXPORT), whichever node is resolved.
 func TestFilenameStemPairsPixelRawWithJPEG(t *testing.T) {
 	for _, resolveDNG := range []bool{false, true} {
@@ -1137,8 +1137,8 @@ func TestFilenameStemPairsPixelRawWithJPEG(t *testing.T) {
 			t.Fatalf("got %d edges, want 1: %+v", len(edges), edges)
 		}
 		e := edges[0]
-		if e.SourceNodeID != dng.ID || e.TargetNodeID != jpg.ID || e.RelationshipType != "DERIVED_FROM" || e.ReviewState != "AUTO_ACCEPTED" {
-			t.Errorf("edge = %+v, want AUTO_ACCEPTED DERIVED_FROM from DNG %d to JPEG %d", e, dng.ID, jpg.ID)
+		if e.SourceNodeID != dng.ID || e.TargetNodeID != jpg.ID || e.RelationshipType != "CAMERA_PAIR" || e.ReviewState != "AUTO_ACCEPTED" {
+			t.Errorf("edge = %+v, want AUTO_ACCEPTED CAMERA_PAIR from DNG %d to JPEG %d", e, dng.ID, jpg.ID)
 		}
 	}
 }
@@ -1151,7 +1151,7 @@ func TestFilenameStemPixelPairKeepsPhoneEdge(t *testing.T) {
 	dng, jpg := seedPixelPair(t, database)
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
-			SourceNodeID: dng.ID, TargetNodeID: jpg.ID, RelationshipType: "DERIVED_FROM",
+			SourceNodeID: dng.ID, TargetNodeID: jpg.ID, RelationshipType: "CAMERA_PAIR",
 			Confidence: 1.0, Tier: 1, Resolver: "android_camera_pair", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
 		})
 		return err

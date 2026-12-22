@@ -53,7 +53,7 @@ Changing the engine URL (`transcribe.url`), or installing `ffmpeg`/`ffprobe`
 and restarting, resets `FAILED` items' `attempts` to `0` at the start of the
 next usable pass (via `worker_fingerprints`) so configuration failures recover
 automatically.
-`transcribe.enabled`, `url`, `model`, `language`, `maxDurationMin` and
+`transcribe.enabled`, `url`, `model`, `language`, `languages`, `maxDurationMin` and
 `wordTimestamps` and `speechFilter` are live. `concurrency` applies on restart. The HTTP call's deadline scales with
 the clip (plus upload slack), so a long clip the cap allows is not cut off by
 a fixed timeout. When the engine is unreachable or answers 5xx, the pass
@@ -235,6 +235,7 @@ transcribe:
   url: http://branchdam-whisper:8000
   model: Systran/faster-whisper-large-v3-turbo
   language: auto        # or "de" / "en"
+  languages: []         # e.g. ["de", "en"]; empty allows any language
   maxDurationMin: 120
   concurrency: 1
   speechFilter: true    # ask the engine to skip non-speech
@@ -286,8 +287,19 @@ comparable.
 
 Set `transcribe.language` to `de` or `en` to skip language detection when
 everything in the library is one language; leave it at `auto` for a mixed
-library. The `language` recorded on a transcript is what the engine reported
-(or the hint when it reported none).
+library. When a household speaks a few languages, leave `transcribe.language`
+at `auto` and list the allowed ISO 639-1 codes in `transcribe.languages`
+(for example `["de", "en"]`; duplicates are removed and entries are
+lower-cased). If the engine reports a language outside that list, the worker
+asks the engine once more with `language` set to the first entry (the main
+language) and stores that second answer (or the main language if the second
+answer still reports an outside language or none). If the second answer has no
+segments, the transcript is recorded `SKIPPED` (`no speech detected`).
+Setting `transcribe.languages` also re-scans existing `DONE` transcripts whose
+stored non-empty language is outside the list. An engine that reports no
+language is left alone, and `transcribe.languages` has no effect when
+`transcribe.language` is a fixed code. The `language` recorded on a transcript
+is what the engine reported (or the hint when it reported none).
 
 ## Privacy
 

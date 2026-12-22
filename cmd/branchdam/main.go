@@ -270,6 +270,20 @@ func main() {
 		log.Info("retired cross-set filename stem edges", "edges", retiredStemEdges)
 	}
 
+	retypedCameraPairs, err := graph.RetypeCameraPairEdges(ctx, database)
+	if ctx.Err() != nil {
+		closeDatabase(log, database, false)
+		return
+	}
+	if err != nil {
+		log.Error("retype in-camera RAW+JPEG pair edges", "err", err)
+		closeDatabase(log, database, false)
+		os.Exit(1)
+	}
+	if retypedCameraPairs > 0 {
+		log.Info("retyped in-camera RAW+JPEG pair edges to CAMERA_PAIR", "edges", retypedCameraPairs)
+	}
+
 	retiredXMPStemEdges, err := graph.RetireXMPStemEdges(ctx, database)
 	if ctx.Err() != nil {
 		closeDatabase(log, database, false)
@@ -1293,7 +1307,8 @@ func transcribeConfig(c *config.Config) transcribe.Config {
 	}
 	return transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
-		Language: c.Transcribe.Language, MaxDurationMin: maxDuration,
+		Language: c.Transcribe.Language, Languages: c.Transcribe.Languages,
+		MaxDurationMin: maxDuration,
 		WordTimestamps: c.Transcribe.WordTimestamps, SpeechFilter: c.Transcribe.SpeechFilter,
 	}
 }

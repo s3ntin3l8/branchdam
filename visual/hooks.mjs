@@ -449,6 +449,11 @@ export async function settle({ page, scene }) {
     }
   }
 
+  // The phone filter sheet covers the grid: wait for the tiles so its Show N results footer has its count.
+  if (scene.name === "assets-mobile-filter-sheet") {
+    await page.locator('[data-testid="asset-tile"]').first().waitFor();
+  }
+
   // The toolbar scene scrolls past the filter card and opens the sticky toolbar's Filters dropdown.
   if (scene.name === "assets-toolbar-filters") {
     const row = page.locator("tbody tr").first();
