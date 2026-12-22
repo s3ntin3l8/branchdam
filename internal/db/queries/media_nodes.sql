@@ -15,6 +15,16 @@ FROM media_nodes
 WHERE camera_make IS NOT NULL AND camera_make != '' AND lifecycle_state NOT IN ('ARCHIVED','TRASHED')
 ORDER BY camera_make ASC;
 
+-- name: HasAltitudeFacet :one
+SELECT EXISTS (
+    SELECT 1
+    FROM node_metadata na
+    JOIN media_nodes n ON n.id = na.node_id
+    WHERE na.source = 'internal'
+      AND na.key IN ('DJISRT:MaxAltRel', 'DJISRT:MaxAltAbs')
+      AND n.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+) AS has_altitude;
+
 -- name: GetMediaNodeByID :one
 -- Includes archived rows, unlike GetLiveNodeByPath -- used to verify a
 -- superseded node's post-archive state (superseded_by, lifecycle_state).

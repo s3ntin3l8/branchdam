@@ -915,6 +915,7 @@ func TestFilteredAssetsAndFacets(t *testing.T) {
 	var facets struct {
 		CameraMakes  []string `json:"cameraMakes"`
 		CameraModels []string `json:"cameraModels"`
+		HasAltitude  bool     `json:"hasAltitude"`
 	}
 	if err := json.Unmarshal(rrFacets.Body.Bytes(), &facets); err != nil {
 		t.Fatalf("unmarshal facets: %v", err)
@@ -924,6 +925,9 @@ func TestFilteredAssetsAndFacets(t *testing.T) {
 	}
 	if len(facets.CameraModels) != 2 {
 		t.Errorf("got %d camera models %v, want 2", len(facets.CameraModels), facets.CameraModels)
+	}
+	if facets.HasAltitude {
+		t.Errorf("hasAltitude = true with no altitude metadata, want false")
 	}
 
 	// 2. Filtered assets: unlinkedOnly=true
@@ -1182,4 +1186,96 @@ func TestPickWinningParentExcludesIneligibleCandidates(t *testing.T) {
 			t.Error("hasResolvedButIneligibleParent(nil) = true, want false")
 		}
 	})
+}
+
+func TestAssetFacetsHasAltitude(t *testing.T) {
+	t.Parallel()
+	getHasAltitude := func(t *testing.T, srv *Server) bool {
+		t.Helper()
+		rr := doJSON(t, srv.Handler(), http.MethodGet, "/api/v1/assets/facets", nil)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/assets/facets status = %d, want 200", rr.Code)
+		}
+		var out struct {
+			HasAltitude bool `json:"hasAltitude"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal facets: %v", err)
+		}
+		return out.HasAltitude
+	}
+
+	t.Run("false when only non-altitude metadata or trashed nodes have altitude", func(t *testing.T) {
+		t.Parallel()
+		srv, database := fullTestServer(t)
+		ctx := context.Background()
+		err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+				Name: "scratch", RootPath: "/scratch", Tier: "TIER1_LOCAL_SCRATCH", ReadOnly: 0, Prunable: 1,
+			})
+			if err != nil {
+				return err
+			}
+			active, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				StorageLocationID: loc.ID, NodeUuid: "uuid-no-alt", FilePath: "/scratch/noalt.mp4", FileName: "noalt.mp4", FileExt: ".mp4",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: active.ID, Source: "internal", Key: "ffprobe:fps", Value: "24",
+			}); err != nil {
+				return err
+			}
+			trashed, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				StorageLocationID: loc.ID, NodeUuid: "uuid-trashed-alt", FilePath: "/scratch/trashed.mp4", FileName: "trashed.mp4", FileExt: ".mp4",
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "TRASHED",
+			})
+			if err != nil {
+				return err
+			}
+			return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: trashed.ID, Source: "internal", Key: "DJISRT:MaxAltRel", Value: "45.2",
+			})
+		})
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		if getHasAltitude(t, srv) {
+			t.Errorf("hasAltitude = true, want false")
+		}
+	})
+
+	for _, key := range []string{"DJISRT:MaxAltRel", "DJISRT:MaxAltAbs"} {
+		t.Run("true when active node has "+key, func(t *testing.T) {
+			t.Parallel()
+			srv, database := fullTestServer(t)
+			ctx := context.Background()
+			err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+					Name: "scratch", RootPath: "/scratch", Tier: "TIER1_LOCAL_SCRATCH", ReadOnly: 0, Prunable: 1,
+				})
+				if err != nil {
+					return err
+				}
+				n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+					StorageLocationID: loc.ID, NodeUuid: "uuid-alt-" + key, FilePath: "/scratch/alt.mp4", FileName: "alt.mp4", FileExt: ".mp4",
+					IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				})
+				if err != nil {
+					return err
+				}
+				return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: n.ID, Source: "internal", Key: key, Value: "120.5",
+				})
+			})
+			if err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+			if !getHasAltitude(t, srv) {
+				t.Errorf("hasAltitude = false, want true")
+			}
+		})
+	}
 }

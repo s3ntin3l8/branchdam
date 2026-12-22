@@ -234,6 +234,12 @@ export interface CaptureTimeResult {
   moveNote?: string;
 }
 
+export interface AssetFacets {
+  cameraMakes: string[];
+  cameraModels: string[];
+  hasAltitude: boolean;
+}
+
 export type CaptureClockReference = {
   frameMs: number;
 } & (

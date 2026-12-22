@@ -92,7 +92,7 @@ function user(id: number, username: string): AttributionUser {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true });
-  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
   vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
   vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({})], total: 1 });
   vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
@@ -141,7 +141,9 @@ describe("AssetListPage search and sort", () => {
     renderAt("/assets?fps=29.97&hdr=hlg");
     await screen.findByText("/scratch/photo1.jpg");
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "29.97", hdr: "hlg" }));
+    await userEvent.click(screen.getByRole("button", { name: "Frame rate: 29.97 fps" }));
     expect(screen.getByLabelText("Frame rate")).toHaveValue("29.97");
+    await userEvent.click(screen.getByRole("button", { name: "Dynamic range: HDR (HLG)" }));
     expect(screen.getByLabelText("Dynamic range")).toHaveValue("hlg");
     expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
   });
@@ -150,6 +152,7 @@ describe("AssetListPage search and sort", () => {
     renderAt("/assets?fps=29.983");
     await screen.findByText("/scratch/photo1.jpg");
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "29.983" }));
+    await userEvent.click(screen.getByRole("button", { name: "Frame rate: 29.983 fps" }));
     expect(screen.getByLabelText("Frame rate")).toHaveValue("29.983");
   });
 
@@ -166,8 +169,12 @@ describe("AssetListPage search and sort", () => {
     renderWithLocation("/assets?page=2");
     await screen.findByText("/scratch/photo1.jpg");
 
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Frame rate" }));
     await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "23.976");
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Dynamic range" }));
     await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "pq");
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "23.976", hdr: "pq", offset: 0 }))
@@ -176,8 +183,8 @@ describe("AssetListPage search and sort", () => {
     expect(currentParams().get("hdr")).toBe("pq");
     expect(currentParams().get("page")).toBe("1");
 
-    await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "");
     await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "");
+    await userEvent.click(screen.getByRole("button", { name: "Remove frame rate filter" }));
     await waitFor(() => expect(currentParams().has("fps")).toBe(false));
     expect(currentParams().has("hdr")).toBe(false);
     const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
@@ -189,7 +196,8 @@ describe("AssetListPage search and sort", () => {
     renderWithLocation("/assets");
     await screen.findByText("/scratch/photo1.jpg");
 
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Colour profile" }));
     await userEvent.selectOptions(screen.getByLabelText("Colour profile"), "log");
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ colorProfile: "log", offset: 0 }))
@@ -261,7 +269,8 @@ describe("AssetListPage search and sort", () => {
     vi.mocked(api.listTags).mockResolvedValue({ tags: [{ tag: "night", count: 3 }] });
     renderAt("/assets");
     await screen.findByText("/scratch/photo1.jpg");
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pick/reject flag" }));
     await userEvent.click(await screen.findByRole("button", { name: "night 3" }));
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "night", offset: 0 }))

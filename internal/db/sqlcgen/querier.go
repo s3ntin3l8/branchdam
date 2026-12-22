@@ -936,6 +936,7 @@ type Querier interface {
 	// One collection by id if the caller (?2) owns it or it is shared.
 	GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSavedSearchParams) (GetVisibleSavedSearchRow, error)
 	GetWorkerFingerprint(ctx context.Context, worker string) (string, error)
+	HasAltitudeFacet(ctx context.Context) (bool, error)
 	// Whether the node was ever in a frame set: any FRAME_OF edge in any state,
 	// retired and rejected ones included (edges are never deleted). A rescan of
 	// such a node keeps the faces a person decided on.

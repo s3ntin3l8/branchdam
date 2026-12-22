@@ -3,7 +3,6 @@ import type { AssetView } from "../../lib/assetView";
 import { SECTION_SORT_HINT, SORT_OPTIONS } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
-import { AssetListMoreFilters } from "./AssetListMoreFilters";
 import { AssetFilterBar } from "./AssetFilterBar";
 
 type Filters = ReturnType<typeof useAssetListFilters>;
@@ -15,7 +14,6 @@ export function AssetListStickyToolbar({
   toolbarRef,
   search,
   filters,
-  myUserID,
   changeView,
   toolbarFiltersOpen,
   setToolbarFiltersOpen,
@@ -23,7 +21,7 @@ export function AssetListStickyToolbar({
   toolbarRef: RefObject<HTMLDivElement | null>;
   search: SearchBox;
   filters: Filters;
-  myUserID: number;
+  myUserID?: number;
   changeView: (next: AssetView) => void;
   toolbarFiltersOpen: boolean;
   setToolbarFiltersOpen: Dispatch<SetStateAction<boolean>>;
@@ -146,7 +144,7 @@ export function AssetListStickyToolbar({
           type="button"
           onClick={() => setToolbarFiltersOpen((open) => !open)}
           aria-expanded={toolbarFiltersOpen}
-          aria-controls={toolbarFiltersOpen ? "toolbar-more-filters" : undefined}
+          aria-controls={toolbarFiltersOpen ? "toolbar-filters-panel" : undefined}
           className="shrink-0 rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700"
         >
           Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
@@ -155,7 +153,7 @@ export function AssetListStickyToolbar({
 
       {toolbarFiltersOpen && (
         <section
-          id="toolbar-more-filters"
+          id="toolbar-filters-panel"
           aria-label="Toolbar filters"
           className="absolute inset-x-0 top-full z-20 mt-1 max-h-[70vh] space-y-4 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 p-4 shadow-xl"
         >
@@ -163,12 +161,10 @@ export function AssetListStickyToolbar({
             idPrefix="toolbar-"
             search={search}
             filters={filters}
-            showMoreFiltersToggle={false}
             regionLabel="Toolbar filter controls"
             searchLabel="Toolbar filter search"
             chipsLabel="All active filters"
           />
-          <AssetListMoreFilters idPrefix="toolbar-" myUserID={myUserID} filters={filters} />
         </section>
       )}
     </div>

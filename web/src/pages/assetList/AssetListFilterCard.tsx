@@ -4,7 +4,6 @@ import type { AssetView } from "../../lib/assetView";
 import { type useAssetColumns } from "../../hooks/useAssetColumns";
 import { type useAssetListFilters } from "./useAssetListFilters";
 import { type useAssetSearchBox } from "./useAssetSearchBox";
-import { AssetListMoreFilters } from "./AssetListMoreFilters";
 import { AssetFilterBar } from "./AssetFilterBar";
 import { AssetViewBar } from "./AssetViewBar";
 
@@ -16,7 +15,6 @@ export function AssetListFilterCard({
   filterCardRef,
   search,
   filters,
-  myUserID,
   columns,
   offeredColumns,
   latestIngestPending,
@@ -29,7 +27,7 @@ export function AssetListFilterCard({
   filterCardRef: RefObject<HTMLDivElement | null>;
   search: SearchBox;
   filters: Filters;
-  myUserID: number;
+  myUserID?: number;
   columns: Columns;
   offeredColumns: AssetColumn[];
   latestIngestPending: boolean;
@@ -39,7 +37,6 @@ export function AssetListFilterCard({
   changeView: (next: AssetView) => void;
   changeRowHeight: (next: number) => void;
 }) {
-  const { panelOpen } = filters;
   return (
     <div ref={filterCardRef} className="rounded-lg border border-neutral-800 bg-neutral-900/80 p-4 space-y-4 text-xs">
       <AssetFilterBar idPrefix="" search={search} filters={filters} />
@@ -56,11 +53,6 @@ export function AssetListFilterCard({
           changeRowHeight={changeRowHeight}
         />
       </div>
-      {panelOpen && (
-        <section id="more-filters" aria-label="More filters" className="space-y-4 border-t border-neutral-800 pt-4">
-          <AssetListMoreFilters idPrefix="" myUserID={myUserID} filters={filters} />
-        </section>
-      )}
     </div>
   );
 }

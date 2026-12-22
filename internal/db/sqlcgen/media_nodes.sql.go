@@ -767,6 +767,24 @@ func (q *Queries) GetTrashedNodeByContentHash(ctx context.Context, fullHash *str
 	return i, err
 }
 
+const hasAltitudeFacet = `-- name: HasAltitudeFacet :one
+SELECT EXISTS (
+    SELECT 1
+    FROM node_metadata na
+    JOIN media_nodes n ON n.id = na.node_id
+    WHERE na.source = 'internal'
+      AND na.key IN ('DJISRT:MaxAltRel', 'DJISRT:MaxAltAbs')
+      AND n.lifecycle_state NOT IN ('ARCHIVED','TRASHED')
+) AS has_altitude
+`
+
+func (q *Queries) HasAltitudeFacet(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasAltitudeFacet)
+	var has_altitude bool
+	err := row.Scan(&has_altitude)
+	return has_altitude, err
+}
+
 const hasLiveNodeByFastHash = `-- name: HasLiveNodeByFastHash :one
 SELECT CAST((
     EXISTS(

@@ -94,7 +94,7 @@ beforeEach(() => {
   vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
   vi.mocked(api.getSmartSearchStatus).mockResolvedValue(ON);
   vi.mocked(api.getAssetMetadata).mockResolvedValue({ metadata: [] });
-  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [] });
+  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
   vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
   vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({})], total: 1 });
   vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
@@ -110,6 +110,7 @@ afterEach(() => {
 describe("AssetListPage quality", () => {
   it("restores quality sort and the minimum from the URL, then updates them and resets paging", async () => {
     renderAt("/assets?sort=quality&minQuality=73&page=2");
+    await userEvent.click(await screen.findByRole("button", { name: "Quality ≥ 73" }));
     const minimum = await screen.findByLabelText("Minimum quality");
     const sort = screen.getByLabelText("Sort");
     expect(sort).toHaveValue("quality");
@@ -128,7 +129,7 @@ describe("AssetListPage quality", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
     expect(params().get("minQuality")).toBeNull();
     expect(params().get("sort")).toBe("quality");
-    expect(minimum).toHaveValue("");
+    expect(screen.queryByRole("button", { name: /^Quality/ })).not.toBeInTheDocument();
     await userEvent.selectOptions(sort, "name_asc");
     expect(params().get("sort")).toBe("name_asc");
     await userEvent.selectOptions(sort, "quality");

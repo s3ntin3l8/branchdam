@@ -1,5 +1,6 @@
 import type { Asset, AssetSort } from "../../api/types";
 import { localDayStart } from "../../lib/fileMetadata";
+import type { FilterKey } from "./filterDefs";
 
 // The server's whitelist (internal/httpapi's ListAssetsInput.Sort). A
 // ?sort= outside it falls back to "newest" here instead of a 422.
@@ -120,14 +121,14 @@ export function addedChipLabel(from: string, to: string): string {
   return "Added";
 }
 
-// One active filter of the list, shown as a removable chip. `updates` is
-// what its ✕ hands to updateFilters; `inPanel` marks a filter whose control
-// lives under "More filters".
+// One active filter of the list, shown as a removable (and, when editable,
+// clickable) chip. `updates` is what its ✕ hands to updateFilters.
 export interface ActiveFilter {
+  key: FilterKey;
   name: string;
   text: string;
   updates: Record<string, null>;
-  inPanel?: boolean;
+  editable?: boolean;
 }
 
 export const MEDIA_TYPE_OPTIONS = [

@@ -14,7 +14,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listAssetGroups: vi.fn().mockResolvedValue({ groups: [], truncated: false }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [] }),
+    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -362,7 +362,7 @@ describe("AssetListPage smart collections", () => {
     vi.mocked(api.listAssets).mockClear();
     renderAt(collectionHref(9, { undescribed: true }));
     await waitFor(() => expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ undescribed: true })));
-    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Remove undescribed filter" })).toBeInTheDocument();
   });
 
   it("drops the chip when a filter changes", async () => {
@@ -399,7 +399,7 @@ describe("AssetListPage smart collections", () => {
     renderAt("/assets?location=Lisbon&collection=4");
     expect(await screen.findByText(/Collection: Lisbon/)).toBeInTheDocument();
     // One filter: the collection is neither counted nor offered to "Clear all".
-    expect(screen.getByRole("button", { name: "More filters" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Filter" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
     const chips = screen.getByRole("group", { name: "Active filters" });
     expect(chips).not.toHaveTextContent("Collection");
@@ -414,11 +414,12 @@ describe("AssetListPage smart collections", () => {
     const save = await screen.findByRole("button", { name: "Save to Trams" });
     expect(screen.queryByRole("button", { name: "Remove collection" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
     expect(screen.getByText(/Collection: Trams/)).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     // Saved while the search box's debounce is still pending.
     await userEvent.type(screen.getByLabelText("Search"), "boat");
     await userEvent.click(save);
@@ -470,8 +471,8 @@ describe("AssetListPage smart collections", () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
     expect(await screen.findByText(note)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument());
   });
 
@@ -480,10 +481,10 @@ describe("AssetListPage smart collections", () => {
     vi.mocked(api.updateCollection).mockClear();
     renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
     await screen.findByRole("button", { name: "Save to Trams" });
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel editing" }));
-    expect(screen.getByLabelText("Undescribed Only")).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Remove undescribed filter" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove collection" })).toBeInTheDocument();
     expect(api.updateCollection).not.toHaveBeenCalled();
   });
@@ -524,11 +525,11 @@ describe("AssetListPage smart collections", () => {
     vi.mocked(api.updateCollection).mockImplementation(() => new Promise<Collection>((resolve) => (respond = resolve)));
     renderAt(`${collectionHref(5, MINE.query)}&edit=1`);
     await userEvent.click(await screen.findByRole("button", { name: "Save to Trams" }));
-    await userEvent.click(screen.getByRole("button", { name: /^More filters/ }));
-    await userEvent.click(screen.getByLabelText("Undescribed Only"));
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Undescribed only" }));
     respond(MINE);
     expect(await screen.findByRole("button", { name: "Save to Trams" })).toBeEnabled();
-    expect(screen.getByLabelText("Undescribed Only")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Remove undescribed filter" })).toBeInTheDocument();
   });
 
   it("leaves edit mode when the collections cannot be loaded", async () => {

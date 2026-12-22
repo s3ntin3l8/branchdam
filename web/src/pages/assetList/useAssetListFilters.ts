@@ -42,6 +42,7 @@ import {
   SORT_OPTIONS,
   type ActiveFilter,
 } from "./options";
+import type { FilterKey } from "./filterDefs";
 
 type SetSearchParams = ReturnType<typeof useSearchParams>[1];
 
@@ -277,6 +278,7 @@ export function useAssetListFilters({
   const tagCounts = tagData?.tags ?? [];
   const cameraMakes = facetsData?.cameraMakes ?? [];
   const cameraModels = facetsData?.cameraModels ?? [];
+  const hasAltitude = facetsData?.hasAltitude === true;
   const locations = locsData?.locations ?? [];
   const sectionAssets = sectioned.assets;
   const inSections = Boolean(groupBy);
@@ -371,80 +373,84 @@ export function useAssetListFilters({
     }
     setSearchParams(nextParams);
   };
-  // Every active filter, primary row first. The chips, the "More filters"
-  // count and the header's filter actions all derive from this one list, so
-  // a filter missing here would be invisible: add one with each new param.
+  // Every active filter, primary row first. The chips and the header's
+  // filter actions derive from this one list, so a filter missing here
+  // would be invisible: add one with each new param.
   const activeFilters: ActiveFilter[] = [];
-  const addFilter = (active: unknown, name: string, text: string, keys: string[], inPanel = false) => {
+  const addFilter = (
+    active: unknown,
+    key: FilterKey,
+    name: string,
+    text: string,
+    keys: string[],
+    editable = true,
+  ) => {
     if (!active) return;
-    activeFilters.push({ name, text, updates: Object.fromEntries(keys.map((key) => [key, null])), inPanel });
+    activeFilters.push({ key, name, text, updates: Object.fromEntries(keys.map((k) => [k, null])), editable });
   };
   const uploaderName = urlUploadedBy !== undefined ? (usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`) : "";
   const storageName = locations.find((loc) => loc.id === storageLocationId)?.name ?? `#${storageLocationId}`;
-  addFilter(q, "search", `Search: ${q}`, ["q"]);
-  addFilter(smart, "description search", `Describe it: ${smart}`, ["smart"]);
-  addFilter(mediaType, "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType"]);
-  addFilter(minDuration !== undefined || invalidMin, "min length", `Min length: ${minLength}`, ["minDuration"]);
-  addFilter(maxDuration !== undefined || invalidMax, "max length", `Max length: ${maxLength}`, ["maxDuration"]);
-  addFilter(capturedFrom || capturedTo, "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
-  addFilter(addedFromAPI || addedToAPI, "added", addedFromAPI || addedToAPI ? addedChipLabel(addedFromDay || rawAddedFrom, addedToDay || rawAddedTo) : "", ["addedFrom", "addedTo"], Boolean(addedFromDay || addedToDay));
-  addFilter(location, "location", `Location: ${location}`, ["location"]);
-  addFilter(person, "person", `Person: ${person}`, ["person"]);
-  addFilter(tag, "tag", `Tag: ${tag}`, ["tag"], true);
-  addFilter(cameraMake, "camera make", `Make: ${cameraMake}`, ["cameraMake"], true);
-  addFilter(cameraModel, "camera model", `Camera: ${cameraModel}`, ["cameraModel"], true);
-  addFilter(graphStatus, "graph status", `Graph status: ${graphStatus}`, ["graphStatus"], true);
-  addFilter(lifecycleState, "lifecycle state", `Lifecycle: ${lifecycleState}`, ["lifecycleState"], true);
-  addFilter(storageLocationId, "storage location", `Storage: ${storageName}`, ["storageLocationId"], true);
-  addFilter(minRating, "rating", `Rating ≥ ${minRating}`, ["minRating"], true);
-  addFilter(label, "colour label", `Label: ${label}`, ["label"], true);
-  addFilter(fps, "frame rate", `Frame rate: ${fpsOption} fps`, ["fps"], true);
-  addFilter(hdr, "dynamic range", `Dynamic range: ${HDR_OPTIONS.find((o) => o.value === hdr)?.label}`, ["hdr"], true);
+  addFilter(q, "q", "search", `Search: ${q}`, ["q"]);
+  addFilter(smart, "smart", "description search", `Describe it: ${smart}`, ["smart"]);
+  addFilter(mediaType, "mediaType", "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType"]);
+  addFilter(minDuration !== undefined || invalidMin, "minDuration", "min length", `Min length: ${minLength}`, ["minDuration"]);
+  addFilter(maxDuration !== undefined || invalidMax, "maxDuration", "max length", `Max length: ${maxLength}`, ["maxDuration"]);
+  addFilter(capturedFrom || capturedTo, "captured", "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
+  addFilter(addedFromAPI || addedToAPI, "added", "added", addedFromAPI || addedToAPI ? addedChipLabel(addedFromDay || rawAddedFrom, addedToDay || rawAddedTo) : "", ["addedFrom", "addedTo"]);
+  addFilter(location, "location", "location", `Location: ${location}`, ["location"]);
+  addFilter(person, "person", "person", `Person: ${person}`, ["person"]);
+  addFilter(tag, "tag", "flag", `Flag: ${tag}`, ["tag"]);
+  addFilter(cameraMake, "cameraMake", "camera make", `Make: ${cameraMake}`, ["cameraMake"]);
+  addFilter(cameraModel, "cameraModel", "camera model", `Camera: ${cameraModel}`, ["cameraModel"]);
+  addFilter(graphStatus, "graphStatus", "graph status", `Graph status: ${graphStatus}`, ["graphStatus"]);
+  addFilter(lifecycleState, "lifecycleState", "lifecycle state", `Lifecycle: ${lifecycleState}`, ["lifecycleState"]);
+  addFilter(storageLocationId, "storageLocationId", "storage location", `Storage: ${storageName}`, ["storageLocationId"]);
+  addFilter(minRating, "minRating", "rating", `Rating ≥ ${minRating}`, ["minRating"]);
+  addFilter(label, "label", "colour label", `Label: ${label}`, ["label"]);
+  addFilter(fps, "fps", "frame rate", `Frame rate: ${fpsOption} fps`, ["fps"]);
+  addFilter(hdr, "hdr", "dynamic range", `Dynamic range: ${HDR_OPTIONS.find((o) => o.value === hdr)?.label}`, ["hdr"]);
   addFilter(
     colorProfile,
+    "colorProfile",
     "colour profile",
     `Colour profile: ${COLOR_PROFILE_OPTIONS.find((o) => o.value === colorProfile)?.label}`,
     ["colorProfile"],
-    true,
   );
   addFilter(
     orientation,
     "orientation",
+    "orientation",
     `Orientation: ${ORIENTATION_OPTIONS.find((o) => o.value === orientation)?.label}`,
     ["orientation"],
   );
-  addFilter(minQuality, "minimum quality", `Quality ≥ ${minQuality}`, ["minQuality"], true);
-  addFilter(minAltitude, "min altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"], true);
-  addFilter(maxAltitude, "max altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"], true);
-  addFilter(hasMetadataConflicts, "metadata conflicts", "Has metadata conflicts", ["hasMetadataConflicts"], true);
-  addFilter(editedNotExported, "edited, not exported", "Edited, not exported", ["editedNotExported"], true);
-  addFilter(unlinkedOnly, "unlinked only", "Unlinked only", ["unlinkedOnly"], true);
-  addFilter(includeCompanions, "companions", "Including companions", ["includeCompanions"], true);
-  addFilter(undescribed, "undescribed", "Undescribed", ["undescribed"], true);
-  addFilter(effectiveMyUploads, "my uploads", "My uploads", ["myUploads"], true);
+  addFilter(minQuality, "minQuality", "minimum quality", `Quality ≥ ${minQuality}`, ["minQuality"]);
+  if (minAltitude !== undefined && maxAltitude !== undefined) {
+    addFilter(true, "altitude", "altitude", `Altitude: ${minAltitude}–${maxAltitude} m`, ["minAltitude", "maxAltitude"]);
+  } else if (minAltitude !== undefined) {
+    addFilter(true, "altitude", "altitude", `Altitude ≥ ${minAltitude} m`, ["minAltitude"]);
+  } else if (maxAltitude !== undefined) {
+    addFilter(true, "altitude", "altitude", `Altitude ≤ ${maxAltitude} m`, ["maxAltitude"]);
+  }
+  addFilter(hasMetadataConflicts, "hasMetadataConflicts", "metadata conflicts", "Has metadata conflicts", ["hasMetadataConflicts"], false);
+  addFilter(editedNotExported, "editedNotExported", "edited, not exported", "Edited, not exported", ["editedNotExported"], false);
+  addFilter(unlinkedOnly, "unlinkedOnly", "unlinked only", "Unlinked only", ["unlinkedOnly"], false);
+  addFilter(includeCompanions, "includeCompanions", "companions", "Including companions", ["includeCompanions"], false);
+  addFilter(undescribed, "undescribed", "undescribed", "Undescribed", ["undescribed"], false);
+  addFilter(effectiveMyUploads, "myUploads", "my uploads", "My uploads", ["myUploads"], false);
   // A literal ?uploadedByUserId= (from an opened collection) has no control;
   // its chip is where it is seen and removed. User names are admin-only;
   // others see it labelled by id.
   addFilter(
     urlUploadedBy !== undefined && !effectiveMyUploads,
+    "uploadedByUserId",
     "uploader",
     urlUploadedBy === myUserID ? "Uploaded by me" : `Uploaded by ${uploaderName}`,
     ["uploadedByUserId"],
-    true,
+    false,
   );
-  const panelFilterCount = activeFilters.filter((f) => f.inPanel).length;
   const hasActiveFilters = activeFilters.length > 0;
   const hasNonLifecycleFilters = activeFilters.length > (lifecycleState ? 1 : 0);
 
-  // "More filters" opens by itself when one of its filters becomes active (a
-  // shared link, or "My uploads" once /me resolves), and only the button
-  // closes it.
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [hadPanelFilters, setHadPanelFilters] = useState(false);
-  if (panelFilterCount > 0 !== hadPanelFilters) {
-    setHadPanelFilters(panelFilterCount > 0);
-    if (panelFilterCount > 0) setPanelOpen(true);
-  }
   const removeFilter = (filter: ActiveFilter) => {
     // Search text still waiting for its debounce would bring the search back.
     if ("q" in filter.updates || "smart" in filter.updates) {
@@ -539,7 +545,9 @@ export function useAssetListFilters({
     tagCounts,
     cameraMakes,
     cameraModels,
+    hasAltitude,
     locations,
+    myUserID,
     sectionAssets,
     assets,
     listedAssets,
@@ -551,11 +559,8 @@ export function useAssetListFilters({
     setVisibleAssets,
     formatUploadedBy,
     activeFilters,
-    panelFilterCount,
     hasActiveFilters,
     hasNonLifecycleFilters,
-    panelOpen,
-    setPanelOpen,
     updateFilters,
     changeSort,
     clearFilters,
