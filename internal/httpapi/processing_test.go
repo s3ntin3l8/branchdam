@@ -185,6 +185,7 @@ func (f *procFixture) claimed(worker string, id int64) bool {
 	case db.WorkerTranscription:
 		rows, e := q.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
 			Model: "whisper", Exts: transcribe.CandidateExtensionsJSON(), MaxAttempts: transcribe.MaxAttempts, Lim: 100,
+			AllowedLangs: "[]",
 		})
 		for _, r := range rows {
 			ids = append(ids, r.ID)

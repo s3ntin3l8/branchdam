@@ -355,6 +355,7 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 
 	tr, err := q.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
 		Model: "whisper", Exts: transcribe.CandidateExtensionsJSON(), MaxAttempts: 3, MaxDuration: 120, Lim: 1000,
+		AllowedLangs: "[]",
 	})
 	require.NoError(t, err)
 	oc, err := q.ListOcrScanCandidates(ctx, sqlcgen.ListOcrScanCandidatesParams{

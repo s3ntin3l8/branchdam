@@ -275,7 +275,8 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 	}
 	cfg := transcribe.Config{
 		Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL, Model: c.Transcribe.Model,
-		Language: c.Transcribe.Language, MaxDurationMin: c.Transcribe.MaxDurationMin,
+		Language: c.Transcribe.Language, Languages: c.Transcribe.Languages,
+		MaxDurationMin: c.Transcribe.MaxDurationMin,
 		WordTimestamps: c.Transcribe.WordTimestamps,
 	}
 	out.Body.Enabled = cfg.Enabled
@@ -308,6 +309,7 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 		Model: cfg.Model, Exts: transcribe.CandidateExtensionsJSON(),
 		MaxAttempts: transcribe.MaxAttempts, MaxDuration: int64(cfg.MaxDurationMinutes()),
 		Words: boolInt64(cfg.WordTimestamps), FilterVersion: transcribe.FilterVersion,
+		AllowedLangs: cfg.AllowedLanguagesJSON(),
 	}); err != nil {
 		return nil, huma.Error500InternalServerError("transcribe status", err)
 	}

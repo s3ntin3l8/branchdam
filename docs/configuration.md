@@ -339,6 +339,7 @@ Spoken-word transcription of video and audio; see [transcription.md](transcripti
 | `url` | string | empty | Base URL of an OpenAI-compatible transcription service, e.g. `http://branchdam-whisper:8000`. Empty idles the worker and leaves `GET /api/v1/transcribe/status` reporting not configured. |
 | `model` | string | `Systran/faster-whisper-large-v3-turbo` | Engine model. The default is multilingual (German and English) with automatic language detection. Changing it re-transcribes every asset. |
 | `language` | string | `auto` | Optional ISO 639-1 hint such as `de` or `en`; `auto` detects each clip's language. |
+| `languages` | string[] | empty | Allowed ISO 639-1 codes (e.g. `["de", "en"]`). Empty allows any language. The first entry is the main language used to re-transcribe a clip whose detected language is outside the list. Has no effect when `language` is a fixed code instead of `auto`. Live. |
 | `maxDurationMin` | int | `120` | Clips longer than this many minutes are skipped (recorded `SKIPPED`), so a feature-length recording does not occupy the engine for hours. |
 | `concurrency` | int | `1` | Assets decoded and transcribed at once. Applies on restart. |
 | `speechFilter` | bool | `true` | Ask compatible engines to skip non-speech (`vad_filter=true`). Live. BranchDAM filters returned segments regardless of this setting. [Transcription details](transcription.md#filtering-invented-speech). |

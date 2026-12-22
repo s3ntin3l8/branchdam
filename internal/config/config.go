@@ -222,6 +222,11 @@ type Transcribe struct {
 	// Language hints the engine (e.g. "de" or "en"); empty or "auto" lets
 	// it detect the language of each clip.
 	Language string `yaml:"language"`
+	// Languages restricts transcription to these ISO 639-1 codes (e.g.
+	// ["de", "en"]). Empty allows any language. Has no effect when
+	// Language is a fixed code instead of "auto". The first entry is the
+	// main language used when re-asking the engine.
+	Languages []string `yaml:"languages"`
 	// MaxDurationMin skips clips longer than this many minutes (default
 	// 120).
 	MaxDurationMin int `yaml:"maxDurationMin"`

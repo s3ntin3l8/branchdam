@@ -299,6 +299,25 @@ var transcribeFields = []Field{
 		Doc:      "Optional language hint: an ISO 639-1 code such as de or en. auto (the default) lets the engine detect each clip's language.",
 	},
 	{
+		Key:   "transcribe.languages",
+		Type:  KindStringList,
+		Label: "Allowed Languages",
+		Group: "Transcription",
+		Apply: ApplyLive,
+		Get:   func(cfg *config.Config) any { return cfg.Transcribe.Languages },
+		Set: func(cfg *config.Config, v any) error {
+			list, ok := v.([]string)
+			if !ok {
+				return fmt.Errorf("must be a string list")
+			}
+			cfg.Transcribe.Languages = normalizeTranscribeLanguages(list)
+			return nil
+		},
+		Validate: validateTranscribeLanguages,
+		Editable: true,
+		Doc:      "Allowed ISO 639-1 language codes (such as de, en). Empty allows any language. The first entry is the main language used to re-transcribe a clip whose detected language is outside the list. Has no effect when Language Hint is a fixed code instead of auto.",
+	},
+	{
 		Key:      "transcribe.maxDurationMin",
 		Type:     KindInt,
 		Label:    "Maximum Clip Length (minutes)",
@@ -554,6 +573,49 @@ func validateTranscribeLanguage(v any) error {
 	for _, r := range s {
 		if r != '-' && (r < 'a' || r > 'z') {
 			return fmt.Errorf("must be a lowercase language code such as de or en, or auto")
+		}
+	}
+	return nil
+}
+
+func normalizeTranscribeLanguages(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		code := strings.ToLower(strings.TrimSpace(raw))
+		if code == "" {
+			continue
+		}
+		if _, ok := seen[code]; ok {
+			continue
+		}
+		seen[code] = struct{}{}
+		out = append(out, code)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func validateTranscribeLanguages(v any) error {
+	list, ok := v.([]string)
+	if !ok {
+		return fmt.Errorf("must be a string list")
+	}
+	for _, raw := range list {
+		code := strings.ToLower(strings.TrimSpace(raw))
+		if code == "" {
+			return fmt.Errorf("language entry cannot be empty")
+		}
+		if code == "auto" {
+			return fmt.Errorf("auto is not allowed; leave the list empty to allow any language")
+		}
+		if len(code) != 2 || code[0] < 'a' || code[0] > 'z' || code[1] < 'a' || code[1] > 'z' {
+			return fmt.Errorf("language %q must be a two-letter ISO 639-1 code such as de or en", raw)
 		}
 	}
 	return nil

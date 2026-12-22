@@ -2269,8 +2269,10 @@ type Querier interface {
 	// after that cap was raised; a DONE transcript that never asked for word
 	// timestamps is rescanned once when words is 1 (the rescan records
 	// words_requested = 1, so it cannot repeat). A DONE transcript below the
-	// current filter version is also rescanned once. A FAILED scan is retried
-	// until it has failed max_attempts times for the same stamp and model.
+	// current filter version is also rescanned once. When allowed_langs is
+	// non-empty (and the hint is auto), a DONE transcript whose stored language
+	// is non-empty and outside that list is rescanned once. A FAILED scan is
+	// retried until it has failed max_attempts times for the same stamp and model.
 	ListTranscribeScanCandidates(ctx context.Context, arg ListTranscribeScanCandidatesParams) ([]ListTranscribeScanCandidatesRow, error)
 	// Nodes whose spoken words match an FTS query (the asset list's q=), with
 	// the FTS5 rank. One FTS row per node (rowid = media_nodes.id), so a node
