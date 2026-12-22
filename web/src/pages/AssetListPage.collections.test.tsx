@@ -406,7 +406,7 @@ describe("AssetListPage smart collections", () => {
     const chips = screen.getByRole("group", { name: "Active filters" });
     expect(chips).not.toHaveTextContent("Collection");
     await userEvent.click(screen.getByRole("button", { name: "Remove collection" }));
-    expect(screen.getByText("Location: Lisbon")).toBeInTheDocument();
+    expect(screen.getByText("Place: Lisbon")).toBeInTheDocument();
   });
 
   it("edit mode keeps the collection while filters change and saves them back to it", async () => {

@@ -32,7 +32,11 @@ export function FilterChipEditor({
   const label = CHIP_EDITOR_LABELS[editorKey] ?? editorKey;
 
   useEffect(() => {
-    dialogRef.current?.focus();
+    // Child pickers auto-focus their search input in passive effects, which run
+    // before the parent's effect; leave focus inside the dialog if already there.
+    if (!dialogRef.current?.contains(document.activeElement)) {
+      dialogRef.current?.focus();
+    }
   }, []);
 
   useEffect(() => {

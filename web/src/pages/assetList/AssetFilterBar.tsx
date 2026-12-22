@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { usePeople } from "../../hooks/queries";
+import { FacetPicker } from "../../components/FacetPicker";
 import { useIsPhone } from "../../hooks/useIsPhone";
-import LocationSelect from "../../components/LocationSelect";
 import { AddFilterMenu } from "./AddFilterMenu";
 import { DateFilter } from "./DateFilter";
 import { FilterChipEditor } from "./FilterChipEditor";
@@ -49,16 +48,15 @@ function AssetFilterBarContent({
   chipsLabel = "Active filters",
   isPhone,
 }: AssetFilterBarProps & { isPhone: boolean }) {
-  const { data: peopleData } = usePeople();
   const mobile = isPhone && !desktopLayout;
   const {
     mode, searchInput, showModeToggle, commitSearch, onSearchChange, switchMode,
   } = search;
   const {
     mediaType, updateFilters, showDurationFilters, invalidRange, invalidMin, invalidMax, minLength, maxLength,
-    invalidDuration, capturedFrom, capturedTo, addedFromDay, addedToDay, location, person,
+    invalidDuration, capturedFrom, capturedTo, addedFromDay, addedToDay, locationValues, personValues,
     addedFromRaw, addedToRaw, hasActiveFilters, activeFilters, removeFilter, clearFilters,
-    fps, hdr, colorProfile,
+    fps, hdr, colorProfile, facetsData,
   } = filters;
   const [openEditorKey, setOpenEditorKey] = useState<string | null>(null);
   const [videoRemoved, setVideoRemoved] = useState(false);
@@ -344,25 +342,27 @@ function AssetFilterBarContent({
           updateFilters={updateFilters}
         />
 
-        <div className="w-44">
-          <label htmlFor={`${idPrefix}location-filter`} className="block text-neutral-400 mb-1">Location</label>
-          <LocationSelect
-            id={`${idPrefix}location-filter`}
-            value={location}
-            onChange={(value) => updateFilters({ location: value })}
-          />
-        </div>
+        <FacetPicker
+          id={`${idPrefix}location-filter`}
+          label="Place"
+          placeholder="Any place"
+          searchPlaceholder="Search places…"
+          options={facetsData?.location ?? []}
+          selected={locationValues}
+          onChange={(next) => updateFilters({ location: next })}
+          className="w-44"
+        />
 
-        {/* Person */}
-        <div className="w-44">
-          <label htmlFor={`${idPrefix}person-filter`} className="block text-neutral-400 mb-1">Person</label>
-          <select id={`${idPrefix}person-filter`} value={person} onChange={(e) => updateFilters({ person: e.target.value })}
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500">
-            <option value="">All people</option>
-            {person && !(peopleData?.people ?? []).some((p) => p.name === person) && <option value={person}>{person}</option>}
-            {(peopleData?.people ?? []).map((p) => <option key={p.name} value={p.name}>{p.name} ({p.count})</option>)}
-          </select>
-        </div>
+        <FacetPicker
+          id={`${idPrefix}person-filter`}
+          label="Person"
+          placeholder="All people"
+          searchPlaceholder="Search people…"
+          options={facetsData?.person ?? []}
+          selected={personValues}
+          onChange={(next) => updateFilters({ person: next })}
+          className="w-44"
+        />
 
         <AddFilterMenu idPrefix={idPrefix} filters={filters} onChoose={(key) => setOpenEditorKey(key)} />
       </div>

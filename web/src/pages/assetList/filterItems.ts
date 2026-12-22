@@ -18,7 +18,7 @@ export const CHIP_EDITOR_LABELS: Record<string, string> = {
   mediaType: "Type",
   minDuration: "Min length",
   maxDuration: "Max length",
-  location: "Location",
+  location: "Place",
   person: "Person",
   search: "Search",
   smart: "Describe it",

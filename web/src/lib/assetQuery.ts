@@ -117,14 +117,28 @@ const ASSET_FILTER_KEYS = [
   "smart",
 ] as const;
 
+function parseStringListParam(searchParams: URLSearchParams, key: string): string | string[] | undefined {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of searchParams.getAll(key)) {
+    const v = raw.trim();
+    if (v && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  if (out.length === 0) return undefined;
+  return out.length === 1 ? out[0] : out;
+}
+
 export function parseAssetFilterParams(searchParams: URLSearchParams): LocationPointFilters {
   const filters: LocationPointFilters = {};
   const collection = positiveInt(searchParams.get("collection"));
   if (collection !== undefined) filters.collection = collection;
-  const cameraMake = searchParams.get("cameraMake")?.trim();
-  if (cameraMake) filters.cameraMake = cameraMake;
-  const cameraModel = searchParams.get("cameraModel")?.trim();
-  if (cameraModel) filters.cameraModel = cameraModel;
+  const cameraMake = parseStringListParam(searchParams, "cameraMake");
+  if (cameraMake !== undefined) filters.cameraMake = cameraMake;
+  const cameraModel = parseStringListParam(searchParams, "cameraModel");
+  if (cameraModel !== undefined) filters.cameraModel = cameraModel;
   const mediaType = mediaTypeFromParams(searchParams);
   if (mediaType) filters.mediaType = mediaType;
   const { minDuration, maxDuration, invalidRange } = durationFromParams(searchParams);
@@ -132,12 +146,18 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
     if (minDuration !== undefined) filters.minDuration = minDuration;
     if (maxDuration !== undefined) filters.maxDuration = maxDuration;
   }
-  const graphStatus = searchParams.get("graphStatus")?.trim();
-  if (graphStatus) filters.graphStatus = graphStatus as Asset["graphStatus"];
-  const storageLocationId = positiveInt(searchParams.get("storageLocationId"));
-  if (storageLocationId !== undefined) filters.storageLocationId = storageLocationId;
-  const lifecycleState = searchParams.get("lifecycleState")?.trim();
-  if (lifecycleState) filters.lifecycleState = lifecycleState as Asset["lifecycleState"];
+  const graphStatus = parseStringListParam(searchParams, "graphStatus");
+  if (graphStatus !== undefined) filters.graphStatus = graphStatus as Asset["graphStatus"] | Asset["graphStatus"][];
+  const storageLocationIds = searchParams
+    .getAll("storageLocationId")
+    .map(positiveInt)
+    .filter((v): v is number => v !== undefined);
+  if (storageLocationIds.length === 1) filters.storageLocationId = storageLocationIds[0];
+  else if (storageLocationIds.length > 1) filters.storageLocationId = storageLocationIds;
+  const lifecycleState = parseStringListParam(searchParams, "lifecycleState");
+  if (lifecycleState !== undefined) {
+    filters.lifecycleState = lifecycleState as Asset["lifecycleState"] | Asset["lifecycleState"][];
+  }
   if (searchParams.get("unlinkedOnly") === "true") filters.unlinkedOnly = true;
   if (searchParams.get("includeCompanions") === "true") filters.includeCompanions = true;
   const uploadedByUserId = positiveInt(searchParams.get("uploadedByUserId"));
@@ -146,10 +166,10 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (q) filters.q = q;
   const tag = searchParams.get("tag")?.trim();
   if (tag) filters.tag = tag;
-  const person = searchParams.get("person")?.trim();
-  if (person) filters.person = person;
-  const location = searchParams.get("location")?.trim();
-  if (location) filters.location = location;
+  const person = parseStringListParam(searchParams, "person");
+  if (person !== undefined) filters.person = person;
+  const location = parseStringListParam(searchParams, "location");
+  if (location !== undefined) filters.location = location;
   const rawCapturedFrom = searchParams.get("capturedFrom")?.trim();
   if (rawCapturedFrom) filters.capturedFrom = localDayStart(rawCapturedFrom) ?? rawCapturedFrom;
   const rawCapturedTo = searchParams.get("capturedTo")?.trim();
@@ -160,8 +180,8 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (rawAddedTo) filters.addedTo = localDayStart(rawAddedTo, 1) ?? rawAddedTo;
   const minRating = positiveInt(searchParams.get("minRating"));
   if (minRating !== undefined && minRating <= 5) filters.minRating = minRating;
-  const label = searchParams.get("label")?.trim();
-  if (label) filters.label = label;
+  const label = parseStringListParam(searchParams, "label");
+  if (label !== undefined) filters.label = label;
   if (searchParams.get("undescribed") === "true") filters.undescribed = true;
   if (searchParams.get("hasMetadataConflicts") === "true") filters.hasMetadataConflicts = true;
   if (searchParams.get("editedNotExported") === "true") filters.editedNotExported = true;
@@ -171,14 +191,34 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (minAltitude !== undefined) filters.minAltitude = Number(minAltitude);
   const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
   if (maxAltitude !== undefined) filters.maxAltitude = Number(maxAltitude);
-  const hdr = hdrFromParams(searchParams);
-  if (hdr) filters.hdr = hdr;
-  const colorProfile = colorProfileFromParams(searchParams);
-  if (colorProfile) filters.colorProfile = colorProfile;
+  const hdrVals = parseStringListParam(searchParams, "hdr");
+  if (hdrVals !== undefined) {
+    const valid = (Array.isArray(hdrVals) ? hdrVals : [hdrVals]).filter(
+      (v): v is NonNullable<ReturnType<typeof hdrFromParams>> => v === "pq" || v === "hlg" || v === "none",
+    );
+    if (valid.length === 1) filters.hdr = valid[0];
+    else if (valid.length > 1) filters.hdr = valid;
+  }
+  const colorProfileVals = parseStringListParam(searchParams, "colorProfile");
+  if (colorProfileVals !== undefined) {
+    const valid = (Array.isArray(colorProfileVals) ? colorProfileVals : [colorProfileVals]).filter(
+      (v): v is NonNullable<ReturnType<typeof colorProfileFromParams>> => v === "log" || v === "hlg" || v === "normal",
+    );
+    if (valid.length === 1) filters.colorProfile = valid[0];
+    else if (valid.length > 1) filters.colorProfile = valid;
+  }
   const orientation = orientationFromParams(searchParams);
   if (orientation) filters.orientation = orientation;
-  const fps = fpsFromParams(searchParams);
-  if (fps) filters.fps = fps;
+  const fpsVals = searchParams.getAll("fps").filter(Boolean);
+  if (fpsVals.length > 0) {
+    const valid: string[] = [];
+    for (const raw of fpsVals) {
+      const parsed = fpsFromParams(new URLSearchParams([["fps", raw]]));
+      if (parsed && !valid.includes(parsed)) valid.push(parsed);
+    }
+    if (valid.length === 1) filters.fps = valid[0];
+    else if (valid.length > 1) filters.fps = valid;
+  }
   const smart = searchParams.get("smart")?.trim();
   if (smart) filters.smart = smart;
   return filters;

@@ -1,10 +1,6 @@
-import LocationSelect from "../../components/LocationSelect";
-import { usePeople } from "../../hooks/queries";
+import { useMemo } from "react";
+import { FacetPicker } from "../../components/FacetPicker";
 import {
-  COLOR_PROFILE_OPTIONS,
-  FPS_OPTIONS,
-  HDR_OPTIONS,
-  LABEL_OPTIONS,
   MEDIA_TYPE_OPTIONS,
   QUALITY_THRESHOLDS,
 } from "./options";
@@ -17,6 +13,8 @@ type SearchBox = ReturnType<typeof useAssetSearchBox>;
 const inputClass =
   "w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500";
 
+const LIFECYCLE_STATES = ["ACTIVE", "MISSING", "ARCHIVED", "TRASHED", "HIDDEN"];
+
 // FilterField is one filter's editor control, shared by the chip editor
 // popover (FilterChipEditor) and the phone filter sheet (each listed inline).
 export function FilterField({
@@ -26,7 +24,7 @@ export function FilterField({
   search,
   onTypeChange,
   onClose,
-  locationLabel = "Location",
+  locationLabel = "Place",
   durationErrorId,
 }: {
   idPrefix: string;
@@ -38,20 +36,36 @@ export function FilterField({
   locationLabel?: string;
   durationErrorId?: string;
 }) {
-  const { data: peopleData } = usePeople();
   const fieldId = (suffix: string) => `${idPrefix}chip-${editorKey}-${suffix}`;
   const {
-    cameraMake, cameraModel, cameraMakes, cameraModels, graphStatus, unlinkedOnly,
-    lifecycleState, storageLocationId, locations, mediaType, minRating, label: colourLabel,
-    fpsOption, hdr, colorProfile, minQuality, minAltitude, maxAltitude, tag, tagCounts,
-    location, person, minLength, maxLength, invalidMin, invalidMax, invalidRange, updateFilters,
+    cameraMakeValues, cameraModelValues, graphStatusValues, unlinkedOnly,
+    lifecycleStateValues, storageLocationIdValues, mediaType, minRating, labelValues,
+    fpsValues, hdrValues, colorProfileValues, minQuality, minAltitude, maxAltitude, tag, tagCounts,
+    locationValues, personValues, minLength, maxLength, invalidMin, invalidMax, invalidRange,
+    facetsData, updateFilters,
   } = filters;
   const { searchInput, commitSearch, onSearchChange } = search;
+  const lifecycleFacetOptions = facetsData?.lifecycleState;
+  const lifecycleOptions = useMemo(() => {
+    const facetOptions = lifecycleFacetOptions ?? [];
+    const counts = new Map(facetOptions.map((o) => [o.value, o.count]));
+    return [
+      ...LIFECYCLE_STATES.map((state) => ({
+        value: state,
+        label: state,
+        count: counts.get(state),
+      })),
+      ...facetOptions.filter((o) => !LIFECYCLE_STATES.includes(o.value)),
+    ];
+  }, [lifecycleFacetOptions]);
   const closeOnEmpty = (value: string) => {
     if (!value) onClose?.(false);
   };
 
   if (editorKey === "minRating") {
+    const ratingOptions = facetsData?.rating ?? [];
+    const hasRatingCounts = ratingOptions.length > 0;
+    const ratingCount = (n: number) => ratingOptions.find((o) => o.value === String(n))?.count;
     return (
       <>
         <label htmlFor={fieldId("rating")} className="block text-neutral-400 mb-1">Rating</label>
@@ -65,37 +79,32 @@ export function FilterField({
           className={inputClass}
         >
           <option value="">Any rating</option>
-          {[5, 4, 3, 2, 1].map((n) => (
-            <option key={n} value={n}>
-              {"★".repeat(n)}
-              {n < 5 ? " or more" : ""}
-            </option>
-          ))}
+          {[5, 4, 3, 2, 1].map((n) => {
+            const count = ratingCount(n);
+            if (hasRatingCounts && (!count || count <= 0) && minRating !== n) return null;
+            const stars = `${"★".repeat(n)}${n < 5 ? " or more" : ""}`;
+            return (
+              <option key={n} value={n}>
+                {count !== undefined ? `${stars} · ${count.toLocaleString()}` : stars}
+              </option>
+            );
+          })}
         </select>
       </>
     );
   } else if (editorKey === "label") {
     return (
-      <>
-        <label htmlFor={fieldId("label")} className="block text-neutral-400 mb-1">Colour label</label>
-        <select
-          id={fieldId("label")}
-          value={colourLabel}
-          onChange={(e) => {
-            updateFilters({ label: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">Any label</option>
-          {colourLabel && !LABEL_OPTIONS.some((l) => l.toLowerCase() === colourLabel.toLowerCase()) && (
-            <option value={colourLabel}>{colourLabel}</option>
-          )}
-          {LABEL_OPTIONS.map((l) => (
-            <option key={l} value={l}>{l}</option>
-          ))}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("label")}
+        label="Colour label"
+        searchPlaceholder="Search labels…"
+        options={facetsData?.label ?? []}
+        selected={labelValues}
+        onChange={(next) => updateFilters({ label: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "minQuality") {
     const thresholds =
@@ -123,100 +132,73 @@ export function FilterField({
     );
   } else if (editorKey === "cameraMake") {
     return (
-      <>
-        <label htmlFor={fieldId("camera-make")} className="block text-neutral-400 mb-1">Camera Make</label>
-        <select
-          id={fieldId("camera-make")}
-          value={cameraMake}
-          onChange={(e) => {
-            updateFilters({ cameraMake: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">All Makes</option>
-          {cameraMakes.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("camera-make")}
+        label="Camera make"
+        searchPlaceholder="Search camera makes…"
+        options={facetsData?.cameraMake ?? []}
+        selected={cameraMakeValues}
+        onChange={(next) => updateFilters({ cameraMake: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "cameraModel") {
     return (
-      <>
-        <label htmlFor={fieldId("camera-model")} className="block text-neutral-400 mb-1">Camera Model</label>
-        <select
-          id={fieldId("camera-model")}
-          value={cameraModel}
-          onChange={(e) => {
-            updateFilters({ cameraModel: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">All Cameras</option>
-          {cameraModels.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("camera-model")}
+        label="Camera model"
+        searchPlaceholder="Search camera models…"
+        options={facetsData?.cameraModel ?? []}
+        selected={cameraModelValues}
+        onChange={(next) => updateFilters({ cameraModel: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "fps") {
     return (
-      <>
-        <label htmlFor={fieldId("fps")} className="block text-neutral-400 mb-1">Frame rate</label>
-        <select
-          id={fieldId("fps")}
-          value={fpsOption}
-          onChange={(e) => {
-            updateFilters({ fps: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">Any frame rate</option>
-          {fpsOption && !FPS_OPTIONS.includes(fpsOption) && <option value={fpsOption}>{fpsOption} fps</option>}
-          {FPS_OPTIONS.map((o) => (
-            <option key={o} value={o}>{o} fps</option>
-          ))}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("fps")}
+        label="Frame rate"
+        searchPlaceholder="Search frame rates…"
+        options={facetsData?.fps ?? []}
+        selected={fpsValues}
+        onChange={(next) => updateFilters({ fps: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "hdr") {
     return (
-      <>
-        <label htmlFor={fieldId("hdr")} className="block text-neutral-400 mb-1">Dynamic range</label>
-        <select
-          id={fieldId("hdr")}
-          value={hdr ?? ""}
-          onChange={(e) => {
-            updateFilters({ hdr: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">Any dynamic range</option>
-          {HDR_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("hdr")}
+        label="Dynamic range"
+        searchPlaceholder="Search dynamic range…"
+        options={facetsData?.hdr ?? []}
+        selected={hdrValues}
+        onChange={(next) => updateFilters({ hdr: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "colorProfile") {
     return (
-      <>
-        <label htmlFor={fieldId("color-profile")} className="block text-neutral-400 mb-1">Colour profile</label>
-        <select
-          id={fieldId("color-profile")}
-          value={colorProfile ?? ""}
-          onChange={(e) => {
-            updateFilters({ colorProfile: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">Any colour profile</option>
-          {COLOR_PROFILE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("color-profile")}
+        label="Colour profile"
+        searchPlaceholder="Search colour profiles…"
+        options={facetsData?.colorProfile ?? []}
+        selected={colorProfileValues}
+        onChange={(next) => updateFilters({ colorProfile: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "altitude") {
     return (
@@ -249,67 +231,47 @@ export function FilterField({
     );
   } else if (editorKey === "storageLocationId") {
     return (
-      <>
-        <label htmlFor={fieldId("storage-location")} className="block text-neutral-400 mb-1">Storage Location</label>
-        <select
-          id={fieldId("storage-location")}
-          value={storageLocationId ?? ""}
-          onChange={(e) => {
-            updateFilters({ storageLocationId: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">All Locations</option>
-          {locations.map((loc) => (
-            <option key={loc.id} value={loc.id}>{loc.name} ({loc.tier})</option>
-          ))}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("storage-location")}
+        label="Storage location"
+        searchPlaceholder="Search storage locations…"
+        options={facetsData?.storageLocation ?? []}
+        selected={storageLocationIdValues.map(String)}
+        onChange={(next) => updateFilters({ storageLocationId: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "lifecycleState") {
     return (
-      <>
-        <label htmlFor={fieldId("lifecycle")} className="block text-neutral-400 mb-1">Lifecycle State</label>
-        <select
-          id={fieldId("lifecycle")}
-          value={lifecycleState}
-          onChange={(e) => {
-            updateFilters({ lifecycleState: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">All except Trashed &amp; Archived</option>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="MISSING">MISSING</option>
-          <option value="ARCHIVED">ARCHIVED</option>
-          <option value="TRASHED">TRASHED</option>
-          <option value="HIDDEN">HIDDEN</option>
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("lifecycle")}
+        label="Lifecycle state"
+        searchPlaceholder="Search lifecycle states…"
+        options={lifecycleOptions}
+        selected={lifecycleStateValues}
+        onChange={(next) => updateFilters({ lifecycleState: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        showZeroCounts
+        inline
+      />
     );
   } else if (editorKey === "graphStatus") {
     return (
-      <>
-        <label htmlFor={fieldId("graph-status")} className="block text-neutral-400 mb-1">Graph Status</label>
-        <select
-          id={fieldId("graph-status")}
-          value={unlinkedOnly ? "UNLINKED" : graphStatus}
-          disabled={unlinkedOnly}
-          onChange={(e) => {
-            updateFilters({ graphStatus: e.target.value, unlinkedOnly: null });
-            closeOnEmpty(e.target.value);
-          }}
-          className={`${inputClass} disabled:opacity-50`}
-        >
-          <option value="">All Statuses</option>
-          <option value="UNLINKED">UNLINKED</option>
-          <option value="LINKED">LINKED</option>
-          <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
-          <option value="ROOT">ROOT</option>
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("graph-status")}
+        label="Graph status"
+        searchPlaceholder="Search graph statuses…"
+        options={facetsData?.graphStatus ?? []}
+        selected={unlinkedOnly ? ["UNLINKED"] : graphStatusValues}
+        disabled={unlinkedOnly}
+        onChange={(next) => updateFilters({ graphStatus: next, unlinkedOnly: null })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "mediaType") {
     return (
@@ -340,38 +302,31 @@ export function FilterField({
     );
   } else if (editorKey === "person") {
     return (
-      <>
-        <label htmlFor={fieldId("person")} className="block text-neutral-400 mb-1">Person</label>
-        <select
-          id={fieldId("person")}
-          value={person}
-          onChange={(e) => {
-            updateFilters({ person: e.target.value });
-            closeOnEmpty(e.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="">All people</option>
-          {person && !(peopleData?.people ?? []).some((p) => p.name === person) && <option value={person}>{person}</option>}
-          {(peopleData?.people ?? []).map((p) => (
-            <option key={p.name} value={p.name}>{p.name} ({p.count})</option>
-          ))}
-        </select>
-      </>
+      <FacetPicker
+        id={fieldId("person")}
+        label="Person"
+        searchPlaceholder="Search people…"
+        options={facetsData?.person ?? []}
+        selected={personValues}
+        onChange={(next) => updateFilters({ person: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "location") {
     return (
-      <>
-        <label htmlFor={fieldId("location")} className="block text-neutral-400 mb-1">{locationLabel}</label>
-        <LocationSelect
-          id={fieldId("location")}
-          value={location}
-          onChange={(value) => {
-            updateFilters({ location: value });
-            closeOnEmpty(value);
-          }}
-        />
-      </>
+      <FacetPicker
+        id={fieldId("location")}
+        label={locationLabel}
+        searchPlaceholder="Search places…"
+        options={facetsData?.location ?? []}
+        selected={locationValues}
+        onChange={(next) => updateFilters({ location: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        inline
+      />
     );
   } else if (editorKey === "minDuration" || editorKey === "maxDuration") {
     const isMin = editorKey === "minDuration";
