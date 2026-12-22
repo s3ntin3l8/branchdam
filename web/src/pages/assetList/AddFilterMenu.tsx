@@ -158,6 +158,7 @@ export function AddFilterMenu({
                       className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-neutral-200 hover:bg-neutral-800 focus:bg-neutral-800 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <span>{item.label}</span>
+                      {item.meta && <span className="ml-2 text-neutral-500">{item.meta}</span>}
                       {item.active && <span aria-hidden="true" className="text-indigo-300">✓</span>}
                     </button>
                   ))}

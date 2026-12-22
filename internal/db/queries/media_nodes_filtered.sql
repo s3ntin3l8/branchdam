@@ -51,6 +51,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fps') AS TEXT) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
+                   CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -220,6 +221,15 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
+  -- pick matches the effective catalog pick flag from the most recently
+  -- revised catalog_annotations row with a non-NULL pick.
+  AND (p.pick_query IS NULL OR EXISTS (
+       SELECT 1 FROM catalog_annotations ca
+       WHERE ca.node_id = media_nodes.id AND ca.pick = p.pick_query
+         AND NOT EXISTS (
+           SELECT 1 FROM catalog_annotations ca2
+           WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
+             AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -453,6 +463,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fps') AS TEXT) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
+                   CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -625,6 +636,15 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
+  -- pick matches the effective catalog pick flag from the most recently
+  -- revised catalog_annotations row with a non-NULL pick.
+  AND (p.pick_query IS NULL OR EXISTS (
+       SELECT 1 FROM catalog_annotations ca
+       WHERE ca.node_id = media_nodes.id AND ca.pick = p.pick_query
+         AND NOT EXISTS (
+           SELECT 1 FROM catalog_annotations ca2
+           WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
+             AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -813,6 +833,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fps') AS TEXT) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
+                   CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -982,6 +1003,15 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
+  -- pick matches the effective catalog pick flag from the most recently
+  -- revised catalog_annotations row with a non-NULL pick.
+  AND (p.pick_query IS NULL OR EXISTS (
+       SELECT 1 FROM catalog_annotations ca
+       WHERE ca.node_id = media_nodes.id AND ca.pick = p.pick_query
+         AND NOT EXISTS (
+           SELECT 1 FROM catalog_annotations ca2
+           WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
+             AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.

@@ -58,6 +58,7 @@ type BulkAssetFilter struct {
 	Undescribed          bool       `json:"undescribed,omitempty"`
 	HasMetadataConflicts bool       `json:"hasMetadataConflicts,omitempty"`
 	EditedNotExported    bool       `json:"editedNotExported,omitempty"`
+	Pick                 string     `json:"pick,omitempty" maxLength:"16"`
 	MinQuality           int64      `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
 	MinAltitude          *float64   `json:"minAltitude,omitempty"`
 	MaxAltitude          *float64   `json:"maxAltitude,omitempty"`
@@ -324,6 +325,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		Undescribed:          filter.Undescribed,
 		HasMetadataConflicts: filter.HasMetadataConflicts,
 		EditedNotExported:    filter.EditedNotExported,
+		Pick:                 filter.Pick,
 		MinQuality:           filter.MinQuality,
 		HDR:                  filter.HDR,
 		ColorProfile:         filter.ColorProfile,

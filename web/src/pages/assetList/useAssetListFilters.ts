@@ -36,6 +36,7 @@ import {
   mediaTypeFromParams,
   minQualityFromParams,
   orientationFromParams,
+  pickFromParams,
 } from "../../lib/collectionParams";
 import { assetViewFrom, clampRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../../lib/assetView";
 import { isDateGroup, sectionsFrom } from "../../lib/assetSections";
@@ -164,6 +165,7 @@ export function useAssetListFilters({
   const addedToRaw = addedToDay || (isISOInstant(rawAddedTo) ? rawAddedTo : "");
   const addedFromAPI = addedFromDay ? localDayStart(addedFromDay) : isISOInstant(rawAddedFrom) ? rawAddedFrom : undefined;
   const addedToAPI = addedToDay ? localDayStart(addedToDay, 1) : isISOInstant(rawAddedTo) ? rawAddedTo : undefined;
+  const pick = pickFromParams(searchParams);
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const labelValues = getUniqueList(searchParams, "label");
@@ -264,6 +266,7 @@ export function useAssetListFilters({
     capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
     addedFrom: addedFromAPI,
     addedTo: addedToAPI,
+    pick,
     minRating: minRating || undefined,
     minQuality,
     minAltitude: minAltitude !== undefined ? Number(minAltitude) : undefined,
@@ -495,6 +498,7 @@ export function useAssetListFilters({
     `Storage: ${formatFacetValues(storageLocationIdValues.map(String), storageLabelFor)}`,
     ["storageLocationId"],
   );
+  addFilter(pick, "pick", "pick/reject", `Pick/reject: ${pick === "pick" ? "Picked" : "Rejected"}`, ["pick"]);
   addFilter(minRating, "minRating", "rating", `Rating ≥ ${minRating}`, ["minRating"]);
   addFilter(labelValues.length > 0, "label", "colour label", `Label: ${formatFacetValues(labelValues, labelLabelFor)}`, ["label"]);
   addFilter(fpsValues.length > 0, "fps", "frame rate", `Frame rate: ${formatFacetValues(fpsOptionValues, (v) => `${v} fps`)}`, ["fps"]);
@@ -590,6 +594,7 @@ export function useAssetListFilters({
     addedToDay,
     addedFromRaw,
     addedToRaw,
+    pick,
     minRating,
     label,
     labelValues,

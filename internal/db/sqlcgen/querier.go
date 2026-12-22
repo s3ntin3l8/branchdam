@@ -131,6 +131,8 @@ type Querier interface {
 	CountAssetCameraModelFacets(ctx context.Context, ids interface{}) ([]CountAssetCameraModelFacetsRow, error)
 	CountAssetColorProfileFacets(ctx context.Context, ids interface{}) ([]CountAssetColorProfileFacetsRow, error)
 	CountAssetFPSFacets(ctx context.Context, ids interface{}) ([]CountAssetFPSFacetsRow, error)
+	// Counts the effective catalog pick flag from the most recently revised
+	// catalog_annotations row with a non-NULL pick, matching the ?pick= filter.
 	CountAssetFlagFacets(ctx context.Context, ids interface{}) ([]CountAssetFlagFacetsRow, error)
 	CountAssetGraphStatusFacets(ctx context.Context, ids interface{}) ([]CountAssetGraphStatusFacetsRow, error)
 	// Backs GET /api/v1/assets/groups. ids is the JSON array of the filtered
