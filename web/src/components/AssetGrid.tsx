@@ -806,6 +806,7 @@ export function Tile({
                 </span>
               </span>
             )}
+            {a.cameraPair && <span className={badge}>RAW+JPEG</span>}
             {logLabel && <span className={badge}>{logLabel}</span>}
             {a.durationSec !== undefined && (
               <span className={badge}>

@@ -1264,6 +1264,11 @@ type Querier interface {
 	// itself reported (internal:camera_model_raw, empty when camera_model is it).
 	// Backs the camera-name worker's keyset batches (internal/cameranames).
 	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
+	// The subset of node_ids (JSON array) that are the source of an active,
+	// accepted/confirmed CAMERA_PAIR edge from a still RAW to a live JPEG/HEIC
+	// target. Matches companion_nodes so the RAW+JPEG badge never shows unless
+	// the camera JPEG/HEIC is folded.
+	ListCameraPairSourceIDs(ctx context.Context, nodeIds string) ([]int64, error)
 	// Live nodes with a first-hand position whose corrected capture instant is
 	// within window seconds of instant, grouped by uploader match and position
 	// rounded to 2 decimals. Each row returns a real position from the group

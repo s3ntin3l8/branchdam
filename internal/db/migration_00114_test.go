@@ -15,8 +15,8 @@ func TestMigration00114AddsCameraPairEdge(t *testing.T) {
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.UpTo(writerDB, migrationsDir, 112); err != nil {
-		t.Fatalf("migrate to 112: %v", err)
+	if err := goose.UpTo(writerDB, migrationsDir, 113); err != nil {
+		t.Fatalf("migrate to 113: %v", err)
 	}
 	exec := func(stmt string) {
 		t.Helper()
@@ -73,15 +73,15 @@ func TestMigration00114AddsCameraPairEdge(t *testing.T) {
 	if _, err := writerDB.Exec(insertPair); err == nil {
 		t.Fatal("CAMERA_PAIR accepted before the migration")
 	}
-	if err := goose.Up(writerDB, migrationsDir); err != nil {
+	if err := goose.UpTo(writerDB, migrationsDir, 114); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
 	check("up")
-	if err := goose.DownTo(writerDB, migrationsDir, 112); err != nil {
+	if err := goose.DownTo(writerDB, migrationsDir, 113); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
 	check("down")
-	if err := goose.Up(writerDB, migrationsDir); err != nil {
+	if err := goose.UpTo(writerDB, migrationsDir, 114); err != nil {
 		t.Fatalf("migrate up again: %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestMigration00114AddsCameraPairEdge(t *testing.T) {
 	// DERIVED_FROM row (id 7), which keeps the lineage over the duplicate.
 	exec(`INSERT INTO media_edges (source_node_id, target_node_id, relationship_type, confidence, tier, resolver, review_state)
 		VALUES (1, 2, 'CAMERA_PAIR', 0.9, 2, 'filename_stem', 'AUTO_ACCEPTED')`)
-	if err := goose.DownTo(writerDB, migrationsDir, 112); err != nil {
+	if err := goose.DownTo(writerDB, migrationsDir, 113); err != nil {
 		t.Fatalf("migrate down with CAMERA_PAIR rows: %v", err)
 	}
 	if got := query(`SELECT group_concat(source_node_id || '>' || target_node_id || ':' || relationship_type, ',')

@@ -1044,6 +1044,23 @@ WHERE comp.parent_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS 
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
 GROUP BY comp.parent_id;
 
+-- name: ListCameraPairSourceIDs :many
+-- The subset of node_ids (JSON array) that are the source of an active,
+-- accepted/confirmed CAMERA_PAIR edge from a still RAW to a live JPEG/HEIC
+-- target. Matches companion_nodes so the RAW+JPEG badge never shows unless
+-- the camera JPEG/HEIC is folded.
+SELECT DISTINCT e.source_node_id
+FROM media_edges e
+JOIN media_nodes s ON s.id = e.source_node_id
+JOIN media_nodes t ON t.id = e.target_node_id
+WHERE e.source_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND e.relationship_type = 'CAMERA_PAIR'
+  AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND lower(ltrim(s.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+  AND lower(ltrim(t.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif');
+
 -- name: ListFrameSetMembers :many
 -- Every companion of each node in node_ids (JSON array) that heads a frame
 -- set, in the order ListCompanionsOfNode lists them. The caller picks the

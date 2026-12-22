@@ -59,6 +59,13 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-camera-pair",
+      "path": "/assets?view=grid&q=DSC01103",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"asset-tile\"]:has-text(\"RAW+JPEG\")"
+    },
+    {
       "name": "assets-stack-expanded",
       "path": "/assets",
       "tags": [

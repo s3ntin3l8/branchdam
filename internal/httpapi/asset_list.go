@@ -29,7 +29,7 @@ type ListAssetsInput struct {
 	StorageLocationID []int64  `query:"storageLocationId,explode"`
 	LifecycleState    []string `query:"lifecycleState,explode" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool     `query:"unlinkedOnly"`
-	IncludeCompanions bool     `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) that are normally folded under a live parent"`
+	IncludeCompanions bool     `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames, camera RAW+JPEG pairs) that are normally folded under a live parent"`
 
 	MediaType   []string      `query:"mediaType,explode" enum:"photo,video,audio,timelapse,panorama"`
 	MinDuration durationParam `query:"minDuration" minimum:"0" doc:"Minimum duration in seconds (inclusive)"`
@@ -423,7 +423,7 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list orphaned companions", err)
 	}
-	conflicts, companions, err := tileMarkers(ctx, s.db.Reader, ids)
+	conflicts, companions, cameraPairs, err := tileMarkers(ctx, s.db.Reader, ids)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list asset markers", err)
 	}
@@ -465,6 +465,7 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		assets[i].DisplayLut = lutHint(colorProfiles[r.ID], r.CameraModel.String)
 		assets[i].HasMetadataConflicts = conflicts[r.ID]
 		assets[i].CompanionCount = companions[r.ID]
+		assets[i].CameraPair = cameraPairs[r.ID]
 		if m, ok := smartBy[r.ID]; ok {
 			assets[i].SmartMatch = &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs}
 		}

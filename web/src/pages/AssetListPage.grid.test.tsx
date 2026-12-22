@@ -266,6 +266,18 @@ describe("AssetListPage grid view", () => {
     expect(within(normalTile).queryByText("D-Log M")).not.toBeInTheDocument();
   });
 
+  it("shows a RAW+JPEG badge when cameraPair is true", async () => {
+    listing([
+      asset(1, { fileName: "DSC01101.ARW", filePath: "/scratch/DSC01101.ARW", fileExt: "arw", cameraPair: true, companionCount: 1 }),
+      asset(2, { fileName: "DSC01102.ARW", filePath: "/scratch/DSC01102.ARW", fileExt: "arw", cameraPair: false }),
+    ]);
+    renderPage();
+    await tileLink("DSC01101.ARW");
+    const [pairTile, soloTile] = tiles();
+    expect(within(pairTile).getByText("RAW+JPEG")).toBeInTheDocument();
+    expect(within(soloTile).queryByText("RAW+JPEG")).not.toBeInTheDocument();
+  });
+
   it("puts the markers below the checkbox on a tile too narrow for both", async () => {
     listing([
       asset(1, { graphStatus: "NEEDS_REVIEW", displayWidth: 2000, displayHeight: 3000 }),

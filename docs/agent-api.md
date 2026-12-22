@@ -1305,7 +1305,7 @@ Lists the live assets the server holds, from every source, including ones this d
 - `cursor`: the opaque `nextCursor` of the previous page; omit it for the first page. An invalid or tampered cursor is `400 VALIDATION_FAILED`.
 - `q`: optional substring of the file name, case-insensitive (ASCII letters; `%` and `_` are literal).
 
-**Rows:** nodes with `lifecycleState` `ACTIVE` or `HIDDEN` only. `TRASHED`, `ARCHIVED` and superseded nodes are left out, and so are companions folded under a live parent (`.srt`/`.lrf` proxies, `.xmp` sidecars, companion audio, accepted frame stills), the same as in the web asset list. Rows are ordered newest first by `(indexedAtUnix, node id)`. The cursor encodes that key of the last row, so a node ingested between two page requests sorts ahead of the cursor: paging never repeats or skips a row, and the new node shows up on the next walk from the first page.
+**Rows:** nodes with `lifecycleState` `ACTIVE` or `HIDDEN` only. `TRASHED`, `ARCHIVED` and superseded nodes are left out, and so are companions folded under a live parent (`.srt`/`.lrf` proxies, `.xmp` sidecars, companion audio, accepted frame stills, accepted camera RAW+JPEG pairs), the same as in the web asset list. Rows are ordered newest first by `(indexedAtUnix, node id)`. The cursor encodes that key of the last row, so a node ingested between two page requests sorts ahead of the cursor: paging never repeats or skips a row, and the new node shows up on the next walk from the first page.
 
 **Response (Status 200 OK):**
 ```json

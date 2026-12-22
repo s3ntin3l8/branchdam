@@ -646,6 +646,89 @@ describe("AssetDetailPage companion files", () => {
     expect(section).toHaveTextContent("4 KB");
   });
 
+  it("lists paired camera JPEG and HEIC companions with labels and links", async () => {
+    const rawAsset = {
+      ...asset,
+      id: 50,
+      fileName: "DSC01101.ARW",
+      fileExt: "arw",
+      mimeType: "image/x-sony-arw",
+    };
+    const jpgCompanion = {
+      ...asset,
+      id: 51,
+      nodeUuid: "uuid-51",
+      fileName: "DSC01101.JPG",
+      fileExt: "jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 512000,
+    };
+    const heicCompanion = {
+      ...asset,
+      id: 52,
+      nodeUuid: "uuid-52",
+      fileName: "DSC01101.HEIC",
+      fileExt: "heic",
+      mimeType: "image/heic",
+      sizeBytes: 256000,
+    };
+    const pendingCompanion = {
+      ...asset,
+      id: 53,
+      nodeUuid: "uuid-53",
+      fileName: "DSC01101_pending.JPG",
+      fileExt: "jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 128000,
+    };
+    vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
+    vi.mocked(api.getAsset).mockResolvedValueOnce(rawAsset);
+    vi.mocked(api.getAssetLineage).mockResolvedValueOnce({
+      rootId: 50,
+      nodes: [rawAsset, jpgCompanion, heicCompanion, pendingCompanion],
+      edges: [
+        {
+          id: 1,
+          sourceNodeId: 50,
+          targetNodeId: 51,
+          relationshipType: "CAMERA_PAIR",
+          confidence: 0.9,
+          reviewState: "AUTO_ACCEPTED",
+          resolver: "filename_stem",
+        },
+        {
+          id: 2,
+          sourceNodeId: 50,
+          targetNodeId: 52,
+          relationshipType: "CAMERA_PAIR",
+          confidence: 0.9,
+          reviewState: "CONFIRMED",
+          resolver: "filename_stem",
+        },
+        {
+          id: 3,
+          sourceNodeId: 50,
+          targetNodeId: 53,
+          relationshipType: "CAMERA_PAIR",
+          confidence: 0.7,
+          reviewState: "NEEDS_REVIEW",
+          resolver: "filename_stem",
+        },
+      ],
+    });
+    vi.mocked(api.listStorageLocations).mockResolvedValueOnce({ locations: [prunableLocation] });
+
+    renderWithClient();
+    await screen.findByRole("heading", { name: "DSC01101.ARW" });
+
+    const section = screen.getByRole("region", { name: "Companion files" });
+    expect(within(section).getByRole("link", { name: "DSC01101.JPG" })).toHaveAttribute("href", "/assets/51");
+    expect(within(section).getByText("Camera JPEG")).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "DSC01101.HEIC" })).toHaveAttribute("href", "/assets/52");
+    expect(within(section).getByText("Camera HEIC")).toBeInTheDocument();
+    expect(within(section).queryByRole("link", { name: "DSC01101_pending.JPG" })).not.toBeInTheDocument();
+  });
+
   it("renders no Companion files section when the video has no paired companions", async () => {
     const mp4Asset = {
       ...asset,

@@ -104,7 +104,8 @@ type assetDTO struct {
 	PersonMatch *personMatchDTO `json:"personMatch,omitempty"`
 	// OrphanedCompanion is true when a companion has no live (ACTIVE/HIDDEN)
 	// parent. Companion edges are active and non-rejected: PROXY_OF for
-	// .srt/.lrf, PROJECT_SIDECAR for .xmp, and DERIVED_FROM from a video for .aac.
+	// .srt/.lrf, PROJECT_SIDECAR for .xmp, DERIVED_FROM from a video for .aac,
+	// FRAME_OF for set frames, and CAMERA_PAIR for camera JPEG/HEIC pairs.
 	OrphanedCompanion bool `json:"orphanedCompanion"`
 	// FrameSet is set on a timelapse or panorama set's first frame, by the
 	// asset list and the single asset read.
@@ -116,10 +117,13 @@ type assetDTO struct {
 	DisplayHeight int     `json:"displayHeight,omitempty"`
 	DurationSec   float64 `json:"durationSec,omitempty"`
 	// HasMetadataConflicts is true when the file and its sidecar disagree on
-	// a value, and CompanionCount is the number of companion files folded
-	// under the asset. Filled by the asset list only; omitted when false/zero.
+	// a value, CompanionCount is the number of companion files folded
+	// under the asset, and CameraPair is true when the node is the source of
+	// an active, accepted/confirmed CAMERA_PAIR whose target is live. Filled
+	// by the asset list only; omitted when false/zero.
 	HasMetadataConflicts bool  `json:"hasMetadataConflicts,omitempty"`
 	CompanionCount       int64 `json:"companionCount,omitempty"`
+	CameraPair           bool  `json:"cameraPair,omitempty"`
 	// StackCount is the number of versions folded under this row: descendants
 	// in the list's result set (docs/schema.md "Version stacks"). Filled by the
 	// asset list only; omitted when zero or when the list is not stacked.
@@ -134,19 +138,20 @@ type assetDTO struct {
 	*AssetListFields
 }
 
-// tileMarkers returns, for the given nodes, which have a metadata conflict
-// and how many companions each has, in two batched queries.
-func tileMarkers(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]bool, map[int64]int64, error) {
+// tileMarkers returns, for the given nodes, which have a metadata conflict,
+// how many companions each has, and which are the source of a live camera
+// RAW+JPEG/HEIC pair, in three batched queries.
+func tileMarkers(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]bool, map[int64]int64, map[int64]bool, error) {
 	if len(ids) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	raw, err := json.Marshal(ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	conflictIDs, err := q.ListMetadataConflictIDs(ctx, string(raw))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	conflicts := make(map[int64]bool, len(conflictIDs))
 	for _, id := range conflictIDs {
@@ -154,13 +159,21 @@ func tileMarkers(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int6
 	}
 	rows, err := q.ListCompanionCounts(ctx, string(raw))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	companions := make(map[int64]int64, len(rows))
 	for _, r := range rows {
 		companions[r.ParentID] = r.Companions
 	}
-	return conflicts, companions, nil
+	pairIDs, err := q.ListCameraPairSourceIDs(ctx, string(raw))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cameraPairs := make(map[int64]bool, len(pairIDs))
+	for _, id := range pairIDs {
+		cameraPairs[id] = true
+	}
+	return conflicts, companions, cameraPairs, nil
 }
 
 // orphanedCompanionIDs returns the subset of ids that are orphaned companions

@@ -61,7 +61,7 @@ type AssetFilterInput struct {
 	LifecycleState       string   `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
 	StorageLocationID    int64    `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
 	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
-	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp, .aac, frame-set frames) folded under a live parent"`
+	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp, .aac, frame-set frames, camera RAW+JPEG pairs) folded under a live parent"`
 	UploadedByUserID     int64    `json:"uploadedByUserId,omitempty" jsonschema:"uploader user id; omitted means all uploaders"`
 	Tag                  string   `json:"tag,omitempty" jsonschema:"exact tag filter; omitted means every tag"`
 	Person               string   `json:"person,omitempty" jsonschema:"exact recognised person name; see list_people"`

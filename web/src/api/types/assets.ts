@@ -56,10 +56,13 @@ export interface Asset {
   displayHeight?: number;
   durationSec?: number;
   // hasMetadataConflicts: the file and its sidecar disagree on a value;
-  // companionCount: companion files folded under the asset. Set by the asset
-  // list only; absent when false or zero.
+  // companionCount: companion files folded under the asset; cameraPair: true
+  // when the node is the source of an active, accepted/confirmed CAMERA_PAIR
+  // edge whose target is live. Set by the asset list only; absent when false
+  // or zero.
   hasMetadataConflicts?: boolean;
   companionCount?: number;
+  cameraPair?: boolean;
   // stackCount: versions folded under the row. Set by the asset list only;
   // absent when zero or when the list is not stacked.
   stackCount?: number;
