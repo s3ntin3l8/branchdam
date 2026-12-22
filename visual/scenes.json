@@ -620,7 +620,7 @@
       "name": "settings-transcription",
       "path": "/settings/transcription",
       "tags": ["check", "audit"],
-      "settle": "section[aria-labelledby=\"transcribe-status-heading\"] dl",
+      "settle": "[data-testid=\"settings-page\"]:has([data-testid^=\"field-row-\"]):has(section[aria-labelledby=\"transcribe-status-heading\"] dl)",
       "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
