@@ -83,3 +83,5 @@ visual/.out/
 docs/audit/assets/
 # Local camera sample clips for checking metadata extraction by hand; never committed.
 /.samples/
+# Mullion visual-check run log; local only.
+/.mullion-vc.log
