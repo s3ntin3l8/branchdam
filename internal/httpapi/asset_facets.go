@@ -251,8 +251,14 @@ func (s *Server) handleListAssetFacets(ctx context.Context, in *ListAssetsInput)
 
 	// flag (pick / reject projected tags)
 	{
-		flagActive := base.tag.Valid && (base.tag.String == tags.TagPick || base.tag.String == tags.TagReject)
-		ids, err := excluding(flagActive, func(f *assetFilters) { f.tag = sql.NullString{} })
+		tagFlag := base.tag.Valid && (base.tag.String == tags.TagPick || base.tag.String == tags.TagReject)
+		flagActive := tagFlag || base.meta.pick.Valid
+		ids, err := excluding(flagActive, func(f *assetFilters) {
+			if tagFlag {
+				f.tag = sql.NullString{}
+			}
+			f.meta.pick = sql.NullString{}
+		})
 		if err != nil {
 			return nil, err
 		}

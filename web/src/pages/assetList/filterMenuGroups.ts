@@ -5,6 +5,7 @@ type Filters = ReturnType<typeof useAssetListFilters>;
 export type MenuItem = {
   key: string;
   label: string;
+  meta?: string;
   boolean?: boolean;
   disabled?: boolean;
   active?: boolean;
@@ -20,20 +21,26 @@ export type MenuGroup = {
 // phone filter sheet, which renders the same groups as collapsible sections.
 export function buildFilterMenuGroups(filters: Filters): MenuGroup[] {
   const {
-    mediaType, smartAvailable, hasAltitude, myUserID, tag, tagCounts, updateFilters,
+    mediaType, smartAvailable, hasAltitude, myUserID, tag, tagCounts, facetsData, updateFilters,
     myUploads, effectiveMyUploads, hasMetadataConflicts, editedNotExported, unlinkedOnly, undescribed,
   } = filters;
   const toggle = (key: "myUploads" | "hasMetadataConflicts" | "editedNotExported" | "undescribed", active: boolean, value: string | null) => {
     updateFilters({ [key]: active ? null : value });
   };
   const videoGroupOffered = (mediaType ?? "") !== "photo" && (mediaType ?? "") !== "audio" && (mediaType ?? "") !== "panorama";
+  const flagOptions = facetsData?.flag ?? [];
+  const pickCount = flagOptions.find((o) => o.value === "pick")?.count ?? 0;
+  const rejectCount = flagOptions.find((o) => o.value === "reject")?.count ?? 0;
+  const pickMeta =
+    flagOptions.length > 0
+      ? `${pickCount.toLocaleString()} picked · ${rejectCount.toLocaleString()} rejected`
+      : undefined;
 
   return [
     {
       label: "Curation",
       items: [
-        // Pick/reject is not a list filter yet (no pick/reject query parameter
-        // on the assets route); it joins Curation once that API exists.
+        { key: "pick", label: "Pick/reject flag", meta: pickMeta },
         { key: "minRating", label: "Rating" },
         { key: "label", label: "Colour label" },
         ...(smartAvailable ? [{ key: "minQuality", label: "Minimum quality" }] : []),

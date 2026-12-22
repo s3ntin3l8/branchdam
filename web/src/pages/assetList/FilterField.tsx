@@ -39,7 +39,7 @@ export function FilterField({
   const fieldId = (suffix: string) => `${idPrefix}chip-${editorKey}-${suffix}`;
   const {
     cameraMakeValues, cameraModelValues, graphStatusValues, unlinkedOnly,
-    lifecycleStateValues, storageLocationIdValues, mediaType, minRating, labelValues,
+    lifecycleStateValues, storageLocationIdValues, mediaType, pick, minRating, labelValues,
     fpsValues, hdrValues, colorProfileValues, minQuality, minAltitude, maxAltitude, tag, tagCounts,
     locationValues, personValues, minLength, maxLength, invalidMin, invalidMax, invalidRange,
     facetsData, updateFilters,
@@ -62,7 +62,32 @@ export function FilterField({
     if (!value) onClose?.(false);
   };
 
-  if (editorKey === "minRating") {
+  if (editorKey === "pick") {
+    const flagOptions = facetsData?.flag ?? [];
+    const flagCount = (value: "pick" | "reject") => flagOptions.find((o) => o.value === value)?.count;
+    const optionLabel = (value: "pick" | "reject", label: string) => {
+      const count = flagCount(value);
+      return count !== undefined ? `${label} · ${count.toLocaleString()}` : label;
+    };
+    return (
+      <>
+        <label htmlFor={fieldId("pick")} className="block text-neutral-400 mb-1">Pick/reject flag</label>
+        <select
+          id={fieldId("pick")}
+          value={pick ?? ""}
+          onChange={(e) => {
+            updateFilters({ pick: e.target.value || null });
+            closeOnEmpty(e.target.value);
+          }}
+          className={inputClass}
+        >
+          <option value="">Any flag</option>
+          <option value="pick">{optionLabel("pick", "Picked")}</option>
+          <option value="reject">{optionLabel("reject", "Rejected")}</option>
+        </select>
+      </>
+    );
+  } else if (editorKey === "minRating") {
     const ratingOptions = facetsData?.rating ?? [];
     const hasRatingCounts = ratingOptions.length > 0;
     const ratingCount = (n: number) => ratingOptions.find((o) => o.value === String(n))?.count;
