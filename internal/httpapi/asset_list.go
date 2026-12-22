@@ -1215,33 +1215,3 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 	}
 	return s.db.Reader.CountMediaNodesFiltered(ctx, params)
 }
-
-// --- /api/v1/assets/facets ---
-
-type AssetFacetsOutput struct {
-	Body struct {
-		CameraMakes  []string `json:"cameraMakes"`
-		CameraModels []string `json:"cameraModels"`
-		HasAltitude  bool     `json:"hasAltitude"`
-	}
-}
-
-func (s *Server) handleListAssetFacets(ctx context.Context, _ *struct{}) (*AssetFacetsOutput, error) {
-	makes, err := s.db.Reader.ListCameraMakeFacets(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list camera make facets", err)
-	}
-	models, err := s.db.Reader.ListCameraModelFacets(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list camera model facets", err)
-	}
-	hasAltitude, err := s.db.Reader.HasAssetAltitudeFacet(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("check altitude facet", err)
-	}
-	out := &AssetFacetsOutput{}
-	out.Body.CameraMakes = makes
-	out.Body.CameraModels = models
-	out.Body.HasAltitude = hasAltitude
-	return out, nil
-}

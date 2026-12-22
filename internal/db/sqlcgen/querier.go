@@ -123,6 +123,16 @@ type Querier interface {
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
 	CountActorAudit(ctx context.Context, arg CountActorAuditParams) (int64, error)
+	// Facet count queries for GET /api/v1/assets/facets.
+	// Each query takes a JSON array of media_nodes.id values representing the
+	// current filtered set (excluding that facet's own filter) and returns only
+	// values with count > 0.
+	CountAssetCameraMakeFacets(ctx context.Context, ids interface{}) ([]CountAssetCameraMakeFacetsRow, error)
+	CountAssetCameraModelFacets(ctx context.Context, ids interface{}) ([]CountAssetCameraModelFacetsRow, error)
+	CountAssetColorProfileFacets(ctx context.Context, ids interface{}) ([]CountAssetColorProfileFacetsRow, error)
+	CountAssetFPSFacets(ctx context.Context, ids interface{}) ([]CountAssetFPSFacetsRow, error)
+	CountAssetFlagFacets(ctx context.Context, ids interface{}) ([]CountAssetFlagFacetsRow, error)
+	CountAssetGraphStatusFacets(ctx context.Context, ids interface{}) ([]CountAssetGraphStatusFacetsRow, error)
 	// Backs GET /api/v1/assets/groups. ids is the JSON array of the filtered
 	// list's node ids (the ListMediaNodeIDs* queries), so the list's WHERE
 	// clauses are not repeated here. One row per group, except that a day is
@@ -132,12 +142,24 @@ type Querier interface {
 	// node's own capture offset (capture_utc_offset_min) when it has one, else by
 	// tz_seconds. The list orders by the same key (media_nodes.sql).
 	CountAssetGroups(ctx context.Context, arg CountAssetGroupsParams) ([]CountAssetGroupsRow, error)
+	CountAssetHDRFacets(ctx context.Context, ids interface{}) ([]CountAssetHDRFacetsRow, error)
+	// Queries asset_fields directly with the v_asset_fields_effective precedence
+	// rule (user > catalog > assistant > embedded). CROSS JOIN forces SQLite to
+	// drive from json_each(ids) and seek into UNIQUE (node_id, field, source)
+	// instead of scanning idx_asset_fields_field.
+	CountAssetLabelFacets(ctx context.Context, ids interface{}) ([]CountAssetLabelFacetsRow, error)
+	CountAssetLifecycleStateFacets(ctx context.Context, ids interface{}) ([]CountAssetLifecycleStateFacetsRow, error)
+	CountAssetLocationFacets(ctx context.Context, ids interface{}) ([]CountAssetLocationFacetsRow, error)
+	CountAssetMediaTypeFacets(ctx context.Context, arg CountAssetMediaTypeFacetsParams) (CountAssetMediaTypeFacetsRow, error)
+	CountAssetPersonFacets(ctx context.Context, ids interface{}) ([]CountAssetPersonFacetsRow, error)
 	// Backs groupBy=person on GET /api/v1/assets/groups: one row per named,
 	// visible person (a face cluster) with at least one of the filtered
 	// nodes (ids, as for CountAssetGroups). A node showing several people
 	// counts once in each. The name join is exact, like the list's person
 	// filter, so a group's count is what that filter returns.
 	CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error)
+	CountAssetRatingFacets(ctx context.Context, ids interface{}) ([]CountAssetRatingFacetsRow, error)
+	CountAssetStorageLocationFacets(ctx context.Context, ids interface{}) ([]CountAssetStorageLocationFacetsRow, error)
 	// The nodes among ids that no CountAssetPersonGroups row counts. Keep it
 	// in step with the list's personId=none predicate (media_nodes.sql).
 	CountAssetsWithoutNamedPerson(ctx context.Context, ids interface{}) (int64, error)

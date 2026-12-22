@@ -234,7 +234,7 @@ func (b mcpBackend) GroupAssets(ctx context.Context, in mcp.GroupAssetsInput) (a
 }
 
 func (b mcpBackend) ListFacets(ctx context.Context) (any, error) {
-	out, err := b.s.handleListAssetFacets(ctx, nil)
+	out, err := b.s.handleListAssetFacets(ctx, &ListAssetsInput{Stack: true})
 	if err != nil {
 		return nil, err
 	}

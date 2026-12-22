@@ -9,7 +9,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Asset, AssetGroup, AssetGroupsParams, AssetGroupsResponse } from "../../api/types";
+import type { Asset, AssetGroup, AssetGroupsParams, AssetGroupsResponse, AssetQueryParams } from "../../api/types";
+import { assetFilterQuery } from "../../lib/assetQuery";
 
 export function useAssets(
   params: import("../../api/types").AssetQueryParams = {},
@@ -404,9 +405,10 @@ export async function fetchSectionAssets(
   return [];
 }
 
-export function useAssetFacets() {
+export function useAssetFacets(filters?: AssetQueryParams) {
+  const query = filters ? assetFilterQuery(filters).toString() : "";
   return useQuery({
-    queryKey: ["asset-facets"],
-    queryFn: api.getAssetFacets,
+    queryKey: ["asset-facets", query],
+    queryFn: () => api.getAssetFacets(filters),
   });
 }

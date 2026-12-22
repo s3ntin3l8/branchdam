@@ -2,15 +2,6 @@ import type { Asset } from "./assets";
 
 export type AssetMediaType = "photo" | "video" | "audio" | "timelapse" | "panorama";
 
-// AssetFacets is GET /api/v1/assets/facets: the global option lists the
-// filter menu offers, plus whether any live asset records an altitude (the
-// Altitude filter is only offered when one does).
-export interface AssetFacets {
-  cameraMakes: string[];
-  cameraModels: string[];
-  hasAltitude: boolean;
-}
-
 export interface AssetQueryParams {
   // false lists every version as its own row; the server's default folds
   // them under their original. A view setting, like sort.
@@ -213,3 +204,32 @@ export type VideoColorProfile = "log" | "hlg" | "normal";
 
 // AssetOrientation is the displayed-orientation filter the asset list accepts.
 export type AssetOrientation = "landscape" | "portrait" | "square";
+
+export interface FacetOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+// AssetFacets is GET /api/v1/assets/facets: legacy global option lists,
+// whether any live asset records an altitude (the Altitude filter is only
+// offered when one does), and filter-aware facet counts.
+export interface AssetFacets {
+  cameraMakes: string[];
+  cameraModels: string[];
+  hasAltitude: boolean;
+  cameraMake: FacetOption[];
+  cameraModel: FacetOption[];
+  person: FacetOption[];
+  location: FacetOption[];
+  label: FacetOption[];
+  rating: FacetOption[];
+  flag: FacetOption[];
+  fps: FacetOption[];
+  hdr: FacetOption[];
+  colorProfile: FacetOption[];
+  storageLocation: FacetOption[];
+  lifecycleState: FacetOption[];
+  graphStatus: FacetOption[];
+  mediaType: FacetOption[];
+}
