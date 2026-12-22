@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.42.0](https://github.com/s3ntin3l8/branchdam/compare/v0.41.0...v0.42.0) (2026-12-22)
+
+
+### Features
+
+* **api,web:** filter assets by pick/reject flag and add the Curation Pick/reject flag item ([1106035](https://github.com/s3ntin3l8/branchdam/commit/11060350049dce5c87ee15e3a5783b213bd44118))
+* **api,web:** support repeated any-of pick filter values and FacetPicker editor ([2612c64](https://github.com/s3ntin3l8/branchdam/commit/2612c64a10d2332e6b83d8025724deda33c8085e))
+* **api:** asset list filters accept several values (any of) ([5e88bbf](https://github.com/s3ntin3l8/branchdam/commit/5e88bbf78491af06a3d1fa2c0cefa48f95d70254))
+* **api:** filter assets by orientation ([07981c3](https://github.com/s3ntin3l8/branchdam/commit/07981c3a6906cb8218b53a3713aeb54f2f549766))
+* **api:** filter invented speech out of transcripts ([0f36c2e](https://github.com/s3ntin3l8/branchdam/commit/0f36c2e45d94dd837f1e477b4e7aa204fc797911))
+* **api:** filter-aware facet counts on /api/v1/assets/facets ([752495f](https://github.com/s3ntin3l8/branchdam/commit/752495f9ed030b1014459faf708af9049a29707f))
+* **api:** restrict transcription to allowed languages ([9ae7c01](https://github.com/s3ntin3l8/branchdam/commit/9ae7c0143a8546ae8891e5b2c54b158c59048a78))
+* **api:** skip LLM summaries of transcripts with too little speech ([4c050f2](https://github.com/s3ntin3l8/branchdam/commit/4c050f2160601b660e41a9b64d1d966a50d3f06a))
+* **graph:** CAMERA_PAIR relationship for in-camera RAW+JPEG pairs ([66cf15b](https://github.com/s3ntin3l8/branchdam/commit/66cf15b7008ee0f1398e3bc81c5e2669e38f71c4))
+* **mcp:** compact result rows for search_assets ([ff7d1c6](https://github.com/s3ntin3l8/branchdam/commit/ff7d1c60cfbf76f67b4d1e367f2f524f9eb0c63f))
+* **web:** fold a camera JPEG under its RAW as one tile with a RAW+JPEG badge ([e75de0d](https://github.com/s3ntin3l8/branchdam/commit/e75de0d659dfbbcf1913165816f328b68cd482da))
+* **web:** grouped + Filter menu and editable chips replace More filters ([#1469](https://github.com/s3ntin3l8/branchdam/issues/1469)) ([6666c3a](https://github.com/s3ntin3l8/branchdam/commit/6666c3a0a0c34c30f3e79d79ce95950ad46a0e4d))
+* **web:** one Date filter with a Captured/Added switch and presets ([#1467](https://github.com/s3ntin3l8/branchdam/issues/1467)) ([6e49603](https://github.com/s3ntin3l8/branchdam/commit/6e4960324c0e6b60762f5114a018b526ed54b09f))
+* **web:** phone filters in a bottom sheet and collapsed view row ([#1475](https://github.com/s3ntin3l8/branchdam/issues/1475)) ([8b2e6ef](https://github.com/s3ntin3l8/branchdam/commit/8b2e6ef91b829702463bc363d6e2f4301c12d4af))
+* **web:** saved filters on the Assets page ([13e6870](https://github.com/s3ntin3l8/branchdam/commit/13e68701cb1090f88768a43e471cdcea4a753255))
+* **web:** split the Assets filter card into a filter row and a view row ([#1457](https://github.com/s3ntin3l8/branchdam/issues/1457)) ([0a26e0f](https://github.com/s3ntin3l8/branchdam/commit/0a26e0f973315d48f01c06e468ab435665c63410))
+* **web:** type-to-search multi-select filter pickers with counts ([#1477](https://github.com/s3ntin3l8/branchdam/issues/1477)) ([33d1c20](https://github.com/s3ntin3l8/branchdam/commit/33d1c2094127f6ffd9e6945377c5cdbc6b568cc0))
+
+
+### Bug Fixes
+
+* **api:** files without GPS get no local capture offset on busy days ([1f739a4](https://github.com/s3ntin3l8/branchdam/commit/1f739a41aa69a8a8795081ee39cc2c84a6a5d151))
+* **ci:** centre the asset-capture-edit card so its padding is stable ([#1482](https://github.com/s3ntin3l8/branchdam/issues/1482)) ([073e70d](https://github.com/s3ntin3l8/branchdam/commit/073e70d9b7fdee3e823b9590fedcab682cd032a9))
+* **ci:** render desktop-only filter scenes on desktop viewports only ([#1478](https://github.com/s3ntin3l8/branchdam/issues/1478)) ([6a26604](https://github.com/s3ntin3l8/branchdam/commit/6a266047b386d863b33366a5b0cbf71e028ddc39))
+* **graph:** prevent and retire XMP filename stem edges ([b4152b6](https://github.com/s3ntin3l8/branchdam/commit/b4152b6f3ad447e5c6dd4e9b9d13ff5e0743b3c9))
+* **mcp:** slow tool calls end in Bad Gateway instead of a result ([16a2fc2](https://github.com/s3ntin3l8/branchdam/commit/16a2fc2b42ed8ee0827ad896447777462a3a5959))
+* **upload:** replace old agent imports and dismiss stalled runs ([693c219](https://github.com/s3ntin3l8/branchdam/commit/693c219b5a4d93f91c1741d3d74e8ea3fe7dd990))
+
 ## [0.41.0](https://github.com/s3ntin3l8/branchdam/compare/v0.40.0...v0.41.0) (2026-12-21)
 
 
