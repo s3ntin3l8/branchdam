@@ -271,8 +271,8 @@ function AssetFilterBarContent({
   if (mobile) {
     return (
       <section aria-label={regionLabel} className="space-y-3">
-        <div className="flex items-end gap-2">
-          {searchForm}
+        {searchForm}
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             aria-haspopup="dialog"
@@ -282,6 +282,7 @@ function AssetFilterBarContent({
           >
             Filters ({activeFilters.length})
           </button>
+          <SavedFiltersMenu idPrefix={idPrefix} filters={filters} align="right" />
         </div>
         {videoRemoved && !mobileFiltersOpen && (
           <p role="status" className="text-xs text-neutral-400">Video filters removed</p>

@@ -8,11 +8,9 @@ import { SAVED_FILTER_QUERY_MAX_BYTES } from "./savedFilterQuery";
 export default function SaveFilterDialog({
   query,
   onClose,
-  onSaved,
 }: {
   query: string;
   onClose: () => void;
-  onSaved?: () => void;
 }) {
   const create = useCreateSavedFilter();
   const [name, setName] = useState("");
@@ -26,7 +24,6 @@ export default function SaveFilterDialog({
       { name: trimmed, query },
       {
         onSuccess: () => {
-          onSaved?.();
           onClose();
         },
       },

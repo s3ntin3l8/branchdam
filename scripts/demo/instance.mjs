@@ -649,6 +649,17 @@ export async function startDemo({ keep = false } = {}) {
         if (err.status !== 404 && err.status !== 405) throw err;
       }
     }
+    // Saved filters for the Assets page filter row (assets-saved-filters scene).
+    for (const body of [
+      { name: "Drone, DJI", query: "cameraMake=DJI" },
+      { name: "Best photos", query: "mediaType=photo&minRating=4" },
+    ]) {
+      try {
+        await api("/api/v1/saved-filters", { method: "POST", body: JSON.stringify(body) });
+      } catch (err) {
+        if (err.status !== 404 && err.status !== 405) throw err;
+      }
+    }
     // Smart search has no ML engine either: a few assets get seeded vectors, then it is switched on and the
     // worker loads them and indexes the rest through the stub. Wait for it, so the status counts are final.
     const clip = await seedSmartSearch({ dbPath: cfg.database.path, seededAt: SEEDED_AT });

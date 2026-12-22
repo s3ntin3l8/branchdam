@@ -183,4 +183,28 @@ describe("AssetListPage saved filters", () => {
     });
     expect(await within(menu).findByText("No saved filters yet.")).toBeInTheDocument();
   });
+
+  it("renders Saved beside Filters (N) on phones and applies a saved filter keeping view", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 390 });
+    window.dispatchEvent(new Event("resize"));
+    try {
+      store = [{ id: 7, name: "Drone log", query: "cameraMake=DJI&colorProfile=log", createdAt: 1, updatedAt: 1 }];
+      renderAt("/assets?view=grid&sort=name_asc");
+      expect(await screen.findByRole("button", { name: "Filters (0)" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Saved" }));
+      const menu = await screen.findByRole("dialog", { name: "Saved filters" });
+      await userEvent.click(await within(menu).findByRole("button", { name: "Drone log" }));
+
+      await waitFor(() => {
+        expect(currentParams().get("cameraMake")).toBe("DJI");
+        expect(currentParams().get("colorProfile")).toBe("log");
+        expect(currentParams().get("view")).toBe("grid");
+        expect(currentParams().get("sort")).toBe("name_asc");
+      });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: originalWidth });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
 });

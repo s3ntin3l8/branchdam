@@ -11,9 +11,11 @@ type Filters = ReturnType<typeof useAssetListFilters>;
 export function SavedFiltersMenu({
   idPrefix,
   filters,
+  align = "left",
 }: {
   idPrefix: string;
   filters: Filters;
+  align?: "left" | "right";
 }) {
   const [open, setOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<number | null>(null);
@@ -91,7 +93,7 @@ export function SavedFiltersMenu({
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className={align === "right" ? "relative shrink-0" : "relative"}>
       <button
         ref={triggerRef}
         id={`${idPrefix}saved-filters-button`}
@@ -102,7 +104,7 @@ export function SavedFiltersMenu({
           if (open) close(false);
           else setOpen(true);
         }}
-        className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 hover:bg-neutral-700"
+        className="whitespace-nowrap rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 hover:bg-neutral-700"
       >
         Saved
       </button>
@@ -111,7 +113,7 @@ export function SavedFiltersMenu({
           id={`${idPrefix}saved-filters-popover`}
           role="dialog"
           aria-label="Saved filters"
-          className="absolute left-0 z-50 mt-1 w-80 rounded border border-neutral-700 bg-neutral-900 p-2 text-xs shadow-lg"
+          className={`absolute ${align === "right" ? "right-0" : "left-0"} z-50 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded border border-neutral-700 bg-neutral-900 p-2 text-xs shadow-lg`}
         >
           {savedQuery.isLoading ? (
             <p className="px-2 py-2 text-neutral-400">Loading…</p>

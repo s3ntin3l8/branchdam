@@ -29,10 +29,9 @@
     {
       "name": "assets-saved-filters",
       "path": "/assets?cameraMake=DJI",
-      "viewports": ["desktop"],
       "tags": ["check", "audit"],
       "steps": [{ "click": "button:text-is(\"Saved\")" }],
-      "settle": "[aria-label=\"Saved filters\"]"
+      "settle": "[aria-label=\"Saved filters\"] button:text-is(\"Drone, DJI\")"
     },
     {
       "name": "assets-frame-set",
