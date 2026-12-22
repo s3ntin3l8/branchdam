@@ -474,7 +474,7 @@ export function useAssetListFilters({
   addFilter(maxDuration !== undefined || invalidMax, "maxDuration", "max length", `Max length: ${maxLength}`, ["maxDuration"]);
   addFilter(capturedFrom || capturedTo, "captured", "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
   addFilter(addedFromAPI || addedToAPI, "added", "added", addedFromAPI || addedToAPI ? addedChipLabel(addedFromDay || rawAddedFrom, addedToDay || rawAddedTo) : "", ["addedFrom", "addedTo"]);
-  addFilter(locationValues.length > 0, "location", "location", `Location: ${formatFacetValues(locationValues, locationLabelFor)}`, ["location"]);
+  addFilter(locationValues.length > 0, "location", "location", `Place: ${formatFacetValues(locationValues, locationLabelFor)}`, ["location"]);
   addFilter(personValues.length > 0, "person", "person", `Person: ${formatFacetValues(personValues, personLabelFor)}`, ["person"]);
   addFilter(tag, "tag", "tag", `Tag: ${tag}`, ["tag"]);
   addFilter(cameraMakeValues.length > 0, "cameraMake", "camera make", `Camera: ${formatFacetValues(cameraMakeValues, cameraMakeLabelFor)}`, ["cameraMake"]);

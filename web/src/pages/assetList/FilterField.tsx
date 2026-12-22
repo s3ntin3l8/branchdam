@@ -12,6 +12,8 @@ type SearchBox = ReturnType<typeof useAssetSearchBox>;
 const inputClass =
   "w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 focus:outline-none focus:border-neutral-500";
 
+const LIFECYCLE_STATES = ["ACTIVE", "MISSING", "ARCHIVED", "TRASHED", "HIDDEN"];
+
 // FilterField is one filter's editor control, shared by the chip editor
 // popover (FilterChipEditor) and the phone filter sheet (each listed inline).
 export function FilterField({
@@ -228,16 +230,27 @@ export function FilterField({
       />
     );
   } else if (editorKey === "lifecycleState") {
+    const facetOptions = facetsData?.lifecycleState ?? [];
+    const counts = new Map(facetOptions.map((o) => [o.value, o.count]));
+    const options = [
+      ...LIFECYCLE_STATES.map((state) => ({
+        value: state,
+        label: state,
+        count: counts.get(state) ?? 0,
+      })),
+      ...facetOptions.filter((o) => !LIFECYCLE_STATES.includes(o.value)),
+    ];
     return (
       <FacetPicker
         id={fieldId("lifecycle")}
         label="Lifecycle state"
         searchPlaceholder="Search lifecycle states…"
-        options={facetsData?.lifecycleState ?? []}
+        options={options}
         selected={lifecycleStateValues}
         onChange={(next) => updateFilters({ lifecycleState: next })}
         onClose={onClose}
         autoFocus={Boolean(onClose)}
+        showZeroCounts
         inline
       />
     );

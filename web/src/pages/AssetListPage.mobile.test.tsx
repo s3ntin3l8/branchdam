@@ -134,6 +134,23 @@ describe("AssetListPage phone filters", () => {
     expect(within(dialog).getByRole("button", { name: "Clear all" })).toBeDisabled();
   });
 
+  it("closes the sheet on Escape when focused in an inline picker search input", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({ person: [{ value: "Anna", label: "Anna", count: 2 }] }),
+    );
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    const trigger = screen.getByRole("button", { name: "Filters (0)" });
+    await userEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Filters" });
+    const personSearch = within(dialog).getByRole("combobox", { name: "Search people…" });
+    personSearch.focus();
+    expect(personSearch).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it("closes the sheet with the Close button", async () => {
     renderAt("/assets?minRating=4");
     await screen.findByText("/scratch/photo1.jpg");

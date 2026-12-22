@@ -148,4 +148,41 @@ describe("FacetPicker", () => {
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledWith(true);
   });
+
+  it("keeps 0-count options visible when showZeroCounts is set", () => {
+    render(
+      <FacetPicker
+        id="lifecycle"
+        label="Lifecycle state"
+        options={sampleOptions}
+        selected={[]}
+        onChange={vi.fn()}
+        inline
+        showZeroCounts
+      />,
+    );
+    expect(screen.getByRole("option", { name: /ZeroCount/ })).toBeInTheDocument();
+  });
+
+  it("lets Escape bubble in inline mode when no onClose is provided", async () => {
+    const onParentKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <FacetPicker
+          id="sheet-person"
+          label="Person"
+          options={sampleOptions}
+          selected={[]}
+          onChange={vi.fn()}
+          inline
+          autoFocus={false}
+        />
+      </div>,
+    );
+    const search = screen.getByRole("combobox");
+    search.focus();
+    await userEvent.keyboard("{Escape}");
+    expect(onParentKeyDown).toHaveBeenCalledTimes(1);
+    expect(onParentKeyDown.mock.calls[0][0].defaultPrevented).toBe(false);
+  });
 });

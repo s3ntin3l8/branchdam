@@ -267,4 +267,46 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(mine).toEqual(["myUploads"]);
     expect(new Set([...orderedKeys, ...mine])).toEqual(new Set(FILTER_CHIP_ORDER));
   });
+
+  it("focuses the search input when opening a facet chip editor from + Filter", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        cameraMake: [
+          { value: "DJI", label: "DJI", count: 5 },
+          { value: "Sony", label: "Sony", count: 3 },
+        ],
+      }),
+    );
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Camera make" }));
+    const dialog = screen.getByRole("dialog", { name: "Camera make filter" });
+    const search = within(dialog).getByRole("combobox");
+    expect(search).toHaveFocus();
+    await userEvent.keyboard("dji");
+    expect(search).toHaveValue("dji");
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
+    expect(within(dialog).getByRole("option", { name: /DJI/ })).toBeInTheDocument();
+  });
+
+  it("offers TRASHED and ARCHIVED in the Lifecycle state picker even when the facet omits them", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        lifecycleState: [{ value: "ACTIVE", label: "ACTIVE", count: 3 }],
+      }),
+    );
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Lifecycle state" }));
+    const dialog = screen.getByRole("dialog", { name: "Lifecycle state filter" });
+    for (const state of ["ACTIVE", "MISSING", "ARCHIVED", "TRASHED", "HIDDEN"]) {
+      expect(within(dialog).getByRole("option", { name: new RegExp(state) })).toBeInTheDocument();
+    }
+    await userEvent.click(within(dialog).getByRole("option", { name: /TRASHED/ }));
+    expect(query().getAll("lifecycleState")).toEqual(["TRASHED"]);
+    await userEvent.click(within(dialog).getByRole("option", { name: /ARCHIVED/ }));
+    expect(query().getAll("lifecycleState")).toEqual(["TRASHED", "ARCHIVED"]);
+  });
 });

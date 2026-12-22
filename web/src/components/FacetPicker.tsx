@@ -23,6 +23,9 @@ export interface FacetPickerProps {
   // Called on Escape in inline mode so a wrapping popover can close and
   // return focus to its anchor.
   onClose?: (returnFocus: boolean) => void;
+  // Keep 0-count options visible instead of hiding them (used for fixed
+  // lifecycle states like ARCHIVED/TRASHED that the server facet omits).
+  showZeroCounts?: boolean;
   emptyLabel?: string;
   disabled?: boolean;
   className?: string;
@@ -51,6 +54,7 @@ export function FacetPicker({
   inline = false,
   autoFocus = true,
   onClose,
+  showZeroCounts = false,
   emptyLabel = "No matches",
   disabled = false,
   className = "",
@@ -97,14 +101,14 @@ export function FacetPicker({
     const unselectedItems: FacetPickerOption[] = [];
     for (const opt of options) {
       if (selectedSet.has(opt.value)) continue;
-      if (opt.count <= 0) continue;
+      if (!showZeroCounts && opt.count <= 0) continue;
       if (matches(opt)) {
         unselectedItems.push(opt);
       }
     }
 
     return [...selectedItems, ...unselectedItems];
-  }, [options, optionByValue, selected, selectedSet, query]);
+  }, [options, optionByValue, selected, selectedSet, query, showZeroCounts]);
 
   const virtualized = visibleOptions.length > VIRTUALIZE_THRESHOLD;
   const effectiveActiveIndex =
@@ -188,6 +192,7 @@ export function FacetPicker({
   };
 
   const handleEscape = (event: React.KeyboardEvent) => {
+    if (inline && !onClose) return;
     event.preventDefault();
     event.stopPropagation();
     if (inline) {
