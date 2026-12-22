@@ -653,6 +653,15 @@ type ResolveTimelineScope struct {
 	TimelineNodeID int64
 }
 
+type SavedAssetFilter struct {
+	ID        int64
+	UserID    int64
+	Name      string
+	Query     string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type SavedSearch struct {
 	ID        int64
 	UserID    int64

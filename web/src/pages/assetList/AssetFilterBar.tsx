@@ -5,6 +5,8 @@ import { AddFilterMenu } from "./AddFilterMenu";
 import { DateFilter } from "./DateFilter";
 import { FilterChipEditor } from "./FilterChipEditor";
 import { MobileFilterSheet } from "./MobileFilterSheet";
+import SaveFilterDialog from "./SaveFilterDialog";
+import { SavedFiltersMenu } from "./SavedFiltersMenu";
 import { CHIP_EDITOR_LABELS, DATE_CHIP_KEYS, filterChipOrder, hasChipEditor, isEditableChip } from "./filterItems";
 import { DURATION_FIELDS, MEDIA_TYPE_OPTIONS, type ActiveFilter } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
@@ -62,6 +64,7 @@ function AssetFilterBarContent({
   const [videoRemoved, setVideoRemoved] = useState(false);
   const [dateOpenRequest, setDateOpenRequest] = useState(0);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [saveFilterOpen, setSaveFilterOpen] = useState(false);
   const searchId = `${idPrefix}asset-search`;
   const typeLabelId = `${idPrefix}media-type-label`;
   const durationErrorId = `${idPrefix}duration-filter-error`;
@@ -241,12 +244,28 @@ function AssetFilterBarContent({
           </span>
         );
       })}
+      {hasActiveFilters && (
+        <button
+          type="button"
+          onClick={() => setSaveFilterOpen(true)}
+          className={mobile ? "shrink-0 text-xs text-indigo-300 hover:underline" : "text-xs text-indigo-300 hover:underline"}
+        >
+          Save
+        </button>
+      )}
       {activeFilters.length > 1 && (
         <button type="button" onClick={clearFilters} className={mobile ? "shrink-0 text-xs text-neutral-400 hover:underline" : "text-xs text-neutral-400 hover:underline"}>
           Clear all
         </button>
       )}
     </div>
+  );
+
+  const saveDialog = saveFilterOpen && (
+    <SaveFilterDialog
+      query={filters.filterQueryString}
+      onClose={() => setSaveFilterOpen(false)}
+    />
   );
 
   if (mobile) {
@@ -268,6 +287,7 @@ function AssetFilterBarContent({
           <p role="status" className="text-xs text-neutral-400">Video filters removed</p>
         )}
         {chipsRow}
+        {saveDialog}
         {mobileFiltersOpen && (
           <MobileFilterSheet
             search={search}
@@ -365,11 +385,13 @@ function AssetFilterBarContent({
         />
 
         <AddFilterMenu idPrefix={idPrefix} filters={filters} onChoose={(key) => setOpenEditorKey(key)} />
+        <SavedFiltersMenu idPrefix={idPrefix} filters={filters} />
       </div>
       {videoRemoved && (
         <p role="status" className="text-xs text-neutral-400">Video filters removed</p>
       )}
       {chipsRow}
+      {saveDialog}
     </section>
   );
 }

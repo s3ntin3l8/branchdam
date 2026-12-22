@@ -9,6 +9,7 @@ export * from "./queries/storage";
 export * from "./queries/pairings";
 export * from "./queries/locations";
 export * from "./queries/collections";
+export * from "./queries/savedFilters";
 export * from "./queries/places";
 export * from "./queries/tagRules";
 export * from "./queries/faces";

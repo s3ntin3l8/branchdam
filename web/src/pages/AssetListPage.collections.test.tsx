@@ -342,7 +342,7 @@ describe("AssetListPage smart collections", () => {
     await userEvent.click(open);
     await userEvent.type(screen.getByLabelText("Name"), "Trams");
     await userEvent.click(screen.getByLabelText("Share with every user"));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Save as collection" })).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(api.createCollection).toHaveBeenCalledWith({
         name: "Trams", shared: true, query: { q: "tram", uploadedByUserId: 7, minQuality: 73 },
@@ -355,7 +355,7 @@ describe("AssetListPage smart collections", () => {
     const { unmount } = renderAt("/assets?undescribed=true");
     await userEvent.click(await screen.findByRole("button", { name: "Save as collection" }));
     await userEvent.type(screen.getByLabelText("Name"), "To describe");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Save as collection" })).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(api.createCollection).toHaveBeenCalledWith({ name: "To describe", shared: false, query: { undescribed: true } }),
     );
@@ -385,7 +385,7 @@ describe("AssetListPage smart collections", () => {
     await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining(query)));
     await userEvent.click(screen.getByRole("button", { name: "Save as collection" }));
     await userEvent.type(screen.getByLabelText("Name"), "With companions");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Save as collection" })).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(api.createCollection).toHaveBeenCalledWith({ name: "With companions", shared: false, query }),
     );
@@ -573,7 +573,7 @@ describe("AssetListPage smart collections", () => {
     renderAt("/assets?smart=sunset&location=Lisbon");
     await userEvent.click(await screen.findByRole("button", { name: "Save as collection" }));
     await userEvent.type(screen.getByLabelText("Name"), "Sunsets");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Save as collection" })).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(api.createCollection).toHaveBeenCalledWith({
         name: "Sunsets", shared: false, query: { smart: "sunset", location: "Lisbon" },

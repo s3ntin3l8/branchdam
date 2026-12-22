@@ -20,6 +20,7 @@ export * from "./types/asset-query";
 export * from "./types/locations";
 export * from "./types/tags";
 export * from "./types/collections";
+export * from "./types/saved-filters";
 export * from "./types/tag-rules";
 export * from "./types/settings";
 export * from "./types/users";

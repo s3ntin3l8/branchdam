@@ -1049,7 +1049,7 @@ func isOwnPATManagement(r *http.Request) bool {
 // and DELETE, which a non-admin session and a non-admin mcp:enrich
 // token must be able to perform.
 func isUserEnrichment(r *http.Request) bool {
-	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path) && !isCollectionsAPI(r.URL.Path) && !isFieldsAPI(r.URL.Path) && r.URL.Path != trashPurgePath) {
+	if r.URL.Path == "/api/v1/tags/revert" || (!isEnrichmentAPI(r.URL.Path) && !isLocationWriteAPI(r.URL.Path) && !isPeopleWriteAPI(r.URL.Path) && !isFacesWriteAPI(r.URL.Path) && !isCollectionsAPI(r.URL.Path) && !isSavedFiltersAPI(r.URL.Path) && !isFieldsAPI(r.URL.Path) && r.URL.Path != trashPurgePath) {
 		return false
 	}
 	p, ok := auth.From(r.Context())

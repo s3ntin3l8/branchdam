@@ -444,6 +444,10 @@ type Querier interface {
 	// of this.
 	CreateMediaEdge(ctx context.Context, arg CreateMediaEdgeParams) (MediaEdge, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error)
+	// saved_asset_filters: per-user saved Assets page filter query strings
+	// (00116_saved_asset_filters.sql). Every read, update and delete scopes by
+	// user_id so another user's id behaves as not found.
+	CreateSavedAssetFilter(ctx context.Context, arg CreateSavedAssetFilterParams) (SavedAssetFilter, error)
 	// saved_searches: smart collections (00060_saved_searches.sql). A row is
 	// visible to its owner, and to everyone when shared = 1. Every read by id
 	// takes the caller and applies the same visibility rule, so a private
@@ -605,6 +609,7 @@ type Querier interface {
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
 	DeleteRepathMove(ctx context.Context, id int64) error
 	DeleteRepathRun(ctx context.Context, storageLocationID int64) error
+	DeleteSavedAssetFilter(ctx context.Context, arg DeleteSavedAssetFilterParams) (int64, error)
 	// Repeats the visibility rule (owner ?2, or shared) so a collection made
 	// private after the handler's check is never deleted by someone else.
 	DeleteSavedSearch(ctx context.Context, arg DeleteSavedSearchParams) (int64, error)
@@ -2194,6 +2199,7 @@ type Querier interface {
 	ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
+	ListSavedAssetFilters(ctx context.Context, userID int64) ([]SavedAssetFilter, error)
 	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
 	// The values a person (or the assistant) set on a page of nodes: the asset
@@ -2739,6 +2745,7 @@ type Querier interface {
 	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
+	RenameSavedAssetFilter(ctx context.Context, arg RenameSavedAssetFilterParams) (SavedAssetFilter, error)
 	// Hands a retired folder-rule frame edge to the loose-frame fallback, when its
 	// frames left their set folder. This LOWERS confidence, on purpose: the one
 	// exception to "confidence only ever goes up" (docs/schema.md). UpsertMediaEdge

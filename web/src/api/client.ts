@@ -110,6 +110,9 @@ import type {
   Collection,
   CollectionInput,
   CollectionItemsInput,
+  SavedFilter,
+  CreateSavedFilterInput,
+  RenameSavedFilterInput,
   PostRestartResponse,
   ProcessingFailuresParams,
   ProcessingFailuresResponse,
@@ -535,6 +538,12 @@ export const api = {
   updateCollectionItems: (id: number, body: CollectionItemsInput) =>
     request<Collection>(`/api/v1/collections/${id}/items`, { method: "POST", body: JSON.stringify(body) }),
   deleteCollection: (id: number) => request<{ ok: boolean }>(`/api/v1/collections/${id}`, { method: "DELETE" }),
+  listSavedFilters: () => request<{ filters: SavedFilter[] }>("/api/v1/saved-filters"),
+  createSavedFilter: (body: CreateSavedFilterInput) =>
+    request<SavedFilter>("/api/v1/saved-filters", { method: "POST", body: JSON.stringify(body) }),
+  renameSavedFilter: (id: number, body: RenameSavedFilterInput) =>
+    request<SavedFilter>(`/api/v1/saved-filters/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSavedFilter: (id: number) => request<{ ok: boolean }>(`/api/v1/saved-filters/${id}`, { method: "DELETE" }),
   getAssetFacets: (filters?: AssetQueryParams) => {
     const qs = filters ? assetFilterQuery(filters).toString() : "";
     return request<AssetFacets>(`/api/v1/assets/facets${qs ? `?${qs}` : ""}`);

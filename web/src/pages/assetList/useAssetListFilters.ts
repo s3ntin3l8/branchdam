@@ -39,6 +39,7 @@ import {
 } from "../../lib/collectionParams";
 import { assetViewFrom, clampRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../../lib/assetView";
 import { isDateGroup, sectionsFrom } from "../../lib/assetSections";
+import { applySavedFilterQuery, extractFilterQueryString } from "./savedFilterQuery";
 import { localDayStart } from "../../lib/fileMetadata";
 import { scrollParentOf } from "../../lib/scrollParent";
 import {
@@ -438,6 +439,12 @@ export function useAssetListFilters({
     }
     setSearchParams(nextParams);
   };
+  const filterQueryString = useMemo(() => extractFilterQueryString(searchParams), [searchParams]);
+  const applySavedFilter = (savedQuery: string) => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = null;
+    setSearchParams(applySavedFilterQuery(searchParams, savedQuery));
+  };
   // Every active filter, primary row first. The chips and the header's
   // filter actions all derive from this one list, so a filter missing here
   // would be invisible: add one with each new param. `key` names the chip
@@ -659,6 +666,8 @@ export function useAssetListFilters({
     updateFilters,
     changeSort,
     clearFilters,
+    filterQueryString,
+    applySavedFilter,
     removeFilter,
   };
 }
