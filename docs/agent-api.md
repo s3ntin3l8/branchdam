@@ -85,6 +85,7 @@ The constants live in `internal/apierr`.
 | `NOT_NODE_OWNER` | 403 | The node exists but was not created by the calling device. | No |
 | `VALIDATION_FAILED` | 400, 422 | Malformed body, schema violation or an invalid field (UUID, hash, missing value, bad filename, ...). On catalog-snapshot, a bad envelope: missing `catalog`, `complete` or `items`, a `catalog.app` not on the allow-list, or a `catalog.key` that is not 1 to 128 printable characters. | No |
 | `PATH_OUTSIDE_STORAGE` | 400, 409 | A path does not resolve to a configured storage location or escapes one (409 on resolve-snapshot: timeline path not in virtual storage). | No |
+| `PATH_RESERVED` | 400 | A rebase target names a file the server keeps for itself inside a storage location: anything in a `.trash` directory, or a `*.part` staging file. | No |
 | `READ_ONLY_TARGET` | 400, 403 | The target location is read-only (400 on rebase, 403 on upload). | No |
 | `ARCHIVE_FILE_NOT_PRESENT` | 400 | A Tier-3 rebase target has no file yet. | Yes, once the archive copy has finished |
 | `CHECKSUM_MISMATCH` | 400 | Uploaded bytes don't match `X-Blake3-Hash`. | Yes, re-send the bytes |
@@ -99,6 +100,11 @@ The constants live in `internal/apierr`.
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure (database, key lookup, a failed stat of a rebase target, ...). | Yes |
 | `ERR_SKIPPED_FILE` | 422 | An upload was rejected because the filename is a camera housekeeping/index file (`.THM`, `.SCR`, camera `.db`, `Thumbs.db`, `desktop.ini`). | No |
 | `SERVICE_UNAVAILABLE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `ERROR` | 503, 403, 404, 409, other | Fallbacks for an error raised without a specific code (e.g. by the HTTP framework itself). | By status |
+
+Server-side paths a device sends (`targetPath`, and `filePath`, `newFilePath` and `targetFilePath` in
+events and Resolve timelines) are stored in canonical form: `a/./b`, `a//b` and `a/x/../b` all become
+`a/b`, and responses carry that form. An event naming a reserved path (`PATH_RESERVED` above) is
+marked `FAILED` without a retry.
 
 Event processing errors (§2) are not HTTP errors: `POST /api/v1/agent/events` answers `202` and the
 outcome lands in `event_queue.error_log`.
@@ -899,8 +905,8 @@ the slot, and a retry after any of those succeeds.
 > always refused.
 
 Errors (codes per [Errors](#errors)): `400` for an invalid `nodeUuid`/`fullHash`
-(`VALIDATION_FAILED`), a target path outside storage (`PATH_OUTSIDE_STORAGE`), a read-only target
-(`READ_ONLY_TARGET`) or a Tier-3 target whose file is not there yet (`ARCHIVE_FILE_NOT_PRESENT`);
+(`VALIDATION_FAILED`), a target path outside storage (`PATH_OUTSIDE_STORAGE`), a reserved
+target path (`PATH_RESERVED`), a read-only target (`READ_ONLY_TARGET`) or a Tier-3 target whose file is not there yet (`ARCHIVE_FILE_NOT_PRESENT`);
 `403` if the node was not created by the calling device (`NOT_NODE_OWNER`); `404` for an `ARCHIVED`
 or `TRASHED` node (`NODE_NOT_FOUND`); `409` (`HASH_CONFLICT`) if the node already has a different
 `fullHash`, or if an unknown `nodeUuid` would be inserted with a `fullHash` another live node

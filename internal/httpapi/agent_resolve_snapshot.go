@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -103,7 +104,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 
 	timelines := make(map[string]ResolveSnapshotTimeline, len(b.Timelines))
 	timelineNodes := make(map[string]bool, len(b.Timelines))
-	for _, tl := range b.Timelines {
+	for i, tl := range b.Timelines {
 		if tl.TimelineID == "" || tl.DisplayName == "" || tl.FilePath == "" || !json.Valid(tl.EvidenceJSON) {
 			return nil, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "invalid Resolve timeline")
 		}
@@ -119,10 +120,12 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			return nil, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "duplicate Resolve timeline nodeUuid")
 		}
 		timelineNodes[tl.NodeUUID] = true
-		loc, err := s.guard.Resolve(tl.FilePath)
+		loc, cleanPath, err := s.guard.ResolveUntrusted(tl.FilePath)
 		if err != nil || !loc.IsVirtual {
 			return nil, apierr.New(http.StatusConflict, apierr.CodePathOutsideStorage, "Resolve timeline path must resolve to virtual storage", err)
 		}
+		tl.FilePath = cleanPath
+		b.Timelines[i] = tl
 		timelines[tl.TimelineID] = tl
 	}
 	protected := make(map[string]map[string]bool, len(timelines))
@@ -201,7 +204,9 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			if err != nil {
 				return fmt.Errorf("resolve timeline %s: %w", tl.NodeUUID, err)
 			}
-			if node.FilePath != tl.FilePath {
+			// Clean the stored side too: rows written before paths were
+			// canonicalised may hold another spelling.
+			if filepath.Clean(node.FilePath) != tl.FilePath {
 				return resolveSnapshotConflict{message: "Resolve node UUID belongs to a different virtual path"}
 			}
 			owned, err := q.ResolveTimelineScopeOwner(ctx, sqlcgen.ResolveTimelineScopeOwnerParams{TimelineNodeID: node.ID, AgentID: b.AgentID, ScopeID: b.ScopeID})

@@ -508,10 +508,11 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	if d.guard == nil {
 		return 0, fmt.Errorf("agent: storage guard not configured, deferring node create for %q", p.FilePath)
 	}
-	loc, err := d.guard.Resolve(p.FilePath)
+	loc, cleanPath, err := d.guard.ResolveUntrusted(p.FilePath)
 	if err != nil {
-		return 0, fmt.Errorf("%w: file path %q does not resolve to any known storage location: %v", ErrMalformedPayload, p.FilePath, err)
+		return 0, fmt.Errorf("%w: file path %q is not usable: %v", ErrMalformedPayload, p.FilePath, err)
 	}
+	p.FilePath = cleanPath
 	locID := loc.ID
 
 	fileName := p.FileName
@@ -944,10 +945,11 @@ func (d *Drainer) applyNodeMoved(ctx context.Context, q *sqlcgen.Queries, ev sql
 	if d.guard == nil {
 		return fmt.Errorf("agent: storage guard not configured, deferring node move for %q", p.NewFilePath)
 	}
-	loc, err := resolveRebaseTarget(d.guard, p.NewFilePath)
+	loc, cleanPath, err := resolveRebaseTarget(d.guard, p.NewFilePath)
 	if err != nil {
 		return err
 	}
+	p.NewFilePath = cleanPath
 	locID := loc.ID
 
 	fileName := p.NewFileName
@@ -1259,10 +1261,11 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 	if d.guard == nil {
 		return 0, fmt.Errorf("agent: storage guard not configured, deferring path rebase for %q", p.TargetFilePath)
 	}
-	loc, err := resolveRebaseTarget(d.guard, p.TargetFilePath)
+	loc, cleanPath, err := resolveRebaseTarget(d.guard, p.TargetFilePath)
 	if err != nil {
 		return 0, err
 	}
+	p.TargetFilePath = cleanPath
 	locID := loc.ID
 
 	fileName := p.TargetFileName
@@ -1397,26 +1400,27 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 // copied the bytes into the archive itself, the server may record that
 // location, but branchDAM's own code still never writes, renames, or deletes
 // a Tier-3 file when read-only. Any other read-only tier has no such exemption
-// and stays hard-refused.
-func resolveRebaseTarget(guard *storage.Guard, path string) (storage.Location, error) {
-	loc, err := guard.Resolve(path)
+// and stays hard-refused. The returned path is the canonical spelling of path
+// (storage.Guard.ResolveUntrusted), the only one a caller may store.
+func resolveRebaseTarget(guard *storage.Guard, path string) (storage.Location, string, error) {
+	loc, cleanPath, err := guard.ResolveUntrusted(path)
 	if err != nil {
-		return storage.Location{}, fmt.Errorf("%w: rebase target %q does not resolve to any known storage location: %v", ErrMalformedPayload, path, err)
+		return storage.Location{}, "", fmt.Errorf("%w: rebase target %q is not usable: %v", ErrMalformedPayload, path, err)
 	}
 	if !loc.ReadOnly && loc.Tier != "TIER3_MASTER_ARCHIVE" {
-		return loc, nil
+		return loc, cleanPath, nil
 	}
 	if loc.Tier != "TIER3_MASTER_ARCHIVE" {
-		return storage.Location{}, fmt.Errorf("%w: rebase target %q resolves to read-only tier %s", ErrReadOnlyRebase, path, loc.Tier)
+		return storage.Location{}, "", fmt.Errorf("%w: rebase target %q resolves to read-only tier %s", ErrReadOnlyRebase, path, loc.Tier)
 	}
-	exists, err := guard.Exists(path)
+	exists, err := guard.Exists(cleanPath)
 	if err != nil {
-		return storage.Location{}, fmt.Errorf("%w: checking whether rebase target %q already exists: %v", ErrMalformedPayload, path, err)
+		return storage.Location{}, "", fmt.Errorf("%w: checking whether rebase target %q already exists: %v", ErrMalformedPayload, path, err)
 	}
 	if !exists {
-		return storage.Location{}, fmt.Errorf("%w: rebase target %q resolves to read-only tier %s and no file exists there yet -- the bytes must already be copied into the archive before the server can rebase the record", ErrArchiveFileNotYetPresent, path, loc.Tier)
+		return storage.Location{}, "", fmt.Errorf("%w: rebase target %q resolves to read-only tier %s and no file exists there yet -- the bytes must already be copied into the archive before the server can rebase the record", ErrArchiveFileNotYetPresent, path, loc.Tier)
 	}
-	return loc, nil
+	return loc, cleanPath, nil
 }
 
 // extractPathAgentSegment returns the <agentID> segment of a virtual path
@@ -1472,13 +1476,14 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 	if d.guard == nil {
 		return 0, fmt.Errorf("agent: storage guard not configured, deferring virtual node create for %q", p.FilePath)
 	}
-	loc, err := d.guard.Resolve(p.FilePath)
+	loc, cleanPath, err := d.guard.ResolveUntrusted(p.FilePath)
 	if err != nil {
 		return 0, fmt.Errorf("%w: virtual path %q does not resolve to any known storage location: %v", ErrMalformedPayload, p.FilePath, err)
 	}
 	if !loc.IsVirtual {
 		return 0, fmt.Errorf("%w: %q resolves to non-virtual location %q (tier %s)", ErrVirtualPathNotVirtual, p.FilePath, loc.Name, loc.Tier)
 	}
+	p.FilePath = cleanPath
 
 	// Log unknown projectType as a warning rather than failing fatally.
 	// The value is metadata-only — failing here forces agent/server

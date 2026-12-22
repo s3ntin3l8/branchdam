@@ -300,6 +300,12 @@ func (s *Server) serveMasterFile(w http.ResponseWriter, r *http.Request, node sq
 		fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
 		return
 	}
+	// Trashed and half-uploaded files are never served, even for a row that
+	// was recorded before agent paths were checked.
+	if s.guard.IsReserved(node.FilePath) {
+		fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
+		return
+	}
 	f, err := s.guard.OpenRead(node.FilePath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

@@ -116,6 +116,9 @@ func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath st
 	if !filepath.IsLocal(cleanRel) {
 		return "", "", fmt.Errorf("%w: invalid rendered path", ErrInvalidPath)
 	}
+	if storage.HasTrashSegment(cleanRel) {
+		return "", "", fmt.Errorf("%w: reserved directory", ErrInvalidPath)
+	}
 	targetPath = filepath.Join(safeArchiveDir, cleanRel)
 	rel, err := filepath.Rel(safeArchiveDir, targetPath)
 	if err != nil || !filepath.IsLocal(rel) {

@@ -779,6 +779,9 @@ func resolveUploadRelativePath(rawRel, cleanFilename string) (string, error) {
 	if !filepath.IsLocal(cleanedRel) {
 		return "", fmt.Errorf("%w: cannot escape root", ErrInvalidPath)
 	}
+	if storage.HasTrashSegment(cleanedRel) {
+		return "", fmt.Errorf("%w: reserved directory", ErrInvalidPath)
+	}
 	if filepath.Base(cleanedRel) == cleanFilename {
 		return cleanedRel, nil
 	}
