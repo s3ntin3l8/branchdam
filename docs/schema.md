@@ -396,6 +396,9 @@ The agent drainer stores an `android_camera_pair` edge sent as `DERIVED_FROM` as
 `DERIVED_FROM` edges that satisfy the rule, and `android_camera_pair` `DERIVED_FROM` edges, to
 `CAMERA_PAIR`, then recomputes `graph_status` on both endpoints. `CONFIRMED`/`REJECTED` edges keep
 their type; where a `CAMERA_PAIR` row for the pair already exists, the old edge is deactivated.
+An edge that runs still -> RAW (the still resolved first) has its source and target swapped in place,
+keeping its id and review state, so `CAMERA_PAIR` always runs RAW -> still. The fingerprint is
+versioned (now `2`), so databases that ran the earlier pass re-run it to reorient such edges.
 
 Where the type counts: tag lineage, people lineage and location inheritance follow it as they
 follow `FINAL_EXPORT`; version stacks fold the RAW under the JPEG as before. It is not an export

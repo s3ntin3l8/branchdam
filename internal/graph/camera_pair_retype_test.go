@@ -116,7 +116,7 @@ func TestRetypeCameraPairEdges(t *testing.T) {
 		t.Fatalf("RetypeCameraPairEdges: %v", err)
 	}
 	if n != 5 {
-		t.Errorf("retyped = %d, want 4 (export, derived, phone, duplicate, reversed heic)", n)
+		t.Errorf("retyped = %d, want 5 (export, derived, phone, duplicate, reversed heic)", n)
 	}
 	got := snapshot()
 	want := map[int64]edgeState{

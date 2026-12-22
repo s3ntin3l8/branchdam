@@ -15,7 +15,7 @@ import (
 
 const (
 	cameraPairRetypeKey       = "graph_camera_pair_retype"
-	cameraPairRetypeVersion   = "1"
+	cameraPairRetypeVersion   = "2"
 	cameraPairRetypeBatchSize = 256
 )
 
@@ -27,6 +27,8 @@ const (
 // CONFIRMED/REJECTED edges keep their type (Key Invariant 6). When a
 // CAMERA_PAIR row for the pair already exists, the old edge is deactivated
 // instead, because UNIQUE (source, target, type) forbids a rewrite in place.
+// An edge running still -> RAW has its source and target swapped in place (id
+// and review state kept), so CAMERA_PAIR always runs RAW -> still.
 // Rows are never deleted. Reads run outside the writer and writes are
 // committed in batches.
 func RetypeCameraPairEdges(ctx context.Context, database *db.DB) (int64, error) {
