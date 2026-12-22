@@ -39,6 +39,10 @@ func TestCameraPairFoldingAndBadge(t *testing.T) {
 			{"DSC01003.JPG", "jpg", "ACTIVE"},
 			{"DSC01004.ARW", "arw", "ACTIVE"},
 			{"DSC01004.HEIC", "heic", "TRASHED"},
+			{"DSC01005.PNG", "png", "ACTIVE"},
+			{"DSC01005.JPG", "jpg", "ACTIVE"},
+			{"DSC01006.ARW", "arw", "ACTIVE"},
+			{"DSC01006.PNG", "png", "ACTIVE"},
 		} {
 			seq++
 			n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
@@ -56,6 +60,8 @@ func TestCameraPairFoldingAndBadge(t *testing.T) {
 			{"DSC01002.ARW", "DSC01002.JPG", "NEEDS_REVIEW"},
 			{"DSC01003.ARW", "DSC01003.JPG", "NEEDS_REVIEW"},
 			{"DSC01004.ARW", "DSC01004.HEIC", "CONFIRMED"},
+			{"DSC01005.PNG", "DSC01005.JPG", "AUTO_ACCEPTED"},
+			{"DSC01006.ARW", "DSC01006.PNG", "AUTO_ACCEPTED"},
 		} {
 			state := e[2]
 			if state == "CONFIRMED" {
@@ -108,8 +114,12 @@ func TestCameraPairFoldingAndBadge(t *testing.T) {
 	// Default list folds only DSC01001.JPG (AUTO_ACCEPTED).
 	// NEEDS_REVIEW (DSC01002.JPG) and REJECTED (DSC01003.JPG) remain visible.
 	// TRASHED target (DSC01004.HEIC) is excluded and does not set cameraPair.
+	// Non-RAW source (DSC01005.PNG -> .JPG) and non-JPEG/HEIC target
+	// (DSC01006.ARW -> .PNG) do not fold as companions or set cameraPair;
+	// because they are not companion edges, they fall into version_edges and
+	// fold as versions unless stack=false.
 	defaultList, defaultTotal := getList("")
-	assert.Equal(t, int64(6), defaultTotal)
+	assert.Equal(t, int64(8), defaultTotal)
 	assert.Contains(t, defaultList, "DSC01001.ARW")
 	assert.NotContains(t, defaultList, "DSC01001.JPG")
 	assert.True(t, defaultList["DSC01001.ARW"].CameraPair)
@@ -127,9 +137,32 @@ func TestCameraPairFoldingAndBadge(t *testing.T) {
 	assert.NotContains(t, defaultList, "DSC01004.HEIC")
 	assert.False(t, defaultList["DSC01004.ARW"].CameraPair)
 
+	assert.Contains(t, defaultList, "DSC01005.PNG")
+	assert.False(t, defaultList["DSC01005.PNG"].CameraPair)
+	assert.Equal(t, int64(0), defaultList["DSC01005.PNG"].CompanionCount)
+	assert.Equal(t, int64(1), defaultList["DSC01005.PNG"].StackCount)
+
+	assert.Contains(t, defaultList, "DSC01006.ARW")
+	assert.False(t, defaultList["DSC01006.ARW"].CameraPair)
+	assert.Equal(t, int64(0), defaultList["DSC01006.ARW"].CompanionCount)
+	assert.Equal(t, int64(1), defaultList["DSC01006.ARW"].StackCount)
+
+	// Unstacked list confirms DSC01005.JPG and DSC01006.PNG are not companion-folded
+	// (only DSC01001.JPG stays folded as a companion).
+	unstackedList, unstackedTotal := getList("&stack=false")
+	assert.Equal(t, int64(10), unstackedTotal)
+	assert.NotContains(t, unstackedList, "DSC01001.JPG")
+	assert.True(t, unstackedList["DSC01001.ARW"].CameraPair)
+	assert.Contains(t, unstackedList, "DSC01005.PNG")
+	assert.Contains(t, unstackedList, "DSC01005.JPG")
+	assert.False(t, unstackedList["DSC01005.PNG"].CameraPair)
+	assert.Contains(t, unstackedList, "DSC01006.ARW")
+	assert.Contains(t, unstackedList, "DSC01006.PNG")
+	assert.False(t, unstackedList["DSC01006.ARW"].CameraPair)
+
 	// includeCompanions=true returns the folded camera JPEG too.
 	withCompanions, withCompanionsTotal := getList("&includeCompanions=true")
-	assert.Equal(t, int64(7), withCompanionsTotal)
+	assert.Equal(t, int64(9), withCompanionsTotal)
 	assert.Contains(t, withCompanions, "DSC01001.ARW")
 	assert.Contains(t, withCompanions, "DSC01001.JPG")
 	assert.True(t, withCompanions["DSC01001.ARW"].CameraPair)

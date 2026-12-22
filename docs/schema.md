@@ -1670,7 +1670,7 @@ above).
   `FINAL_EXPORT`; accepted `CAMERA_PAIR` edges from a still RAW to a `jpg`/`jpeg`/`heic`/`heif`
   enter `companion_edges` in 00115 and are excluded from `version_edges`), the JPEG of an in-camera
   pair is the cover row and the RAW folds under it.
-  A pair edge is a version edge of type `DERIVED_FROM`, `FINAL_EXPORT` or `CAMERA_PAIR` from a still RAW
+  A pair edge is a version edge of type `DERIVED_FROM` or `FINAL_EXPORT` from a still RAW
   (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`, `heic` or `heif`, where both
   nodes have `captured_at_corrected_unix` and the two differ by at most 2 seconds. The view
   (00102) emits it reversed (`parent_id` = the JPEG). Only the RAW's pair edge with the lowest
