@@ -65,6 +65,7 @@ import type {
   InheritMetadataResponse,
   InFlightUploadList,
   AgentImportList,
+  DeleteImportInput,
   JobsQueryParams,
   LineageResponse,
   ListPairingsResponse,
@@ -669,6 +670,10 @@ export const api = {
     }),
   listUploads: () => request<InFlightUploadList>("/api/v1/uploads"),
   listImports: () => request<AgentImportList>("/api/v1/imports"),
+  deleteImport: ({ agentId, runId }: DeleteImportInput) =>
+    request<void>(`/api/v1/imports/${encodeURIComponent(agentId)}/${encodeURIComponent(runId)}`, {
+      method: "DELETE",
+    }),
 
   getStorageHealth: () => request<StorageHealth>("/api/v1/storage-health"),
   getStorageLocationStats: (id: number) =>

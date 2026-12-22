@@ -154,6 +154,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/jobs", s.handleListJobs)
 	huma.Get(api, "/api/v1/uploads", s.handleListUploads)
 	huma.Get(api, "/api/v1/imports", s.handleListImports)
+	huma.Delete(api, "/api/v1/imports/{agentId}/{runId}", s.handleDeleteImport)
 	huma.Register(api, huma.Operation{
 		Method:      http.MethodPost,
 		Path:        "/api/v1/jobs/{id}/cancel",

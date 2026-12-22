@@ -1545,9 +1545,13 @@ Reports the full, idempotent progress snapshot for an agent-side import run so t
 **Response:** `204 No Content` on success.
 
 **Limits & Retention:**
-- The registry is in-memory (lost on restart; agents re-send running snapshots every few seconds) and bounded to 8 runs per agent. When a 9th `runId` arrives, the oldest non-running run is evicted first; if all 8 are `running`, the server returns `429 Too Many Requests` with `TOO_MANY_IMPORTS`.
-- `finished`, `cancelled`, and `failed` runs are dropped 1 hour after their last update; any run is dropped 24 hours after its last update.
+- The registry is in memory and is lost on restart. Agents re-send running snapshots every few seconds.
+- A new `runId` replaces other `running` and `paused` runs from the same agent whose `source` strings match exactly.
+- The registry holds up to 8 runs per agent. If it is still full after superseding matching runs, the oldest non-running run is evicted. If all 8 are `running`, the server returns `429 Too Many Requests` with `TOO_MANY_IMPORTS`.
+- Runs expire 1 hour after their last update when `finished`, `cancelled`, or `failed`, 6 hours when `paused`, and 24 hours when `running`.
 - `running` and `paused` runs with no update for 2 minutes are flagged `stalled: true` on `GET /api/v1/imports`.
+
+The Jobs page uses `DELETE /api/v1/imports/{agentId}/{runId}` to dismiss stalled runs. Any signed-in user who can view the list can call this browser endpoint. It returns `204 No Content` when it removes the registry entry and `404 Not Found` when the run is already absent or expired. If the agent reports the run again, it reappears in the list.
 
 ---
 

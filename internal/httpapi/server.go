@@ -1149,6 +1149,11 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Any authenticated browser user can dismiss an agent import.
+		if isImportDismissal(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// /mcp is not an admin route, and it is not a session or
 		// forward-auth route. The PAT scope gate (any mcp:* grant, or
 		// *) already ran when a token was presented. Anything else --

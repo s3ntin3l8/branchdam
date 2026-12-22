@@ -147,6 +147,14 @@ export function useImports() {
   });
 }
 
+export function useDismissImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof api.deleteImport>[0]) => api.deleteImport(input),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["imports"] }),
+  });
+}
+
 export function useCancelJob() {
   const queryClient = useQueryClient();
   return useMutation({

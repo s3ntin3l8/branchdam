@@ -128,6 +128,11 @@ export interface AgentImportList {
   imports: AgentImport[];
 }
 
+export interface DeleteImportInput {
+  agentId: string;
+  runId: string;
+}
+
 export interface LatestIngestResponse {
   from?: string;
   to?: string;
