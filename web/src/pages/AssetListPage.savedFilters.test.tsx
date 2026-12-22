@@ -184,6 +184,28 @@ describe("AssetListPage saved filters", () => {
     expect(await within(menu).findByText("No saved filters yet.")).toBeInTheDocument();
   });
 
+  it("clears mutation errors when the Saved popover closes", async () => {
+    store = [{ id: 42, name: "Drone log", query: "cameraMake=DJI", createdAt: 1, updatedAt: 1 }];
+    vi.mocked(api.deleteSavedFilter).mockRejectedValueOnce(new Error("Delete failed"));
+    renderAt("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+
+    await userEvent.click(screen.getByRole("button", { name: "Saved" }));
+    let menu = await screen.findByRole("dialog", { name: "Saved filters" });
+    await within(menu).findByRole("button", { name: "Drone log" });
+
+    await userEvent.click(within(menu).getByRole("button", { name: "Delete Drone log" }));
+    expect(await within(menu).findByRole("alert")).toHaveTextContent("Delete failed");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Saved filters" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Saved" }));
+    menu = await screen.findByRole("dialog", { name: "Saved filters" });
+    await within(menu).findByRole("button", { name: "Drone log" });
+    expect(within(menu).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("renders Saved beside Filters (N) on phones and applies a saved filter keeping view", async () => {
     const originalWidth = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 390 });

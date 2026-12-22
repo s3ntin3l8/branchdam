@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SavedFilter } from "../../api/types";
 import { useDeleteSavedFilter, useRenameSavedFilter, useSavedFilters } from "../../hooks/queries";
 import { type useAssetListFilters } from "./useAssetListFilters";
@@ -27,30 +27,33 @@ export function SavedFiltersMenu({
   const renameMutation = useRenameSavedFilter();
   const deleteMutation = useDeleteSavedFilter();
 
-  const close = (returnFocus: boolean) => {
-    setOpen(false);
-    setRenamingId(null);
-    setRenameDraft("");
-    if (returnFocus) triggerRef.current?.focus();
-  };
+  const resetRename = renameMutation.reset;
+  const resetDelete = deleteMutation.reset;
+
+  const close = useCallback(
+    (returnFocus: boolean) => {
+      setOpen(false);
+      setRenamingId(null);
+      setRenameDraft("");
+      resetRename();
+      resetDelete();
+      if (returnFocus) triggerRef.current?.focus();
+    },
+    [resetRename, resetDelete],
+  );
 
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: MouseEvent) => {
       if (rootRef.current && event.target instanceof Node && !rootRef.current.contains(event.target)) {
-        setOpen(false);
-        setRenamingId(null);
-        setRenameDraft("");
+        close(false);
       }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         // The sticky toolbar also closes on Escape; this popover stops it first.
         event.stopPropagation();
-        setOpen(false);
-        setRenamingId(null);
-        setRenameDraft("");
-        triggerRef.current?.focus();
+        close(true);
       }
     };
     document.addEventListener("mousedown", onPointer);
@@ -59,7 +62,7 @@ export function SavedFiltersMenu({
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, close]);
 
   const savedFilters = savedQuery.data?.filters ?? [];
   const mutError = renameMutation.error ?? deleteMutation.error;

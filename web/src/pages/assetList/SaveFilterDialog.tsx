@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import Dialog from "../../components/Dialog";
 import { useCreateSavedFilter } from "../../hooks/queries";
 import { SAVED_FILTER_QUERY_MAX_BYTES } from "./savedFilterQuery";
@@ -12,6 +12,7 @@ export default function SaveFilterDialog({
   query: string;
   onClose: () => void;
 }) {
+  const nameId = useId();
   const create = useCreateSavedFilter();
   const [name, setName] = useState("");
   const trimmed = name.trim();
@@ -43,11 +44,11 @@ export default function SaveFilterDialog({
           Saves the current filters for your account. Sort, sections, view and row height are not saved.
         </p>
         <div>
-          <label htmlFor="saved-filter-name" className="mb-1 block text-neutral-400">
+          <label htmlFor={nameId} className="mb-1 block text-neutral-400">
             Name
           </label>
           <input
-            id="saved-filter-name"
+            id={nameId}
             type="text"
             value={name}
             maxLength={80}

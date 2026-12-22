@@ -2,7 +2,7 @@
 --
 -- Saved filters on the Assets page (issue #1421): a named URL filter query
 -- string belonging to one signed-in user. View settings (sort, sections,
--- view, row height) are omitted on the client; the query is stored as given
+-- view, row height, stack) are omitted on the client; the query is stored as given
 -- (at most 2 KB) and parsed by the page on load.
 --
 -- Same user-owned row shape as saved_searches (00060): RESTRICT on the
