@@ -548,7 +548,7 @@ type ListLocationPointsInput struct {
 	Undescribed          bool          `query:"undescribed"`
 	HasMetadataConflicts bool          `query:"hasMetadataConflicts"`
 	EditedNotExported    bool          `query:"editedNotExported"`
-	Pick                 string        `query:"pick" maxLength:"16"`
+	Pick                 []string      `query:"pick,explode" maxLength:"16"`
 	MinQuality           int64         `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
 	MinAltitude          string        `query:"minAltitude" maxLength:"32"`
 	MaxAltitude          string        `query:"maxAltitude" maxLength:"32"`

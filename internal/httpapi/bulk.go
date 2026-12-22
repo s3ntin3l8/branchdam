@@ -58,7 +58,7 @@ type BulkAssetFilter struct {
 	Undescribed          bool       `json:"undescribed,omitempty"`
 	HasMetadataConflicts bool       `json:"hasMetadataConflicts,omitempty"`
 	EditedNotExported    bool       `json:"editedNotExported,omitempty"`
-	Pick                 string     `json:"pick,omitempty" maxLength:"16"`
+	Pick                 stringList `json:"pick,omitempty"`
 	MinQuality           int64      `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
 	MinAltitude          *float64   `json:"minAltitude,omitempty"`
 	MaxAltitude          *float64   `json:"maxAltitude,omitempty"`

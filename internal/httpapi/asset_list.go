@@ -84,9 +84,10 @@ type ListAssetsInput struct {
 	// FINAL_EXPORT or DERIVED_FROM edge that is not REJECTED (a CAMERA_PAIR camera JPEG is no export). false disables it.
 	EditedNotExported bool `query:"editedNotExported" doc:"Only edited assets with no export"`
 	// Pick keeps assets whose effective catalog pick flag (the most recently
-	// revised catalog_annotations row with a non-NULL pick) is pick or reject.
-	// Validated in metadataFilterParams so invalid values return 400.
-	Pick string `query:"pick" maxLength:"16" doc:"Effective catalog pick/reject flag (pick or reject)"`
+	// revised catalog_annotations row with a non-NULL pick) matches any value
+	// (pick or reject). Validated in metadataFilterParams so invalid values
+	// return 400.
+	Pick []string `query:"pick,explode" maxLength:"16" doc:"Effective catalog pick/reject flag (pick or reject); repeat for any-of"`
 	// MinQuality keeps assets whose quality score (0-100, computed by the
 	// smart-search worker; docs/smart-search.md "Quality scores") is at
 	// least this. Unscored assets never match. 0 disables it.
@@ -259,12 +260,24 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	if in.Undescribed {
 		f.undescribed = sql.NullInt64{Int64: 1, Valid: true}
 	}
-	switch raw := strings.TrimSpace(in.Pick); raw {
-	case "":
-	case "pick", "reject":
-		f.pick = sql.NullString{String: raw, Valid: true}
-	default:
-		return f, huma.Error400BadRequest("pick must be pick or reject")
+	if err := checkMultiFilterCap("pick", len(in.Pick)); err != nil {
+		return f, err
+	}
+	var picks []string
+	for _, raw := range in.Pick {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if v != "pick" && v != "reject" {
+			return f, huma.Error400BadRequest("pick must be pick or reject")
+		}
+		if !slices.Contains(picks, v) {
+			picks = append(picks, v)
+		}
+	}
+	if f.pick, err = encodeStringFilterJSON(picks); err != nil {
+		return f, err
 	}
 	if in.MinQuality < 0 || in.MinQuality > 100 {
 		return f, huma.Error422UnprocessableEntity("minQuality must be between 0 and 100")
