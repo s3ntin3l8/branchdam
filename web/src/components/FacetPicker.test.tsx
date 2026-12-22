@@ -205,4 +205,44 @@ describe("FacetPicker", () => {
     expect(onParentKeyDown).toHaveBeenCalledTimes(1);
     expect(onParentKeyDown.mock.calls[0][0].defaultPrevented).toBe(false);
   });
+
+  it("renders the empty label outside the listbox when there are no visible options", () => {
+    render(
+      <FacetPicker
+        id="empty-picker"
+        label="Empty"
+        options={[]}
+        selected={[]}
+        onChange={vi.fn()}
+        inline
+        autoFocus={false}
+      />,
+    );
+    const listbox = screen.getByRole("listbox", { name: "Empty" });
+    expect(listbox.children).toHaveLength(0);
+    expect(screen.getByText("No matches")).toBeInTheDocument();
+    expect(listbox).not.toContainElement(screen.getByText("No matches"));
+  });
+
+  it("marks the virtualized scroll spacer with role=none inside the listbox", async () => {
+    const manyOptions: FacetPickerOption[] = Array.from({ length: 300 }, (_, i) => ({
+      value: `opt-${i}`,
+      label: `Option ${i}`,
+      count: 300 - i,
+    }));
+    render(
+      <FacetPicker
+        id="many-roles"
+        label="Many roles"
+        options={manyOptions}
+        selected={[]}
+        onChange={vi.fn()}
+        inline
+        autoFocus={false}
+      />,
+    );
+    const listbox = screen.getByRole("listbox", { name: "Many roles" });
+    expect(listbox.children).toHaveLength(1);
+    expect(listbox.children[0]).toHaveAttribute("role", "none");
+  });
 });

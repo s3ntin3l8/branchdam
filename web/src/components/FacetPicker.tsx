@@ -345,18 +345,19 @@ export function FacetPicker({
           if (virtualized) setScrollTop(event.currentTarget.scrollTop);
         }}
         style={{ maxHeight: LIST_MAX_HEIGHT }}
-        className="mt-1.5 overflow-y-auto"
+        className={visibleOptions.length > 0 ? "mt-1.5 overflow-y-auto" : ""}
       >
-        {visibleOptions.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-neutral-500">{emptyLabel}</p>
-        ) : virtualized ? (
-          <div style={{ height: visibleOptions.length * ROW_HEIGHT, position: "relative" }}>
+        {virtualized ? (
+          <div role="none" style={{ height: visibleOptions.length * ROW_HEIGHT, position: "relative" }}>
             {renderedOptions.map((opt, i) => renderRow(opt, startIndex + i))}
           </div>
         ) : (
           renderedOptions.map((opt, i) => renderRow(opt, i))
         )}
       </div>
+      {visibleOptions.length === 0 && (
+        <p className="mt-1.5 px-2 py-2 text-xs text-neutral-500">{emptyLabel}</p>
+      )}
     </>
   );
 
