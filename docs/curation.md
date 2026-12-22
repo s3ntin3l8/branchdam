@@ -54,13 +54,18 @@ New table `node_origins`, one row per node, written when the node is created:
 
 | Column | Values |
 |---|---|
-| `kind` | `mobile`, `agent`, `browser`, `scan`, `inbox` |
+| `kind` | `mobile`, `agent`, `browser`, `scan`, `inbox`; NULL when a device's kind is unknown |
 | `agent_id` | The device, NULL for `browser` and `scan` |
 
 - Both values come from the authenticated principal, never from the payload.
 - The first writer wins. A later scan does not change the origin.
-- Backfill: nodes in `node_creators` get their device and its pairing kind; the rest have no row and
-  match no origin filter. `node_creators` stays the authority for ownership checks.
+- **Backfill:** nodes in `node_creators` get a row with their device. `kind` comes from
+  `device_pairing_kind` (00099): `PHONE` becomes `mobile`, `WORKSTATION` becomes `agent`.
+- **Unknown kind:** `device_pairing_kind` has a row only once a device has sent telemetry. Without one,
+  `kind` is NULL, both in the backfill and for new uploads: the `device` filter matches the node, the
+  `origin` filter does not. The device's first telemetry post fills in its NULL rows.
+- Nodes without a `node_creators` row get no origin row and match neither filter. `node_creators`
+  stays the authority for ownership checks.
 - New list and collection filters: `origin` and `device`, both any-of.
 
 ### 2.3 Finals
@@ -228,6 +233,10 @@ A manifest that arrives after its render re-evaluates the held video.
 - **Matching:** XMP document ids first, then filename stem plus capture time plus camera model.
   A free suffix after the original's full stem is allowed (`IMG_1_bw` matches `IMG_1`), because
   capture time and camera must match too. Exactly one candidate is needed. branchDAM never guesses.
+- **Why a stem match may auto-accept here:** the stem resolver caps index-suffix matches below
+  auto-accept (skill §5, #132), because a stem alone is weak evidence. `edit_inbox` does not lift
+  that cap. It is a separate resolver that accepts a stem match only when capture time **and**
+  camera model also match, and holds the file if either is missing.
 - **Name:** `<original stem>_edit_N<ext>` in the original's folder, with the next free N. The original
   is never modified and nothing is overwritten.
 - **Lineage:** an `AUTO_ACCEPTED` `DERIVED_FROM` edge with resolver `edit_inbox`, or `CONFIRMED` when a
@@ -337,7 +346,9 @@ and are never deleted, so no disk space is freed.
   asset, device, automatic) stays logical.
 - On a read-only archive it stays logical too, and the page says that no space is freed.
 - The confirmation states how many files will be deleted, and when.
-- This changes a documented invariant (skill §3), so it gets its own issue, which updates that text.
+- This changes a documented invariant, so it gets its own issue. That issue updates §3 in both copies
+  of the skill, which must stay byte-identical: `.claude/skills/branchdam/SKILL.md` and
+  `.agents/skills/branchdam/SKILL.md`.
 
 ## 7. API
 
