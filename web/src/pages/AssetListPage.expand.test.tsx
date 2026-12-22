@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, AssetGroup, AssetQueryParams } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -14,7 +15,7 @@ vi.mock("../api/client", () => ({
     listAssetFrames: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -118,6 +119,7 @@ const expandedIds = () =>
 let scrollBy: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   observers = [];
   globalThis.IntersectionObserver = ControlledObserver as unknown as typeof IntersectionObserver;
   window.localStorage.clear();

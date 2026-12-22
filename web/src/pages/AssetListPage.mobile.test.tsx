@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
+import { mockAssetFacets } from "../test/assetFacets";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -77,7 +78,7 @@ describe("AssetListPage phone filters", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setViewportWidth(390);
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["Sony"], cameraModels: ["Sony A7IV"], hasAltitude: false });
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets({ cameraMakes: ["Sony"], cameraModels: ["Sony A7IV"] }));
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
     vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });

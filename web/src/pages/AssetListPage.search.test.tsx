@@ -7,6 +7,7 @@ import AssetListPage from "./AssetListPage";
 import { parseListContext } from "../lib/listContext";
 import { api } from "../api/client";
 import type { Asset, AttributionUser, ListUsersParams } from "../api/types";
+import { mockAssetFacets } from "../test/assetFacets";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -92,7 +93,7 @@ function user(id: number, username: string): AttributionUser {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true });
-  vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false });
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
   vi.mocked(api.listAssets).mockResolvedValue({ assets: [asset({})], total: 1 });
   vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });

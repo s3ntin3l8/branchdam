@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, Me } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -15,7 +16,7 @@ vi.mock("../api/client", () => ({
     listUsers: vi.fn().mockResolvedValue({ users: [] }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -59,6 +60,7 @@ function renderTrashView(me: Partial<Me>) {
 
 describe("AssetListPage permanent delete", () => {
   beforeEach(() => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
     vi.mocked(api.purgeTrash).mockReset();
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [trashed(1, "mine.jpg", 7), trashed(2, "theirs.jpg", 8), trashed(3, "scanned.jpg")],

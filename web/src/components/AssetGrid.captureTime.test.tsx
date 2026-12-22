@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "../pages/AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -12,7 +13,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -21,6 +22,10 @@ vi.mock("../api/client", () => ({
     me: vi.fn().mockResolvedValue({ attributionUserId: 0, isAdmin: false }),
   },
 }));
+
+beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
+});
 
 const CAPTURED = 1_786_141_362;
 

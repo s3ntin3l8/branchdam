@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, AssetListConfig, Config } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -13,7 +14,7 @@ vi.mock("../api/client", () => ({
     listAssetGroups: vi.fn().mockResolvedValue({ groups: [], truncated: false }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -64,6 +65,7 @@ const slider = () => screen.getByRole("slider", { name: "Row height" });
 const settled = () => waitFor(() => expect(screen.queryByText("Loading assets…")).not.toBeInTheDocument());
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   window.localStorage.clear();
   vi.mocked(api.config).mockReset().mockResolvedValue(serverDefaults());
   vi.mocked(api.listAssets).mockClear();

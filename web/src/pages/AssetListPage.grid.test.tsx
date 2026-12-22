@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import { createAssetListRefresh } from "../hooks/queries";
 import type { Asset, AssetQueryParams } from "../api/types";
 
@@ -16,7 +17,7 @@ vi.mock("../api/client", () => ({
     listAssetGroups: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -112,6 +113,7 @@ const tiles = () => screen.queryAllByTestId("asset-tile");
 const tileLink = (name: string) => screen.findByRole("link", { name });
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   observers = [];
   globalThis.IntersectionObserver = ControlledObserver as unknown as typeof IntersectionObserver;
   window.localStorage.clear();

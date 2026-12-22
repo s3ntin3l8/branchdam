@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { forgetPreviousVisit } from "../hooks/useListScroll";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, AssetQueryParams } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -15,7 +16,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -88,6 +89,7 @@ const go = (router: Router, to: string | number) =>
   });
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   window.localStorage.clear();
   window.sessionStorage.clear();
   vi.mocked(api.listAssets).mockReset().mockImplementation(page);

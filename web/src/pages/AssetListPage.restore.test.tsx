@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
+import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, AssetGroup, AssetListParams } from "../api/types";
 
 vi.mock("../api/client", () => ({
@@ -16,7 +17,7 @@ vi.mock("../api/client", () => ({
     getFaceStatus: vi.fn().mockResolvedValue({ enabled: false }),
     listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0 }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
-    getAssetFacets: vi.fn().mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: false }),
+    getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
     listLocations: vi.fn().mockResolvedValue({ countries: [], cities: [], places: [] }),
     listTags: vi.fn().mockResolvedValue({ tags: [] }),
@@ -125,6 +126,7 @@ async function leaveAt(router: ReturnType<typeof renderApp>["router"], top: numb
 }
 
 beforeEach(() => {
+  vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
   window.localStorage.clear();
   window.sessionStorage.clear();
   scroller().scrollTop = 0;
