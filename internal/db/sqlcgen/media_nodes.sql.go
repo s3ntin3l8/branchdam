@@ -1229,6 +1229,44 @@ func (q *Queries) ListCameraModelFacets(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listCameraPairSourceIDs = `-- name: ListCameraPairSourceIDs :many
+SELECT DISTINCT e.source_node_id
+FROM media_edges e
+JOIN media_nodes t ON t.id = e.target_node_id
+WHERE e.source_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND e.relationship_type = 'CAMERA_PAIR'
+  AND e.is_active = 1
+  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+  AND t.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+`
+
+// The subset of node_ids (JSON array) that are the source of an active,
+// accepted/confirmed CAMERA_PAIR edge whose target is live (ACTIVE/HIDDEN).
+// Matches companion_nodes so the RAW+JPEG badge never shows unless the
+// camera JPEG/HEIC is folded.
+func (q *Queries) ListCameraPairSourceIDs(ctx context.Context, nodeIds string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listCameraPairSourceIDs, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var source_node_id int64
+		if err := rows.Scan(&source_node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanionCounts = `-- name: ListCompanionCounts :many
 SELECT comp.parent_id, COUNT(DISTINCT comp.node_id) AS companions
 FROM companion_nodes AS comp

@@ -121,6 +121,11 @@ export function AssetListResults({
         </AssetRowLink>
         {smartStatus?.enabled && !qualityColumnShown && <ListedQualityBadge score={a.qualityScore} className="ml-2" />}
         {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
+        {a.cameraPair && (
+          <span className="ml-2 inline-flex items-center rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-neutral-100">
+            RAW+JPEG
+          </span>
+        )}
         {logColorProfileLabel(a.colorProfile) && (
           <span className="ml-2 inline-flex items-center rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-neutral-100">
             {logColorProfileLabel(a.colorProfile)}
