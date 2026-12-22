@@ -8,7 +8,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestMigration00113AddsCameraPairEdge(t *testing.T) {
+func TestMigration00114AddsCameraPairEdge(t *testing.T) {
 	writerDB := openRawWriter(t, filepath.Join(t.TempDir(), "camera-pair.db"))
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)

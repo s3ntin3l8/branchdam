@@ -221,13 +221,13 @@ SELECT parent_id, node_id FROM version_edges_rest;
 
 -- A violation becomes a CHECK failure; goose discards the rows of a bare
 -- PRAGMA in NO TRANSACTION mode.
-DROP TABLE IF EXISTS migration_00113_fk_guard;
-CREATE TEMP TABLE migration_00113_fk_guard (
+DROP TABLE IF EXISTS migration_00114_fk_guard;
+CREATE TEMP TABLE migration_00114_fk_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );
-INSERT INTO migration_00113_fk_guard (ok)
+INSERT INTO migration_00114_fk_guard (ok)
 SELECT 0 FROM pragma_foreign_key_check LIMIT 1;
-DROP TABLE migration_00113_fk_guard;
+DROP TABLE migration_00114_fk_guard;
 
 COMMIT;
 PRAGMA foreign_keys = ON;
@@ -454,13 +454,13 @@ SELECT parent_id, node_id FROM version_edges_rest;
 
 -- A violation becomes a CHECK failure; goose discards the rows of a bare
 -- PRAGMA in NO TRANSACTION mode.
-DROP TABLE IF EXISTS migration_00113_fk_guard;
-CREATE TEMP TABLE migration_00113_fk_guard (
+DROP TABLE IF EXISTS migration_00114_fk_guard;
+CREATE TEMP TABLE migration_00114_fk_guard (
     ok INTEGER NOT NULL CHECK (ok = 1)
 );
-INSERT INTO migration_00113_fk_guard (ok)
+INSERT INTO migration_00114_fk_guard (ok)
 SELECT 0 FROM pragma_foreign_key_check LIMIT 1;
-DROP TABLE migration_00113_fk_guard;
+DROP TABLE migration_00114_fk_guard;
 
 COMMIT;
 PRAGMA foreign_keys = ON;
