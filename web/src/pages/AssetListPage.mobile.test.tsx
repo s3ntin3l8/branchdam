@@ -207,6 +207,6 @@ describe("AssetListPage phone filters", () => {
     expect(screen.queryByRole("button", { name: /^Filters \(/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "View" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+ Filter" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Location")).toBeInTheDocument();
+    expect(screen.getByLabelText("Place")).toBeInTheDocument();
   });
 });

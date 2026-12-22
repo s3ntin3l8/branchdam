@@ -139,14 +139,20 @@ describe("AssetListPage search and sort", () => {
   });
 
   it("restores the fps and hdr filters from the URL", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        fps: [{ value: "29.97", label: "29.97 fps", count: 4 }],
+        hdr: [{ value: "hlg", label: "HDR (HLG)", count: 2 }],
+      }),
+    );
     renderAt("/assets?fps=29.97&hdr=hlg");
     await screen.findByText("/scratch/photo1.jpg");
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "29.97", hdr: "hlg" }));
     await userEvent.click(screen.getByRole("button", { name: "Frame rate: 29.97 fps" }));
-    expect(screen.getByLabelText("Frame rate")).toHaveValue("29.97");
+    expect(await screen.findByRole("option", { name: /29\.97 fps/ })).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Dynamic range: HDR (HLG)" }));
-    expect(screen.getByLabelText("Dynamic range")).toHaveValue("hlg");
+    expect(await screen.findByRole("option", { name: /HDR \(HLG\)/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
   });
 
@@ -155,9 +161,7 @@ describe("AssetListPage search and sort", () => {
     await screen.findByText("/scratch/photo1.jpg");
     expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "29.983" }));
     await userEvent.click(screen.getByRole("button", { name: "Frame rate: 29.983 fps" }));
-    const select = screen.getByLabelText("Frame rate");
-    expect(select).toHaveValue("29.983");
-    expect(within(select).getByRole("option", { name: "29.983 fps" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: /29\.983/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("ignores an hdr or fps the server would reject, without offering Clear Filters", async () => {
@@ -170,15 +174,21 @@ describe("AssetListPage search and sort", () => {
   });
 
   it("writes picked fps and hdr filters to the URL and sends them, then clears them", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        fps: [{ value: "23.976", label: "23.976 fps", count: 5 }],
+        hdr: [{ value: "pq", label: "HDR (PQ)", count: 3 }],
+      }),
+    );
     renderWithLocation("/assets?page=2");
     await screen.findByText("/scratch/photo1.jpg");
 
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Frame rate" }));
-    await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "23.976");
+    await userEvent.click(await screen.findByRole("option", { name: /23\.976 fps/ }));
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Dynamic range" }));
-    await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "pq");
+    await userEvent.click(await screen.findByRole("option", { name: /HDR \(PQ\)/ }));
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ fps: "23.976", hdr: "pq", offset: 0 }))
     );
@@ -187,9 +197,9 @@ describe("AssetListPage search and sort", () => {
     expect(currentParams().get("page")).toBe("1");
 
     await userEvent.click(screen.getByRole("button", { name: "Frame rate: 23.976 fps" }));
-    await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "");
+    await userEvent.click(await screen.findByRole("option", { name: /23\.976 fps/ }));
     await userEvent.click(screen.getByRole("button", { name: "Dynamic range: HDR (PQ)" }));
-    await userEvent.selectOptions(screen.getByLabelText("Dynamic range"), "");
+    await userEvent.click(await screen.findByRole("option", { name: /HDR \(PQ\)/ }));
     await waitFor(() => expect(currentParams().has("fps")).toBe(false));
     expect(currentParams().has("hdr")).toBe(false);
     const params = vi.mocked(api.listAssets).mock.lastCall![0]!;
@@ -198,19 +208,24 @@ describe("AssetListPage search and sort", () => {
   });
 
   it("writes colorProfile to the URL, shows the active chip, and restores/ignores URL values", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        colorProfile: [{ value: "log", label: "Log", count: 4 }],
+      }),
+    );
     renderWithLocation("/assets");
     await screen.findByText("/scratch/photo1.jpg");
 
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Colour profile" }));
-    await userEvent.selectOptions(screen.getByLabelText("Colour profile"), "log");
+    await userEvent.click(await screen.findByRole("option", { name: /Log/ }));
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ colorProfile: "log", offset: 0 }))
     );
     expect(currentParams().get("colorProfile")).toBe("log");
-    expect(screen.getByText("Colour profile: Log (needs LUT)")).toBeInTheDocument();
+    expect(screen.getByText("Colour profile: Log")).toBeInTheDocument();
 
-    await userEvent.selectOptions(screen.getByLabelText("Colour profile"), "");
+    await userEvent.click(await screen.findByRole("option", { name: /Log/ }));
     await waitFor(() => expect(currentParams().has("colorProfile")).toBe(false));
   });
 
@@ -289,45 +304,49 @@ describe("AssetListPage search and sort", () => {
     expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("clip");
   });
 
-  it("filters the list by location from the grouped combobox and restores from URL", async () => {
-    vi.mocked(api.listLocations).mockResolvedValue({
-      places: [{ id: 1, name: "Dolomites Basecamp", count: 2 }],
-      cities: [{ city: "Lisbon", admin1: "Lisbon", countryCode: "PT", country: "Portugal", count: 5 }],
-      countries: [{ countryCode: "IT", country: "Italy", count: 6 }],
-    });
+  it("filters the list by place from the searchable picker and restores from URL", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        location: [
+          { value: "Italy", label: "Italy", count: 6 },
+          { value: "Lisbon", label: "Lisbon", count: 5 },
+          { value: "Dolomites Basecamp", label: "Dolomites Basecamp", count: 2 },
+        ],
+      }),
+    );
     renderAt("/assets?location=Italy");
     await screen.findByText("/scratch/photo1.jpg");
     expect(api.listAssets).toHaveBeenCalledWith(expect.objectContaining({ location: "Italy" }));
 
-    const select = screen.getByLabelText("Location");
-    expect(select).toHaveValue("Italy");
-    expect(select.querySelector('optgroup[label="Places"]')).toBeInTheDocument();
-    expect(select.querySelector('optgroup[label="Cities"]')).toBeInTheDocument();
-    expect(select.querySelector('optgroup[label="Countries"]')).toBeInTheDocument();
+    const trigger = screen.getByLabelText("Place");
+    expect(trigger).toHaveTextContent("Italy");
+    await userEvent.click(trigger);
 
-    await userEvent.selectOptions(select, "Lisbon");
+    const lisbon = await screen.findByRole("option", { name: /Lisbon/ });
+    await userEvent.click(lisbon);
     await waitFor(() =>
-      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ location: "Lisbon", offset: 0 }))
+      expect(api.listAssets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ location: ["Italy", "Lisbon"], offset: 0 }),
+      ),
     );
   });
 
-  it("deduplicates city options that share the same city name", async () => {
-    vi.mocked(api.listLocations).mockResolvedValue({
-      places: [],
-      cities: [
-        { city: "Lisbon", admin1: "Lisbon", countryCode: "PT", country: "Portugal", count: 5 },
-        { city: "Lisbon", admin1: "Ohio", countryCode: "US", country: "United States", count: 2 },
-      ],
-      countries: [],
-    });
-    renderAt("/assets");
+  it("shows old single-value ?person=Anna links as selected in the Person picker", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        person: [
+          { value: "Anna", label: "Anna", count: 4 },
+          { value: "Ben", label: "Ben", count: 2 },
+        ],
+      }),
+    );
+    renderAt("/assets?person=Anna");
     await screen.findByText("/scratch/photo1.jpg");
-
-    const select = screen.getByLabelText("Location");
-    const cityOptions = select.querySelectorAll('optgroup[label="Cities"] option');
-    expect(cityOptions).toHaveLength(1);
-    expect(cityOptions[0]).toHaveValue("Lisbon");
-    expect(cityOptions[0]).toHaveTextContent("Lisbon (7)");
+    const trigger = screen.getByLabelText("Person");
+    expect(trigger).toHaveTextContent("Anna");
+    await userEvent.click(trigger);
+    expect(await screen.findByRole("option", { name: /Anna/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: /Ben/ })).toHaveAttribute("aria-selected", "false");
   });
 });
 
@@ -357,11 +376,14 @@ describe("AssetListPage uploader names", () => {
 });
 
 it("filters by a recognised person and resets pagination", async () => {
- vi.mocked(api.listPeople).mockResolvedValue({ people: [{ name:"Alice",count:2 }] });
- renderAt("/assets?page=3");
- await screen.findByRole("option", { name:"Alice (2)" });
- await userEvent.selectOptions(screen.getByLabelText("Person"), "Alice");
- await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ person:"Alice",offset:0 })));
+  vi.mocked(api.getAssetFacets).mockResolvedValue(
+    mockAssetFacets({ person: [{ value: "Alice", label: "Alice", count: 2 }] }),
+  );
+  renderAt("/assets?page=3");
+  await screen.findByText("/scratch/photo1.jpg");
+  await userEvent.click(screen.getByLabelText("Person"));
+  await userEvent.click(await screen.findByRole("option", { name: /Alice/ }));
+  await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ person: "Alice", offset: 0 })));
 });
 
 describe("AssetListPage list context", () => {

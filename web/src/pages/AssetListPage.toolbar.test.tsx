@@ -117,7 +117,13 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     vi.mocked(api.me).mockResolvedValue({ authenticated: true, kind: "user", isAdmin: false });
     vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
-    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets({ cameraMakes: ["Sony"], cameraModels: ["A7IV"] }));
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        cameraMakes: ["Sony"],
+        cameraModels: ["A7IV"],
+        cameraMake: [{ value: "Sony", label: "Sony", count: 2 }],
+      }),
+    );
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });
     vi.mocked(api.listTags).mockResolvedValue({ tags: [{ tag: "trip", count: 3 }] });
@@ -192,7 +198,7 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     await userEvent.click(within(dropdown).getByRole("button", { name: "+ Filter" }));
     await userEvent.click(within(dropdown).getByRole("menuitem", { name: "Camera make" }));
-    await userEvent.selectOptions(within(dropdown).getByLabelText("Camera Make"), "Sony");
+    await userEvent.click(await within(dropdown).findByRole("option", { name: /Sony/ }));
     await waitFor(() => expect(currentParams().get("cameraMake")).toBe("Sony"));
 
     await userEvent.keyboard("{Escape}");
@@ -210,7 +216,7 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     const dropdown = toolbar.querySelector("#toolbar-filters") as HTMLElement;
     expect(dropdown).not.toBeNull();
-    for (const label of ["Location", "Person"]) {
+    for (const label of ["Place", "Person"]) {
       expect(within(dropdown).getByLabelText(label)).toBeInTheDocument();
     }
     expect(within(dropdown).getByRole("group", { name: "Type" })).toBeInTheDocument();
@@ -242,7 +248,7 @@ describe("AssetListPage sticky filter toolbar", () => {
     await screen.findByRole("link", { name: "photo1.jpg" });
 
     const filtersRegion = screen.getByRole("region", { name: "Filters" });
-    for (const label of ["Search", "Location", "Person"]) {
+    for (const label of ["Search", "Place", "Person"]) {
       expect(within(filtersRegion).getByLabelText(label)).toBeInTheDocument();
     }
     expect(within(filtersRegion).getByRole("button", { name: "Any date" })).toBeInTheDocument();

@@ -203,6 +203,16 @@
       "padding": 16
     },
     {
+      "name": "assets-person-picker",
+      "path": "/assets",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "#person-filter" }],
+      "settle": "#person-filter-listbox",
+      "target": "#person-filter-popover",
+      "padding": 16
+    },
+    {
       "name": "assets-date-popover",
       "path": "/assets",
       "tags": ["check", "audit"],

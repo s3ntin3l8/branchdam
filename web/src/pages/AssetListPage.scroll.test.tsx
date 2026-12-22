@@ -151,13 +151,16 @@ describe("AssetListPage scroll position", () => {
   });
 
   it("starts at the top when a filter changes", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({ label: [{ value: "Red", label: "Red", count: 3 }] }),
+    );
     renderApp();
     await row(1);
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Colour label" }));
     scrollTo(640);
 
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Colour label" }), "Red");
+    await userEvent.click(await screen.findByRole("option", { name: /Red/ }));
     await waitFor(() => expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Red" })));
     await row(1);
     expect(main().scrollTop).toBe(0);

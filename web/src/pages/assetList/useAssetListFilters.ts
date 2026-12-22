@@ -2,7 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useSearchParams } from "react-router";
 import { assetFilterQuery } from "../../lib/assetQuery";
 import { ApiError } from "../../api/client";
-import type { Asset, AssetListParams, AssetQueryParams, AssetSort, BulkAssetFilter, Collection, Me } from "../../api/types";
+import type {
+  Asset,
+  AssetListParams,
+  AssetQueryParams,
+  AssetSort,
+  BulkAssetFilter,
+  Collection,
+  FacetOption,
+  Me,
+  VideoColorProfile,
+  VideoHDR,
+} from "../../api/types";
+import { formatFacetValues } from "../../components/FacetPicker";
 import {
   useAssetFacets,
   useAssetGroups,
@@ -45,6 +57,35 @@ import {
 
 type SetSearchParams = ReturnType<typeof useSearchParams>[1];
 
+function getUniqueList(params: URLSearchParams, key: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of params.getAll(key)) {
+    const v = raw.trim();
+    if (v && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function listParam<T>(values: T[]): T | T[] | undefined {
+  if (values.length === 0) return undefined;
+  return values.length === 1 ? values[0] : values;
+}
+
+function facetLabelLookup(options: FacetOption[], fallback?: (value: string) => string): (value: string) => string {
+  const byVal = new Map<string, string>();
+  for (const opt of options) {
+    byVal.set(opt.value, opt.label);
+  }
+  return (value: string) => byVal.get(value) ?? (fallback ? fallback(value) : value);
+}
+
+const VALID_HDR = new Set<VideoHDR>(["pq", "hlg", "none"]);
+const VALID_COLOR_PROFILE = new Set<VideoColorProfile>(["log", "hlg", "normal"]);
+
 export function useAssetListFilters({
   searchParams,
   setSearchParams,
@@ -72,18 +113,26 @@ export function useAssetListFilters({
   searchTimerRef: { current: ReturnType<typeof setTimeout> | null };
   versionUploaderIds: number[];
 }) {
-  const cameraMake = searchParams.get("cameraMake") || "";
-  const cameraModel = searchParams.get("cameraModel") || "";
+  const cameraMakeValues = getUniqueList(searchParams, "cameraMake");
+  const cameraModelValues = getUniqueList(searchParams, "cameraModel");
+  const cameraMake = cameraMakeValues[0] ?? "";
+  const cameraModel = cameraModelValues[0] ?? "";
   const mediaType = mediaTypeFromParams(searchParams);
   const showDurationFilters = mediaType === "video" || mediaType === "audio";
   const { minLength, maxLength, minDuration, maxDuration, invalidMin, invalidMax, invalidRange } = durationFromParams(searchParams);
   const invalidDuration = invalidMin || invalidMax || invalidRange;
-  const graphStatus = (searchParams.get("graphStatus") as Asset["graphStatus"]) || "";
-  const rawStorageLocationId = Number(searchParams.get("storageLocationId"));
-  // A malformed ?storageLocationId= must not reach the API as NaN.
-  const storageLocationId =
-    searchParams.get("storageLocationId") && Number.isFinite(rawStorageLocationId) ? rawStorageLocationId : undefined;
-  const lifecycleState = (searchParams.get("lifecycleState") as Asset["lifecycleState"]) || "";
+  const graphStatusValues = getUniqueList(searchParams, "graphStatus") as Asset["graphStatus"][];
+  const graphStatus = graphStatusValues[0] ?? "";
+  const storageLocationIdValues: number[] = [];
+  for (const raw of searchParams.getAll("storageLocationId")) {
+    const n = Number(raw);
+    if (raw && Number.isFinite(n) && n > 0 && !storageLocationIdValues.includes(n)) {
+      storageLocationIdValues.push(n);
+    }
+  }
+  const storageLocationId = storageLocationIdValues[0];
+  const lifecycleStateValues = getUniqueList(searchParams, "lifecycleState") as Asset["lifecycleState"][];
+  const lifecycleState = lifecycleStateValues[0] ?? "";
   const unlinkedOnly = searchParams.get("unlinkedOnly") === "true";
   const includeCompanions = searchParams.get("includeCompanions") === "true";
   const undescribed = searchParams.get("undescribed") === "true";
@@ -96,8 +145,10 @@ export function useAssetListFilters({
   const collectionId = Number.isInteger(rawCollectionId) && rawCollectionId > 0 ? rawCollectionId : undefined;
   const q = searchParams.get("q") || "";
   const tag = searchParams.get("tag") || "";
-  const person = searchParams.get("person") || "";
-  const location = searchParams.get("location") || "";
+  const personValues = getUniqueList(searchParams, "person");
+  const locationValues = getUniqueList(searchParams, "location");
+  const person = personValues[0] ?? "";
+  const location = locationValues[0] ?? "";
   // Days, inclusive on both ends in the UI; the API range is [from, to).
   // A malformed day is ignored (not sent, not counted as a filter).
   const rawCapturedFrom = searchParams.get("capturedFrom") || "";
@@ -114,7 +165,8 @@ export function useAssetListFilters({
   const addedToAPI = addedToDay ? localDayStart(addedToDay, 1) : isISOInstant(rawAddedTo) ? rawAddedTo : undefined;
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
-  const label = searchParams.get("label") || "";
+  const labelValues = getUniqueList(searchParams, "label");
+  const label = labelValues[0] ?? "";
   const hasMetadataConflicts = searchParams.get("hasMetadataConflicts") === "true";
   const editedNotExported = searchParams.get("editedNotExported") === "true";
   // ?smart= is a "Describe it" search (docs/smart-search.md): the server
@@ -126,13 +178,22 @@ export function useAssetListFilters({
   const minQuality = minQualityFromParams(searchParams);
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");
   const maxAltitude = altitudeFromParams(searchParams, "maxAltitude");
-  const hdr = hdrFromParams(searchParams);
-  const colorProfile = colorProfileFromParams(searchParams);
+  const hdrValues = getUniqueList(searchParams, "hdr").filter((v): v is VideoHDR => VALID_HDR.has(v as VideoHDR));
+  const colorProfileValues = getUniqueList(searchParams, "colorProfile").filter(
+    (v): v is VideoColorProfile => VALID_COLOR_PROFILE.has(v as VideoColorProfile),
+  );
+  const hdr = hdrValues[0] ?? hdrFromParams(searchParams);
+  const colorProfile = colorProfileValues[0] ?? colorProfileFromParams(searchParams);
   const orientation = orientationFromParams(searchParams);
-  const fps = fpsFromParams(searchParams);
-  // The select's value is the listed rate the URL's one equals, so
-  // ?fps=29.970 still shows "29.97".
-  const fpsOption = fps ? (FPS_OPTIONS.find((o) => sameFps(o, fps)) ?? fps) : "";
+  const fpsValues: string[] = [];
+  for (const raw of searchParams.getAll("fps")) {
+    const parsed = fpsFromParams(new URLSearchParams([["fps", raw]]));
+    if (parsed && !fpsValues.includes(parsed)) fpsValues.push(parsed);
+  }
+  const fps = fpsValues[0] ?? fpsFromParams(searchParams);
+  // The normalized option value for each selected fps ("29.970" -> "29.97").
+  const fpsOptionValues = fpsValues.map((f) => FPS_OPTIONS.find((o) => sameFps(o, f)) ?? f);
+  const fpsOption = fpsOptionValues[0] ?? (fps ? (FPS_OPTIONS.find((o) => sameFps(o, fps)) ?? fps) : "");
   const defaultSort: AssetSort = smart ? "relevance" : "newest";
   const rawSort = searchParams.get("sort") || defaultSort;
   const sortOptions = SORT_OPTIONS.filter((o) => o.value !== "quality" || smartAvailable || rawSort === "quality");
@@ -172,9 +233,6 @@ export function useAssetListFilters({
       ? "captured_asc"
       : "captured_desc";
 
-  const { data: facetsData } = useAssetFacets();
-  const { data: locsData } = useStorageLocations();
-  const hasAltitude = facetsData?.hasAltitude ?? false;
   // "My uploads" requires both the toggle and a resolved attribution
   // user id on the request Principal. Without a user id the toggle
   // would silently show an empty list, which is misleading -- treat
@@ -185,22 +243,22 @@ export function useAssetListFilters({
   // The metadata export links to the same object without paging, so the
   // export always covers exactly what the list shows.
   const currentBulkFilter: BulkAssetFilter = {
-    cameraMake: cameraMake || undefined,
-    cameraModel: cameraModel || undefined,
+    cameraMake: listParam(cameraMakeValues),
+    cameraModel: listParam(cameraModelValues),
     mediaType,
     minDuration,
     maxDuration,
-    graphStatus: graphStatus || undefined,
-    storageLocationId,
-    lifecycleState: lifecycleState || undefined,
+    graphStatus: listParam(graphStatusValues),
+    storageLocationId: listParam(storageLocationIdValues),
+    lifecycleState: listParam(lifecycleStateValues),
     unlinkedOnly: unlinkedOnly || undefined,
     includeCompanions: includeCompanions || undefined,
     undescribed: undescribed || undefined,
     uploadedByUserId: effectiveMyUploads ? myUserID : urlUploadedBy,
     q: q || undefined,
     tag: tag || undefined,
-    location: location || undefined,
-    person: person || undefined,
+    location: listParam(locationValues),
+    person: listParam(personValues),
     capturedFrom: capturedFrom ? localDayStart(capturedFrom) : undefined,
     capturedTo: capturedTo ? localDayStart(capturedTo, 1) : undefined,
     addedFrom: addedFromAPI,
@@ -209,13 +267,13 @@ export function useAssetListFilters({
     minQuality,
     minAltitude: minAltitude !== undefined ? Number(minAltitude) : undefined,
     maxAltitude: maxAltitude !== undefined ? Number(maxAltitude) : undefined,
-    label: label || undefined,
+    label: listParam(labelValues),
     hasMetadataConflicts: hasMetadataConflicts || undefined,
     editedNotExported: editedNotExported || undefined,
-    hdr,
-    colorProfile,
+    hdr: listParam(hdrValues),
+    colorProfile: listParam(colorProfileValues),
     orientation,
-    fps,
+    fps: listParam(fpsValues),
     smart: smart || undefined,
     // Dropped once the loaded collections lack the id (deleted or
     // unshared): the server would 404, and the URL's filters can still be
@@ -224,9 +282,12 @@ export function useAssetListFilters({
     // Edit mode previews the unsaved filters as the collection's query.
     collectionPreview: editing || undefined,
   };
+  const { data: facetsData } = useAssetFacets(currentBulkFilter);
+  const { data: locsData } = useStorageLocations();
+  const hasAltitude = facetsData?.hasAltitude ?? false;
   // Version stacks (?stack=false turns them off). The trash is managed per
   // file, so it never folds.
-  const stackable = lifecycleState !== "TRASHED";
+  const stackable = !lifecycleStateValues.includes("TRASHED");
   const stackOn = searchParams.get("stack") !== "false";
   const stacked = stackable && stackOn;
   const filterQuery: AssetQueryParams = {
@@ -340,14 +401,19 @@ export function useAssetListFilters({
     if (id === undefined || id === 0) return "—";
     return usersByID.get(id) ?? `#${id}`;
   };
-  const updateFilters = (updates: Record<string, string | null>) => {
+  const updateFilters = (updates: Record<string, string | string[] | null>) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", "1"); // Reset to first page on filter change
     // Sort is a view preference, not part of the saved search.
     if (Object.keys(updates).some((key) => key !== "sort")) forgetCollection(nextParams);
     Object.entries(updates).forEach(([key, value]) => {
-      if (value === null || value === "") {
+      if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
         nextParams.delete(key);
+      } else if (Array.isArray(value)) {
+        nextParams.delete(key);
+        for (const item of value) {
+          if (item) nextParams.append(key, item);
+        }
       } else {
         nextParams.set(key, value);
       }
@@ -382,7 +448,25 @@ export function useAssetListFilters({
     activeFilters.push({ key, name, text, updates: Object.fromEntries(keys.map((key) => [key, null])) });
   };
   const uploaderName = urlUploadedBy !== undefined ? (usersByID.get(urlUploadedBy) ?? `user #${urlUploadedBy}`) : "";
-  const storageName = locations.find((loc) => loc.id === storageLocationId)?.name ?? `#${storageLocationId}`;
+  const storageLabelFor = facetLabelLookup(
+    facetsData?.storageLocation ?? [],
+    (val) => locations.find((loc) => String(loc.id) === val)?.name ?? `#${val}`,
+  );
+  const hdrLabelFor = facetLabelLookup(
+    facetsData?.hdr ?? [],
+    (val) => HDR_OPTIONS.find((o) => o.value === val)?.label ?? val,
+  );
+  const colorProfileLabelFor = facetLabelLookup(
+    facetsData?.colorProfile ?? [],
+    (val) => COLOR_PROFILE_OPTIONS.find((o) => o.value === val)?.label ?? val,
+  );
+  const cameraMakeLabelFor = facetLabelLookup(facetsData?.cameraMake ?? []);
+  const cameraModelLabelFor = facetLabelLookup(facetsData?.cameraModel ?? []);
+  const personLabelFor = facetLabelLookup(facetsData?.person ?? []);
+  const locationLabelFor = facetLabelLookup(facetsData?.location ?? []);
+  const labelLabelFor = facetLabelLookup(facetsData?.label ?? []);
+  const graphStatusLabelFor = facetLabelLookup(facetsData?.graphStatus ?? []);
+  const lifecycleStateLabelFor = facetLabelLookup(facetsData?.lifecycleState ?? []);
   addFilter(q, "search", "search", `Search: ${q}`, ["q"]);
   addFilter(smart, "smart", "description search", `Describe it: ${smart}`, ["smart"]);
   addFilter(mediaType, "mediaType", "type", `Type: ${MEDIA_TYPE_OPTIONS.find((o) => o.value === mediaType)?.label}`, ["mediaType"]);
@@ -390,23 +474,29 @@ export function useAssetListFilters({
   addFilter(maxDuration !== undefined || invalidMax, "maxDuration", "max length", `Max length: ${maxLength}`, ["maxDuration"]);
   addFilter(capturedFrom || capturedTo, "captured", "captured", `Captured: ${capturedFrom || capturedTo ? capturedLabel(capturedFrom, capturedTo) : ""}`, ["capturedFrom", "capturedTo"]);
   addFilter(addedFromAPI || addedToAPI, "added", "added", addedFromAPI || addedToAPI ? addedChipLabel(addedFromDay || rawAddedFrom, addedToDay || rawAddedTo) : "", ["addedFrom", "addedTo"]);
-  addFilter(location, "location", "location", `Location: ${location}`, ["location"]);
-  addFilter(person, "person", "person", `Person: ${person}`, ["person"]);
+  addFilter(locationValues.length > 0, "location", "location", `Location: ${formatFacetValues(locationValues, locationLabelFor)}`, ["location"]);
+  addFilter(personValues.length > 0, "person", "person", `Person: ${formatFacetValues(personValues, personLabelFor)}`, ["person"]);
   addFilter(tag, "tag", "tag", `Tag: ${tag}`, ["tag"]);
-  addFilter(cameraMake, "cameraMake", "camera make", `Make: ${cameraMake}`, ["cameraMake"]);
-  addFilter(cameraModel, "cameraModel", "camera model", `Camera: ${cameraModel}`, ["cameraModel"]);
-  addFilter(graphStatus, "graphStatus", "graph status", `Graph status: ${graphStatus}`, ["graphStatus"]);
-  addFilter(lifecycleState, "lifecycleState", "lifecycle state", `Lifecycle: ${lifecycleState}`, ["lifecycleState"]);
-  addFilter(storageLocationId, "storageLocationId", "storage location", `Storage: ${storageName}`, ["storageLocationId"]);
-  addFilter(minRating, "minRating", "rating", `Rating ≥ ${minRating}`, ["minRating"]);
-  addFilter(label, "label", "colour label", `Label: ${label}`, ["label"]);
-  addFilter(fps, "fps", "frame rate", `Frame rate: ${fpsOption} fps`, ["fps"]);
-  addFilter(hdr, "hdr", "dynamic range", `Dynamic range: ${HDR_OPTIONS.find((o) => o.value === hdr)?.label}`, ["hdr"]);
+  addFilter(cameraMakeValues.length > 0, "cameraMake", "camera make", `Camera: ${formatFacetValues(cameraMakeValues, cameraMakeLabelFor)}`, ["cameraMake"]);
+  addFilter(cameraModelValues.length > 0, "cameraModel", "camera model", `Camera: ${formatFacetValues(cameraModelValues, cameraModelLabelFor)}`, ["cameraModel"]);
+  addFilter(graphStatusValues.length > 0, "graphStatus", "graph status", `Graph status: ${formatFacetValues(graphStatusValues, graphStatusLabelFor)}`, ["graphStatus"]);
+  addFilter(lifecycleStateValues.length > 0, "lifecycleState", "lifecycle state", `Lifecycle: ${formatFacetValues(lifecycleStateValues, lifecycleStateLabelFor)}`, ["lifecycleState"]);
   addFilter(
-    colorProfile,
+    storageLocationIdValues.length > 0,
+    "storageLocationId",
+    "storage location",
+    `Storage: ${formatFacetValues(storageLocationIdValues.map(String), storageLabelFor)}`,
+    ["storageLocationId"],
+  );
+  addFilter(minRating, "minRating", "rating", `Rating ≥ ${minRating}`, ["minRating"]);
+  addFilter(labelValues.length > 0, "label", "colour label", `Label: ${formatFacetValues(labelValues, labelLabelFor)}`, ["label"]);
+  addFilter(fpsValues.length > 0, "fps", "frame rate", `Frame rate: ${formatFacetValues(fpsOptionValues, (v) => `${v} fps`)}`, ["fps"]);
+  addFilter(hdrValues.length > 0, "hdr", "dynamic range", `Dynamic range: ${formatFacetValues(hdrValues, hdrLabelFor)}`, ["hdr"]);
+  addFilter(
+    colorProfileValues.length > 0,
     "colorProfile",
     "colour profile",
-    `Colour profile: ${COLOR_PROFILE_OPTIONS.find((o) => o.value === colorProfile)?.label}`,
+    `Colour profile: ${formatFacetValues(colorProfileValues, colorProfileLabelFor)}`,
     ["colorProfile"],
   );
   addFilter(
@@ -442,7 +532,7 @@ export function useAssetListFilters({
     ["uploadedByUserId"],
   );
   const hasActiveFilters = activeFilters.length > 0;
-  const hasNonLifecycleFilters = activeFilters.length > (lifecycleState ? 1 : 0);
+  const hasNonLifecycleFilters = activeFilters.length > (lifecycleStateValues.length > 0 ? 1 : 0);
   const removeFilter = (filter: ActiveFilter) => {
     // Search text still waiting for its debounce would bring the search back.
     if ("q" in filter.updates || "smart" in filter.updates) {
@@ -455,6 +545,8 @@ export function useAssetListFilters({
   return {
     cameraMake,
     cameraModel,
+    cameraMakeValues,
+    cameraModelValues,
     mediaType,
     showDurationFilters,
     minLength,
@@ -466,8 +558,11 @@ export function useAssetListFilters({
     invalidRange,
     invalidDuration,
     graphStatus,
+    graphStatusValues,
     storageLocationId,
+    storageLocationIdValues,
     lifecycleState,
+    lifecycleStateValues,
     unlinkedOnly,
     includeCompanions,
     undescribed,
@@ -480,6 +575,8 @@ export function useAssetListFilters({
     tag,
     person,
     location,
+    personValues,
+    locationValues,
     capturedFrom,
     capturedTo,
     addedFromDay,
@@ -488,6 +585,7 @@ export function useAssetListFilters({
     addedToRaw,
     minRating,
     label,
+    labelValues,
     hasMetadataConflicts,
     editedNotExported,
     smart,
@@ -497,10 +595,15 @@ export function useAssetListFilters({
     minAltitude,
     maxAltitude,
     hdr,
+    hdrValues,
     colorProfile,
+    colorProfileValues,
     orientation,
     fps,
+    fpsValues,
     fpsOption,
+    fpsOptionValues,
+    facetsData,
     defaultSort,
     sortOptions,
     sort,

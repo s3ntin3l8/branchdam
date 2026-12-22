@@ -556,6 +556,11 @@ describe("AssetListPage cameraMake filter and column", () => {
       mockAssetFacets({
         cameraMakes: ["DJI", "Sony", "Canon"],
         cameraModels: ["NEO2", "Sony A7IV", "Canon EOS 600D"],
+        cameraMake: [
+          { value: "DJI", label: "DJI", count: 1 },
+          { value: "Sony", label: "Sony", count: 1 },
+          { value: "Canon", label: "Canon", count: 2 },
+        ],
       }),
     );
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
@@ -568,7 +573,10 @@ describe("AssetListPage cameraMake filter and column", () => {
       total: 3,
     });
 
-    renderWithClient(<AssetListPage />);
+    function CurrentSearch() {
+      return <output aria-label="Current URL query">{useLocation().search}</output>;
+    }
+    renderWithClient(<><AssetListPage /><CurrentSearch /></>);
     expect(await screen.findByRole("cell", { name: "NEO2" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Camera" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "Canon EOS 600D" })).toBeInTheDocument();
@@ -577,10 +585,17 @@ describe("AssetListPage cameraMake filter and column", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Camera make" }));
-    await userEvent.selectOptions(screen.getByLabelText("Camera Make"), "DJI");
+    await userEvent.click(await screen.findByRole("option", { name: /DJI/ }));
     await waitFor(() =>
       expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ cameraMake: "DJI" })),
     );
+    await userEvent.click(await screen.findByRole("option", { name: /Sony/ }));
+    await waitFor(() =>
+      expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ cameraMake: ["DJI", "Sony"] })),
+    );
+    const params = new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+    expect(params.getAll("cameraMake")).toEqual(["DJI", "Sony"]);
+    expect(screen.getByRole("button", { name: "Camera: DJI, Sony" })).toBeInTheDocument();
   });
 });
 
@@ -802,7 +817,7 @@ describe("AssetListPage compact filter bar", () => {
 
   it("shows only the primary controls without filters", () => {
     renderAt("/assets");
-    for (const label of ["Search", "Sort", "Location", "Person"]) {
+    for (const label of ["Search", "Sort", "Place", "Person"]) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Any date" })).toBeInTheDocument();
