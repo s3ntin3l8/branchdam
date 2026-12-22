@@ -22,6 +22,7 @@
     {
       "name": "assets-latest-ingest",
       "path": "/assets",
+      "viewports": ["desktop"],
       "tags": ["check", "audit"],
       "steps": [{ "click": "button:text-is(\"Latest ingest\")" }],
       "settle": "[aria-label=\"Active filters\"]"
@@ -47,6 +48,7 @@
     {
       "name": "assets-columns",
       "path": "/assets",
+      "viewports": ["desktop"],
       "tags": ["check", "audit"],
       "steps": [{ "click": "button:text-is(\"Columns\")" }],
       "settle": "[role=\"group\"][aria-label=\"Visible columns\"]"
@@ -196,6 +198,7 @@
     {
       "name": "assets-add-filter-menu",
       "path": "/assets",
+      "viewports": ["desktop"],
       "tags": ["check", "audit"],
       "steps": [{ "click": "button:text-is(\"+ Filter\")" }],
       "settle": "[role=\"menu\"][aria-label=\"Add filter\"]",
@@ -215,6 +218,7 @@
     {
       "name": "assets-date-popover",
       "path": "/assets",
+      "viewports": ["desktop"],
       "tags": ["check", "audit"],
       "steps": [{ "click": "button:text-is(\"Any date\")" }],
       "settle": "[role=\"dialog\"][aria-label=\"Date filter\"]",
@@ -604,6 +608,7 @@
     {
       "name": "asset-quality",
       "path": "/assets?sort=quality&minQuality=80",
+      "viewports": ["desktop"],
       "tags": ["check", "audit"],
       "steps": [
         { "click": "button:text-is(\"Columns\")" },
