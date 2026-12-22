@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
+import { mockAssetFacets } from "../test/assetFacets";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -59,7 +60,7 @@ function makeAsset(id: number, overrides: Partial<Asset> = {}): Asset {
 describe("AssetListPage bulk metadata edit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: ["Sony A7IV"], hasAltitude: false });
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets({ cameraModels: ["Sony A7IV"] }));
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({
       assets: [makeAsset(1), makeAsset(2)],

@@ -7,6 +7,7 @@ import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
 import { FILTER_CHIP_ORDER } from "./assetList/filterItems";
+import { mockAssetFacets } from "../test/assetFacets";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -70,7 +71,9 @@ describe("AssetListPage + Filter menu and chips", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["DJI", "Sony"], cameraModels: ["NEO2", "Sony A7IV"], hasAltitude: false });
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({ cameraMakes: ["DJI", "Sony"], cameraModels: ["NEO2", "Sony A7IV"] }),
+    );
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listAssets).mockResolvedValue({ assets: [baseAsset({})], total: 1 });
     vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });
@@ -146,7 +149,7 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(screen.queryByRole("menuitem", { name: "Altitude range" })).not.toBeInTheDocument();
     without.unmount();
 
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: true });
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets({ hasAltitude: true }));
     renderAt();
     await screen.findByText("/scratch/photo1.jpg");
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
@@ -192,7 +195,7 @@ describe("AssetListPage + Filter menu and chips", () => {
   });
 
   it("keeps focus and the full typed value when a draft editor becomes active", async () => {
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: [], cameraModels: [], hasAltitude: true });
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets({ hasAltitude: true }));
     renderAt();
     await screen.findByText("/scratch/photo1.jpg");
     await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));

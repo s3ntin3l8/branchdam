@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
+import { mockAssetFacets } from "../test/assetFacets";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -116,7 +117,7 @@ describe("AssetListPage sticky filter toolbar", () => {
 
     vi.mocked(api.me).mockResolvedValue({ authenticated: true, kind: "user", isAdmin: false });
     vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
-    vi.mocked(api.getAssetFacets).mockResolvedValue({ cameraMakes: ["Sony"], cameraModels: ["A7IV"], hasAltitude: false });
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets({ cameraMakes: ["Sony"], cameraModels: ["A7IV"] }));
     vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
     vi.mocked(api.listLocations).mockResolvedValue({ countries: [], cities: [], places: [] });
     vi.mocked(api.listTags).mockResolvedValue({ tags: [{ tag: "trip", count: 3 }] });
