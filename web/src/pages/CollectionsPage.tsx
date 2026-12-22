@@ -218,6 +218,7 @@ function describeQuery(query: CollectionQuery): string {
   if (listOf(query.storageLocationId).length > 0) parts.push(listOf(query.storageLocationId).map((id) => `location #${id}`).join(", "));
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);
+  if (query.pick) parts.push(query.pick === "pick" ? "picked" : "rejected");
   if (listOf(query.label).length > 0) parts.push(`label: ${listOf(query.label).join(", ")}`);
   if (query.hasMetadataConflicts) parts.push("has metadata conflicts");
   if (query.editedNotExported) parts.push("edited, not exported");

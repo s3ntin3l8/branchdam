@@ -2,6 +2,7 @@
 // Date chips open the DateFilter popover instead; boolean filters have no
 // editor and are applied straight from the + Filter menu.
 export const CHIP_EDITOR_LABELS: Record<string, string> = {
+  pick: "Pick/reject flag",
   minRating: "Rating",
   label: "Colour label",
   minQuality: "Minimum quality",
@@ -55,6 +56,7 @@ export const FILTER_CHIP_ORDER = [
   "graphStatus",
   "lifecycleState",
   "storageLocationId",
+  "pick",
   "minRating",
   "label",
   "fps",

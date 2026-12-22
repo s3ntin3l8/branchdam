@@ -548,6 +548,7 @@ type ListLocationPointsInput struct {
 	Undescribed          bool          `query:"undescribed"`
 	HasMetadataConflicts bool          `query:"hasMetadataConflicts"`
 	EditedNotExported    bool          `query:"editedNotExported"`
+	Pick                 string        `query:"pick" maxLength:"16"`
 	MinQuality           int64         `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
 	MinAltitude          string        `query:"minAltitude" maxLength:"32"`
 	MaxAltitude          string        `query:"maxAltitude" maxLength:"32"`
@@ -585,6 +586,7 @@ func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
 		Undescribed:          in.Undescribed,
 		HasMetadataConflicts: in.HasMetadataConflicts,
 		EditedNotExported:    in.EditedNotExported,
+		Pick:                 in.Pick,
 		MinQuality:           in.MinQuality,
 		MinAltitude:          in.MinAltitude,
 		MaxAltitude:          in.MaxAltitude,

@@ -98,13 +98,19 @@ GROUP BY CAST(f.value AS INTEGER)
 ORDER BY rating DESC;
 
 -- name: CountAssetFlagFacets :many
-SELECT t.tag AS value,
+-- Counts the effective catalog pick flag from the most recently revised
+-- catalog_annotations row with a non-NULL pick, matching the ?pick= filter.
+SELECT CAST(ca.pick AS TEXT) AS value,
        COUNT(*) AS count
 FROM json_each(sqlc.arg('ids')) AS j
-JOIN asset_tags t
-  ON t.node_id = CAST(j.value AS INTEGER) AND t.tag IN ('pick', 'reject')
-GROUP BY t.tag
-ORDER BY t.tag ASC;
+CROSS JOIN catalog_annotations ca
+  ON ca.node_id = CAST(j.value AS INTEGER) AND ca.pick IN ('pick', 'reject')
+WHERE NOT EXISTS (
+    SELECT 1 FROM catalog_annotations ca2
+    WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
+      AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))
+GROUP BY ca.pick
+ORDER BY ca.pick ASC;
 
 -- name: CountAssetFPSFacets :many
 SELECT CAST(round(CAST(nm.value AS REAL), 2) AS REAL) AS fps,

@@ -75,6 +75,7 @@ type AssetFilterInput struct {
 	Undescribed          bool     `json:"undescribed,omitempty" jsonschema:"when true, only assets with no description from any source"`
 	HasMetadataConflicts bool     `json:"hasMetadataConflicts,omitempty" jsonschema:"when true, only assets with conflicts between embedded and sidecar metadata"`
 	EditedNotExported    bool     `json:"editedNotExported,omitempty" jsonschema:"when true, only assets a photo catalog marks as edited that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected)"`
+	Pick                 string   `json:"pick,omitempty" jsonschema:"effective catalog pick flag: pick or reject (assets with no catalog pick annotation match neither)"`
 	MinQuality           int64    `json:"minQuality,omitempty" jsonschema:"1 to 100; only assets whose quality score (sharpness, exposure, faces) is at least this; needs smart search"`
 	MinAltitude          *float64 `json:"minAltitude,omitempty" jsonschema:"minimum DJI flight track max altitude in meters"`
 	MaxAltitude          *float64 `json:"maxAltitude,omitempty" jsonschema:"maximum DJI flight track max altitude in meters"`

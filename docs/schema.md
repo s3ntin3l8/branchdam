@@ -698,6 +698,10 @@ detail lists the edit state as `catalogEdits` (`app`, `editedAt` in unix
 seconds, raw `tools`), one entry per catalog row with `edited_at` set, most
 recently changed first.
 
+`pick=pick|reject` keeps nodes whose most recently revised `catalog_annotations`
+row with a non-NULL `pick` has that value; nodes with no catalog pick annotation
+match neither.
+
 `minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
 row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
 through the same `EXISTS` shape on `node_metadata`; an unscored node never
@@ -1588,7 +1592,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `editedNotExported`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `editedNotExported`, `pick`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

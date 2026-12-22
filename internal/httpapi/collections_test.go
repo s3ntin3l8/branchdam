@@ -405,6 +405,7 @@ func TestValidateListParams(t *testing.T) {
 		"colorProfile": "log",
 		"orientation":  "landscape",
 		"fps":          "29.97",
+		"pick":         "pick",
 	}
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {

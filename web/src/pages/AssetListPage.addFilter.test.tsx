@@ -184,6 +184,8 @@ describe("AssetListPage + Filter menu and chips", () => {
     const search = screen.getByRole("searchbox", { name: "Search filters" });
     expect(search).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Pick/reject flag" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Rating" })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Colour label" })).toHaveFocus();
@@ -244,7 +246,7 @@ describe("AssetListPage + Filter menu and chips", () => {
       "/assets?q=foo&smart=bar&mediaType=video&minDuration=30s&maxDuration=2m" +
       "&capturedFrom=2026-01-01&capturedTo=2026-01-02&addedFrom=2026-01-03&addedTo=2026-01-04" +
       "&location=London&person=Anna&tag=Drone&cameraMake=DJI&cameraModel=NEO2" +
-      "&graphStatus=LINKED&lifecycleState=ACTIVE&storageLocationId=1&minRating=3&label=Red" +
+      "&graphStatus=LINKED&lifecycleState=ACTIVE&storageLocationId=1&pick=pick&minRating=3&label=Red" +
       "&fps=24&hdr=none&colorProfile=log&orientation=portrait&minQuality=40" +
       "&minAltitude=100&maxAltitude=500&hasMetadataConflicts=true&editedNotExported=true" +
       "&unlinkedOnly=true&includeCompanions=true&undescribed=true&uploadedByUserId=7";
@@ -311,5 +313,41 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(query().getAll("lifecycleState")).toEqual(["TRASHED"]);
     await userEvent.click(within(dialog).getByRole("option", { name: /ARCHIVED/ }));
     expect(query().getAll("lifecycleState")).toEqual(["TRASHED", "ARCHIVED"]);
+  });
+
+  it("choosing Curation -> Pick/reject flag opens its editor, writes ?pick=, shows a chip, and ✕ removes it", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    const curation = screen.getByRole("group", { name: "Curation" });
+    await userEvent.click(within(curation).getByRole("menuitem", { name: "Pick/reject flag" }));
+    const dialog = screen.getByRole("dialog", { name: "Pick/reject flag filter" });
+    expect(within(dialog).getByLabelText("Pick/reject flag")).toHaveValue("");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Pick/reject flag"), "pick");
+    expect(query().get("pick")).toBe("pick");
+    expect(screen.getByRole("button", { name: "Pick/reject: Picked" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove pick/reject filter" }));
+    expect(query().has("pick")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Remove pick/reject filter" })).not.toBeInTheDocument();
+  });
+
+  it("shows pick and reject facet counts in the menu item and editor when available", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(
+      mockAssetFacets({
+        flag: [
+          { value: "pick", label: "Pick", count: 7 },
+          { value: "reject", label: "Reject", count: 2 },
+        ],
+      }),
+    );
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    const item = await screen.findByRole("menuitem", { name: /Pick\/reject flag/ });
+    expect(item).toHaveTextContent("7 picked · 2 rejected");
+    await userEvent.click(item);
+    const dialog = screen.getByRole("dialog", { name: "Pick/reject flag filter" });
+    expect(within(dialog).getByRole("option", { name: "Picked · 7" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("option", { name: "Rejected · 2" })).toBeInTheDocument();
   });
 });

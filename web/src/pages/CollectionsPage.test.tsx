@@ -283,6 +283,7 @@ describe("CollectionsPage", () => {
       addedFrom: "2026-08-10T10:00:00.000Z",
       addedTo: "2026-08-10T12:00:00.000Z",
       minRating: 4,
+      pick: "pick",
       label: "Red",
       minQuality: 80,
       hasMetadataConflicts: true,
