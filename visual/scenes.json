@@ -164,6 +164,16 @@
       "settle": "[data-testid=\"asset-tile\"]"
     },
     {
+      "name": "assets-mobile-filter-sheet",
+      "path": "/assets?view=grid",
+      "viewports": ["phone"],
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "button:text-is(\"Filters (0)\")" }
+      ],
+      "settle": "[role=\"dialog\"]"
+    },
+    {
       "name": "assets-grid-scrolled",
       "path": "/assets?view=grid&mediaType=photo",
       "viewports": ["desktop", "phone"],

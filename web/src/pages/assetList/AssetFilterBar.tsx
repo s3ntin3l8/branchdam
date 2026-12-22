@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { usePeople } from "../../hooks/queries";
+import { useIsPhone } from "../../hooks/useIsPhone";
 import LocationSelect from "../../components/LocationSelect";
 import { AddFilterMenu } from "./AddFilterMenu";
 import { DateFilter } from "./DateFilter";
 import { FilterChipEditor } from "./FilterChipEditor";
+import { MobileFilterSheet } from "./MobileFilterSheet";
 import { CHIP_EDITOR_LABELS, DATE_CHIP_KEYS, filterChipOrder, hasChipEditor, isEditableChip } from "./filterItems";
 import { DURATION_FIELDS, MEDIA_TYPE_OPTIONS, type ActiveFilter } from "./options";
 import { type useAssetListFilters } from "./useAssetListFilters";
@@ -14,12 +16,15 @@ type SearchBox = ReturnType<typeof useAssetSearchBox>;
 
 // AssetFilterBar is the Assets page's filter row: search, Type, the date
 // ranges, Location, Person, the + Filter menu and the active-filter chips.
-// The page and the sticky toolbar's dropdown each render one with a
-// different idPrefix, so every id stays unique across both instances.
+// Below sm it collapses to the search field, a Filters (N) button that opens
+// the phone filter sheet, and a horizontally scrolling chips row. The page
+// and the sticky toolbar's dropdown each render one with a different
+// idPrefix, so every id stays unique across both instances.
 export function AssetFilterBar({
   idPrefix,
   search,
   filters,
+  desktopLayout = false,
   regionLabel = "Filters",
   searchLabel = "Filter search",
   chipsLabel = "Active filters",
@@ -27,11 +32,16 @@ export function AssetFilterBar({
   idPrefix: string;
   search: SearchBox;
   filters: Filters;
+  // The sticky toolbar's dropdown keeps the full desktop-like controls even
+  // on a phone, so it never nests a second collapsed bar inside itself.
+  desktopLayout?: boolean;
   regionLabel?: string;
   searchLabel?: string;
   chipsLabel?: string;
 }) {
   const { data: peopleData } = usePeople();
+  const isPhone = useIsPhone();
+  const mobile = isPhone && !desktopLayout;
   const {
     mode, searchInput, showModeToggle, commitSearch, onSearchChange, switchMode,
   } = search;
@@ -44,6 +54,7 @@ export function AssetFilterBar({
   const [openEditorKey, setOpenEditorKey] = useState<string | null>(null);
   const [videoRemoved, setVideoRemoved] = useState(false);
   const [dateOpenRequest, setDateOpenRequest] = useState(0);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const searchId = `${idPrefix}asset-search`;
   const typeLabelId = `${idPrefix}media-type-label`;
   const durationErrorId = `${idPrefix}duration-filter-error`;
@@ -96,55 +107,171 @@ export function AssetFilterBar({
   }
   chipEntries.sort((a, b) => filterChipOrder(a.key) - filterChipOrder(b.key));
 
+  const searchForm = (
+    /* Server-side filename search (?q=) over the whole library. */
+    <form
+      role="search"
+      aria-label={searchLabel}
+      className={mobile ? "min-w-0 flex-1" : "min-w-[16rem] flex-[2_1_20rem]"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        commitSearch(searchInput);
+      }}
+    >
+      <label htmlFor={searchId} className="block text-neutral-400 mb-1">Search</label>
+      <div className="flex gap-2">
+        {showModeToggle && (
+          <div role="group" aria-label="Search mode" className="inline-flex shrink-0 overflow-hidden rounded border border-neutral-700">
+            {(
+              [
+                ["words", "Words"],
+                ["smart", "Describe it"],
+              ] as const
+            ).map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => switchMode(value)}
+                className={
+                  mode === value
+                    ? "bg-indigo-950/60 px-2.5 py-1.5 font-medium text-indigo-300"
+                    : "bg-neutral-800 px-2.5 py-1.5 text-neutral-400 hover:text-neutral-300"
+                }
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
+        <input
+          id={searchId}
+          type="search"
+          value={searchInput}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder={mode === "smart" ? "Describe what it shows, e.g. sunset over the sea…" : "Search by filename, keyword, tag, place…"}
+          className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+        />
+      </div>
+    </form>
+  );
+
+  const chipsRow = (hasActiveFilters || draftKey) && (
+    <div
+      role="group"
+      className={mobile ? "flex items-center gap-2 overflow-x-auto pb-1" : "flex flex-wrap items-center gap-2"}
+      aria-label={chipsLabel}
+    >
+      {chipEntries.map((chip) => {
+        const editable = isEditableChip(chip.key);
+        const isDateChip = DATE_CHIP_KEYS.has(chip.key);
+        const editorOpen = !mobile && openEditorKey === chip.key && hasChipEditor(chip.key);
+        const chipId = `${idPrefix}chip-${chip.key}`;
+        return (
+          <span key={chip.key} className={mobile ? "relative inline-flex shrink-0 max-w-full" : "relative inline-flex max-w-full"}>
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
+              {editable ? (
+                <button
+                  id={chipId}
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={mobile ? mobileFiltersOpen : isDateChip ? undefined : editorOpen}
+                  onClick={() => {
+                    if (mobile) {
+                      if (chip.filter) setMobileFiltersOpen(true);
+                      return;
+                    }
+                    if (!chip.filter) {
+                      setOpenEditorKey(null);
+                    } else if (isDateChip) {
+                      setOpenEditorKey(null);
+                      setDateOpenRequest((n) => n + 1);
+                    } else {
+                      setOpenEditorKey((key) => (key === chip.key ? null : chip.key));
+                    }
+                  }}
+                  className="truncate text-left hover:text-neutral-100"
+                >
+                  {chip.text}
+                </button>
+              ) : (
+                <span id={chipId} className="truncate">{chip.text}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!chip.filter) {
+                    setOpenEditorKey(null);
+                    return;
+                  }
+                  if (openEditorKey === chip.key) setOpenEditorKey(null);
+                  removeFilter(chip.filter);
+                }}
+                aria-label={`Remove ${chip.name} filter`}
+                className="text-neutral-400 hover:text-neutral-200"
+              >
+                ×
+              </button>
+            </span>
+            {editorOpen && (
+              <FilterChipEditor
+                key={chip.key}
+                idPrefix={idPrefix}
+                editorKey={chip.key}
+                anchorId={chipId}
+                filters={filters}
+                search={search}
+                onTypeChange={changeType}
+                onClose={(returnFocus) => closeEditor(returnFocus, chip.key)}
+              />
+            )}
+          </span>
+        );
+      })}
+      {activeFilters.length > 1 && (
+        <button type="button" onClick={clearFilters} className={mobile ? "shrink-0 text-xs text-neutral-400 hover:underline" : "text-xs text-neutral-400 hover:underline"}>
+          Clear all
+        </button>
+      )}
+    </div>
+  );
+
+  if (mobile) {
+    return (
+      <section aria-label={regionLabel} className="space-y-3">
+        <div className="flex items-end gap-2">
+          {searchForm}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={mobileFiltersOpen}
+            onClick={() => setMobileFiltersOpen(true)}
+            className="shrink-0 whitespace-nowrap rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 hover:bg-neutral-700"
+          >
+            Filters ({activeFilters.length})
+          </button>
+        </div>
+        {videoRemoved && !mobileFiltersOpen && (
+          <p role="status" className="text-xs text-neutral-400">Video filters removed</p>
+        )}
+        {chipsRow}
+        {mobileFiltersOpen && (
+          <MobileFilterSheet
+            search={search}
+            filters={filters}
+            onTypeChange={changeType}
+            videoRemoved={videoRemoved}
+            onClose={() => setMobileFiltersOpen(false)}
+          />
+        )}
+      </section>
+    );
+  }
+
   return (
     <section aria-label={regionLabel} className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        {/* Server-side filename search (?q=) over the whole library. */}
-        <form
-          role="search"
-          aria-label={searchLabel}
-          className="min-w-[16rem] flex-[2_1_20rem]"
-          onSubmit={(e) => {
-            e.preventDefault();
-            commitSearch(searchInput);
-          }}
-        >
-          <label htmlFor={searchId} className="block text-neutral-400 mb-1">Search</label>
-          <div className="flex gap-2">
-            {showModeToggle && (
-              <div role="group" aria-label="Search mode" className="inline-flex shrink-0 overflow-hidden rounded border border-neutral-700">
-                {(
-                  [
-                    ["words", "Words"],
-                    ["smart", "Describe it"],
-                  ] as const
-                ).map(([value, text]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={mode === value}
-                    onClick={() => switchMode(value)}
-                    className={
-                      mode === value
-                        ? "bg-indigo-950/60 px-2.5 py-1.5 font-medium text-indigo-300"
-                        : "bg-neutral-800 px-2.5 py-1.5 text-neutral-400 hover:text-neutral-300"
-                    }
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-            )}
-            <input
-              id={searchId}
-              type="search"
-              value={searchInput}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={mode === "smart" ? "Describe what it shows, e.g. sunset over the sea…" : "Search by filename, keyword, tag, place…"}
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
-            />
-          </div>
-        </form>
+        {searchForm}
         <div className="min-w-0">
           <div id={typeLabelId} className="mb-1 text-neutral-400">Type</div>
           <div role="group" aria-labelledby={typeLabelId} className="inline-flex max-w-full flex-wrap rounded border border-neutral-700 bg-neutral-800 p-0.5">
@@ -227,77 +354,7 @@ export function AssetFilterBar({
       {videoRemoved && (
         <p role="status" className="text-xs text-neutral-400">Video filters removed</p>
       )}
-      {(hasActiveFilters || draftKey) && (
-        <div role="group" className="flex flex-wrap items-center gap-2" aria-label={chipsLabel}>
-          {chipEntries.map((chip) => {
-            const editable = isEditableChip(chip.key);
-            const isDateChip = DATE_CHIP_KEYS.has(chip.key);
-            const editorOpen = openEditorKey === chip.key && hasChipEditor(chip.key);
-            const chipId = `${idPrefix}chip-${chip.key}`;
-            return (
-              <span key={chip.key} className="relative inline-flex max-w-full">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-300">
-                  {editable ? (
-                    <button
-                      id={chipId}
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={isDateChip ? undefined : editorOpen}
-                      onClick={() => {
-                        if (!chip.filter) {
-                          setOpenEditorKey(null);
-                        } else if (isDateChip) {
-                          setOpenEditorKey(null);
-                          setDateOpenRequest((n) => n + 1);
-                        } else {
-                          setOpenEditorKey((key) => (key === chip.key ? null : chip.key));
-                        }
-                      }}
-                      className="truncate text-left hover:text-neutral-100"
-                    >
-                      {chip.text}
-                    </button>
-                  ) : (
-                    <span id={chipId} className="truncate">{chip.text}</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!chip.filter) {
-                        setOpenEditorKey(null);
-                        return;
-                      }
-                      if (openEditorKey === chip.key) setOpenEditorKey(null);
-                      removeFilter(chip.filter);
-                    }}
-                    aria-label={`Remove ${chip.name} filter`}
-                    className="text-neutral-400 hover:text-neutral-200"
-                  >
-                    ×
-                  </button>
-                </span>
-                {editorOpen && (
-                  <FilterChipEditor
-                    key={chip.key}
-                    idPrefix={idPrefix}
-                    editorKey={chip.key}
-                    anchorId={chipId}
-                    filters={filters}
-                    search={search}
-                    onTypeChange={changeType}
-                    onClose={(returnFocus) => closeEditor(returnFocus, chip.key)}
-                  />
-                )}
-              </span>
-            );
-          })}
-          {activeFilters.length > 1 && (
-            <button type="button" onClick={clearFilters} className="text-xs text-neutral-400 hover:underline">
-              Clear all
-            </button>
-          )}
-        </div>
-      )}
+      {chipsRow}
     </section>
   );
 }

@@ -160,6 +160,7 @@ export function AssetListStickyToolbar({
             idPrefix="toolbar-"
             search={search}
             filters={filters}
+            desktopLayout
             regionLabel="Toolbar filter controls"
             searchLabel="Toolbar filter search"
             chipsLabel="All active filters"
