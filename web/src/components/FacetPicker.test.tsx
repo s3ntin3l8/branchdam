@@ -164,6 +164,26 @@ describe("FacetPicker", () => {
     expect(screen.getByRole("option", { name: /ZeroCount/ })).toBeInTheDocument();
   });
 
+  it("shows options with an omitted count without rendering a count suffix", () => {
+    render(
+      <FacetPicker
+        id="lifecycle-omitted"
+        label="Lifecycle state"
+        options={[
+          { value: "ACTIVE", label: "ACTIVE", count: 3 },
+          { value: "ARCHIVED", label: "ARCHIVED" },
+        ]}
+        selected={[]}
+        onChange={vi.fn()}
+        inline
+      />,
+    );
+    expect(screen.getByRole("option", { name: /ACTIVE/ })).toHaveTextContent("· 3");
+    const archived = screen.getByRole("option", { name: /ARCHIVED/ });
+    expect(archived).toBeInTheDocument();
+    expect(archived).not.toHaveTextContent("·");
+  });
+
   it("lets Escape bubble in inline mode when no onClose is provided", async () => {
     const onParentKeyDown = vi.fn();
     render(

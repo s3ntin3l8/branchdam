@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 export interface FacetPickerOption {
   value: string;
   label: string;
-  count: number;
+  count?: number;
 }
 
 export interface FacetPickerProps {
@@ -101,7 +101,7 @@ export function FacetPicker({
     const unselectedItems: FacetPickerOption[] = [];
     for (const opt of options) {
       if (selectedSet.has(opt.value)) continue;
-      if (!showZeroCounts && opt.count <= 0) continue;
+      if (!showZeroCounts && opt.count !== undefined && opt.count <= 0) continue;
       if (matches(opt)) {
         unselectedItems.push(opt);
       }
@@ -302,9 +302,11 @@ export function FacetPicker({
             {opt.label}
           </span>
         </span>
-        <span className="shrink-0 tabular-nums text-neutral-400">
-          · {opt.count.toLocaleString()}
-        </span>
+        {opt.count !== undefined && (
+          <span className="shrink-0 tabular-nums text-neutral-400">
+            · {opt.count.toLocaleString()}
+          </span>
+        )}
       </div>
     );
   };

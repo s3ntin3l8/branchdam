@@ -304,6 +304,9 @@ describe("AssetListPage + Filter menu and chips", () => {
     for (const state of ["ACTIVE", "MISSING", "ARCHIVED", "TRASHED", "HIDDEN"]) {
       expect(within(dialog).getByRole("option", { name: new RegExp(state) })).toBeInTheDocument();
     }
+    expect(within(dialog).getByRole("option", { name: /ACTIVE/ })).toHaveTextContent("· 3");
+    expect(within(dialog).getByRole("option", { name: /TRASHED/ })).not.toHaveTextContent("· 0");
+    expect(within(dialog).getByRole("option", { name: /ARCHIVED/ })).not.toHaveTextContent("· 0");
     await userEvent.click(within(dialog).getByRole("option", { name: /TRASHED/ }));
     expect(query().getAll("lifecycleState")).toEqual(["TRASHED"]);
     await userEvent.click(within(dialog).getByRole("option", { name: /ARCHIVED/ }));

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { FacetPicker } from "../../components/FacetPicker";
 import {
   MEDIA_TYPE_OPTIONS,
@@ -44,6 +45,19 @@ export function FilterField({
     facetsData, updateFilters,
   } = filters;
   const { searchInput, commitSearch, onSearchChange } = search;
+  const lifecycleFacetOptions = facetsData?.lifecycleState;
+  const lifecycleOptions = useMemo(() => {
+    const facetOptions = lifecycleFacetOptions ?? [];
+    const counts = new Map(facetOptions.map((o) => [o.value, o.count]));
+    return [
+      ...LIFECYCLE_STATES.map((state) => ({
+        value: state,
+        label: state,
+        count: counts.get(state),
+      })),
+      ...facetOptions.filter((o) => !LIFECYCLE_STATES.includes(o.value)),
+    ];
+  }, [lifecycleFacetOptions]);
   const closeOnEmpty = (value: string) => {
     if (!value) onClose?.(false);
   };
@@ -230,22 +244,12 @@ export function FilterField({
       />
     );
   } else if (editorKey === "lifecycleState") {
-    const facetOptions = facetsData?.lifecycleState ?? [];
-    const counts = new Map(facetOptions.map((o) => [o.value, o.count]));
-    const options = [
-      ...LIFECYCLE_STATES.map((state) => ({
-        value: state,
-        label: state,
-        count: counts.get(state) ?? 0,
-      })),
-      ...facetOptions.filter((o) => !LIFECYCLE_STATES.includes(o.value)),
-    ];
     return (
       <FacetPicker
         id={fieldId("lifecycle")}
         label="Lifecycle state"
         searchPlaceholder="Search lifecycle states…"
-        options={options}
+        options={lifecycleOptions}
         selected={lifecycleStateValues}
         onChange={(next) => updateFilters({ lifecycleState: next })}
         onClose={onClose}
