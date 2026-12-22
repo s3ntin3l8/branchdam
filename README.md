@@ -125,6 +125,7 @@ For detailed bring-up instructions and reverse proxy configurations, see [`docs/
 ### Workflows & Lineage
 - [`docs/integrations.md`](docs/integrations.md) — DaVinci Resolve, NLE timelines, Luminar, Immich, workstation agent, Google Photos spike.
 - [`docs/workflow-coverage.md`](docs/workflow-coverage.md) — Step-by-step SD card to Immich workflow audit.
+- [`docs/curation.md`](docs/curation.md) — Approved design for curating, publishing to Immich and retiring assets (not implemented yet).
 
 ### Operations & Architecture
 - [`docs/operations.md`](docs/operations.md) — Upgrades, database backups, cache pruning, and troubleshooting.
