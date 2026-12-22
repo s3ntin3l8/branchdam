@@ -768,6 +768,13 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	if resolver == "" {
 		resolver = "agent"
 	}
+	// The phone sends its in-camera RAW+JPEG pair as DERIVED_FROM, a type
+	// prune treats as authorising. The pair is neither an export nor
+	// reproducible from the RAW, so store it as CAMERA_PAIR; the app and the
+	// agent contract are unchanged.
+	if resolver == graph.AndroidCameraPairResolver && p.RelationshipType == "DERIVED_FROM" {
+		p.RelationshipType = "CAMERA_PAIR"
+	}
 	evidenceJSON := string(p.EvidenceJSON)
 	if evidenceJSON == "" {
 		evidenceJSON = "{}"

@@ -436,3 +436,53 @@ func TestDrainer_ReverseResolutionOnMasterCreated(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, "UNLINKED", childAfter.GraphStatus)
 }
+
+// The phone sends its in-camera RAW+JPEG pair as DERIVED_FROM with resolver
+// android_camera_pair. The server stores it as CAMERA_PAIR, which prune never
+// counts; every other DERIVED_FROM edge keeps its type.
+func TestDrainer_EdgeAttached_AndroidCameraPairStoredAsCameraPair(t *testing.T) {
+	env := setupTestDB(t)
+	drainer := agent.NewDrainer(env.db, env.guard, nil)
+	ctx := context.Background()
+
+	attach := func(resolver string) (string, string) {
+		src, tgt := uuid.New().String(), uuid.New().String()
+		enqueueEvent(t, env.db, agent.EventNodeCreated, agent.NodeCreatedPayload{
+			NodeUUID: src, FilePath: filepath.Join(env.staging, src+".dng"),
+		})
+		enqueueEvent(t, env.db, agent.EventNodeCreated, agent.NodeCreatedPayload{
+			NodeUUID: tgt, FilePath: filepath.Join(env.staging, tgt+".jpg"),
+		})
+		enqueueEvent(t, env.db, agent.EventEdgeAttached, agent.EdgeAttachedPayload{
+			SourceNodeUUID: src, TargetNodeUUID: tgt, RelationshipType: "DERIVED_FROM",
+			Confidence: 1.0, Tier: 1, Resolver: resolver,
+		})
+		return src, tgt
+	}
+	pairSrc, _ := attach(graph.AndroidCameraPairResolver)
+	otherSrc, _ := attach("xmp")
+
+	stats, err := drainer.DrainAll(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 0, stats.Failed)
+
+	typeOf := func(srcUUID string) string {
+		var got string
+		require.NoError(t, env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			src, err := q.GetMediaNodeByUUID(ctx, srcUUID)
+			if err != nil {
+				return err
+			}
+			edges, err := q.ListEdgesBySource(ctx, src.ID)
+			if err != nil {
+				return err
+			}
+			require.Len(t, edges, 1)
+			got = edges[0].RelationshipType
+			return nil
+		}))
+		return got
+	}
+	require.Equal(t, "CAMERA_PAIR", typeOf(pairSrc))
+	require.Equal(t, "DERIVED_FROM", typeOf(otherSrc))
+}

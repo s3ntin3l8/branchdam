@@ -280,6 +280,7 @@ Every migration after `00001_init.sql`, in order:
 | `00110_face_appearance_frames.sql` | `face_appearance_frames` (`appearance_id`, `frame_ms`, `x1`..`y2`, `score`; PK `(appearance_id, frame_ms)`, `WITHOUT ROWID`), `face_scan_state.sample_step_ms` (`INTEGER NOT NULL DEFAULT 0`) | One row per sampled frame a face track was found in (box as fractions of the frame, detection score), so `seenMs` can say when a person is visible and not only the span. A still image has one row at 0 ms. The FK to `face_appearances` is RESTRICT: every path that deletes an appearance (rescan, forget, wipe, frame-set cleanup) deletes its frame rows first, in the same transaction. `sample_step_ms` is the spacing between the scan's sampled frames (0 for a still or a single sample). `faces.ScanVersion` is bumped to 2, so existing videos are rescanned once in the background and gain their rows. Down drops both |
 | `00111_transcript_filter_version.sql` | `transcripts.filter_version` (`INTEGER NOT NULL DEFAULT 0`) | The worker records the current speech filter version on every outcome. Candidate queries re-run `DONE` transcripts with an older version once. Down drops the column |
 | `00112_transcript_summary_speech.sql` | `transcript_summaries` rebuilt (00032 recipe, `NO TRANSACTION`) to allow `SKIPPED` and add `speech_checked` (0 or 1, default 0). The model/state index and RESTRICT FK are recreated | Existing `DONE` summaries are checked once against the speech rule. A `SKIPPED` outcome has empty summary text, empty chapters and a reason, and stays current for its transcript stamp across LLM model changes. Down drops skipped rows and the marker, and restores the narrower CHECK |
+| `00113_camera_pair_edge.sql` | Rebuilds `media_edges` to add `CAMERA_PAIR` to the `relationship_type` CHECK | Drops and recreates every view that reads `media_edges` (`v_media_edges_resolved`, the companion views, `preview_clip_candidates` and the version-stack views) and its indexes; the version views list `CAMERA_PAIR` beside `DERIVED_FROM` and `FINAL_EXPORT`. Down converts remaining `CAMERA_PAIR` rows to `DERIVED_FROM`, and drops one that would collide with an existing `DERIVED_FROM` row for the same pair. See "In-camera RAW+JPEG pairs" |
 
 ### Camera names
 
@@ -333,8 +334,9 @@ touched by a rename.
   `PXL_*.RAW-02.ORIGINAL.dng`) shares one stem: for names starting `PXL_`, a trailing `.RAW-NN`
   with an optional `.COVER`, `.ORIGINAL`, `.MP` or `.MP.COVER` is dropped before the index/role
   markers, and counts as no suffix (not an index). The resolver proposes the DNG as parent of the
-  JPEG as `DERIVED_FROM`, the type the Android app sends, so a pair the phone already linked gets
-  no second edge. Normal Tier-2 scoring applies.
+  JPEG as `CAMERA_PAIR` (see "In-camera RAW+JPEG pairs"), the type the server stores for the
+  Android app's pair edge, so a pair the phone already linked gets no second edge. Normal Tier-2
+  scoring applies.
 - At startup, a batched backfill updates stored non-NULL stems to the current normalization.
 - Migration `00006_downgrade_index_suffix_stem_edges.sql` is the matching one-time data correction
   for historical edges. `CONFIRMED`/`REJECTED` rows are never touched, migrations included.
@@ -373,10 +375,41 @@ transcription because it can hold the clip's only sound.
   `REJECTED` edges, edges without an XMP endpoint, and flat agent evidence are outside the
   predicate.
 
+### In-camera RAW+JPEG pairs
+
+A camera that shoots RAW+JPEG writes two originals for one shutter release. The edge between them
+is `CAMERA_PAIR`, from the RAW (source) to the camera's `jpg`/`jpeg`/`heic`/`heif` (target). It is
+not an export and never authorizes pruning: the JPEG cannot be reproduced from the RAW, so no prune
+or verified-ancestor query lists the type (`TestPlanNeverPrunesACameraJPEGOfAnArchivedRAW`).
+
+`graph.isCameraPair` decides it, in `inferNodeRelationship`, for the filename-stem, XMP
+document-id and Tier-3 heuristic resolvers alike: the parent is a still RAW (`mediatype.IsRaw`),
+the child a jpg/jpeg/heic/heif, both in the same directory, neither name carries an index or role
+suffix, both have the same non-empty `camera_model`, their capture times differ by at most one
+second, and the child's `EXIF:Software` / `XMP:CreatorTool` names no editor from `editorSoftware`.
+A pair that fails keeps `FINAL_EXPORT`. Confidence and auto-accept follow the normal Tier-2 rules.
+Pixel pairs satisfy the same rule; there is no Pixel special case.
+
+The agent drainer stores an `android_camera_pair` edge sent as `DERIVED_FROM` as `CAMERA_PAIR`
+(`docs/agent-api.md`). `graph.RetypeCameraPairEdges`, a startup pass with the fingerprint
+`graph_camera_pair_retype`, rewrites active machine-written `filename_stem` `FINAL_EXPORT` or
+`DERIVED_FROM` edges that satisfy the rule, and `android_camera_pair` `DERIVED_FROM` edges, to
+`CAMERA_PAIR`, then recomputes `graph_status` on both endpoints. `CONFIRMED`/`REJECTED` edges keep
+their type; where a `CAMERA_PAIR` row for the pair already exists, the old edge is deactivated.
+An edge that runs still -> RAW (the still resolved first) has its source and target swapped in place,
+keeping its id and review state, so `CAMERA_PAIR` always runs RAW -> still. The fingerprint is
+versioned (now `2`), so databases that ran the earlier pass re-run it to reorient such edges.
+
+Where the type counts: tag lineage, people lineage and location inheritance follow it as they
+follow `FINAL_EXPORT`; version stacks fold the RAW under the JPEG as before. It is not an export
+for the "edited, not exported" filter, and a camera JPEG is a face-scan original, not an export.
+It is not in `pipeline.ValidParentRelationships`, so inherit-metadata does not stamp a
+`DerivedFrom` from the RAW into the camera JPEG.
+
 ### Timelapse and panorama frame sets
 
 `media_edges.relationship_type` is one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,
-`PROJECT_SIDECAR`, `DUPLICATE_OF` and `FRAME_OF`. `FRAME_OF` runs from a set's first frame
+`PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF` and `CAMERA_PAIR`. `FRAME_OF` runs from a set's first frame
 (source) to each other frame (target). It never authorizes pruning and copies no tags.
 
 `internal/graph.FrameSetResolver` (Tier 1, `frame_set`) writes these edges:
@@ -1622,12 +1655,12 @@ accepted ones only. Add a new kind of companion to `companion_edges` only.
 
 The asset list folds an original's versions into one row. The rule is defined once, in the
 view `version_edges(parent_id, node_id)` (00092): an active (`is_active = 1`),
-`AUTO_ACCEPTED` or `CONFIRMED` edge of type `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF` or
-`DUPLICATE_OF` that is not a companion edge (`companion_edges`; companions are folded as
+`AUTO_ACCEPTED` or `CONFIRMED` edge of type `DERIVED_FROM`, `FINAL_EXPORT`, `CAMERA_PAIR`,
+`PROXY_OF` or `DUPLICATE_OF` that is not a companion edge (`companion_edges`; companions are folded as
 above).
 
 - **RAW+JPEG cover:** the JPEG of an in-camera pair is the cover row and the RAW folds under it.
-  A pair edge is a version edge of type `DERIVED_FROM` or `FINAL_EXPORT` from a still RAW
+  A pair edge is a version edge of type `DERIVED_FROM`, `FINAL_EXPORT` or `CAMERA_PAIR` from a still RAW
   (`arw cr2 cr3 nef dng raf rw2 orf pef srw`) to a `jpg`, `jpeg`, `heic` or `heif`, where both
   nodes have `captured_at_corrected_unix` and the two differ by at most 2 seconds. The view
   (00102) emits it reversed (`parent_id` = the JPEG). Only the RAW's pair edge with the lowest

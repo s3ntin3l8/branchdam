@@ -17,6 +17,12 @@ describe("edgeVisual", () => {
     expect(v.style.stroke).toBe("var(--graph-edge-frame)");
   });
 
+  it("labels an in-camera RAW+JPEG pair and gives it its own colour", () => {
+    const v = edgeVisual({ ...base, confidence: 0.9, relationshipType: "CAMERA_PAIR", reviewState: "AUTO_ACCEPTED" });
+    expect(v.style.stroke).toBe("var(--graph-edge-camera)");
+    expect(v.label).toBe("Camera RAW+JPEG (0.90)");
+  });
+
   it("dashes and labels an unreviewed edge", () => {
     const v = edgeVisual({ ...base, reviewState: "NEEDS_REVIEW" }, 2);
     expect(v.style.strokeDasharray).toBe("6 4");
