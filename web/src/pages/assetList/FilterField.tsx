@@ -27,6 +27,7 @@ export function FilterField({
   onTypeChange,
   onClose,
   locationLabel = "Location",
+  durationErrorId,
 }: {
   idPrefix: string;
   editorKey: string;
@@ -35,6 +36,7 @@ export function FilterField({
   onTypeChange: (value: string) => void;
   onClose?: (returnFocus: boolean) => void;
   locationLabel?: string;
+  durationErrorId?: string;
 }) {
   const { data: peopleData } = usePeople();
   const fieldId = (suffix: string) => `${idPrefix}chip-${editorKey}-${suffix}`;
@@ -386,6 +388,7 @@ export function FilterField({
           value={isMin ? minLength : maxLength}
           onChange={(e) => updateFilters({ [editorKey]: e.target.value })}
           aria-invalid={invalid || undefined}
+          aria-describedby={invalid && durationErrorId ? durationErrorId : undefined}
           className={inputClass}
         />
       </>

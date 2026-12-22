@@ -20,15 +20,7 @@ type SearchBox = ReturnType<typeof useAssetSearchBox>;
 // the phone filter sheet, and a horizontally scrolling chips row. The page
 // and the sticky toolbar's dropdown each render one with a different
 // idPrefix, so every id stays unique across both instances.
-export function AssetFilterBar({
-  idPrefix,
-  search,
-  filters,
-  desktopLayout = false,
-  regionLabel = "Filters",
-  searchLabel = "Filter search",
-  chipsLabel = "Active filters",
-}: {
+type AssetFilterBarProps = {
   idPrefix: string;
   search: SearchBox;
   filters: Filters;
@@ -38,9 +30,26 @@ export function AssetFilterBar({
   regionLabel?: string;
   searchLabel?: string;
   chipsLabel?: string;
-}) {
-  const { data: peopleData } = usePeople();
+};
+
+// The bar remounts when the layout crosses the sm breakpoint, so the sheet
+// (and any open chip editor) closes instead of reappearing on rotation back.
+export function AssetFilterBar(props: AssetFilterBarProps) {
   const isPhone = useIsPhone();
+  return <AssetFilterBarContent key={isPhone ? "phone" : "desktop"} isPhone={isPhone} {...props} />;
+}
+
+function AssetFilterBarContent({
+  idPrefix,
+  search,
+  filters,
+  desktopLayout = false,
+  regionLabel = "Filters",
+  searchLabel = "Filter search",
+  chipsLabel = "Active filters",
+  isPhone,
+}: AssetFilterBarProps & { isPhone: boolean }) {
+  const { data: peopleData } = usePeople();
   const mobile = isPhone && !desktopLayout;
   const {
     mode, searchInput, showModeToggle, commitSearch, onSearchChange, switchMode,
@@ -175,9 +184,15 @@ export function AssetFilterBar({
                   id={chipId}
                   type="button"
                   aria-haspopup="dialog"
-                  aria-expanded={mobile ? mobileFiltersOpen : isDateChip ? undefined : editorOpen}
+                  aria-expanded={mobile ? undefined : isDateChip ? undefined : editorOpen}
                   onClick={() => {
                     if (mobile) {
+                      // Search/smart chips edit the bar's search field, which
+                      // the sheet does not repeat.
+                      if (chip.key === "search" || chip.key === "smart") {
+                        document.getElementById(searchId)?.focus();
+                        return;
+                      }
                       if (chip.filter) setMobileFiltersOpen(true);
                       return;
                     }

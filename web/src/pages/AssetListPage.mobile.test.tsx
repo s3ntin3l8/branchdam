@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -157,6 +157,46 @@ describe("AssetListPage phone filters", () => {
     expect(query().get("sort")).toBe("name_asc");
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "View" })).not.toBeInTheDocument();
+  });
+
+  it("shows the duration validation message in the sheet", async () => {
+    renderAt("/assets?mediaType=video&minDuration=2m&maxDuration=1m");
+    const trigger = await screen.findByRole("button", { name: /^Filters \(/ });
+    await userEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Filters" });
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Max length must be greater than min length.");
+    expect(within(dialog).getByLabelText("Min length")).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByLabelText("Min length")).toHaveAttribute("aria-describedby", "mobile-duration-filter-error");
+    expect(within(dialog).getByRole("button", { name: "Show 0 results" })).toBeInTheDocument();
+  });
+
+  it("offers Columns in the phone View sheet for table view", async () => {
+    renderAt("/assets");
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "View" }));
+    const dialog = screen.getByRole("dialog", { name: "View" });
+    expect(within(dialog).getByRole("button", { name: "Columns" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("slider", { name: "Row height" })).not.toBeInTheDocument();
+  });
+
+  it("focuses the search field for a search chip instead of opening the sheet", async () => {
+    renderAt("/assets?q=sunset");
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "Search: sunset" }));
+    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveFocus();
+  });
+
+  it("closes the sheet when the viewport leaves the phone layout and does not reopen it", async () => {
+    renderAt("/assets?minRating=4");
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "Filters (1)" }));
+    expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
+    act(() => setViewportWidth(1024));
+    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
+    act(() => setViewportWidth(390));
+    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters (1)" })).toBeInTheDocument();
   });
 
   it("has no sheet buttons at desktop width", async () => {

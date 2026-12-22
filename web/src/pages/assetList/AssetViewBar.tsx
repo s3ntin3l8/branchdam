@@ -18,17 +18,7 @@ type Columns = ReturnType<typeof useAssetColumns>;
 // view/columns (or row height), Latest ingest and the result count. On phones
 // it collapses to a View button that opens a bottom sheet with the same
 // controls, next to the result count.
-export function AssetViewBar({
-  filters,
-  columns,
-  offeredColumns,
-  latestIngestPending,
-  handleLatestIngest,
-  changeSections,
-  changeStack,
-  changeView,
-  changeRowHeight,
-}: {
+type AssetViewBarProps = {
   filters: Filters;
   columns: Columns;
   offeredColumns: AssetColumn[];
@@ -38,11 +28,30 @@ export function AssetViewBar({
   changeStack: (on: boolean) => void;
   changeView: (next: AssetView) => void;
   changeRowHeight: (next: number) => void;
-}) {
+};
+
+// The bar remounts when the layout crosses the sm breakpoint, so the View
+// sheet closes instead of reappearing on rotation back.
+export function AssetViewBar(props: AssetViewBarProps) {
+  const isPhone = useIsPhone();
+  return <AssetViewBarContent key={isPhone ? "phone" : "desktop"} isPhone={isPhone} {...props} />;
+}
+
+function AssetViewBarContent({
+  filters,
+  columns,
+  offeredColumns,
+  latestIngestPending,
+  handleLatestIngest,
+  changeSections,
+  changeStack,
+  changeView,
+  changeRowHeight,
+  isPhone,
+}: AssetViewBarProps & { isPhone: boolean }) {
   // The Person sections need face recognition on, or a named, visible person.
   const faceStatus = useFaceStatus();
   const { data: namedPeople } = useFaceClusters({ named: "yes", minAppearances: 0, limit: 1 });
-  const isPhone = useIsPhone();
   const [viewSheetOpen, setViewSheetOpen] = useState(false);
   const peopleSections = faceStatus.data?.enabled === true || (namedPeople?.clusters?.length ?? 0) > 0;
   const {
@@ -161,6 +170,14 @@ export function AssetViewBar({
               {sectionsControl}
               {stackControl}
               {viewControls}
+              {view === "table" && (
+                <ColumnPicker
+                  columns={offeredColumns}
+                  visible={columns.visible}
+                  onChange={columns.setColumnVisible}
+                  onReset={columns.reset}
+                />
+              )}
               {latestIngestButton}
             </div>
           </Dialog>

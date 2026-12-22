@@ -27,15 +27,17 @@ export function MobileFilterSheet({
   onClose: () => void;
 }) {
   const {
-    showDurationFilters, capturedFrom, capturedTo, addedFromDay, addedToDay,
+    showDurationFilters, invalidDuration, invalidRange, capturedFrom, capturedTo, addedFromDay, addedToDay,
     addedFromRaw, addedToRaw, updateFilters, clearFilters, total, hasActiveFilters,
   } = filters;
   const groups = buildFilterMenuGroups(filters);
+  const durationErrorId = "mobile-duration-filter-error";
   const fieldProps = {
     idPrefix: "mobile-",
     filters,
     search,
     onTypeChange,
+    durationErrorId,
   };
 
   return (
@@ -70,6 +72,11 @@ export function MobileFilterSheet({
               </div>
             )}
           </div>
+          {invalidDuration && (
+            <p id={durationErrorId} role="status" className="mt-2 text-sm text-red-400">
+              {invalidRange ? "Max length must be greater than min length." : "Enter a length like 30s, 2m or 1:30."}
+            </p>
+          )}
         </div>
         <DateFilter
           idPrefix="mobile-"
