@@ -32,8 +32,9 @@ func TestGenerateRefusesOverLimitPreview(t *testing.T) {
 			}
 			c := New(t.TempDir(), tempDirGuard(t), probe.New(), 500)
 			probetest.RequireSmallAlloc(t, func() {
-				if _, err := c.Generate(t.Context(), path); !errors.Is(err, ErrUnsupported) {
-					t.Errorf("Generate = %v, want ErrUnsupported", err)
+				_, err := c.Generate(t.Context(), path)
+				if !errors.Is(err, ErrUnsupported) || !errors.Is(err, probe.ErrPreviewOverLimit) {
+					t.Errorf("Generate = %v, want ErrUnsupported with ErrPreviewOverLimit", err)
 				}
 			})
 		})

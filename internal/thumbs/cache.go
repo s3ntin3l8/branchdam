@@ -222,6 +222,9 @@ func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Imag
 		return nil, 0, ErrUnsupported
 	}
 	preview, pErr := c.prober.ExtractPreviewImage(ctx, filePath)
+	if errors.Is(pErr, probe.ErrPreviewOverLimit) {
+		return nil, 0, fmt.Errorf("%w: %w", ErrUnsupported, pErr)
+	}
 	if pErr != nil {
 		return nil, 0, fmt.Errorf("thumbs: extract preview: %w", pErr)
 	}
@@ -257,6 +260,9 @@ func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefi
 		return nil, ErrUnsupported
 	}
 	poster, vErr := c.prober.ExtractVideoPosterImage(ctx, filePath, vfPrefix)
+	if errors.Is(vErr, probe.ErrPreviewOverLimit) {
+		return nil, fmt.Errorf("%w: %w", ErrUnsupported, vErr)
+	}
 	if vErr != nil {
 		// Not expected to be reachable except when ctx itself was
 		// cancelled/timed out mid-extraction (ExtractVideoPoster's own
