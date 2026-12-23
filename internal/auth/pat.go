@@ -500,11 +500,9 @@ func (s *PATService) MiddlewareAnyOf(scopes ...string) *PATMiddleware {
 var timeNowUnix = func() int64 { return clock.Now().Unix() }
 
 // ErrPATOwnerNotAdmin is returned by Mint when the owner has no users
-// row, is disabled, or is a non-admin asking for a scope list that is
-// not MCP-only. Non-MCP tokens authenticate only for a live admin, so
-// minting one for anyone else would return a token that 401s on first
-// use. A live non-admin (disabled_at IS NULL) may mint an MCP-only
-// token. The HTTP layer maps this to 403.
+// row, is disabled, or is a non-admin asking for a scope outside
+// nonAdminScopes. Such a token would be refused on use. The HTTP layer
+// maps this to 403.
 var ErrPATOwnerNotAdmin = errors.New("PAT owner is not a live admin")
 
 // ErrPATInvalidScope is returned by Mint when a requested scope is
@@ -528,6 +526,17 @@ var PATGrantableScopes = []string{
 	"*",
 }
 
+// nonAdminScopes is what a non-admin may put on a token. It is an
+// allowlist so that a new scope is admin-only until listed here.
+// mcp:review is not: its tools do what admin-only REST routes do.
+var nonAdminScopes = []string{"mcp:read", "mcp:enrich"}
+
+func nonAdminMintable(scopes []string) bool {
+	return !slices.ContainsFunc(scopes, func(s string) bool {
+		return !slices.Contains(nonAdminScopes, s)
+	})
+}
+
 // Mint creates a new PAT. Returns (plaintext, row, error). The
 // plaintext is shown to the operator exactly once via the API
 // response; the row carries the hashed_key. ExpiresAt is unix-seconds
@@ -538,10 +547,11 @@ var PATGrantableScopes = []string{
 // An empty list is rejected: the token would authenticate but pass
 // no route group's scope gate (a silent dead credential).
 //
-// The owner of a non-MCP token must be a live admin: the lookup query
-// authenticates those tokens only when is_admin = 1 AND disabled_at
-// IS NULL. A live non-admin may mint an MCP-only token (every scope
-// starts with "mcp:"). Mint checks the owner's status in the SAME
+// A live non-admin may mint only the scopes in nonAdminScopes. Anything
+// else needs a live admin owner: the lookup query authenticates non-MCP
+// tokens only when is_admin = 1 AND disabled_at IS NULL, and the MCP
+// review tools check the owner's is_admin on every call. Mint checks the
+// owner's status in the SAME
 // transaction as the insert -- a demotion or disable racing the mint
 // fails the mint, not the other way around. A failed check returns
 // ErrPATOwnerNotAdmin; the HTTP layer maps it to 403.
@@ -574,10 +584,9 @@ func (s *PATService) Mint(ctx context.Context, userID int64, name string, scopes
 	}
 	var row sqlcgen.UserPat
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		// Owner authority check, in-tx with the insert: the lookup
-		// query requires a live admin owner, so minting for anyone
-		// else would produce a token that can never authenticate
-		// (silent dead credential). See ErrPATOwnerNotAdmin.
+		// Owner authority check, in-tx with the insert, so that no
+		// token is minted that would be refused on use (a silent dead
+		// credential). See ErrPATOwnerNotAdmin.
 		status, err := q.GetUserAdminStatus(ctx, userID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -586,10 +595,9 @@ func (s *PATService) Mint(ctx context.Context, userID int64, name string, scopes
 			return fmt.Errorf("check owner admin status: %w", err)
 		}
 		// Disabled owners fail closed for every scope list. A live
-		// non-admin may mint only an MCP-only token; any other list
-		// (including a mix of mcp:* and admin) keeps the live-admin rule.
+		// non-admin may mint only the scopes in nonAdminScopes.
 		admin := status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid
-		if status.DisabledAt.Valid || (!admin && !MCPOnlyScopes(scopes)) {
+		if status.DisabledAt.Valid || (!admin && !nonAdminMintable(scopes)) {
 			return ErrPATOwnerNotAdmin
 		}
 		r, err := q.CreateUserPAT(ctx, sqlcgen.CreateUserPATParams{

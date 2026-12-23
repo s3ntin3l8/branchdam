@@ -77,14 +77,22 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
 
 - **New grantable scopes:**
   - `mcp:read`: every read tool.
-  - `mcp:review`: review and lifecycle tools. It does **not** imply
+  - `mcp:review`: review and lifecycle tools. **Admins only** (see
+    below). It does **not** imply
     `mcp:read`. Minting both is recommended, but not required: a token
     holding only `mcp:review` can still call the review tools.
   - `mcp:enrich`: tag and annotation writes (phase 4).
 - **An "MCP-only token"** is one whose scopes are all `mcp:*`. A
-  non-admin live user may mint one. Any token with a non-`mcp:*` scope
-  keeps today's rule (the owner must be a live admin). A PAT-authenticated
-  caller still can only mint scopes it already holds.
+  non-admin live user may mint one holding `mcp:read` and `mcp:enrich`,
+  not `mcp:review`. Any token with a non-`mcp:*` scope keeps today's
+  rule (the owner must be a live admin). A PAT-authenticated caller
+  still can only mint scopes it already holds.
+- **Review is admin-only.** The review tools do what admin-only REST
+  routes do (trash, restore, edge review), and a confirmed edge counts
+  toward prune eligibility. So a review tool needs both the `mcp:review`
+  scope and a user whose `users.is_admin` is set, read on every call,
+  for a PAT and an OAuth token alike. (This replaces the earlier rule
+  that let non-admins hold `mcp:review`.)
 - **Lookup:**
   - The lookup accepts an MCP-only token whose owner is live
     (`disabled_at IS NULL`), admin or not.
@@ -193,7 +201,7 @@ frames or a shorter range.
 
 ### Review tools (`mcp:review`)
 
-`mcp:read` does not satisfy these. The edge and lifecycle tools take explicit ids, call the same function as their REST routes, and write the same `actor_audit` events (so an MCP confirm's row carries `pat_id`). Confirm, reject and manual-create set `review_source` to `assistant`. The REST routes set `human`. Reset clears `review_source` together with `reviewed_at` and `reviewed_by`. The REST reset route stays human-only (no PAT); `reset_edge_review` is the MCP caller and does not pass that gate. An assistant confirm, reject, manual create, or reset refuses a human decision: `review_source` is `human`, or the row is `CONFIRMED` or `REJECTED` with no source (a review written before the column existed). Resetting an assistant decision is allowed. A person on the REST routes can still overturn an assistant decision.
+`mcp:read` does not satisfy these, and the scope alone is not enough: the token's user must be an admin. The edge and lifecycle tools take explicit ids, call the same function as their REST routes, and write the same `actor_audit` events (so an MCP confirm's row carries `pat_id`). Confirm, reject and manual-create set `review_source` to `assistant`. The REST routes set `human`. Reset clears `review_source` together with `reviewed_at` and `reviewed_by`. The REST reset route stays human-only (no PAT); `reset_edge_review` is the MCP caller and does not pass that gate. An assistant confirm, reject, manual create, or reset refuses a human decision: `review_source` is `human`, or the row is `CONFIRMED` or `REJECTED` with no source (a review written before the column existed). Resetting an assistant decision is allowed. A person on the REST routes can still overturn an assistant decision.
 
 | Tool | Arguments | Effect |
 |---|---|---|
@@ -319,9 +327,15 @@ Claude's custom-connector docs.
   - JWTs checked against the issuer's JWKS (asymmetric algs only),
     with issuer, audience, expiry and a required `sub`
 - **Identity:** `sub` must already be a forward-auth `users` row
-  (`auth_provider=authentik`, `external_uid=sub`). No row is created.
+  (`auth_provider=authentik`, `external_uid=sub`). No row is created,
+  and a disabled user is refused.
   `mcp.oauth.scopeClaims` maps claim values (Authentik groups) to
-  `mcp:read`, `mcp:review` and `mcp:enrich`. Anything else in the
+  `mcp:read`, `mcp:review` and `mcp:enrich`. A mapped `mcp:review`
+  works only if that user's row also has `is_admin` set. For an
+  Authentik user the row follows `authz.groups` (empty means every
+  user is an admin) and is refreshed by their browser requests that
+  record who acted, so an IdP group change can take until then to
+  reach MCP. Anything else in the
   mapping is ignored. `auth.HasScope` reads those grants. An audit
   row for the action has `auth_provider=oauth`.
 - **Ingress:** the `/mcp` router stays outside Authentik ForwardAuth.

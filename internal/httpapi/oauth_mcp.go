@@ -72,6 +72,17 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		http.Error(w, "authentication required", http.StatusInternalServerError)
 		return
 	}
+	// A disabled user is refused here as their personal access tokens are.
+	status, err := s.db.Reader.GetUserAdminStatus(r.Context(), row.ID)
+	if err != nil {
+		s.log.Warn("mcp oauth: user status", "error", err)
+		http.Error(w, "authentication required", http.StatusInternalServerError)
+		return
+	}
+	if status.DisabledAt.Valid {
+		auth.OAuthForbidden(w, meta, false)
+		return
+	}
 	scopes := auth.MapOAuthScopes(ident.Claims, s.mcpOAuth.ScopeClaims())
 	if len(scopes) == 0 {
 		auth.OAuthForbidden(w, meta, true)
@@ -90,7 +101,7 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		AuthProvider:  auth.AuthProviderOAuth,
 		UserID:        row.ID,
 	}
-	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, row.IsAdmin != 0)
+	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, status.IsAdmin == 1)
 	next.ServeHTTP(w, r.WithContext(ctx))
 }
 

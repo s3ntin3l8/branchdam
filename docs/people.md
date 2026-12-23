@@ -145,7 +145,7 @@ worker leaves out, or `disabled` while face recognition is off). See
 
 ## Assistant name suggestions
 
-An assistant with `mcp:review` can propose a name for an unnamed face group. In
+An assistant with `mcp:review` (admins only, see [mcp.md](mcp.md)) can propose a name for an unnamed face group. In
 **Audit queue → Faces**, each suggestion shows the proposed name, the appearance
 and any rationale the assistant supplied.
 

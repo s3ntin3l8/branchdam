@@ -180,7 +180,25 @@ func TestMCPOAuthResourceServer(t *testing.T) {
 		require.NotEmpty(t, listed.Tools)
 	})
 
+	t.Run("review needs an admin user", func(t *testing.T) {
+		locID := seedAuditLocation(t, database)
+		edgeID, _ := seedReviewEdge(t, database, locID, reviewEdgeSeed{tier: 2, resolver: "stem", confidence: 0.7})
+		raw := oauthSign(t, key, kid, map[string]any{
+			"iss": issuer, "sub": "uid-alice", "aud": audience, "exp": now.Add(time.Hour).Unix(),
+			"groups": []string{"reviewers"},
+		})
+		session := dialMCP(t, handler, raw)
+		res := callMCP(t, session, "confirm_edge", map[string]any{"id": edgeID})
+		require.True(t, res.IsError, mcpText(res))
+		assert.Contains(t, mcpText(res), "admin")
+		edge, err := database.Reader.GetMediaEdge(ctx, edgeID)
+		require.NoError(t, err)
+		assert.Equal(t, "NEEDS_REVIEW", edge.ReviewState)
+	})
+
 	t.Run("review audit is oauth", func(t *testing.T) {
+		_, err := database.ExecInTx(ctx, "UPDATE users SET is_admin = 1 WHERE external_uid = 'uid-alice'")
+		require.NoError(t, err)
 		locID := seedAuditLocation(t, database)
 		edgeID, _ := seedReviewEdge(t, database, locID, reviewEdgeSeed{tier: 2, resolver: "stem", confidence: 0.7})
 		raw := oauthSign(t, key, kid, map[string]any{
@@ -205,6 +223,17 @@ func TestMCPOAuthResourceServer(t *testing.T) {
 			}
 		}
 		require.True(t, found)
+	})
+
+	t.Run("disabled user is refused", func(t *testing.T) {
+		_, err := database.ExecInTx(ctx, "UPDATE users SET disabled_at = ?1 WHERE external_uid = 'uid-alice'", now.Unix())
+		require.NoError(t, err)
+		raw := oauthSign(t, key, kid, map[string]any{
+			"iss": issuer, "sub": "uid-alice", "aud": audience, "exp": now.Add(time.Hour).Unix(),
+			"groups": []string{"reviewers"},
+		})
+		rr := postBearer(handler, raw)
+		require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
 	})
 
 	t.Run("pat still works", func(t *testing.T) {
