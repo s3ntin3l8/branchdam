@@ -546,7 +546,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			if len(data) == 0 {
 				continue
 			}
-			img, _, err := image.Decode(bytes.NewReader(data))
+			img, _, err := probe.DecodeBounded(bytes.NewReader(data))
 			if err != nil {
 				continue
 			}

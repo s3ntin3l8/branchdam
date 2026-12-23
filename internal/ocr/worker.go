@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
@@ -579,7 +580,7 @@ type frame struct {
 // normalizeFrame decodes a video frame and re-encodes it scaled to
 // frameMaxPx, so the engine receives a bounded JPEG.
 func normalizeFrame(data []byte) ([]byte, error) {
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, _, err := probe.DecodeBounded(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}

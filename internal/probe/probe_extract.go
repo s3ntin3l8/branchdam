@@ -30,27 +30,45 @@ import (
 // output and decodes successfully via Go's standard image library (a tag
 // can be present but corrupt or empty for a given camera/format, so a
 // decode failure falls through to the next tag rather than returning bad
-// bytes). Returns nil, nil -- not an error -- when exiftool is unavailable
-// or none of the three tags yield a decodable image; that is the normal
-// case for a file with no embedded preview, not a failure.
+// bytes; so does a preview over MaxDecodePixels or MaxExiftoolBinaryBytes).
+// Returns nil, nil -- not an error -- when exiftool is unavailable or none of
+// the three tags yield a decodable image; that is the normal case for a file
+// with no embedded preview, not a failure.
 func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, error) {
+	preview, _, err := p.extractPreview(ctx, path)
+	return preview, err
+}
+
+// ExtractPreviewImage is ExtractPreviewJPEG returning the decoded image, so
+// callers that need the pixels do not decode the preview a second time.
+// Returns nil, nil when there is no usable preview.
+func (p *Prober) ExtractPreviewImage(ctx context.Context, path string) (image.Image, error) {
+	_, img, err := p.extractPreview(ctx, path)
+	return img, err
+}
+
+func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image.Image, error) {
 	if !p.HasExiftool() {
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, argsFn := range []func(string) []string{previewImageArgs, jpgFromRawArgs, thumbnailImageArgs} {
 		response, err := p.readExiftool(ctx, argsFn(path))
+		if errors.Is(err, ErrExiftoolOutputTooLarge) {
+			continue
+		}
 		if err != nil {
-			return nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
+			return nil, nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
 		}
 		if response.status != 0 || len(response.stdout) == 0 {
 			continue
 		}
-		if _, _, err := image.Decode(bytes.NewReader(response.stdout)); err != nil {
+		img, _, err := DecodeBounded(bytes.NewReader(response.stdout))
+		if err != nil {
 			continue
 		}
-		return response.stdout, nil
+		return response.stdout, img, nil
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 // ExtractVideoFrame extracts the frame at seekSeconds from the video at path
@@ -179,13 +197,21 @@ func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, e
 // ExtractVideoPosterWithTransform extracts a single representative frame from
 // the video at path, prepending vfPrefix to ffmpeg's -vf chain when non-empty.
 func (p *Prober) ExtractVideoPosterWithTransform(ctx context.Context, path string, vfPrefix []string) ([]byte, error) {
-	poster, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix)
+	poster, _, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix)
 	return poster, err
 }
 
-func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vfPrefix []string) ([]byte, string, error) {
+// ExtractVideoPosterImage is ExtractVideoPosterWithTransform returning the
+// decoded frame, so callers that need the pixels do not decode it a second
+// time. Returns nil, nil when there is no usable frame.
+func (p *Prober) ExtractVideoPosterImage(ctx context.Context, path string, vfPrefix []string) (image.Image, error) {
+	_, img, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix)
+	return img, err
+}
+
+func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vfPrefix []string) ([]byte, image.Image, string, error) {
 	if !p.HasFFmpeg() {
-		return nil, "", nil
+		return nil, nil, "", nil
 	}
 	for _, seek := range videoPosterSeekOffsets {
 		cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek, vfPrefix...)...)
@@ -195,22 +221,23 @@ func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vf
 		runErr := cmd.Run()
 		if runErr != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, "", fmt.Errorf("probe: ffmpeg %s: %w (stderr: %s)", path, ctxErr, stderr.String())
+				return nil, nil, "", fmt.Errorf("probe: ffmpeg %s: %w (stderr: %s)", path, ctxErr, stderr.String())
 			}
 			continue
 		}
 		if stdout.Len() == 0 {
 			continue
 		}
-		if _, _, err := image.Decode(bytes.NewReader(stdout.Bytes())); err != nil {
+		img, _, err := DecodeBounded(bytes.NewReader(stdout.Bytes()))
+		if err != nil {
 			continue
 		}
-		return stdout.Bytes(), seek, nil
+		return stdout.Bytes(), img, seek, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
+		return nil, nil, "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
 	}
-	return nil, "", nil
+	return nil, nil, "", nil
 }
 
 // ExtractVideoPHash computes a perceptual hash for the video at path by
@@ -241,11 +268,11 @@ func (p *Prober) ExtractVideoPHash(ctx context.Context, path string, durationSec
 		}
 	}
 
-	poster, seek, err := p.extractVideoPosterWithSeek(ctx, path, nil)
+	_, poster, seek, err := p.extractVideoPosterWithSeek(ctx, path, nil)
 	if err != nil {
 		return nil, "", err
 	}
-	if ph, ok := hashDecodedJPEG(poster); ok {
+	if ph, ok := hashFrame(poster); ok {
 		var ms int64
 		if s, parseErr := strconv.ParseFloat(seek, 64); parseErr == nil {
 			ms = int64(math.Round(s * 1000))
@@ -261,6 +288,13 @@ func hashDecodedJPEG(data []byte) (*int64, bool) {
 	}
 	img, _, err := DecodeBounded(bytes.NewReader(data))
 	if err != nil {
+		return nil, false
+	}
+	return hashFrame(img)
+}
+
+func hashFrame(img image.Image) (*int64, bool) {
+	if img == nil {
 		return nil, false
 	}
 	// Near-uniform frames (all-black lead-ins, fades, solid title slates)
@@ -338,12 +372,8 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 		return ph, nil
 	}
 
-	preview, err := p.ExtractPreviewJPEG(ctx, path)
-	if err != nil || len(preview) == 0 {
-		return nil, nil
-	}
-	img, _, err := image.Decode(bytes.NewReader(preview))
-	if err != nil {
+	img, err := p.ExtractPreviewImage(ctx, path)
+	if err != nil || img == nil {
 		return nil, nil
 	}
 	if orientation == 0 && p.HasExiftool() {

@@ -42,7 +42,7 @@ func newExiftoolPool(path string, size int) *exiftoolPool {
 	return p
 }
 
-func (p *exiftoolPool) run(ctx context.Context, options []string, path string) (exiftoolResponse, error) {
+func (p *exiftoolPool) run(ctx context.Context, options []string, path string, maxOutput int) (exiftoolResponse, error) {
 	var process *stayOpen
 	select {
 	case <-ctx.Done():
@@ -80,7 +80,7 @@ func (p *exiftoolPool) run(ctx context.Context, options []string, path string) (
 			p.onStart(process.cmd)
 		}
 	}
-	response, err := process.run(ctx, p.closing, options, path)
+	response, err := process.run(ctx, p.closing, options, path, maxOutput)
 	if err != nil {
 		// run has already killed and reaped this process. Its pipes may
 		// contain a partial response and must never carry another request.
@@ -177,7 +177,7 @@ func (p *stayOpen) closePipes() {
 	_ = p.stderr.Close()
 }
 
-func (p *stayOpen) run(ctx context.Context, closing <-chan struct{}, options []string, path string) (exiftoolResponse, error) {
+func (p *stayOpen) run(ctx context.Context, closing <-chan struct{}, options []string, path string, maxOutput int) (exiftoolResponse, error) {
 	p.requestID++
 	id := strconv.FormatUint(p.requestID, 10)
 	// -b emits raw bytes immediately before the trailer, with no newline
@@ -195,7 +195,7 @@ func (p *stayOpen) run(ctx context.Context, closing <-chan struct{}, options []s
 	go func() {
 		_, err := io.WriteString(p.stdin, request)
 		if err == nil {
-			response.stdout, err = readExiftoolOutput(p.output, trailer)
+			response.stdout, err = readExiftoolOutput(p.output, trailer, maxOutput)
 		}
 		results <- err
 	}()
@@ -232,7 +232,10 @@ func (p *stayOpen) run(ctx context.Context, closing <-chan struct{}, options []s
 	return response, nil
 }
 
-func readExiftoolOutput(reader *bufio.Reader, trailer []byte) ([]byte, error) {
+// readExiftoolOutput reads one response up to trailer. A payload over limit
+// bytes is refused with ErrExiftoolOutputTooLarge and leaves the rest of it
+// unread, so the caller must discard the process.
+func readExiftoolOutput(reader *bufio.Reader, trailer []byte, limit int) ([]byte, error) {
 	var output []byte
 	for {
 		chunk, err := reader.ReadSlice('\n')
@@ -240,6 +243,9 @@ func readExiftoolOutput(reader *bufio.Reader, trailer []byte) ([]byte, error) {
 			return nil, fmt.Errorf("read exiftool stdout: %w", err)
 		}
 		output = append(output, chunk...)
+		if len(output)-len(trailer) > limit {
+			return nil, ErrExiftoolOutputTooLarge
+		}
 		if bytes.HasSuffix(output, trailer) {
 			return output[:len(output)-len(trailer)], nil
 		}

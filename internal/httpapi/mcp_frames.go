@@ -205,7 +205,7 @@ func (b mcpBackend) viewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 				return mcp.FramesResult{}, fmt.Errorf("view_frames: extracting frames: %w", err)
 			}
 			if len(data) > 0 {
-				if decoded, _, derr := image.Decode(bytes.NewReader(data)); derr == nil {
+				if decoded, _, derr := probe.DecodeBounded(bytes.NewReader(data)); derr == nil {
 					img = decoded
 					break
 				}
