@@ -52,6 +52,8 @@ func TestResolveUntrusted(t *testing.T) {
 		var reserved *ErrReservedPath
 		require.ErrorAs(t, err, &reserved, in)
 		require.True(t, g.IsReserved(in), in)
+		_, err = g.OpenMedia(in)
+		require.ErrorAs(t, err, &reserved, in)
 	}
 
 	for _, in := range []string{"", "rel/a.jpg", root + "/../../../a.jpg", "/virtual/x/../a", root + "/a\x00.jpg", "/virtual/x/a\x00"} {

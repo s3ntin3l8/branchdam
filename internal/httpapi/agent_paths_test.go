@@ -174,3 +174,17 @@ func TestUploadTargetRefusesLinkIntoTrash(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(dir, "2026", "a.jpg"), target)
 }
+
+func TestResolveSnapshotOccupiedPathIsConflict(t *testing.T) {
+	t.Parallel()
+	srv, _, timelineUUID, sourceUUID := resolveSnapshotServer(t)
+	body := resolveSnapshotBody(timelineUUID, sourceUUID, "/storage/media/a.mov", "clip")
+	timeline := body["timelines"].([]map[string]any)[0]
+	timeline["filePath"] = "/virtual/resolve/Edit"
+	rec := postResolveSnapshot(t, srv, body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	timeline["nodeUuid"] = "018f0000-0000-7000-8000-000000000103"
+	timeline["filePath"] = "/virtual/resolve/./Edit"
+	requireAgentProblem(t, postResolveSnapshot(t, srv, body), http.StatusConflict, "SNAPSHOT_CONFLICT")
+}

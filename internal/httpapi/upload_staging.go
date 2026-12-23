@@ -128,7 +128,8 @@ func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath st
 }
 
 // validateUploadTarget is validateTargetPath that also refuses a target which
-// reaches a reserved directory through a symlink.
+// reaches a reserved directory through a symlink. A target outside every
+// location is not reported here; the Guard write that follows refuses it.
 func (s *Server) validateUploadTarget(safeArchiveDir, relPath string) (cleanRel, targetPath string, err error) {
 	cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
 	if err == nil && s.guard.IsReserved(targetPath) {

@@ -201,6 +201,9 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 				})
 				inserted = err == nil
 			}
+			if isLivePathConflict(err) {
+				return resolveSnapshotConflict{message: "another node already holds the Resolve timeline path"}
+			}
 			if err != nil {
 				return fmt.Errorf("resolve timeline %s: %w", tl.NodeUUID, err)
 			}

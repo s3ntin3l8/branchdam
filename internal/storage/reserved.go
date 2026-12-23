@@ -81,11 +81,7 @@ func (g *Guard) IsReserved(path string) bool {
 // *ErrReservedPath, so a row recorded before agent paths were checked cannot
 // expose a trashed or half-uploaded file.
 func (g *Guard) OpenMedia(path string) (*os.File, error) {
-	var reserved *ErrReservedPath
-	if _, _, err := g.ResolveUntrusted(path); errors.As(err, &reserved) {
-		return nil, reserved
-	}
-	return g.OpenRead(path)
+	return g.openRead(path, true)
 }
 
 // isReserved checks both spellings of a path in loc: canon (symlink-free)

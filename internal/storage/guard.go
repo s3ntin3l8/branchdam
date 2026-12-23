@@ -310,6 +310,12 @@ func (g *Guard) Remove(path string) error {
 // used to serve (or hash) files such as the server's own database. The
 // canonical, symlink-free path is what gets opened.
 func (g *Guard) OpenRead(path string) (*os.File, error) {
+	return g.openRead(path, false)
+}
+
+// openRead is OpenRead, and OpenMedia when refuseReserved is set. One function
+// so the reserved check and the open share a single symlink walk.
+func (g *Guard) openRead(path string, refuseReserved bool) (*os.File, error) {
 	loc, canon, err := g.resolveCanonical(path)
 	if err != nil {
 		var unknown *ErrUnknownLocation
@@ -330,6 +336,9 @@ func (g *Guard) OpenRead(path string) (*os.File, error) {
 		// (Exists reports false for the same reason). Opening a path under
 		// it could only ever follow a planted symlink, so refuse.
 		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+	}
+	if refuseReserved && g.isReserved(loc, filepath.Clean(path), canon) {
+		return nil, &ErrReservedPath{Path: path, Location: loc.Name}
 	}
 	return os.Open(canon)
 }
