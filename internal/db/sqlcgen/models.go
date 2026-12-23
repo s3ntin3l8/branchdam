@@ -318,6 +318,7 @@ type FullHashProvenance struct {
 	RehashComputed   sql.NullString
 	RehashMismatches int64
 	RehashRetryAt    sql.NullInt64
+	WasServer        int64
 }
 
 type HashBackfillAttempt struct {

@@ -3040,7 +3040,7 @@ func (q *Queries) RebaseMissingNodePath(ctx context.Context, arg RebaseMissingNo
 const rebaseNodePathByUUID = `-- name: RebaseNodePathByUUID :exec
 UPDATE media_nodes
 SET file_path = ?2, file_name = ?3, storage_location_id = ?4,
-    lifecycle_state = 'ACTIVE', mtime_unix = ?5,
+    lifecycle_state = 'ACTIVE', mtime_unix = ?5, size_bytes = ?6,
     last_seen_at = unixepoch(), updated_at = unixepoch()
 WHERE node_uuid = ?1
 `
@@ -3051,8 +3051,11 @@ type RebaseNodePathByUUIDParams struct {
 	FileName          string
 	StorageLocationID int64
 	MtimeUnix         int64
+	SizeBytes         int64
 }
 
+// A device re-points its node. Call it through agent.RebaseNodeTx, which also
+// withdraws the server's verification of the stored full_hash.
 func (q *Queries) RebaseNodePathByUUID(ctx context.Context, arg RebaseNodePathByUUIDParams) error {
 	_, err := q.db.ExecContext(ctx, rebaseNodePathByUUID,
 		arg.NodeUuid,
@@ -3060,6 +3063,7 @@ func (q *Queries) RebaseNodePathByUUID(ctx context.Context, arg RebaseNodePathBy
 		arg.FileName,
 		arg.StorageLocationID,
 		arg.MtimeUnix,
+		arg.SizeBytes,
 	)
 	return err
 }

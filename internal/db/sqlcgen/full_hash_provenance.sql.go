@@ -38,7 +38,7 @@ func (q *Queries) DeleteFullHashProvenance(ctx context.Context, arg DeleteFullHa
 const getFullHashProvenance = `-- name: GetFullHashProvenance :one
 SELECT node_id, full_hash, source, recorded_at, rehash_state,
        rehash_checked_at, rehash_attempts, rehash_computed,
-       rehash_mismatches, rehash_retry_at
+       rehash_mismatches, rehash_retry_at, was_server
 FROM full_hash_provenance
 WHERE node_id = ?1
 `
@@ -57,12 +57,13 @@ func (q *Queries) GetFullHashProvenance(ctx context.Context, nodeID int64) (Full
 		&i.RehashComputed,
 		&i.RehashMismatches,
 		&i.RehashRetryAt,
+		&i.WasServer,
 	)
 	return i, err
 }
 
 const listRehashCandidates = `-- name: ListRehashCandidates :many
-SELECT n.id, n.node_uuid, n.file_path, n.full_hash, n.size_bytes,
+SELECT n.id, n.node_uuid, n.file_path, n.full_hash, n.size_bytes, n.mtime_unix,
        p.rehash_mismatches
 FROM full_hash_provenance p
 JOIN media_nodes n ON n.id = p.node_id
@@ -92,6 +93,7 @@ type ListRehashCandidatesRow struct {
 	FilePath         string
 	FullHash         *string
 	SizeBytes        int64
+	MtimeUnix        int64
 	RehashMismatches int64
 }
 
@@ -127,6 +129,7 @@ func (q *Queries) ListRehashCandidates(ctx context.Context, arg ListRehashCandid
 			&i.FilePath,
 			&i.FullHash,
 			&i.SizeBytes,
+			&i.MtimeUnix,
 			&i.RehashMismatches,
 		); err != nil {
 			return nil, err
@@ -142,11 +145,35 @@ func (q *Queries) ListRehashCandidates(ctx context.Context, arg ListRehashCandid
 	return items, nil
 }
 
+const markFullHashUnverified = `-- name: MarkFullHashUnverified :exec
+UPDATE full_hash_provenance
+SET was_server = CASE
+        WHEN full_hash IS NOT (SELECT n.full_hash FROM media_nodes n WHERE n.id = full_hash_provenance.node_id) THEN 0
+        WHEN source = 'SERVER' THEN 1
+        ELSE was_server
+    END,
+    source = 'AGENT', recorded_at = unixepoch(),
+    rehash_state = NULL, rehash_checked_at = NULL, rehash_attempts = 0,
+    rehash_computed = NULL, rehash_mismatches = 0, rehash_retry_at = NULL
+WHERE node_id = ?1
+`
+
+// Node ?1 now points at a file the server has not read: its stored full_hash
+// goes back to 'AGENT' and authorises nothing until internal/rehash matches
+// it. The re-hash bookkeeping described the old file and is reset, so the
+// worker reads the new one on its next pass. was_server remembers that the
+// server had computed this value (00117), unless the node no longer stores it
+// (an in-place write by the server cleared it).
+func (q *Queries) MarkFullHashUnverified(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, markFullHashUnverified, nodeID)
+	return err
+}
+
 const markRehashMatched = `-- name: MarkRehashMatched :execrows
 UPDATE full_hash_provenance
 SET source = 'SERVER', recorded_at = unixepoch(),
     rehash_state = NULL, rehash_computed = NULL,
-    rehash_mismatches = 0, rehash_retry_at = NULL,
+    rehash_mismatches = 0, rehash_retry_at = NULL, was_server = 0,
     rehash_checked_at = unixepoch(), rehash_attempts = rehash_attempts + 1
 WHERE node_id = ?1 AND full_hash = ?2 AND source = 'AGENT'
 `
@@ -209,6 +236,10 @@ ON CONFLICT (node_id) DO UPDATE SET
         WHEN excluded.source = 'AGENT' AND full_hash_provenance.full_hash = excluded.full_hash THEN full_hash_provenance.rehash_retry_at
         ELSE NULL
     END,
+    was_server = CASE
+        WHEN excluded.source = 'AGENT' AND full_hash_provenance.full_hash = excluded.full_hash THEN full_hash_provenance.was_server
+        ELSE 0
+    END,
     full_hash = excluded.full_hash
 `
 
@@ -223,9 +254,10 @@ type RecordFullHashProvenanceParams struct {
 // device asserted it in an event or a rebase). Called next to every write
 // of a new full_hash value; see 00041_full_hash_provenance.sql.
 //
-// Never downgrades: recording 'AGENT' for the hash a 'SERVER' row already
+// This query never downgrades: recording 'AGENT' for the hash a 'SERVER' row already
 // vouches for keeps 'SERVER', since the server computed those exact bytes'
-// hash itself. A new hash value replaces the row outright and resets the
+// hash itself. MarkFullHashUnverified is the one that withdraws it, when the
+// node is re-pointed at a file the server has not read. A new hash value replaces the row outright and resets the
 // re-hash bookkeeping, which only ever described the old value. Recording
 // 'SERVER' also clears it: the server has just computed this value from the
 // bytes, which supersedes an earlier re-hash outcome -- except rehash_attempts

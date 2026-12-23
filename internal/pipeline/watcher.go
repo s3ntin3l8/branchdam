@@ -917,12 +917,19 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 				if err := db.RecordFullHashSource(ctx, q, n.ID, &result.FullHash, db.HashSourceServer); err != nil {
 					return fmt.Errorf("record full_hash provenance: %w", err)
 				}
-			} else if n.FullHash != nil && *n.FullHash != "" && n.IndexingStatus != "INDEXED_FULL" {
-				if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
-					ID:       n.ID,
-					FullHash: n.FullHash,
-				}); err != nil {
-					return err
+			} else {
+				// No full hash this pass: only the sampled fast hash matched, so
+				// the server has not verified the stored one against this file.
+				if err := q.MarkFullHashUnverified(ctx, n.ID); err != nil {
+					return fmt.Errorf("mark full_hash unverified: %w", err)
+				}
+				if n.FullHash != nil && *n.FullHash != "" && n.IndexingStatus != "INDEXED_FULL" {
+					if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
+						ID:       n.ID,
+						FullHash: n.FullHash,
+					}); err != nil {
+						return err
+					}
 				}
 			}
 			// Same backfill as Commit's own touched/rebase branches -- see

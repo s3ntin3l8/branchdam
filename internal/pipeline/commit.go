@@ -278,6 +278,12 @@ func fullHashContradicts(stored *string, computed string) bool {
 // still vouches for the value the node stores NOW, not for an older one it
 // once vouched for.
 //
+// was_server counts as SERVER here: the server did compute this value for
+// this node, and only a move to a file it has not read withdrew the
+// authority to prune. Bytes that contradict it are changed content, and
+// adopting their hash in place would let the node vouch for caches derived
+// from the original.
+//
 // A node with no stored hash, no provenance row, or a row that names another
 // hash is not vouched for: there is no SERVER assertion about its current
 // hash, so a disagreement with the hash this pass computed says nothing about
@@ -293,7 +299,8 @@ func serverVouchedFullHash(ctx context.Context, q *sqlcgen.Queries, node sqlcgen
 	if err != nil {
 		return false, fmt.Errorf("read full_hash provenance: %w", err)
 	}
-	return prov.Source == db.HashSourceServer && prov.FullHash == *node.FullHash, nil
+	computed := prov.Source == db.HashSourceServer || prov.WasServer == 1
+	return computed && prov.FullHash == *node.FullHash, nil
 }
 
 // commitContentChange handles a node whose bytes changed in place while its
@@ -516,12 +523,19 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 				if err := db.RecordFullHashSource(ctx, q, missing.ID, &r.FullHash, db.HashSourceServer); err != nil {
 					return fmt.Errorf("record full_hash provenance: %w", err)
 				}
-			} else if missing.FullHash != nil && *missing.FullHash != "" && missing.IndexingStatus != "INDEXED_FULL" {
-				if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
-					ID:       missing.ID,
-					FullHash: missing.FullHash,
-				}); err != nil {
-					return err
+			} else {
+				// No full hash this pass: only the sampled fast hash matched, so
+				// the server has not verified the stored one against this file.
+				if err := q.MarkFullHashUnverified(ctx, missing.ID); err != nil {
+					return fmt.Errorf("mark full_hash unverified: %w", err)
+				}
+				if missing.FullHash != nil && *missing.FullHash != "" && missing.IndexingStatus != "INDEXED_FULL" {
+					if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
+						ID:       missing.ID,
+						FullHash: missing.FullHash,
+					}); err != nil {
+						return err
+					}
 				}
 			}
 			// SetNodeCreator uses ON CONFLICT DO NOTHING (first-writer-wins), so this

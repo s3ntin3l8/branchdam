@@ -959,16 +959,12 @@ func (d *Drainer) applyNodeMoved(ctx context.Context, q *sqlcgen.Queries, ev sql
 		mtime = node.MtimeUnix
 	}
 
-	if err := q.RebaseNodePathByUUID(ctx, sqlcgen.RebaseNodePathByUUIDParams{
-		NodeUuid:          p.NodeUUID,
+	return RebaseNodeTx(ctx, q, node, NodeRebase{
 		FilePath:          p.NewFilePath,
 		FileName:          fileName,
 		StorageLocationID: locID,
 		MtimeUnix:         mtime,
-	}); err != nil {
-		return err
-	}
-	return db.RecordNodePathHistory(ctx, q, node.ID, node.FilePath, p.NewFilePath)
+	})
 }
 
 func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) error {
@@ -1297,17 +1293,14 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 				return 0, hashErr
 			}
 		}
-		if err := q.RebaseNodePathByUUID(ctx, sqlcgen.RebaseNodePathByUUIDParams{
-			NodeUuid:          p.NodeUUID,
+		if err := RebaseNodeTx(ctx, q, existing, NodeRebase{
 			FilePath:          p.TargetFilePath,
 			FileName:          fileName,
 			StorageLocationID: locID,
-			MtimeUnix:         mtime,
+			MtimeUnix:         p.MtimeUnix,
+			SizeBytes:         p.SizeBytes,
 		}); err != nil {
 			return 0, err
-		}
-		if err := db.RecordNodePathHistory(ctx, q, existing.ID, existing.FilePath, p.TargetFilePath); err != nil {
-			return 0, fmt.Errorf("record node path history: %w", err)
 		}
 		if setHash {
 			if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
