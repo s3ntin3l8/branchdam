@@ -106,7 +106,7 @@ wrapper (`patScopeFor` in `internal/httpapi/server.go`):
 
 | Route group | Required scope |
 |---|---|
-| `/mcp` | any of `mcp:read`, `mcp:review`, `mcp:enrich` (or `*`) |
+| `/mcp` | any of `mcp:read`, `mcp:review`, `mcp:enrich` (or `*`); review tools also need an admin owner, see below |
 | `/api/v1/users/me/pats*` | `pats:write` |
 | `/api/v1/companion/pairings*` | `pairings:write` |
 | everything else (non-agent) | `admin` |

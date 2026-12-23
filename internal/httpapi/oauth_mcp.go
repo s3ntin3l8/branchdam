@@ -74,6 +74,10 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 	}
 	// A disabled user is refused here as their personal access tokens are.
 	status, err := s.db.Reader.GetUserAdminStatus(r.Context(), row.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		auth.OAuthForbidden(w, meta, false)
+		return
+	}
 	if err != nil {
 		s.log.Warn("mcp oauth: user status", "error", err)
 		http.Error(w, "authentication required", http.StatusInternalServerError)
