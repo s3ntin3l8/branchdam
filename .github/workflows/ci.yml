@@ -9,6 +9,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that PR's older run. run_id gives every
+# run that is not for a pull request its own group, so pushes, tags and
+# schedules are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Detects whether the frontend (PR 10) and Dockerfile (PR 11) exist yet.
   # hashFiles() is only callable from jobs.<id>.steps.*, not jobs.<id>.if
@@ -116,6 +123,9 @@ jobs:
 
   demo-guard:
     name: Demo isolation guard
+    # Skipped on release-please PRs: they change only versions, the changelog
+    # and lockfiles, and the code was tested by the push to main.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'github-actions[bot]' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
