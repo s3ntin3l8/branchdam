@@ -65,6 +65,10 @@ type Prober struct {
 	exiftoolPool *exiftoolPool
 	ffprobePath  string
 	ffmpegPath   string
+	// maxExiftoolOutput overrides exiftoolOutputLimit in tests.
+	maxExiftoolOutput int
+	// maxFrameOutput overrides MaxToolOutputBytes for ffmpeg frames in tests.
+	maxFrameOutput int
 	// djiPacketFn overrides extractDJMDFirstPacket in tests.
 	djiPacketFn func(ctx context.Context, path string, streamIndex int) ([]byte, error)
 }

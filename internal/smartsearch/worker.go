@@ -546,7 +546,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			if len(data) == 0 {
 				continue
 			}
-			img, _, err := image.Decode(bytes.NewReader(data))
+			img, _, err := probe.DecodeBounded(bytes.NewReader(data))
 			if err != nil {
 				continue
 			}
@@ -557,7 +557,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok && !t.HasFFmpeg() {
 				return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
 			}
-			return scanResult{state: "SKIPPED", reason: "ffmpeg decoded no frames (unsupported codec?)"}, nil
+			return scanResult{state: "SKIPPED", reason: "no usable video frames (unsupported codec, or frames over the decode limit)"}, nil
 		}
 	} else {
 		img, err := w.frames.Still(ctx, row.FilePath)

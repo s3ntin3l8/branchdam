@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
@@ -513,7 +514,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok && !t.HasFFmpeg() {
 				return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
 			}
-			return skipped("ffmpeg decoded no frames (unsupported codec?)"), nil
+			return skipped("no usable video frames (unsupported codec, or frames over the decode limit)"), nil
 		}
 	} else {
 		img, err := w.frames.Still(ctx, row.FilePath)
@@ -579,7 +580,7 @@ type frame struct {
 // normalizeFrame decodes a video frame and re-encodes it scaled to
 // frameMaxPx, so the engine receives a bounded JPEG.
 func normalizeFrame(data []byte) ([]byte, error) {
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, _, err := probe.DecodeBounded(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
