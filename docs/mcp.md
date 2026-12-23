@@ -89,7 +89,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
   - The lookup accepts an MCP-only token whose owner is live
     (`disabled_at IS NULL`), admin or not.
   - Any other token keeps the live-admin predicate.
-  - Disabled users still fail closed.
+  - Disabled users still fail closed (403, for a PAT and an OAuth token).
 - **`RequirePAT`** sets `LocalUserView.IsAdmin` to the owner's
   **actual** `is_admin` for MCP-only tokens. A non-admin MCP token must
   not pass `RequireAdmin`. `/mcp`, and tag or annotation routes other

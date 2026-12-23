@@ -822,6 +822,7 @@ type User struct {
 	LastSeenAt                int64
 	MfaPendingSecret          sql.NullString
 	MfaPendingSecretCreatedAt sql.NullInt64
+	IdpAdminLostAt            sql.NullInt64
 }
 
 type UserPat struct {

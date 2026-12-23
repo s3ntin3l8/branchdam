@@ -238,25 +238,27 @@ func (q *Queries) GetSystemUserID(ctx context.Context) (int64, error) {
 }
 
 const getUserAdminStatus = `-- name: GetUserAdminStatus :one
-SELECT is_admin, disabled_at FROM users WHERE id = ?1
+SELECT is_admin, disabled_at, idp_admin_lost_at FROM users WHERE id = ?1
 `
 
 type GetUserAdminStatusRow struct {
-	IsAdmin    int64
-	DisabledAt sql.NullInt64
+	IsAdmin        int64
+	DisabledAt     sql.NullInt64
+	IdpAdminLostAt sql.NullInt64
 }
 
 // Live authority check for PAT minting (issue #453 PR E): the PAT
-// lookup query requires the OWNER to be is_admin=1 with disabled_at
+// lookup requires the OWNER to be is_admin=1 with disabled_at
 // NULL, so minting for anyone else would hand back a well-formed
 // token that can never authenticate. Mint runs this check in the
 // same transaction as the insert; both columns are returned so the
 // caller decides (is_admin is 0/1 per 00018's CHECK; disabled_at
-// NULL means the account can authenticate).
+// NULL means the account can authenticate; a non-NULL idp_admin_lost_at
+// means is_admin no longer counts, see 00118).
 func (q *Queries) GetUserAdminStatus(ctx context.Context, id int64) (GetUserAdminStatusRow, error) {
 	row := q.db.QueryRowContext(ctx, getUserAdminStatus, id)
 	var i GetUserAdminStatusRow
-	err := row.Scan(&i.IsAdmin, &i.DisabledAt)
+	err := row.Scan(&i.IsAdmin, &i.DisabledAt, &i.IdpAdminLostAt)
 	return i, err
 }
 
@@ -326,9 +328,9 @@ UPDATE users SET is_admin = 1, disabled_at = NULL WHERE id = ?1
 // AND clears disabled_at for the ansible-bootstrap service account.
 // Reactivation is correct HERE and only here: the operator re-running
 // the bootstrap sequence intends the minted PAT to work, and the PAT
-// lookup query (GetUserPATByHash) requires disabled_at IS NULL --
+// lookup (PATService.Lookup) refuses a disabled owner --
 // promoting without reactivating would mint a wildcard token that
-// 401s on every request while the boot logs success (round-3 review).
+// 403s on every request while the boot logs success (round-3 review).
 // Named distinctly so a future admin-UI promote action can't pick it
 // up and inherit the reactivation side effect. Idempotent.
 func (q *Queries) PromoteBootstrapUserToAdmin(ctx context.Context, id int64) error {

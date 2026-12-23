@@ -862,6 +862,9 @@ func (s *Server) Handler() http.Handler {
 	if s.localAuth != nil && s.localAuth.mfa != nil {
 		authzHandler = MFAGate(s.localAuth.mfa, s.log)(authzHandler)
 	}
+	// Outermost, so every auth source (forward-auth, session, PAT, OAuth)
+	// passes it: they all hand the request to authzHandler.
+	authzHandler = s.accountGate(authzHandler)
 	// Pass adminGroups + requireEmail only when s.cfg() is non-nil;
 	// tests that build a Server without Config (see routes_test.go's
 	// fullTestServer helper) would otherwise deref a nil cfg here.

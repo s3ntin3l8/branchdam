@@ -64,9 +64,9 @@ INSERT INTO users (
 RETURNING id, username, email, password_hash, is_admin, source, created_at, created_by, disabled_at, auth_provider, external_uid, last_seen_at;
 
 -- name: DisableUser :exec
--- Sets disabled_at. Idempotent. Does NOT revoke existing sessions --
--- that's a separate admin action (RevokeAllUserSessions) so an admin can
--- disable future logins without immediately logging the user out.
+-- Sets disabled_at. Idempotent. Does NOT revoke session rows (that is
+-- RevokeAllUserSessions), but every request of a disabled account is
+-- refused, so re-enabling brings unexpired sessions back.
 UPDATE users SET disabled_at = ?2 WHERE id = ?1;
 
 -- name: UpdateUserPasswordHash :one
