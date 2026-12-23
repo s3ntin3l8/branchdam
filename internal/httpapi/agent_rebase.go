@@ -78,6 +78,12 @@ func isLiveFullHashConflict(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: media_nodes.full_hash")
 }
 
+// isLivePathConflict is isLiveFullHashConflict for ux_media_nodes_live_path.
+// A retry cannot succeed, so it must not surface as a retryable 500.
+func isLivePathConflict(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: media_nodes.file_path")
+}
+
 // aliasedRebaseOutput is POST /agent/rebase's answer for a UUID this device
 // had content-deduplicated onto an existing node (its EVENT_NODE_CREATED
 // named bytes the server already held): that node is not the device's to
@@ -337,6 +343,9 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		out.Body.Status = "CREATED"
 		return nil
 	})
+	if isLivePathConflict(err) {
+		return nil, apierr.New(http.StatusConflict, apierr.CodePathConflict, "another node already holds the target path")
+	}
 	if err != nil {
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "rebase operation failed", err)
 	}

@@ -374,7 +374,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		} else {
 			relPath = cleanFilename
 		}
-		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+		cleanRel, targetPath, err = s.validateUploadTarget(safeArchiveDir, relPath)
 		if err != nil {
 			return nil, err
 		}
@@ -555,7 +555,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			}
 		}
 
-		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+		cleanRel, targetPath, err = s.validateUploadTarget(safeArchiveDir, relPath)
 		if err != nil {
 			_ = s.removeFile(partPath)
 			return nil, err

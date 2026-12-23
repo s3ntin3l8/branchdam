@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -60,7 +61,7 @@ func (g *Guard) ResolveUntrusted(path string) (Location, string, error) {
 	if err != nil {
 		return Location{}, "", err
 	}
-	if !loc.IsVirtual && isReserved(loc, clean, canon) {
+	if !loc.IsVirtual && g.isReserved(loc, clean, canon) {
 		return Location{}, "", &ErrReservedPath{Path: path, Location: loc.Name}
 	}
 	return loc, clean, nil
@@ -75,10 +76,22 @@ func (g *Guard) IsReserved(path string) bool {
 	return errors.As(err, &reserved)
 }
 
+// OpenMedia is OpenRead for a node's recorded path when the bytes, or anything
+// derived from them, are shown to a client. It refuses a reserved path with
+// *ErrReservedPath, so a row recorded before agent paths were checked cannot
+// expose a trashed or half-uploaded file.
+func (g *Guard) OpenMedia(path string) (*os.File, error) {
+	var reserved *ErrReservedPath
+	if _, _, err := g.ResolveUntrusted(path); errors.As(err, &reserved) {
+		return nil, reserved
+	}
+	return g.OpenRead(path)
+}
+
 // isReserved checks both spellings of a path in loc: canon (symlink-free)
 // catches a link that leads into the trash, clean catches a trash directory
 // that is itself a link to somewhere else.
-func isReserved(loc Location, clean, canon string) bool {
+func (g *Guard) isReserved(loc Location, clean, canon string) bool {
 	if isPartName(clean) || isPartName(canon) {
 		return true
 	}
@@ -87,14 +100,20 @@ func isReserved(loc Location, clean, canon string) bool {
 	}
 	// clean may spell the root through a symlink, so it cannot be compared
 	// with RootPath directly. A trash segment counts only when its parent is
-	// inside the location; one above the root is the operator's own choice.
+	// inside a location (any of them: the link may lead into another one); one
+	// above every root is the operator's own choice.
 	for dir := clean; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if !strings.EqualFold(filepath.Base(dir), trashDirName) {
 			continue
 		}
 		parent, err := canonicalize(filepath.Dir(dir))
-		if err != nil || parent == loc.RootPath || strings.HasPrefix(parent, loc.RootPath+string(filepath.Separator)) {
+		if err != nil {
 			return true
+		}
+		for _, l := range g.Locations() {
+			if !l.IsVirtual && (parent == l.RootPath || strings.HasPrefix(parent, l.RootPath+string(filepath.Separator))) {
+				return true
+			}
 		}
 	}
 	return false

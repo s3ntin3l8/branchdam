@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 var mediaMIMETypes = map[string]string{
@@ -277,7 +278,7 @@ func (s *Server) handleAssetStream(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveMasterFile streams node's stored master with Range support. The file is
-// opened only through guard.OpenRead on the node's recorded path -- never a
+// opened only through guard.OpenMedia on the node's recorded path -- never a
 // path derived from the request -- and copied by http.ServeContent, so the body
 // is never buffered in memory. agentDownload (the device-key route) always
 // forces a download, names the file with an RFC 5987 filename* and adds
@@ -300,15 +301,10 @@ func (s *Server) serveMasterFile(w http.ResponseWriter, r *http.Request, node sq
 		fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
 		return
 	}
-	// Trashed and half-uploaded files are never served, even for a row that
-	// was recorded before agent paths were checked.
-	if s.guard.IsReserved(node.FilePath) {
-		fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
-		return
-	}
-	f, err := s.guard.OpenRead(node.FilePath)
+	f, err := s.guard.OpenMedia(node.FilePath)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		var reserved *storage.ErrReservedPath
+		if errors.Is(err, fs.ErrNotExist) || errors.As(err, &reserved) {
 			fail(http.StatusNotFound, apierr.CodeNotFound, "asset not found")
 			return
 		}

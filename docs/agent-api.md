@@ -86,6 +86,7 @@ The constants live in `internal/apierr`.
 | `VALIDATION_FAILED` | 400, 422 | Malformed body, schema violation or an invalid field (UUID, hash, missing value, bad filename, ...). On catalog-snapshot, a bad envelope: missing `catalog`, `complete` or `items`, a `catalog.app` not on the allow-list, or a `catalog.key` that is not 1 to 128 printable characters. | No |
 | `PATH_OUTSIDE_STORAGE` | 400, 409 | A path does not resolve to a configured storage location or escapes one (409 on resolve-snapshot: timeline path not in virtual storage). | No |
 | `PATH_RESERVED` | 400 | A rebase target names a file the server keeps for itself inside a storage location: anything in a `.trash` directory, or a `*.part` staging file. | No |
+| `PATH_CONFLICT` | 409 | Another live node already holds the rebase target path (`INTERNAL_ERROR` on older servers). | No |
 | `READ_ONLY_TARGET` | 400, 403 | The target location is read-only (400 on rebase, 403 on upload). | No |
 | `ARCHIVE_FILE_NOT_PRESENT` | 400 | A Tier-3 rebase target has no file yet. | Yes, once the archive copy has finished |
 | `CHECKSUM_MISMATCH` | 400 | Uploaded bytes don't match `X-Blake3-Hash`. | Yes, re-send the bytes |
@@ -105,6 +106,11 @@ Server-side paths a device sends (`targetPath`, and `filePath`, `newFilePath` an
 events and Resolve timelines) are stored in canonical form: `a/./b`, `a//b` and `a/x/../b` all become
 `a/b`, and responses carry that form. An event naming a reserved path (`PATH_RESERVED` above) is
 marked `FAILED` without a retry.
+
+This applies to new writes only. A row an older server stored under another spelling keeps it until
+the node is moved or rebased, so a new `nodeUuid` for the same file sent without a `fullHash` is not
+recognised as a duplicate of that row. Paths are cleaned but symlinks are not resolved: two paths
+that reach one file through a symlink still count as different paths.
 
 Event processing errors (§2) are not HTTP errors: `POST /api/v1/agent/events` answers `202` and the
 outcome lands in `event_queue.error_log`.
@@ -908,7 +914,8 @@ Errors (codes per [Errors](#errors)): `400` for an invalid `nodeUuid`/`fullHash`
 (`VALIDATION_FAILED`), a target path outside storage (`PATH_OUTSIDE_STORAGE`), a reserved
 target path (`PATH_RESERVED`), a read-only target (`READ_ONLY_TARGET`) or a Tier-3 target whose file is not there yet (`ARCHIVE_FILE_NOT_PRESENT`);
 `403` if the node was not created by the calling device (`NOT_NODE_OWNER`); `404` for an `ARCHIVED`
-or `TRASHED` node (`NODE_NOT_FOUND`); `409` (`HASH_CONFLICT`) if the node already has a different
+or `TRASHED` node (`NODE_NOT_FOUND`); `409` (`PATH_CONFLICT`) if another live node already holds
+the target path; `409` (`HASH_CONFLICT`) if the node already has a different
 `fullHash`, or if an unknown `nodeUuid` would be inserted with a `fullHash` another live node
 already holds. That second `409` carries the existing node's UUID in an extra `existingNodeUuid`
 field of the envelope:

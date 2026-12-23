@@ -127,6 +127,16 @@ func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath st
 	return cleanRel, filepath.Join(safeArchiveDir, rel), nil
 }
 
+// validateUploadTarget is validateTargetPath that also refuses a target which
+// reaches a reserved directory through a symlink.
+func (s *Server) validateUploadTarget(safeArchiveDir, relPath string) (cleanRel, targetPath string, err error) {
+	cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+	if err == nil && s.guard.IsReserved(targetPath) {
+		return "", "", fmt.Errorf("%w: reserved directory", ErrInvalidPath)
+	}
+	return cleanRel, targetPath, err
+}
+
 func (s *Server) createStagingPart(dir string) (*os.File, string, error) {
 	for {
 		candidatePart := filepath.Join(dir, ".upload-"+stagingToken()+".part")

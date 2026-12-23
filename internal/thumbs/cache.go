@@ -116,7 +116,7 @@ func (c *Cache) shardDir(nodeUUID string) string {
 }
 
 // Generate produces a thumbnail JPEG for the media file at filePath. For still
-// images it tries direct decoding (via guard.OpenRead) first and falls back to
+// images it tries direct decoding (via guard.OpenMedia) first and falls back to
 // prober.ExtractPreviewJPEG for formats Go's stdlib image package can't
 // handle (e.g. camera RAW). Video files skip both still-image paths and always
 // use prober.ExtractVideoPoster (a single representative frame via ffmpeg).
@@ -194,7 +194,7 @@ func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error)
 }
 
 func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Image, int, error) {
-	f, err := c.guard.OpenRead(filePath)
+	f, err := c.guard.OpenMedia(filePath)
 	if err != nil {
 		return nil, 0, fmt.Errorf("thumbs: open source: %w", err)
 	}

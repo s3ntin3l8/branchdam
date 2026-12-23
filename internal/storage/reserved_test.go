@@ -19,7 +19,11 @@ func TestResolveUntrusted(t *testing.T) {
 	require.NoError(t, os.Symlink(root, linkRoot))
 	// A trash directory that is a link to an ordinary folder of the location.
 	require.NoError(t, os.Symlink(filepath.Join(root, "real"), filepath.Join(root, ".trash")))
+	other := filepath.Join(base, "other")
+	require.NoError(t, os.Mkdir(other, 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(root, "real"), filepath.Join(other, ".trash")))
 	g := NewGuard([]Location{
+		{ID: 3, Name: "other", RootPath: other, Tier: "TIER2_EXPORTS"},
 		{ID: 1, Name: "lib", RootPath: root, Tier: "TIER2_EXPORTS"},
 		{ID: 2, Name: "virtual", RootPath: "/virtual/x", IsVirtual: true},
 	})
@@ -42,6 +46,7 @@ func TestResolveUntrusted(t *testing.T) {
 	for _, in := range []string{
 		root + "/.trash", root + "/.trash/a.jpg", root + "/.Trash/a.jpg", root + "/d/.trash/a.jpg",
 		root + "/d/../.trash/a.jpg", linkRoot + "/.trash/a.jpg", root + "/.upload-1.part", root + "/a.PART",
+		other + "/.trash/a.jpg", // leads into another location
 	} {
 		_, _, err := g.ResolveUntrusted(in)
 		var reserved *ErrReservedPath

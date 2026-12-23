@@ -106,7 +106,7 @@ func TestAgentRebaseVariantOfLivePathIsNoDuplicate(t *testing.T) {
 			const id = "00000000-0000-4000-8000-0000000ab004"
 			rec := agentRequest(t, srv.Handler(), http.MethodPost, "/api/v1/agent/rebase", routeTestAgentKey,
 				map[string]any{"nodeUuid": id, "targetPath": variant})
-			assert.NotEqual(t, http.StatusOK, rec.Code)
+			requireAgentProblem(t, rec, http.StatusConflict, "PATH_CONFLICT")
 			_, err := database.Reader.GetMediaNodeByUUID(context.Background(), id)
 			assert.Error(t, err, "no second node for the same file")
 		})
@@ -160,4 +160,17 @@ func TestUploadRelativePathRefusesTrash(t *testing.T) {
 	got, err := resolveUploadRelativePath("2026/trip", "a.jpg")
 	require.NoError(t, err)
 	assert.Equal(t, "2026/trip/a.jpg", got)
+}
+
+func TestUploadTargetRefusesLinkIntoTrash(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	srv, _, _ := streamTestServer(t, dir)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".trash"), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(dir, ".trash"), filepath.Join(dir, "alias")))
+	_, _, err := srv.validateUploadTarget(dir, "alias/a.jpg")
+	require.ErrorIs(t, err, ErrInvalidPath)
+	_, target, err := srv.validateUploadTarget(dir, "2026/a.jpg")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "2026", "a.jpg"), target)
 }
