@@ -27,6 +27,8 @@ const (
 // the same transaction as the write of a new full_hash value. A nil or
 // non-64-character hash is a no-op, mirroring the schema's own CHECK, so
 // call sites can pass the pointer they just wrote without re-checking it.
+// Recording HashSourceAgent never downgrades a SERVER row for the same hash;
+// Queries.MarkFullHashUnverified does that when the node's file changes.
 func RecordFullHashSource(ctx context.Context, q *sqlcgen.Queries, nodeID int64, fullHash *string, source string) error {
 	if fullHash == nil || len(*fullHash) != 64 {
 		return nil

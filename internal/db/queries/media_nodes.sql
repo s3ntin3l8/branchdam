@@ -572,9 +572,11 @@ FROM media_nodes
 WHERE file_path = ?1 AND lifecycle_state NOT IN ('ARCHIVED','TRASHED');
 
 -- name: RebaseNodePathByUUID :exec
+-- A device re-points its node. Call it through agent.RebaseNodeTx, which also
+-- withdraws the server's verification of the stored full_hash.
 UPDATE media_nodes
 SET file_path = ?2, file_name = ?3, storage_location_id = ?4,
-    lifecycle_state = 'ACTIVE', mtime_unix = ?5,
+    lifecycle_state = 'ACTIVE', mtime_unix = ?5, size_bytes = ?6,
     last_seen_at = unixepoch(), updated_at = unixepoch()
 WHERE node_uuid = ?1;
 

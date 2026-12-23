@@ -898,6 +898,10 @@ the slot, and a retry after any of those succeeds.
 > agent must finish copying before calling the HTTP endpoint. Any other read-only tier has no such exemption and is
 > always refused.
 
+Rebasing a known node never replaces its `fullHash`, but the server has not read the file at the
+new path, so `node-status` reports `verified: false` until it has (§6). A `sizeBytes` greater than
+zero replaces the stored size; leave it out and the stored size is kept.
+
 Errors (codes per [Errors](#errors)): `400` for an invalid `nodeUuid`/`fullHash`
 (`VALIDATION_FAILED`), a target path outside storage (`PATH_OUTSIDE_STORAGE`), a read-only target
 (`READ_ONLY_TARGET`) or a Tier-3 target whose file is not there yet (`ARCHIVE_FILE_NOT_PRESENT`);
@@ -1005,7 +1009,12 @@ of the stored file afterwards. Clients
 that gate local deletion on `verified` therefore wait a little longer after an event-based ingest;
 Tier-3 masters that existed before the upgrade re-verify the same way. The worker reads Tier-3
 archive locations only: a device-asserted hash on any other tier stays `verified: false` until a
-scan of that location recomputes it. `fullHash` is the node's stored BLAKE3-256 `full_hash`, so a
+scan of that location recomputes it. Moving a node has the same effect: after an
+`EVENT_NODE_MOVED`, `EVENT_PATH_REBASED` or `POST /agent/rebase` that changes the path, mtime or
+size, `verified` goes back to `false` until the server has read the file at the new path and
+matched the stored hash. On a Tier-3 location the worker does that; on any other tier it stays
+`false` unless a scan computes the full hash there (`fullHashPolicy`). Repeating a report that
+changes nothing keeps it. `fullHash` is the node's stored BLAKE3-256 `full_hash`, so a
 client about to delete its local copy can compare it with the hash it computed itself rather than
 trusting `verified` alone; it is omitted when the node is not found or has no full hash (added
 alongside the existing fields -- older clients simply ignore it). `found: false` is not an error

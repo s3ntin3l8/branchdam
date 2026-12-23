@@ -32,7 +32,7 @@ type AgentRebaseInput struct {
 		FastHash   *string `json:"fastHash,omitempty"`
 		// FullHash is only consumed on the unknown-NodeUUID (insert) branch below --
 		// the known-node branch never overwrites content hashes on a path rebase (see
-		// RebaseNodePathByUUID's own comment). It exists to close an ordering anomaly:
+		// agent.RebaseNodeTx). It exists to close an ordering anomaly:
 		// if this call ever arrives before its EVENT_NODE_CREATED was applied (the
 		// normal dwell-gated flow never does this, but nothing enforces it server-side),
 		// the freshly-inserted node would otherwise get a permanently NULL full_hash and
@@ -217,17 +217,15 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 				}
 			}
 			// Known node: rebase path in place, preserving id, content hashes, and lineage edges.
-			// Note: Content hashes are not overwritten on path rebase; only location/path/mtime are updated.
-			if err := q.RebaseNodePathByUUID(ctx, sqlcgen.RebaseNodePathByUUIDParams{
-				NodeUuid:          in.Body.NodeUUID,
+			// Content hashes are not overwritten on path rebase; location, path, mtime and
+			// a reported size are, and the stored full_hash is unverified again.
+			if err := agent.RebaseNodeTx(ctx, q, existing, agent.NodeRebase{
 				FilePath:          in.Body.TargetPath,
 				FileName:          fileName,
 				StorageLocationID: loc.ID,
-				MtimeUnix:         mtime,
+				MtimeUnix:         in.Body.MtimeUnix,
+				SizeBytes:         in.Body.SizeBytes,
 			}); err != nil {
-				return err
-			}
-			if err := db.RecordNodePathHistory(ctx, q, existing.ID, existing.FilePath, in.Body.TargetPath); err != nil {
 				return err
 			}
 			if setHash {

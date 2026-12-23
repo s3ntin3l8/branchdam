@@ -2409,6 +2409,13 @@ type Querier interface {
 	ManualRetryRemoteSyncState(ctx context.Context, arg ManualRetryRemoteSyncStateParams) error
 	MarkAgentEventFailed(ctx context.Context, arg MarkAgentEventFailedParams) error
 	MarkAgentEventProcessed(ctx context.Context, id int64) error
+	// Node ?1 now points at a file the server has not read: its stored full_hash
+	// goes back to 'AGENT' and authorises nothing until internal/rehash matches
+	// it. The re-hash bookkeeping described the old file and is reset, so the
+	// worker reads the new one on its next pass. was_server remembers that the
+	// server had computed this value (00117), unless the node no longer stores it
+	// (an in-place write by the server cleared it).
+	MarkFullHashUnverified(ctx context.Context, nodeID int64) error
 	// Rotation (00043): flags the freshly minted key ?1 as awaiting adoption
 	// and stores its sealed plaintext ?2 (NULL on a keyless server) for
 	// delivery through the handshake.
@@ -2574,6 +2581,8 @@ type Querier interface {
 	// Refuses ARCHIVED/TRASHED rows: they are retired states, and a stale
 	// earlier read must not resurrect them by rebasing.
 	RebaseMissingNodePath(ctx context.Context, arg RebaseMissingNodePathParams) error
+	// A device re-points its node. Call it through agent.RebaseNodeTx, which also
+	// withdraws the server's verification of the stored full_hash.
 	RebaseNodePathByUUID(ctx context.Context, arg RebaseNodePathByUUIDParams) error
 	// Realigns external_uid AND auth_provider on an existing user row.
 	// Used by the local reconciliation path in
@@ -2608,9 +2617,10 @@ type Querier interface {
 	// device asserted it in an event or a rebase). Called next to every write
 	// of a new full_hash value; see 00041_full_hash_provenance.sql.
 	//
-	// Never downgrades: recording 'AGENT' for the hash a 'SERVER' row already
+	// This query never downgrades: recording 'AGENT' for the hash a 'SERVER' row already
 	// vouches for keeps 'SERVER', since the server computed those exact bytes'
-	// hash itself. A new hash value replaces the row outright and resets the
+	// hash itself. MarkFullHashUnverified is the one that withdraws it, when the
+	// node is re-pointed at a file the server has not read. A new hash value replaces the row outright and resets the
 	// re-hash bookkeeping, which only ever described the old value. Recording
 	// 'SERVER' also clears it: the server has just computed this value from the
 	// bytes, which supersedes an earlier re-hash outcome -- except rehash_attempts
@@ -2899,7 +2909,7 @@ type Querier interface {
 	SetAdmin(ctx context.Context, arg SetAdminParams) error
 	// Stores the full hash the backfill worker computed from the bytes.
 	// Conditional on the node still having no hash, still being live, and
-	// still recording the size and mtime the worker read against: zero rows
+	// still recording the path, size and mtime the worker read against: zero rows
 	// means the node changed while the file was being read (a scan stored a
 	// hash or saw new bytes, the node was trashed), and the newer state
 	// stands. The caller records SERVER provenance in the same transaction.
