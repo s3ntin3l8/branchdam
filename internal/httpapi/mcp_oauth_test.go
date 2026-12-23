@@ -225,6 +225,21 @@ func TestMCPOAuthResourceServer(t *testing.T) {
 		require.True(t, found)
 	})
 
+	t.Run("review refused after the admin group is lost", func(t *testing.T) {
+		_, err := database.ExecInTx(ctx, "UPDATE users SET idp_admin_lost_at = ?1 WHERE external_uid = 'uid-alice'", now.Unix())
+		require.NoError(t, err)
+		locID := seedAuditLocation(t, database)
+		edgeID, _ := seedReviewEdge(t, database, locID, reviewEdgeSeed{tier: 2, resolver: "stem", confidence: 0.7})
+		raw := oauthSign(t, key, kid, map[string]any{
+			"iss": issuer, "sub": "uid-alice", "aud": audience, "exp": now.Add(time.Hour).Unix(),
+			"groups": []string{"reviewers"},
+		})
+		session := dialMCP(t, handler, raw)
+		res := callMCP(t, session, "confirm_edge", map[string]any{"id": edgeID})
+		require.True(t, res.IsError, mcpText(res))
+		assert.Contains(t, mcpText(res), "admin")
+	})
+
 	t.Run("disabled user is refused", func(t *testing.T) {
 		_, err := database.ExecInTx(ctx, "UPDATE users SET disabled_at = ?1 WHERE external_uid = 'uid-alice'", now.Unix())
 		require.NoError(t, err)
@@ -234,6 +249,7 @@ func TestMCPOAuthResourceServer(t *testing.T) {
 		})
 		rr := postBearer(handler, raw)
 		require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), "account is disabled")
 	})
 
 	t.Run("pat still works", func(t *testing.T) {

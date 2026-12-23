@@ -331,11 +331,11 @@ Claude's custom-connector docs.
   and a disabled user is refused.
   `mcp.oauth.scopeClaims` maps claim values (Authentik groups) to
   `mcp:read`, `mcp:review` and `mcp:enrich`. A mapped `mcp:review`
-  works only if that user's row also has `is_admin` set. For an
-  Authentik user the row follows `authz.groups` (empty means every
-  user is an admin) and is refreshed by their browser requests that
-  record who acted, so an IdP group change can take until then to
-  reach MCP. Anything else in the
+  works only for an admin, by the same stored status that
+  authorizes their tokens. For an Authentik user that follows
+  `authz.groups` (empty means every user is an admin) and changes only
+  when they use the web UI, so an IdP group change takes until then to
+  reach MCP (see [admin-pats.md](admin-pats.md)). Anything else in the
   mapping is ignored. `auth.HasScope` reads those grants. An audit
   row for the action has `auth_provider=oauth`.
 - **Ingress:** the `/mcp` router stays outside Authentik ForwardAuth.
