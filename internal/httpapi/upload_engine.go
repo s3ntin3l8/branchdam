@@ -374,7 +374,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		} else {
 			relPath = cleanFilename
 		}
-		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+		cleanRel, targetPath, err = s.validateUploadTarget(safeArchiveDir, relPath)
 		if err != nil {
 			return nil, err
 		}
@@ -555,7 +555,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 			}
 		}
 
-		cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+		cleanRel, targetPath, err = s.validateUploadTarget(safeArchiveDir, relPath)
 		if err != nil {
 			_ = s.removeFile(partPath)
 			return nil, err
@@ -778,6 +778,9 @@ func resolveUploadRelativePath(rawRel, cleanFilename string) (string, error) {
 	cleanedRel = strings.TrimPrefix(cleanedRel, "\\")
 	if !filepath.IsLocal(cleanedRel) {
 		return "", fmt.Errorf("%w: cannot escape root", ErrInvalidPath)
+	}
+	if storage.HasTrashSegment(cleanedRel) {
+		return "", fmt.Errorf("%w: reserved directory", ErrInvalidPath)
 	}
 	if filepath.Base(cleanedRel) == cleanFilename {
 		return cleanedRel, nil

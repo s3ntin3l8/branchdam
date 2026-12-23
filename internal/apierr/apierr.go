@@ -46,6 +46,12 @@ const (
 	// CodePathOutsideStorage: a path does not resolve to any configured
 	// storage location, or escapes one. 400.
 	CodePathOutsideStorage = "PATH_OUTSIDE_STORAGE"
+	// CodePathReserved: a path names a file the server keeps for itself
+	// inside a storage location (the .trash directory or a *.part staging
+	// file). 400.
+	CodePathReserved = "PATH_RESERVED"
+	// CodePathConflict: another live node already holds the target path. 409.
+	CodePathConflict = "PATH_CONFLICT"
 	// CodeReadOnlyTarget: the target storage location is read-only. 400
 	// on rebase, 403 on upload.
 	CodeReadOnlyTarget = "READ_ONLY_TARGET"

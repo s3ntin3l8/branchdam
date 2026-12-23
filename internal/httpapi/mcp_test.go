@@ -793,6 +793,37 @@ func TestMCPViewFrames(t *testing.T) {
 
 // TestMCPViewFramesWithoutFFmpeg: a server with no prober answers with a
 // tool error, not a transport error.
+func TestMCPViewFramesRefusesReservedPath(t *testing.T) {
+	t.Parallel()
+	guard := storage.NewGuard(nil)
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true, func(d *Deps) {
+		d.Prober = probe.New()
+		d.Guard = guard
+	})
+	ctx := context.Background()
+	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	token, _, err := patSvc.Mint(ctx, bobID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	video, _ := seedMCPFramesMedia(t, database, guard, "320x240")
+
+	path := filepath.Join(filepath.Dir(video.FilePath), ".trash", "v.mp4")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.Link(video.FilePath, path))
+	var id int64
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		n, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "0198eeee-0000-7000-8000-000000000006", StorageLocationID: video.StorageLocationID,
+			FilePath: path, FileName: "v.mp4", FileExt: "mp4",
+			IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		id = n.ID
+		return err
+	}))
+	res := callMCP(t, dialMCP(t, srv.Handler(), token), "view_frames", map[string]any{"id": id})
+	require.True(t, res.IsError)
+	assert.Contains(t, mcpText(res), "reserved")
+}
+
 func TestMCPViewFramesWithoutFFmpeg(t *testing.T) {
 	t.Parallel()
 	srv, database, patSvc, userSvc, cache := newMCPReadServer(t, true)

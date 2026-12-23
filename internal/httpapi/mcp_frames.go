@@ -145,7 +145,7 @@ func (b mcpBackend) viewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 	}
 	// Only the node's own file is ever read, and only if it resolves inside a
 	// configured storage location.
-	f, err := b.s.guard.OpenRead(node.FilePath)
+	f, err := b.s.guard.OpenMedia(node.FilePath)
 	if err != nil {
 		return mcp.FramesResult{}, fmt.Errorf("the video file cannot be read: %w", err)
 	}

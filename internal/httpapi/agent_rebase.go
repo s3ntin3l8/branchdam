@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // --- /api/v1/agent/rebase ---
@@ -77,6 +78,12 @@ func isLiveFullHashConflict(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: media_nodes.full_hash")
 }
 
+// isLivePathConflict is isLiveFullHashConflict for ux_media_nodes_live_path.
+// A retry cannot succeed, so it must not surface as a retryable 500.
+func isLivePathConflict(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: media_nodes.file_path")
+}
+
 // aliasedRebaseOutput is POST /agent/rebase's answer for a UUID this device
 // had content-deduplicated onto an existing node (its EVENT_NODE_CREATED
 // named bytes the server already held): that node is not the device's to
@@ -128,8 +135,12 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeStorageNotConfigured, "storage guard unconfigured")
 	}
 
-	loc, err := s.guard.Resolve(in.Body.TargetPath)
+	loc, targetPath, err := s.guard.ResolveUntrusted(in.Body.TargetPath)
 	if err != nil {
+		var reserved *storage.ErrReservedPath
+		if errors.As(err, &reserved) {
+			return nil, apierr.New(http.StatusBadRequest, apierr.CodePathReserved, fmt.Sprintf("target path %q is reserved for the server's own files", in.Body.TargetPath))
+		}
 		return nil, apierr.New(http.StatusBadRequest, apierr.CodePathOutsideStorage, fmt.Sprintf("invalid target path %q: %v", in.Body.TargetPath, err), err)
 	}
 	// Issue #167: a read-only target is refused unless it is specifically
@@ -142,26 +153,26 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 	// policy on the event-driven rebase paths.
 	if loc.ReadOnly || loc.Tier == "TIER3_MASTER_ARCHIVE" {
 		if loc.Tier != "TIER3_MASTER_ARCHIVE" {
-			return nil, apierr.New(http.StatusBadRequest, apierr.CodeReadOnlyTarget, fmt.Sprintf("rebase to read-only tier %s refused for path %q", loc.Tier, in.Body.TargetPath))
+			return nil, apierr.New(http.StatusBadRequest, apierr.CodeReadOnlyTarget, fmt.Sprintf("rebase to read-only tier %s refused for path %q", loc.Tier, targetPath))
 		}
-		exists, err := s.guard.Exists(in.Body.TargetPath)
+		exists, err := s.guard.Exists(targetPath)
 		if err != nil {
 			// A failed stat is a server-side fault, not a bad path: code it
 			// as retryable so the agent doesn't give up on the rebase.
-			return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, fmt.Sprintf("checking whether rebase target %q already exists: %v", in.Body.TargetPath, err), err)
+			return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, fmt.Sprintf("checking whether rebase target %q already exists: %v", targetPath, err), err)
 		}
 		if !exists {
-			return nil, apierr.New(http.StatusBadRequest, apierr.CodeArchiveFileNotPresent, fmt.Sprintf("rebase to read-only tier %s refused for path %q: no file exists there yet", loc.Tier, in.Body.TargetPath))
+			return nil, apierr.New(http.StatusBadRequest, apierr.CodeArchiveFileNotPresent, fmt.Sprintf("rebase to read-only tier %s refused for path %q: no file exists there yet", loc.Tier, targetPath))
 		}
 	}
 
 	fileName := in.Body.FileName
 	if fileName == "" {
-		fileName = filepath.Base(in.Body.TargetPath)
+		fileName = filepath.Base(targetPath)
 	}
 	fileExt := in.Body.FileExt
 	if fileExt == "" {
-		fileExt = filepath.Ext(in.Body.TargetPath)
+		fileExt = filepath.Ext(targetPath)
 	}
 	mtime := in.Body.MtimeUnix
 	if mtime == 0 {
@@ -220,7 +231,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 			// Content hashes are not overwritten on path rebase; location, path, mtime and
 			// a reported size are, and the stored full_hash is unverified again.
 			if err := agent.RebaseNodeTx(ctx, q, existing, agent.NodeRebase{
-				FilePath:          in.Body.TargetPath,
+				FilePath:          targetPath,
 				FileName:          fileName,
 				StorageLocationID: loc.ID,
 				MtimeUnix:         in.Body.MtimeUnix,
@@ -251,7 +262,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 			out.Body.ID = existing.ID
 			out.Body.NodeUUID = existing.NodeUuid
 			out.Body.StorageLocationID = loc.ID
-			out.Body.FilePath = in.Body.TargetPath
+			out.Body.FilePath = targetPath
 			out.Body.Status = "REBASED"
 			return nil
 		}
@@ -283,7 +294,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		newNode, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 			NodeUuid:           in.Body.NodeUUID,
 			StorageLocationID:  loc.ID,
-			FilePath:           in.Body.TargetPath,
+			FilePath:           targetPath,
 			FileName:           fileName,
 			FileExt:            fileExt,
 			SizeBytes:          in.Body.SizeBytes,
@@ -326,10 +337,13 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		out.Body.ID = newNode.ID
 		out.Body.NodeUUID = newNode.NodeUuid
 		out.Body.StorageLocationID = loc.ID
-		out.Body.FilePath = in.Body.TargetPath
+		out.Body.FilePath = targetPath
 		out.Body.Status = "CREATED"
 		return nil
 	})
+	if isLivePathConflict(err) {
+		return nil, apierr.New(http.StatusConflict, apierr.CodePathConflict, "another node already holds the target path")
+	}
 	if err != nil {
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "rebase operation failed", err)
 	}

@@ -116,12 +116,26 @@ func validateTargetPath(safeArchiveDir, relPath string) (cleanRel, targetPath st
 	if !filepath.IsLocal(cleanRel) {
 		return "", "", fmt.Errorf("%w: invalid rendered path", ErrInvalidPath)
 	}
+	if storage.HasTrashSegment(cleanRel) {
+		return "", "", fmt.Errorf("%w: reserved directory", ErrInvalidPath)
+	}
 	targetPath = filepath.Join(safeArchiveDir, cleanRel)
 	rel, err := filepath.Rel(safeArchiveDir, targetPath)
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", "", ErrPathEscapes
 	}
 	return cleanRel, filepath.Join(safeArchiveDir, rel), nil
+}
+
+// validateUploadTarget is validateTargetPath that also refuses a target which
+// reaches a reserved directory through a symlink. A target outside every
+// location is not reported here; the Guard write that follows refuses it.
+func (s *Server) validateUploadTarget(safeArchiveDir, relPath string) (cleanRel, targetPath string, err error) {
+	cleanRel, targetPath, err = validateTargetPath(safeArchiveDir, relPath)
+	if err == nil && s.guard.IsReserved(targetPath) {
+		return "", "", fmt.Errorf("%w: reserved directory", ErrInvalidPath)
+	}
+	return cleanRel, targetPath, err
 }
 
 func (s *Server) createStagingPart(dir string) (*os.File, string, error) {

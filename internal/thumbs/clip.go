@@ -40,7 +40,7 @@ func (c *Cache) clipCapability() string {
 // GenerateClip writes nodeUUID's preview clip of the video at filePath:
 // into a temp file in the destination shard directory, then renamed, so a
 // reader never sees a partial clip. The source is checked through
-// guard.OpenRead before ffmpeg reads it. Returns ErrUnsupported when no clip
+// guard.OpenMedia before ffmpeg reads it. Returns ErrUnsupported when no clip
 // can ever come of this file with the tools present.
 func (c *Cache) GenerateClip(ctx context.Context, filePath, nodeUUID string) error {
 	return c.GenerateClipForColor(ctx, filePath, nodeUUID, "", "", "")
@@ -53,7 +53,7 @@ func (c *Cache) GenerateClipForColor(ctx context.Context, filePath, nodeUUID, co
 	if c.prober == nil || !c.prober.HasFFmpeg() {
 		return fmt.Errorf("%w: %w", ErrUnsupported, probe.ErrToolUnavailable)
 	}
-	src, err := c.guard.OpenRead(filePath)
+	src, err := c.guard.OpenMedia(filePath)
 	if err != nil {
 		return fmt.Errorf("thumbs: open source: %w", err)
 	}
