@@ -326,6 +326,12 @@ func TestAccountGate_ForwardAdminCannotDisableSelf(t *testing.T) {
 	require.Equal(t, http.StatusOK, e.forward(http.MethodGet, "/api/v1/me", "", id).Code)
 	rr := e.forward(http.MethodPost, fmt.Sprintf("/api/v1/admin/users/%d/disable", e.userByName(t, "alice").ID), "", id)
 	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+
+	other := forwardIdentity{name: "bob", uid: "uid-bob", email: "bob@example.com", groups: "viewers"}
+	require.Equal(t, http.StatusOK, e.forward(http.MethodGet, "/api/v1/me", "", other).Code)
+	rr = e.forward(http.MethodPost, fmt.Sprintf("/api/v1/admin/users/%d/disable", e.userByName(t, "bob").ID), "", id)
+	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assertDisabled(t, e.forward(http.MethodGet, "/api/v1/me", "", other))
 }
 
 // The loss of the IdP group is recorded even when a local session is the

@@ -141,7 +141,8 @@ joins the owner's `users` row and requires `disabled_at IS NULL`, plus
 either a live admin or an MCP-only scope list (the same rule as
 mint). Demoting the owner invalidates their non-MCP tokens on the
 next request (401, identical to a revoked token). Disabling the owner
-invalidates every token (403).
+invalidates every token (403; a token that was already refused for
+another reason, such as a demoted owner, stays 401).
 
 An owner whose admin status comes from the identity provider is demoted
 by their next browser request that no longer asserts an admin group
@@ -149,7 +150,8 @@ by their next browser request that no longer asserts an admin group
 for a forward-JIT account).
 branchDAM learns about group changes only from those requests: if the
 person never comes back through the proxy, disable the account in
-branchDAM (`auth.mode` `local` or `both`). Regaining the group restores the tokens.
+branchDAM (`auth.mode` `local` or `both`). Regaining the group restores the
+tokens, once the user next opens the web UI (it loads `/api/v1/me`).
 
 For an MCP-only token, `LocalUserView.IsAdmin`
 is the owner's actual `is_admin`, so a non-admin assistant credential

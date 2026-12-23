@@ -645,7 +645,8 @@ func (s *PATService) Revoke(ctx context.Context, patID, userID int64) (bool, err
 // forward-jit owner the IdP admin group not lost) or an MCP-only scope
 // list. Demoting the owner invalidates their non-MCP tokens. Disabling
 // the owner invalidates every token: Lookup returns ErrAccountDisabled,
-// which the middleware answers with 403. The Go check repeats the admin-or-MCP-only half so a loosened query
+// which the middleware answers with 403 (a token the query already
+// rejects, such as a demoted owner's, stays 401). The Go check repeats the admin-or-MCP-only half so a loosened query
 // cannot admit a non-admin's admin token. Any other rejection surfaces
 // as sql.ErrNoRows -> 401, matching a revoked token.
 func (s *PATService) Lookup(ctx context.Context, presented string) (PATLookupResult, error) {
