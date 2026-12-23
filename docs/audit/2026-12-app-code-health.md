@@ -27,7 +27,7 @@ These were checked and left alone. Changing them would be a regression.
 - **The MISSING sweep** runs only after a clean, non-empty, uninterrupted walk, and every per-file failure adds the path to `uncertain`. The one gap is skipped directories (#1512).
 - **Worker pool and shutdown.** `workers.Pool`, SSE, `indexer.Watch` and the exiftool stay-open pool are race-free, bounded and joined before `db.Close`. The settings live-apply subscribers run after commit.
 - **Retry limits.** Failed items stop at 3 attempts for faces, OCR, transcription, summaries and smart search. Thumbnails and clips back off exponentially, and a version bump drains in small batches.
-- **API bounds.** Pagination bounds, keyset cursors, the multi-value filter caps and the facet self-exclusion are correct. All 26 `internal/apierr` codes are documented, and the contract fixtures cover every agent DTO.
+- **API bounds.** Pagination bounds, keyset cursors, the multi-value filter caps and the facet self-exclusion are correct. All 28 `internal/apierr` codes are documented, and the contract fixtures cover every agent DTO.
 - **SPA.** URL state for the asset list, optimistic updates with rollback, mutation invalidation, the SSE reconnect backoff and the `Dialog` focus trap all hold up. No listener or interval leaks.
 - **Tooling.** govulncheck and golangci-lint are clean, the file-length baseline is empty, all 151 config keys are documented, and Dependabot covers all four ecosystems.
 

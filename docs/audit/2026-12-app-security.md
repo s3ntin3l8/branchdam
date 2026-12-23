@@ -22,11 +22,11 @@ These were checked and left alone. Changing them would be a regression.
 
 - **Header isolation.** Only `auth.BrowserChain` reads `X-Authentik-*` headers (`TestNoDirectAuthentikHeaderReads`), and agent routes always strip them. In `both` mode the headers are honoured only from the trusted-proxy list.
 - **Agent trust.** `storage_location_id` on agent DTOs is ignored and re-derived from `storage.Guard.Resolve`. Device-asserted hashes never authorise prune.
-- **Storage writes.** Every write goes through `storage.Guard`, which refuses read-only tiers before the syscall.
+- **Storage writes.** Every write to a storage location goes through `storage.Guard`, which refuses read-only tiers before the syscall. Server-owned caches and staging under `/data` (thumbnails, clips, face crops, tus staging) are written directly, outside the library.
 - **SQL.** All queries are sqlc-generated or use bound parameters. There is no dynamic SQL built from user input.
 - **Outbound HTTP.** The Immich, Immich ML, transcription, OCR and LLM clients refuse redirects, and `llm.IsPrivateURL` tells whether the configured LLM endpoint is on a private network.
 - **Browser hardening.** Cookie sessions are CSRF-checked (`internal/httpapi/csrf.go`), the server sets a Content-Security-Policy, and every response carries `X-Content-Type-Options: nosniff`.
-- **Local accounts.** Passwords are bcrypt-hashed, and login, MFA and password reset are rate-limited (`internal/auth/ratelimit`).
+- **Local accounts.** Passwords are hashed with argon2id (`users.HashPassword`), and login, MFA and password reset are rate-limited (`internal/auth/ratelimit`).
 - **Device keys** are looked up by a peppered SHA-256 hash and compared in constant time (`internal/auth/agent.go`).
 
 ---
