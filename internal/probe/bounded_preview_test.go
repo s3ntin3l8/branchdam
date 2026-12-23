@@ -164,13 +164,28 @@ func TestReadExiftoolOutputLimit(t *testing.T) {
 }
 
 func TestExiftoolOutputLimitByReadKind(t *testing.T) {
-	for _, args := range [][]string{previewImageArgs("a"), jpgFromRawArgs("a"), thumbnailImageArgs("a")} {
-		if got := exiftoolOutputLimit(exiftoolReadArgs(args)); got != MaxExiftoolBinaryBytes {
-			t.Errorf("limit for %v = %d, want the binary limit", args, got)
+	for _, args := range [][]string{previewImageArgs("a"), exiftoolArgs("a"), exiftoolArgs("-ee3")} {
+		if got := exiftoolOutputLimit(exiftoolReadArgs(args)); got != MaxToolOutputBytes {
+			t.Errorf("limit for %v = %d, want the default limit", args, got)
 		}
 	}
-	// A file named like the option does not change the limit.
-	if got := exiftoolOutputLimit(exiftoolReadArgs(exiftoolArgs("-b"))); got != MaxExiftoolTextBytes {
-		t.Errorf("limit for a JSON read = %d, want the text limit", got)
+	if got := exiftoolOutputLimit(exiftoolReadArgs(djiTelemetryExiftoolArgs("a"))); got != MaxTelemetryOutputBytes {
+		t.Errorf("limit for a telemetry read = %d, want the telemetry limit", got)
+	}
+}
+
+func TestVideoFrameOutputLimit(t *testing.T) {
+	data := smallJPEG(t)
+	p := &Prober{ffmpegPath: fakeTool(t, data), maxFrameOutput: len(data)}
+	path := rawFile(t)
+	if got, err := p.ExtractVideoFrame(t.Context(), path, 0); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("frame at the limit = %d bytes, %v", len(got), err)
+	}
+	p.maxFrameOutput--
+	if got, err := p.ExtractVideoFrame(t.Context(), path, 0); got != nil || err != nil {
+		t.Errorf("ExtractVideoFrame = %d bytes, %v; want nil, nil", len(got), err)
+	}
+	if got, err := p.ExtractVideoPoster(t.Context(), path); got != nil || err != nil {
+		t.Errorf("ExtractVideoPoster = %d bytes, %v; want nil, nil", len(got), err)
 	}
 }

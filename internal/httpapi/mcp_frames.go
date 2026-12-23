@@ -205,9 +205,13 @@ func (b mcpBackend) viewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 				return mcp.FramesResult{}, fmt.Errorf("view_frames: extracting frames: %w", err)
 			}
 			if len(data) > 0 {
-				if decoded, _, derr := probe.DecodeBounded(bytes.NewReader(data)); derr == nil {
+				decoded, _, derr := probe.DecodeBounded(bytes.NewReader(data))
+				if derr == nil {
 					img = decoded
 					break
+				}
+				if errors.Is(derr, probe.ErrImageTooLarge) {
+					break // an earlier frame has the same size
 				}
 			}
 			if seekMs == 0 {

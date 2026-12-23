@@ -108,26 +108,29 @@ type ExifResult struct {
 	Raw map[string]string
 }
 
-// MaxExiftoolBinaryBytes caps what one binary (-b) exiftool read may return.
-// The largest legitimate output is an embedded full-size JPEG.
-const MaxExiftoolBinaryBytes = 64 << 20
+// MaxToolOutputBytes caps what one exiftool read or one ffmpeg frame may
+// return on stdout. The largest legitimate output is an embedded full-size
+// JPEG.
+const MaxToolOutputBytes = 64 << 20
 
-// MaxExiftoolTextBytes caps every other exiftool read. It is much larger
-// because per-frame telemetry (-ee3) grows with clip length: a few hundred
-// bytes per frame, so an hour at high frame rates exceeds 64 MiB.
-const MaxExiftoolTextBytes = 512 << 20
+// MaxTelemetryOutputBytes caps exiftool's per-frame telemetry reads (-ee3),
+// whose output grows with clip length: a few hundred bytes per frame, so half
+// an hour at a high frame rate already exceeds MaxToolOutputBytes.
+const MaxTelemetryOutputBytes = 256 << 20
 
 // ErrExiftoolOutputTooLarge is returned when an exiftool read produces more
 // than exiftoolOutputLimit allows.
 var ErrExiftoolOutputTooLarge = errors.New("probe: exiftool output exceeds size limit")
 
+var errToolOutputTooLarge = errors.New("probe: tool output exceeds size limit")
+
 // exiftoolOutputLimit returns the stdout cap for a read command's argv.
 func exiftoolOutputLimit(args []string) int {
 	// The last element is the file path, not an option.
-	if slices.Contains(args[:len(args)-1], "-b") {
-		return MaxExiftoolBinaryBytes
+	if slices.Contains(args[:len(args)-1], "-ee3") {
+		return MaxTelemetryOutputBytes
 	}
-	return MaxExiftoolTextBytes
+	return MaxToolOutputBytes
 }
 
 // cappedBuffer collects writes up to limit bytes and fails the write that
@@ -141,7 +144,7 @@ type cappedBuffer struct {
 func (b *cappedBuffer) Write(data []byte) (int, error) {
 	if len(data) > b.limit-b.buf.Len() {
 		b.exceeded = true
-		return 0, ErrExiftoolOutputTooLarge
+		return 0, errToolOutputTooLarge
 	}
 	return b.buf.Write(data)
 }

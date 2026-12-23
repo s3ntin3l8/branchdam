@@ -514,7 +514,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok && !t.HasFFmpeg() {
 				return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
 			}
-			return skipped("ffmpeg decoded no frames (unsupported codec?)"), nil
+			return skipped("no usable video frames (unsupported codec, or frames over the decode limit)"), nil
 		}
 	} else {
 		img, err := w.frames.Still(ctx, row.FilePath)

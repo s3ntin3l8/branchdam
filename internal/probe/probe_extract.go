@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -30,7 +31,7 @@ import (
 // output and decodes successfully via Go's standard image library (a tag
 // can be present but corrupt or empty for a given camera/format, so a
 // decode failure falls through to the next tag rather than returning bad
-// bytes; so does a preview over MaxDecodePixels or MaxExiftoolBinaryBytes).
+// bytes; so does a preview over MaxDecodePixels or MaxToolOutputBytes).
 // Returns nil, nil -- not an error -- when exiftool is unavailable or none of
 // the three tags yield a decodable image; that is the normal case for a file
 // with no embedded preview, not a failure.
@@ -54,6 +55,7 @@ func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image
 	for _, argsFn := range []func(string) []string{previewImageArgs, jpgFromRawArgs, thumbnailImageArgs} {
 		response, err := p.readExiftool(ctx, argsFn(path))
 		if errors.Is(err, ErrExiftoolOutputTooLarge) {
+			slog.Warn("probe: skipping embedded preview over the size limit", "path", path)
 			continue
 		}
 		if err != nil {
@@ -64,6 +66,9 @@ func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image
 		}
 		img, _, err := DecodeBounded(bytes.NewReader(response.stdout))
 		if err != nil {
+			if errors.Is(err, ErrImageTooLarge) {
+				slog.Warn("probe: skipping embedded preview over the pixel limit", "path", path)
+			}
 			continue
 		}
 		return response.stdout, img, nil
@@ -93,17 +98,29 @@ func (p *Prober) ExtractVideoFrameWithTransform(ctx context.Context, path string
 	if seekSeconds < 0 {
 		seekSeconds = 0
 	}
-	cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, strconv.FormatFloat(seekSeconds, 'f', 3, 64), vfPrefix...)...)
-	var stdout, stderr bytes.Buffer
+	return p.runFrame(ctx, path, strconv.FormatFloat(seekSeconds, 'f', 3, 64), vfPrefix)
+}
+
+// runFrame runs ffmpeg for one JPEG frame and returns its output, or nil when
+// ffmpeg failed or wrote more than MaxToolOutputBytes. Only a ctx
+// cancellation is an error.
+func (p *Prober) runFrame(ctx context.Context, path, seek string, vfPrefix []string) ([]byte, error) {
+	stdout := cappedBuffer{limit: p.maxFrameOutput}
+	if stdout.limit <= 0 {
+		stdout.limit = MaxToolOutputBytes
+	}
+	cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek, vfPrefix...)...)
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
 		}
+		if stdout.exceeded {
+			slog.Warn("probe: skipping video frame over the size limit", "path", path)
+		}
 		return nil, nil
 	}
-	return stdout.Bytes(), nil
+	return stdout.buf.Bytes(), nil
 }
 
 // DefaultAudioTempDir is where ExtractAudio writes its scratch WAV files:
@@ -214,25 +231,18 @@ func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vf
 		return nil, nil, "", nil
 	}
 	for _, seek := range videoPosterSeekOffsets {
-		cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek, vfPrefix...)...)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		runErr := cmd.Run()
-		if runErr != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, nil, "", fmt.Errorf("probe: ffmpeg %s: %w (stderr: %s)", path, ctxErr, stderr.String())
-			}
+		frame, err := p.runFrame(ctx, path, seek, vfPrefix)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if len(frame) == 0 {
 			continue
 		}
-		if stdout.Len() == 0 {
-			continue
-		}
-		img, _, err := DecodeBounded(bytes.NewReader(stdout.Bytes()))
+		img, _, err := DecodeBounded(bytes.NewReader(frame))
 		if err != nil {
 			continue
 		}
-		return stdout.Bytes(), img, seek, nil
+		return frame, img, seek, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, nil, "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
