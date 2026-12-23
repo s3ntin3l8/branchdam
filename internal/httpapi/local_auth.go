@@ -493,6 +493,17 @@ func (s *Server) handleAdminDisableUser(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, "cannot disable current user")
 		return
 	}
+	// A forward-auth admin has no LocalUserView; the account gate would
+	// lock them out of undoing this.
+	own, err := s.isOwnForwardAccount(r.Context(), id)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "resolve current user: "+err.Error())
+		return
+	}
+	if own {
+		writeJSONError(w, http.StatusBadRequest, "cannot disable current user")
+		return
+	}
 	if _, err := s.localAuth.users.GetUserByID(r.Context(), id); err != nil {
 		if errors.Is(err, users.ErrUserNotFound) {
 			writeJSONError(w, http.StatusNotFound, "user not found")

@@ -190,6 +190,10 @@ func (m *PATMiddleware) RequirePAT(next http.Handler) http.Handler {
 		hash := hashToken(m.Pepper, presented)
 		result, err := m.Lookup(r.Context(), presented)
 		if err != nil {
+			if errors.Is(err, ErrAccountDisabled) {
+				WriteAccountDisabled(w)
+				return
+			}
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "invalid personal access token", http.StatusUnauthorized)
 				return
@@ -584,7 +588,8 @@ func (s *PATService) Mint(ctx context.Context, userID int64, name string, scopes
 		// Disabled owners fail closed for every scope list. A live
 		// non-admin may mint only an MCP-only token; any other list
 		// (including a mix of mcp:* and admin) keeps the live-admin rule.
-		if status.DisabledAt.Valid || (status.IsAdmin != 1 && !MCPOnlyScopes(scopes)) {
+		admin := status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid
+		if status.DisabledAt.Valid || (!admin && !MCPOnlyScopes(scopes)) {
 			return ErrPATOwnerNotAdmin
 		}
 		r, err := q.CreateUserPAT(ctx, sqlcgen.CreateUserPATParams{
@@ -636,11 +641,12 @@ func (s *PATService) Revoke(ctx context.Context, patID, userID int64) (bool, err
 // reader pool -- the hot auth path never touches the writer.
 //
 // Authority is checked here, not frozen at mint. The query joins the
-// owner and requires disabled_at IS NULL, plus either is_admin = 1 or
-// an MCP-only scope list. Demoting the owner invalidates their
-// non-MCP tokens; disabling the owner invalidates every token. The
-// Go check repeats the admin-or-MCP-only half so a loosened query
-// cannot admit a non-admin's admin token. A rejected token surfaces
+// owner and requires either a live admin (is_admin = 1, and for a
+// forward-jit owner the IdP admin group not lost) or an MCP-only scope
+// list. Demoting the owner invalidates their non-MCP tokens. Disabling
+// the owner invalidates every token: Lookup returns ErrAccountDisabled,
+// which the middleware answers with 403. The Go check repeats the admin-or-MCP-only half so a loosened query
+// cannot admit a non-admin's admin token. Any other rejection surfaces
 // as sql.ErrNoRows -> 401, matching a revoked token.
 func (s *PATService) Lookup(ctx context.Context, presented string) (PATLookupResult, error) {
 	hashed := hashToken(s.pepper, presented)
@@ -662,7 +668,10 @@ func (s *PATService) Lookup(ctx context.Context, presented string) (PATLookupRes
 	if err != nil {
 		return PATLookupResult{}, fmt.Errorf("decode scopes: %w", err)
 	}
-	admin := row.OwnerIsAdmin == 1
+	if row.OwnerDisabledAt.Valid {
+		return PATLookupResult{}, ErrAccountDisabled
+	}
+	admin := row.OwnerIsAdmin == 1 && !row.OwnerIdpAdminLostAt.Valid
 	if !admin && !MCPOnlyScopes(scopes) {
 		return PATLookupResult{}, sql.ErrNoRows
 	}

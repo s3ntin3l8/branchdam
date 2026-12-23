@@ -658,9 +658,9 @@ type Querier interface {
 	// -- it exists so sqlc infers the anchor column (and so the whole CTE) as
 	// INTEGER instead of falling back to interface{}.
 	DescendantNodeIDs(ctx context.Context, rootNodeID int64) ([]int64, error)
-	// Sets disabled_at. Idempotent. Does NOT revoke existing sessions --
-	// that's a separate admin action (RevokeAllUserSessions) so an admin can
-	// disable future logins without immediately logging the user out.
+	// Sets disabled_at. Idempotent. Does NOT revoke session rows (that is
+	// RevokeAllUserSessions), but every request of a disabled account is
+	// refused, so re-enabling brings unexpired sessions back.
 	DisableUser(ctx context.Context, arg DisableUserParams) error
 	// Backs POST /api/v1/agent/events: persists and returns 202 in increment 1.
 	// Actually draining/processing these rows ships with the deferred
@@ -928,12 +928,13 @@ type Querier interface {
 	// purge falls back to the file's mtime.
 	GetTrashedNodeTrashTime(ctx context.Context, nodeUuid string) (GetTrashedNodeTrashTimeRow, error)
 	// Live authority check for PAT minting (issue #453 PR E): the PAT
-	// lookup query requires the OWNER to be is_admin=1 with disabled_at
+	// lookup requires the OWNER to be is_admin=1 with disabled_at
 	// NULL, so minting for anyone else would hand back a well-formed
 	// token that can never authenticate. Mint runs this check in the
 	// same transaction as the insert; both columns are returned so the
 	// caller decides (is_admin is 0/1 per 00018's CHECK; disabled_at
-	// NULL means the account can authenticate).
+	// NULL means the account can authenticate; a non-NULL idp_admin_lost_at
+	// means is_admin no longer counts, see 00118).
 	GetUserAdminStatus(ctx context.Context, id int64) (GetUserAdminStatusRow, error)
 	// Used by the JIT provisioning path: a forward-auth request with email E
 	// and source 'forward-jit' either matches an existing admin or triggers
@@ -950,16 +951,20 @@ type Querier interface {
 	// matches (caller distinguishes miss from error via sql.ErrNoRows).
 	//
 	// The JOIN on users is authority enforcement, not display. The WHERE
-	// keeps a live owner (disabled_at IS NULL) and either a live admin
-	// (is_admin = 1) or an MCP-only token: a non-empty scopes_json array
+	// keeps either a live admin (is_admin = 1 and idp_admin_lost_at NULL,
+	// see 00118) or an MCP-only token: a non-empty scopes_json array
 	// whose every element matches the case-sensitive glob 'mcp:*' (the
 	// same rule as auth.MCPOnlyScopes / strings.HasPrefix(scope, "mcp:")).
 	// Demoting an admin therefore invalidates their non-MCP tokens on the
-	// next request; disabling the owner invalidates every token, MCP or
-	// not. A token that fails the check surfaces as sql.ErrNoRows, which
-	// the middleware turns into 401, identical to a revoked token.
+	// next request: the token surfaces as sql.ErrNoRows, which the
+	// middleware turns into 401, identical to a revoked token.
 	// Lookup repeats the admin-or-MCP-only check so a query change cannot
 	// silently widen it.
+	//
+	// A disabled owner is NOT filtered here: owner_disabled_at is returned
+	// and PATService.Lookup refuses it with ErrAccountDisabled, so the
+	// caller gets a 403 that names the reason instead of a 401. Any other
+	// reader of this query must make the same check.
 	//
 	// owner_username / owner_email / owner_is_admin let the PAT middleware
 	// build a Principal and a LocalUserView without a second query.
@@ -1557,6 +1562,22 @@ type Querier interface {
 	// Lifecycle filtering is already applied when computing the ids set, so
 	// explicitly requested ARCHIVED/TRASHED nodes are preserved.
 	ListFilteredLocationsInBBox(ctx context.Context, arg ListFilteredLocationsInBBoxParams) ([]ListFilteredLocationsInBBoxRow, error)
+	// Account gate (internal/httpapi/account_gate.go): is the person behind a
+	// request disabled, and are they still the admin their row says they are.
+	// Every users row that belongs to one forward-auth identity:
+	// ?1 = external uid (the username when the proxy sends no uid),
+	// ?2 = username, ?3 = email ('' when none).
+	//   * the attribution row ('authentik', uid);
+	//   * the same row under its pre-uid key ('authentik', username);
+	//   * when no uid is asserted (?1 = ?2), a row that was keyed on a uid
+	//     earlier, found by username;
+	//   * the forward-jit row, by the two keys JIT provisioning uses.
+	// Matching is deliberately wide, for refusing and demoting only: a changed
+	// email must not shed a disabled flag. users.username is UNIQUE, so a
+	// person given a reused username cannot have a row of their own beside the
+	// old one anyway. Giving admin status back needs the exact JIT key; the
+	// caller checks it. Local accounts are separate identities, never matched.
+	ListForwardIdentityRows(ctx context.Context, arg ListForwardIdentityRowsParams) ([]ListForwardIdentityRowsRow, error)
 	// The nodes whose file_path starts with a directory prefix: path_from is
 	// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
 	// LIKE, because "_" in a set folder name is a LIKE wildcard. Nodes in
@@ -2525,9 +2546,9 @@ type Querier interface {
 	// AND clears disabled_at for the ansible-bootstrap service account.
 	// Reactivation is correct HERE and only here: the operator re-running
 	// the bootstrap sequence intends the minted PAT to work, and the PAT
-	// lookup query (GetUserPATByHash) requires disabled_at IS NULL --
+	// lookup (PATService.Lookup) refuses a disabled owner --
 	// promoting without reactivating would mint a wildcard token that
-	// 401s on every request while the boot logs success (round-3 review).
+	// 403s on every request while the boot logs success (round-3 review).
 	// Named distinctly so a future admin-UI promote action can't pick it
 	// up and inherit the reactivation side effect. Idempotent.
 	PromoteBootstrapUserToAdmin(ctx context.Context, id int64) error
@@ -2923,6 +2944,9 @@ type Querier interface {
 	SetDevicePairingKind(ctx context.Context, arg SetDevicePairingKindParams) error
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
+	// Records (non-NULL) or clears (NULL) the loss of the IdP admin group on
+	// a forward-jit row. See 00118.
+	SetIdPAdminLost(ctx context.Context, arg SetIdPAdminLostParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
 	SetNodeCameraModel(ctx context.Context, arg SetNodeCameraModelParams) error
 	SetNodeCaptureUTCOffset(ctx context.Context, arg SetNodeCaptureUTCOffsetParams) error

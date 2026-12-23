@@ -325,8 +325,19 @@ is still the only code in the repo that reads those headers, and the
 
 **No triggers, no CASCADE**: the `users` table has no `ON DELETE`
 actions on its foreign keys — every FK is `RESTRICT`. Disabling a
-local user (via `PATCH /api/v1/admin/users/{id}` from #408) sets
-`disabled_at`; it does not delete the row. Sessions for a disabled
+user (via `POST /api/v1/admin/users/{id}/disable`) sets
+`disabled_at`; it does not delete the row. The flag applies to every
+auth source: a forward-auth user, a local session, an OAuth token on
+`/mcp` and a personal access token of a disabled account all get 403
+`account is disabled` (`internal/httpapi/account_gate.go`). Login, logout,
+setup and password-reset endpoints stay reachable, and paired devices are
+not affected (revoke the pairing for that). A local account and a
+forward-auth account are separate rows, so disable both if a person has
+both. The disable and enable endpoints exist only in `auth.mode` `local` and
+`both`; the flag is enforced in every mode. Usernames are unique in the
+table, so a forward-auth user who shares a local account's username has no
+row of their own to disable: remove their access at the identity provider.
+Sessions for a disabled
 user are revoked by clearing `revoked_at`; their `login_audit` rows
 are preserved. Recovery from a "deleted everything by accident" is via
 backup, not via FK behavior.

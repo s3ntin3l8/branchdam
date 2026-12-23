@@ -158,6 +158,17 @@ func RouteWithConfigAndJIT(cfg AgentConfig, mode AuthMode, localBuilder ChainBui
 			localView = localCap.localView
 		}
 
+		// Local mode runs the forward chain but ignores its result, so its
+		// headers are not an identity there.
+		if mode != AuthModeLocal && fwdCap.principal != nil && fwdCap.principal.Authenticated {
+			r = r.WithContext(withForwardIdentity(r.Context(), *fwdCap.principal))
+		}
+		// A disabled local account only answers for a request nobody else
+		// authenticated: in both mode a trusted forward-auth identity is
+		// a separate account with its own disabled flag.
+		if merged == nil && localCap.accountDisabled {
+			r = r.WithContext(WithAccountDisabled(r.Context()))
+		}
 		if merged != nil {
 			r = r.WithContext(WithPrincipal(r.Context(), *merged))
 		}
@@ -186,6 +197,8 @@ func RouteWithConfigAndJIT(cfg AgentConfig, mode AuthMode, localBuilder ChainBui
 type principalCapture struct {
 	principal *Principal
 	localView LocalUserView
+	// accountDisabled carries WithAccountDisabled out of the chain.
+	accountDisabled bool
 }
 
 func captureHandler(cap *principalCapture) http.Handler {
@@ -196,6 +209,7 @@ func captureHandler(cap *principalCapture) http.Handler {
 		if v, ok := FromUser(r.Context()); ok {
 			cap.localView = v
 		}
+		cap.accountDisabled = AccountDisabled(r.Context())
 	})
 }
 

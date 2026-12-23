@@ -553,7 +553,7 @@ func TestMCPPAT_NonAdminScopes(t *testing.T) {
 			})
 		}))
 		rr := hit(http.MethodGet, "/mcp", bothToken)
-		assert.Equal(t, http.StatusUnauthorized, rr.Code, "disabled owner body: %s", rr.Body.String())
+		assert.Equal(t, http.StatusForbidden, rr.Code, "disabled owner body: %s", rr.Body.String())
 	})
 }
 

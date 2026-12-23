@@ -237,7 +237,9 @@ func (m *Middleware) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if user.DisabledAt.Valid {
-			next.ServeHTTP(w, r)
+			// No Principal: the session authenticates nobody. The marker
+			// lets the account gate say why.
+			next.ServeHTTP(w, r.WithContext(auth.WithAccountDisabled(r.Context())))
 			return
 		}
 

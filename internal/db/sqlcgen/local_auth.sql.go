@@ -269,9 +269,9 @@ type DisableUserParams struct {
 	DisabledAt sql.NullInt64
 }
 
-// Sets disabled_at. Idempotent. Does NOT revoke existing sessions --
-// that's a separate admin action (RevokeAllUserSessions) so an admin can
-// disable future logins without immediately logging the user out.
+// Sets disabled_at. Idempotent. Does NOT revoke session rows (that is
+// RevokeAllUserSessions), but every request of a disabled account is
+// refused, so re-enabling brings unexpired sessions back.
 func (q *Queries) DisableUser(ctx context.Context, arg DisableUserParams) error {
 	_, err := q.db.ExecContext(ctx, disableUser, arg.ID, arg.DisabledAt)
 	return err

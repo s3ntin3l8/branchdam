@@ -73,7 +73,8 @@ non-admin** may mint, list and revoke only their own **MCP-only**
 tokens (every scope starts with `mcp:`). Any other list — `admin`,
 or a mix such as `mcp:read` plus `admin` — is 403, rather than a
 token that would 401 on first use. A disabled owner is 403 at mint
-and 401 on the next use of a token they already hold.
+and 403 (`account is disabled`) on the next use of a token they
+already hold.
 
 | Method | Path | Description |
 |---|---|---|
@@ -137,10 +138,20 @@ itself a PAT.
 
 `is_admin` on a PAT principal is not frozen at mint time. The lookup
 joins the owner's `users` row and requires `disabled_at IS NULL`, plus
-either `is_admin = 1` or an MCP-only scope list (the same rule as
+either a live admin or an MCP-only scope list (the same rule as
 mint). Demoting the owner invalidates their non-MCP tokens on the
 next request (401, identical to a revoked token). Disabling the owner
-invalidates every token. For an MCP-only token, `LocalUserView.IsAdmin`
+invalidates every token (403).
+
+An owner whose admin status comes from the identity provider is demoted
+by their next browser request that no longer asserts an admin group
+(`authz.groups`, or in `auth.mode: both` also `auth.forward.adminGroups`
+for a forward-JIT account).
+branchDAM learns about group changes only from those requests: if the
+person never comes back through the proxy, disable the account in
+branchDAM (`auth.mode` `local` or `both`). Regaining the group restores the tokens.
+
+For an MCP-only token, `LocalUserView.IsAdmin`
 is the owner's actual `is_admin`, so a non-admin assistant credential
 does not pass `RequireAdmin` on admin routes. Every other token keeps
 `IsAdmin=true`, which the lookup's live-admin predicate already

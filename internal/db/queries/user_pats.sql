@@ -23,16 +23,20 @@ RETURNING id, user_id, name, hashed_key, scopes_json, created_at, last_used_at, 
 -- matches (caller distinguishes miss from error via sql.ErrNoRows).
 --
 -- The JOIN on users is authority enforcement, not display. The WHERE
--- keeps a live owner (disabled_at IS NULL) and either a live admin
--- (is_admin = 1) or an MCP-only token: a non-empty scopes_json array
+-- keeps either a live admin (is_admin = 1 and idp_admin_lost_at NULL,
+-- see 00118) or an MCP-only token: a non-empty scopes_json array
 -- whose every element matches the case-sensitive glob 'mcp:*' (the
 -- same rule as auth.MCPOnlyScopes / strings.HasPrefix(scope, "mcp:")).
 -- Demoting an admin therefore invalidates their non-MCP tokens on the
--- next request; disabling the owner invalidates every token, MCP or
--- not. A token that fails the check surfaces as sql.ErrNoRows, which
--- the middleware turns into 401, identical to a revoked token.
+-- next request: the token surfaces as sql.ErrNoRows, which the
+-- middleware turns into 401, identical to a revoked token.
 -- Lookup repeats the admin-or-MCP-only check so a query change cannot
 -- silently widen it.
+--
+-- A disabled owner is NOT filtered here: owner_disabled_at is returned
+-- and PATService.Lookup refuses it with ErrAccountDisabled, so the
+-- caller gets a 403 that names the reason instead of a 401. Any other
+-- reader of this query must make the same check.
 --
 -- owner_username / owner_email / owner_is_admin let the PAT middleware
 -- build a Principal and a LocalUserView without a second query.
@@ -41,13 +45,13 @@ SELECT up.id AS id, up.user_id AS user_id, up.name AS name, up.hashed_key AS has
        up.scopes_json AS scopes_json, up.created_at AS created_at, up.last_used_at AS last_used_at,
        up.expires_at AS expires_at, up.revoked_at AS revoked_at,
        u.username AS owner_username, u.email AS owner_email,
-       u.is_admin AS owner_is_admin
+       u.is_admin AS owner_is_admin, u.disabled_at AS owner_disabled_at,
+       u.idp_admin_lost_at AS owner_idp_admin_lost_at
 FROM user_pats AS up
 JOIN users AS u ON u.id = up.user_id
 WHERE up.hashed_key = ?1 AND up.revoked_at IS NULL
-  AND u.disabled_at IS NULL
   AND (
-    u.is_admin = 1
+    (u.is_admin = 1 AND u.idp_admin_lost_at IS NULL)
     OR (
       json_array_length(up.scopes_json) > 0
       AND NOT EXISTS (
