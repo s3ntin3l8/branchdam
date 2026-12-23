@@ -38,7 +38,7 @@ RUN npm run build
 # see docs/operations.md's Docker image size note. Multi-arch: the manifest
 # list covers both linux/amd64 and linux/arm64, matching docker-publish.yml's
 # build matrix.
-FROM mwader/static-ffmpeg@sha256:abd2c2f5bf94f1221a0b76c7688881213a6517d5a787bf4f84bc5d901949e3b7 AS ffprobe
+FROM mwader/static-ffmpeg@sha256:d481fa999c4ef8e7ee66f6f139b4d1db79bde58922a788e60b9d7095593d812c AS ffprobe
 
 # --- Stage 3: build the Go binary (with embedded dist) ---
 # golang:1.27-bookworm, NOT -alpine: CGO_ENABLED=1 (mattn/go-sqlite3, see
