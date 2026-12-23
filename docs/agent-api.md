@@ -600,9 +600,12 @@ Applying `everywhere` runs the existing soft delete:
   "nodeUuid": "018f...",
   "targetFilePath": "/storage/exports/final_cut.mov",
   "targetFileName": "final_cut.mov",
-  "mtimeUnix": 1723985200
+  "mtimeUnix": 1723985200,
+  "sizeBytes": 104857600
 }
 ```
+
+`sizeBytes` is optional: a value greater than zero replaces the stored size.
 
 ### 3.6. `EVENT_VIRTUAL_NODE_CREATED`
 
@@ -898,8 +901,9 @@ the slot, and a retry after any of those succeeds.
 > agent must finish copying before calling the HTTP endpoint. Any other read-only tier has no such exemption and is
 > always refused.
 
-Rebasing a known node never replaces its `fullHash`, but the server has not read the file at the
-new path, so `node-status` reports `verified: false` until it has (§6). A `sizeBytes` greater than
+Rebasing a known node never replaces its `fullHash`. If the rebase changes the path, mtime or size,
+the server has not read the reported file yet, so `node-status` reports `verified: false` until it
+has; repeating a rebase that changes nothing keeps `verified` (§6). A `sizeBytes` greater than
 zero replaces the stored size; leave it out and the stored size is kept.
 
 Errors (codes per [Errors](#errors)): `400` for an invalid `nodeUuid`/`fullHash`

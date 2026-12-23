@@ -332,7 +332,7 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListRehashCandidate
 // rows affected means the row changed while the file was being read (a
 // new hash value, or a scan already verified it); that is not an error,
 // and the newer state stands. The same goes for a node re-pointed at another
-// file, or at new bytes, during the read: the outcome describes the file that
+// file, or at new bytes, or no longer live after the read: the outcome describes the file that
 // was read, so it is dropped and the next pass reads the new one.
 func (w *Worker) record(ctx context.Context, row sqlcgen.ListRehashCandidatesRow, fn func(*sqlcgen.Queries) (int64, error)) error {
 	_, err := w.db.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
@@ -340,8 +340,9 @@ func (w *Worker) record(ctx context.Context, row sqlcgen.ListRehashCandidatesRow
 		if err != nil {
 			return 0, err
 		}
-		if node.FilePath != row.FilePath || node.MtimeUnix != row.MtimeUnix || node.SizeBytes != row.SizeBytes {
-			w.log.Info("rehash: node changed while its file was read; will read it again", "nodeUuid", row.NodeUuid)
+		live := node.LifecycleState == "ACTIVE" || node.LifecycleState == "HIDDEN"
+		if !live || node.FilePath != row.FilePath || node.MtimeUnix != row.MtimeUnix || node.SizeBytes != row.SizeBytes {
+			w.log.Info("rehash: node changed while its file was read; dropping the outcome", "nodeUuid", row.NodeUuid)
 			return 0, nil
 		}
 		return fn(q)

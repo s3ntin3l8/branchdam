@@ -10,21 +10,24 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
-// TestOutcomeIsDroppedWhenTheNodeWasRebasedDuringTheRead: a read of the old
+// TestOutcomeIsDroppedWhenTheNodeChangedDuringTheRead: a read of the old
 // file that finishes after the node was re-pointed says nothing about the new
-// one, whether it matched, mismatched or failed.
-func TestOutcomeIsDroppedWhenTheNodeWasRebasedDuringTheRead(t *testing.T) {
+// one, whether it matched, mismatched or failed. Nor is it recorded on a node
+// that is no longer live.
+func TestOutcomeIsDroppedWhenTheNodeChangedDuringTheRead(t *testing.T) {
 	content := "master bytes"
 	for _, tc := range []struct {
 		name    string
 		onDisk  *string
 		newName string
 		mtime   int64
+		missing bool
 	}{
-		{"match, new path", strp(content), "new.mov", 1},
-		{"match, same path with new mtime", strp(content), "old.mov", 2},
-		{"mismatch, new path", strp("other bytes"), "new.mov", 1},
-		{"read error, new path", nil, "new.mov", 1},
+		{"match, new path", strp(content), "new.mov", 1, false},
+		{"match, same path with new mtime", strp(content), "old.mov", 2, false},
+		{"match, no longer live", strp(content), "old.mov", 1, true},
+		{"mismatch, new path", strp("other bytes"), "new.mov", 1, false},
+		{"read error, new path", nil, "new.mov", 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -37,6 +40,9 @@ func TestOutcomeIsDroppedWhenTheNodeWasRebasedDuringTheRead(t *testing.T) {
 				t.Fatalf("ListRehashCandidates = %+v, %v; want one row", rows, err)
 			}
 			if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+				if tc.missing {
+					return q.MarkNodeMissing(ctx, id)
+				}
 				return q.RebaseNodePathByUUID(ctx, sqlcgen.RebaseNodePathByUUIDParams{
 					NodeUuid: rows[0].NodeUuid, FilePath: filepath.Join(e.archive, tc.newName), FileName: tc.newName,
 					StorageLocationID: e.tier3ID, MtimeUnix: tc.mtime, SizeBytes: 1,
