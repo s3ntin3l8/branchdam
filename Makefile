@@ -131,7 +131,7 @@ test: web-stub ## Run tests with race detector
 
 test-coverage: test ## Alias for test (coverage.txt is always produced)
 
-FILELENGTH ?= GOTOOLCHAIN=auto go run github.com/s3ntin3l8/filelength/cmd/filelength@v0.3.0
+FILELENGTH ?= GOTOOLCHAIN=auto go run github.com/s3ntin3l8/filelength/cmd/filelength@v0.4.0
 
 file-length: ## Check that no file grew past 1200 code lines (ratchet baseline: scripts/file-length-baseline.json)
 	$(FILELENGTH)
