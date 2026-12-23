@@ -498,7 +498,7 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListHashBackfillCan
 			return fmt.Errorf("check duplicate full_hash: %w", err)
 		}
 		n, err := q.SetBackfilledFullHash(ctx, sqlcgen.SetBackfilledFullHashParams{
-			ID: row.ID, FullHash: &hash, SizeBytes: row.SizeBytes, MtimeUnix: row.MtimeUnix,
+			ID: row.ID, FullHash: &hash, FilePath: row.FilePath, SizeBytes: row.SizeBytes, MtimeUnix: row.MtimeUnix,
 		})
 		if isLiveFullHashConflict(err) {
 			// The unique index refused a digest the check above did not

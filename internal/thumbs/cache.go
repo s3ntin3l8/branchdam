@@ -117,9 +117,9 @@ func (c *Cache) shardDir(nodeUUID string) string {
 
 // Generate produces a thumbnail JPEG for the media file at filePath. For still
 // images it tries direct decoding (via guard.OpenMedia) first and falls back to
-// prober.ExtractPreviewJPEG for formats Go's stdlib image package can't
+// prober.ExtractPreviewImage for formats Go's stdlib image package can't
 // handle (e.g. camera RAW). Video files skip both still-image paths and always
-// use prober.ExtractVideoPoster (a single representative frame via ffmpeg).
+// use prober.ExtractVideoPosterImage (a single representative frame via ffmpeg).
 // Returns ErrUnsupported, not a generic error, when the source opened fine but
 // the applicable path yields no decodable image; a source that couldn't be
 // opened at all (missing, permission denied) is a real error, distinct from
@@ -221,19 +221,20 @@ func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Imag
 	if c.prober == nil {
 		return nil, 0, ErrUnsupported
 	}
-	preview, pErr := c.prober.ExtractPreviewJPEG(ctx, filePath)
+	preview, pErr := c.prober.ExtractPreviewImage(ctx, filePath)
+	if errors.Is(pErr, probe.ErrPreviewOverLimit) {
+		return nil, 0, fmt.Errorf("%w: %w", ErrUnsupported, pErr)
+	}
 	if pErr != nil {
 		return nil, 0, fmt.Errorf("thumbs: extract preview: %w", pErr)
 	}
-	if len(preview) > 0 {
-		if img, _, err := image.Decode(bytes.NewReader(preview)); err == nil {
-			if orientation == 0 && c.prober.HasExiftool() {
-				if ori, err := c.prober.ExifOrientation(ctx, filePath); err == nil && ori != 0 {
-					orientation = ori
-				}
+	if preview != nil {
+		if orientation == 0 && c.prober.HasExiftool() {
+			if ori, err := c.prober.ExifOrientation(ctx, filePath); err == nil && ori != 0 {
+				orientation = ori
 			}
-			return img, orientation, nil
 		}
+		return preview, orientation, nil
 	}
 	return nil, 0, ErrUnsupported
 }
@@ -258,7 +259,10 @@ func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefi
 	if c.prober == nil {
 		return nil, ErrUnsupported
 	}
-	poster, vErr := c.prober.ExtractVideoPosterWithTransform(ctx, filePath, vfPrefix)
+	poster, vErr := c.prober.ExtractVideoPosterImage(ctx, filePath, vfPrefix)
+	if errors.Is(vErr, probe.ErrPreviewOverLimit) {
+		return nil, fmt.Errorf("%w: %w", ErrUnsupported, vErr)
+	}
 	if vErr != nil {
 		// Not expected to be reachable except when ctx itself was
 		// cancelled/timed out mid-extraction (ExtractVideoPoster's own
@@ -268,13 +272,10 @@ func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefi
 		// to be mid-flight during a shutdown or a slow-storage timeout.
 		return nil, fmt.Errorf("thumbs: extract video poster: %w", vErr)
 	}
-	if len(poster) > 0 {
-		if img, _, err := image.Decode(bytes.NewReader(poster)); err == nil {
-			return img, nil
-		}
+	if poster == nil {
+		return nil, ErrUnsupported
 	}
-
-	return nil, ErrUnsupported
+	return poster, nil
 }
 
 // scaleToMaxEdge returns img scaled so its longest edge is maxEdgePx,

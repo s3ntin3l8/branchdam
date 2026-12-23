@@ -190,20 +190,22 @@ SET full_hash = ?1, indexing_status = 'INDEXED_FULL', updated_at = unixepoch()
 WHERE id = ?2
   AND full_hash IS NULL
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
-  AND size_bytes = ?3
-  AND mtime_unix = ?4
+  AND file_path = ?3
+  AND size_bytes = ?4
+  AND mtime_unix = ?5
 `
 
 type SetBackfilledFullHashParams struct {
 	FullHash  *string
 	ID        int64
+	FilePath  string
 	SizeBytes int64
 	MtimeUnix int64
 }
 
 // Stores the full hash the backfill worker computed from the bytes.
 // Conditional on the node still having no hash, still being live, and
-// still recording the size and mtime the worker read against: zero rows
+// still recording the path, size and mtime the worker read against: zero rows
 // means the node changed while the file was being read (a scan stored a
 // hash or saw new bytes, the node was trashed), and the newer state
 // stands. The caller records SERVER provenance in the same transaction.
@@ -211,6 +213,7 @@ func (q *Queries) SetBackfilledFullHash(ctx context.Context, arg SetBackfilledFu
 	result, err := q.db.ExecContext(ctx, setBackfilledFullHash,
 		arg.FullHash,
 		arg.ID,
+		arg.FilePath,
 		arg.SizeBytes,
 		arg.MtimeUnix,
 	)

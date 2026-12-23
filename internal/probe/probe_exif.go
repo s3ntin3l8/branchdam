@@ -9,6 +9,7 @@ import (
 	"math"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,27 +108,78 @@ type ExifResult struct {
 	Raw map[string]string
 }
 
+// MaxToolOutputBytes caps what one exiftool read or one ffmpeg frame may
+// return on stdout. The largest legitimate output is an embedded full-size
+// JPEG.
+const MaxToolOutputBytes = 64 << 20
+
+// MaxTelemetryOutputBytes caps exiftool's per-frame telemetry reads (-ee3),
+// whose output grows with clip length: a few hundred bytes per frame, so half
+// an hour at a high frame rate already exceeds MaxToolOutputBytes.
+const MaxTelemetryOutputBytes = 256 << 20
+
+// ErrExiftoolOutputTooLarge is returned when an exiftool read produces more
+// than exiftoolOutputLimit allows.
+var ErrExiftoolOutputTooLarge = errors.New("probe: exiftool output exceeds size limit")
+
+var errToolOutputTooLarge = errors.New("probe: tool output exceeds size limit")
+
+// exiftoolOutputLimit returns the stdout cap for a read command's argv.
+func exiftoolOutputLimit(args []string) int {
+	// The last element is the file path, not an option.
+	if slices.Contains(args[:len(args)-1], "-ee3") {
+		return MaxTelemetryOutputBytes
+	}
+	return MaxToolOutputBytes
+}
+
+// cappedBuffer collects writes up to limit bytes and fails the write that
+// would go over it, which makes os/exec stop reading the child's output.
+type cappedBuffer struct {
+	buf      bytes.Buffer
+	limit    int
+	exceeded bool
+}
+
+func (b *cappedBuffer) Write(data []byte) (int, error) {
+	if len(data) > b.limit-b.buf.Len() {
+		b.exceeded = true
+		return 0, errToolOutputTooLarge
+	}
+	return b.buf.Write(data)
+}
+
 // readExiftool runs a read command built by the pure argv constructors.
 func (p *Prober) readExiftool(ctx context.Context, args []string) (exiftoolResponse, error) {
 	args = exiftoolReadArgs(args)
 	path := args[len(args)-1]
+	limit := p.maxExiftoolOutput
+	if limit <= 0 {
+		limit = exiftoolOutputLimit(args)
+	}
 	// ExifTool treats -executeN as a filename after "--", so that
 	// separator only works in one-shot argv. Absolute Unix paths start
 	// with '/' and cannot be parsed as options, comments, or stdin.
 	// Use argv for anything the argument-file parser could reinterpret.
 	if p.exiftoolPool != nil && strings.HasPrefix(path, "/") && !strings.ContainsAny(path, "\r\n\x00") {
-		return p.exiftoolPool.run(ctx, args[:len(args)-2], path)
+		return p.exiftoolPool.run(ctx, args[:len(args)-2], path, limit)
 	}
 
 	cmd := exec.CommandContext(ctx, p.exiftoolPath, args...)
-	var stdout, stderr bytes.Buffer
+	stdout := cappedBuffer{limit: limit}
+	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return exiftoolResponse{}, ctxErr
 	}
-	response := exiftoolResponse{stdout: stdout.Bytes(), stderr: stderr.String()}
+	// Checked before err: closing the pipe early usually kills exiftool with
+	// SIGPIPE, which would hide the reason.
+	if stdout.exceeded {
+		return exiftoolResponse{}, ErrExiftoolOutputTooLarge
+	}
+	response := exiftoolResponse{stdout: stdout.buf.Bytes(), stderr: stderr.String()}
 	if err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) || exitErr.ExitCode() < 0 {

@@ -43,7 +43,7 @@ WHERE n.full_hash IS NULL
 -- name: SetBackfilledFullHash :execrows
 -- Stores the full hash the backfill worker computed from the bytes.
 -- Conditional on the node still having no hash, still being live, and
--- still recording the size and mtime the worker read against: zero rows
+-- still recording the path, size and mtime the worker read against: zero rows
 -- means the node changed while the file was being read (a scan stored a
 -- hash or saw new bytes, the node was trashed), and the newer state
 -- stands. The caller records SERVER provenance in the same transaction.
@@ -52,6 +52,7 @@ SET full_hash = sqlc.arg(full_hash), indexing_status = 'INDEXED_FULL', updated_a
 WHERE id = sqlc.arg(id)
   AND full_hash IS NULL
   AND lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND file_path = sqlc.arg(file_path)
   AND size_bytes = sqlc.arg(size_bytes)
   AND mtime_unix = sqlc.arg(mtime_unix);
 

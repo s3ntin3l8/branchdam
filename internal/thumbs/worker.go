@@ -13,6 +13,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
 // DefaultInterval is how often Start polls media_nodes for newly PENDING
@@ -571,6 +572,9 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 		return "READY"
 
 	case errors.Is(genErr, ErrUnsupported):
+		if errors.Is(genErr, probe.ErrPreviewOverLimit) {
+			w.log.Warn("thumbs: preview refused, over the decode or size limit", "nodeID", node.ID)
+		}
 		// Attempts reset to 0 -- UNSUPPORTED is terminal (excluded from
 		// ListPendingThumbnails by thumb_state alone), not a candidate for
 		// the retry-bound FAILED path below, so the count carries no

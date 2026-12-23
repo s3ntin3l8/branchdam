@@ -299,7 +299,7 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListRehashCandidate
 		stats.Errored++
 		w.log.Warn("rehash: could not read agent-asserted master; will retry",
 			"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", w.retryAfter, "err", hashErr)
-		return w.record(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		return w.record(ctx, row, func(q *sqlcgen.Queries) (int64, error) {
 			return q.RecordRehashError(ctx, sqlcgen.RecordRehashErrorParams{
 				NodeID:   row.ID,
 				FullHash: asserted,
@@ -307,8 +307,8 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListRehashCandidate
 		})
 	case computed == asserted:
 		stats.Matched++
-		w.log.Info("rehash: agent-asserted full_hash verified", "nodeUuid", row.NodeUuid, "path", row.FilePath)
-		return w.record(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		w.log.Info("rehash: file matches the agent-asserted full_hash", "nodeUuid", row.NodeUuid, "path", row.FilePath)
+		return w.record(ctx, row, func(q *sqlcgen.Queries) (int64, error) {
 			return q.MarkRehashMatched(ctx, sqlcgen.MarkRehashMatchedParams{NodeID: row.ID, FullHash: asserted})
 		})
 	default:
@@ -317,7 +317,7 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListRehashCandidate
 		w.log.Warn("rehash: agent-asserted full_hash does not match the file; it will not authorise pruning",
 			"nodeUuid", row.NodeUuid, "path", row.FilePath, "asserted", asserted, "computed", computed,
 			"rereadAfter", wait)
-		return w.record(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		return w.record(ctx, row, func(q *sqlcgen.Queries) (int64, error) {
 			return q.RecordRehashMismatch(ctx, sqlcgen.RecordRehashMismatchParams{
 				NodeID:         row.ID,
 				FullHash:       asserted,
@@ -331,9 +331,22 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListRehashCandidate
 // record applies one outcome in its own short writer transaction. Zero
 // rows affected means the row changed while the file was being read (a
 // new hash value, or a scan already verified it); that is not an error,
-// and the newer state stands.
-func (w *Worker) record(ctx context.Context, fn func(*sqlcgen.Queries) (int64, error)) error {
-	_, err := w.db.InTxResult(ctx, fn)
+// and the newer state stands. The same goes for a node re-pointed at another
+// file, or at new bytes, or no longer live after the read: the outcome describes the file that
+// was read, so it is dropped and the next pass reads the new one.
+func (w *Worker) record(ctx context.Context, row sqlcgen.ListRehashCandidatesRow, fn func(*sqlcgen.Queries) (int64, error)) error {
+	_, err := w.db.InTxResult(ctx, func(q *sqlcgen.Queries) (int64, error) {
+		node, err := q.GetMediaNodeByID(ctx, row.ID)
+		if err != nil {
+			return 0, err
+		}
+		live := node.LifecycleState == "ACTIVE" || node.LifecycleState == "HIDDEN"
+		if !live || node.FilePath != row.FilePath || node.MtimeUnix != row.MtimeUnix || node.SizeBytes != row.SizeBytes {
+			w.log.Info("rehash: node changed while its file was read; dropping the outcome", "nodeUuid", row.NodeUuid)
+			return 0, nil
+		}
+		return fn(q)
+	})
 	if err != nil {
 		return fmt.Errorf("record rehash outcome: %w", err)
 	}
