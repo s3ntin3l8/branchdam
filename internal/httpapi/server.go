@@ -1133,9 +1133,9 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 			next.ServeHTTP(w, r)
 			return
 		}
-		// A live non-admin may mint, list and revoke their own
-		// MCP-only tokens. RequireAdmin would 403 the POST. The
-		// handler still refuses a non-MCP scope list. MCP-only
+		// A live non-admin may mint (mcp:read and mcp:enrich), list
+		// and revoke their own tokens. RequireAdmin would 403 the POST. The
+		// handler still refuses any scope a non-admin may not hold. MCP-only
 		// tokens themselves are not exempted: they must not pass
 		// RequireAdmin anywhere, and they lack pats:write so the
 		// route gate already 403s them before this runs.

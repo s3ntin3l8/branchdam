@@ -112,7 +112,7 @@ mcp:
   #   scopeClaims:
   #     groups:
   #       dam-mcp-read: [mcp:read]
-  #       dam-mcp-review: [mcp:review]
+  #       dam-mcp-review: [mcp:review]  # also needs an admin user
   #       dam-mcp-enrich: [mcp:enrich]
 
 authz:

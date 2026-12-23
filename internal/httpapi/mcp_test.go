@@ -41,7 +41,7 @@ func TestMCPReadTools(t *testing.T) {
 
 	readToken, _, err := patSvc.Mint(ctx, bobID, "claude", []string{"mcp:read"}, 0)
 	require.NoError(t, err)
-	reviewToken, _, err := patSvc.Mint(ctx, bobID, "reviewer", []string{"mcp:review"}, 0)
+	reviewToken, _, err := patSvc.Mint(ctx, adminID, "reviewer", []string{"mcp:review"}, 0)
 	require.NoError(t, err)
 	pairingsToken, _, err := patSvc.Mint(ctx, adminID, "pairings", []string{"pairings:write"}, 0)
 	require.NoError(t, err)
@@ -476,7 +476,7 @@ func TestMCPFindMoments(t *testing.T) {
 	t.Parallel()
 	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true)
 	ctx := context.Background()
-	_, userID := mintSessionForUser(t, database, userSvc, "moments", false, "local")
+	_, userID := mintSessionForUser(t, database, userSvc, "moments", true, "local")
 	readToken, _, err := patSvc.Mint(ctx, userID, "reader", []string{"mcp:read"}, 0)
 	require.NoError(t, err)
 	reviewToken, _, err := patSvc.Mint(ctx, userID, "reviewer", []string{"mcp:review"}, 0)
@@ -668,7 +668,7 @@ func TestMCPViewFrames(t *testing.T) {
 		d.Guard = guard
 	})
 	ctx := context.Background()
-	_, bobID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	_, bobID := mintSessionForUser(t, database, userSvc, "bob", true, "local")
 	readToken, _, err := patSvc.Mint(ctx, bobID, "claude", []string{"mcp:read"}, 0)
 	require.NoError(t, err)
 	reviewToken, _, err := patSvc.Mint(ctx, bobID, "reviewer", []string{"mcp:review"}, 0)

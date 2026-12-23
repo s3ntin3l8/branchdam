@@ -68,7 +68,7 @@ func TestMCPReviewTools(t *testing.T) {
 	mcpEdge, _ := seedReviewEdge(t, database, locID, seed)
 	restEdge, _ := seedReviewEdge(t, database, locID, seed)
 
-	_, bobID := mintSessionForUser(t, database, srv.localAuth.users, "bob", false, "local")
+	_, bobID := mintSessionForUser(t, database, srv.localAuth.users, "bob", true, "local")
 	readToken, _, err := patSvc.Mint(ctx, bobID, "read", []string{"mcp:read"}, 0)
 	require.NoError(t, err)
 	reviewToken, reviewPAT, err := patSvc.Mint(ctx, bobID, "review", []string{"mcp:review"}, 0)

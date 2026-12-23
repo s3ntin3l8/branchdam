@@ -7,7 +7,7 @@ import Dialog from "../components/Dialog";
 
 // AccountPage (/account) is the signed-in user's own security settings:
 // their TOTP second factor (any local user) and their personal access
-// tokens (admins may mint any scope; other users only MCP-only tokens).
+// tokens (admins may mint any scope; other users only mcp:read and mcp:enrich).
 // Reached from the account menu at the bottom of the sidebar.
 
 function formatUnixTime(unix: number | undefined): string {
@@ -199,12 +199,17 @@ const MCP_SCOPE_OPTIONS: ScopeOption[] = [
   { value: "mcp:enrich", label: "mcp:enrich", hint: "AI assistants: tag and annotation writes" },
 ];
 
-// patStatus mirrors what the server accepts: a token with any non-MCP scope
-// stops authenticating once its owner is no longer an admin.
+// The scopes a non-admin may mint and use (auth.nonAdminScopes).
+const NON_ADMIN_SCOPES: PatScope[] = ["mcp:read", "mcp:enrich"];
+
+// patStatus mirrors what the server accepts: once its owner is no longer an
+// admin, a token with any non-MCP scope stops authenticating, and one that
+// only holds mcp:review can do nothing.
 function patStatus(pat: Pat, nowSec: number, isAdmin: boolean): "active" | "revoked" | "expired" | "needsAdmin" {
   if (pat.revokedAt) return "revoked";
   if (pat.expiresAt && pat.expiresAt <= nowSec) return "expired";
-  if (!isAdmin && (pat.scopes.length === 0 || !pat.scopes.every((s) => s.startsWith("mcp:")))) return "needsAdmin";
+  const mcpOnly = pat.scopes.length > 0 && pat.scopes.every((s) => s.startsWith("mcp:"));
+  if (!isAdmin && (!mcpOnly || pat.scopes.every((s) => s === "mcp:review"))) return "needsAdmin";
   return "active";
 }
 
@@ -352,6 +357,9 @@ function CreatePatForm({
   const create = useCreatePat();
   const [name, setName] = useState("");
   const defaultScopes: PatScope[] = isAdmin ? ["admin"] : ["mcp:read"];
+  const mcpOptions = isAdmin
+    ? MCP_SCOPE_OPTIONS
+    : MCP_SCOPE_OPTIONS.filter((o) => NON_ADMIN_SCOPES.includes(o.value));
   const [scopes, setScopes] = useState<PatScope[]>(defaultScopes);
   const [expires, setExpires] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -396,9 +404,9 @@ function CreatePatForm({
       setFormError("Give the token a name.");
       return;
     }
-    // A non-admin may only mint MCP scopes, so never send another one (for
-    // example after losing admin while this form is open).
-    const offered = isAdmin ? scopes : scopes.filter((s) => MCP_SCOPE_OPTIONS.some((o) => o.value === s));
+    // Never send a scope a non-admin may not mint (for example after
+    // losing admin while this form is open).
+    const offered = isAdmin ? scopes : scopes.filter((s) => NON_ADMIN_SCOPES.includes(s));
     if (offered.length === 0) {
       setFormError("Pick at least one scope.");
       return;
@@ -460,7 +468,7 @@ function CreatePatForm({
           <h3 id={mcpHeadingId} className="text-xs font-medium text-neutral-300">
             AI assistant (MCP)
           </h3>
-          <div className="mt-1 grid gap-1 sm:grid-cols-2">{MCP_SCOPE_OPTIONS.map(scopeCheckbox)}</div>
+          <div className="mt-1 grid gap-1 sm:grid-cols-2">{mcpOptions.map(scopeCheckbox)}</div>
         </div>
       </fieldset>
       {formError || create.isError ? (

@@ -292,9 +292,9 @@ describe("AccountPage: personal access tokens", () => {
     expect(screen.getByText(/connect AI assistants to your library over MCP/)).toBeInTheDocument();
     const form = screen.getByRole("form", { name: "Create token" });
     const boxes = within(form).getAllByRole("checkbox");
-    expect(boxes).toHaveLength(3);
+    expect(boxes).toHaveLength(2);
     expect(within(form).getByRole("checkbox", { name: "mcp:read" })).toBeChecked();
-    expect(within(form).getByRole("checkbox", { name: "mcp:review" })).not.toBeChecked();
+    expect(within(form).queryByRole("checkbox", { name: "mcp:review" })).not.toBeInTheDocument();
     expect(within(form).getByRole("checkbox", { name: "mcp:enrich" })).not.toBeChecked();
 
     // Twice: the form's reset after a mint must not bring back an admin scope.
@@ -315,8 +315,9 @@ describe("AccountPage: personal access tokens", () => {
         pat({ id: 1, name: "from admin days" }),
         pat({ id: 2, name: "assistant", scopes: ["mcp:read"] }),
         pat({ id: 3, name: "no scopes", scopes: [] }),
+        pat({ id: 4, name: "old reviewer", scopes: ["mcp:review"] }),
       ],
-      total: 3,
+      total: 4,
     });
     renderPage();
 
@@ -325,6 +326,8 @@ describe("AccountPage: personal access tokens", () => {
     expect(within(stale).getByRole("button", { name: "Revoke from admin days" })).toBeInTheDocument();
     expect(within(screen.getByText("no scopes").closest("tr")!).getByText("Inactive (needs admin)")).toBeInTheDocument();
     expect(within(screen.getByText("assistant").closest("tr")!).getByText("Active")).toBeInTheDocument();
+    const reviewer = screen.getByText("old reviewer").closest("tr")!;
+    expect(within(reviewer).getByText("Inactive (needs admin)")).toBeInTheDocument();
   });
 
   it("lets a non-admin revoke their own token", async () => {

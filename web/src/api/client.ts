@@ -336,7 +336,7 @@ export const api = {
     }),
 
   // Personal access tokens (internal/httpapi/pats.go). Admins may mint
-  // any grantable scope; non-admins MCP-only tokens.
+  // any grantable scope; non-admins only mcp:read and mcp:enrich.
   listPats: (params: { limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));

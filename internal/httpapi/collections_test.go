@@ -276,7 +276,8 @@ func TestMCPCollections(t *testing.T) {
 	require.NoError(t, err)
 	bobRead, _, err := patSvc.Mint(ctx, bobID, "read", []string{"mcp:read"}, 0)
 	require.NoError(t, err)
-	reviewOnly, _, err := patSvc.Mint(ctx, aliceID, "review", []string{"mcp:review"}, 0)
+	_, adminID := mintSessionForUser(t, database, userSvc, "carol", true, "local")
+	reviewOnly, _, err := patSvc.Mint(ctx, adminID, "review", []string{"mcp:review"}, 0)
 	require.NoError(t, err)
 
 	seedCollectionNodes(t, database, "lisbon-harbour.jpg", "lisbon-tram.jpg", "porto-bridge.jpg")

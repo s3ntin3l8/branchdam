@@ -33,6 +33,10 @@ var errForbidden = errors.New("forbidden: mcp:read scope required")
 // mcp:read does not satisfy it.
 var errForbiddenReview = errors.New("forbidden: mcp:review scope required")
 
+// errReviewNotAdmin is for a token that carries mcp:review while its
+// user is not an admin. The scope alone is not enough.
+var errReviewNotAdmin = errors.New("forbidden: mcp:review tools require an admin account")
+
 // errForbiddenEnrich is the same shape for a call that needs mcp:enrich.
 // mcp:read and mcp:review do not satisfy it.
 var errForbiddenEnrich = errors.New("forbidden: mcp:enrich scope required")
@@ -329,6 +333,12 @@ func requireRead(ctx context.Context) error {
 func requireReview(ctx context.Context) error {
 	if !auth.HasScope(ctx, "mcp:review") {
 		return errForbiddenReview
+	}
+	// The user's admin flag as of this request, for a PAT and an OAuth
+	// token alike. Read it from the view: auth.IsAdmin with no groups
+	// would call every other principal an admin.
+	if view, ok := auth.FromUser(ctx); !ok || !view.IsAdmin {
+		return errReviewNotAdmin
 	}
 	return nil
 }

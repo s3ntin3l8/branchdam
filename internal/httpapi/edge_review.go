@@ -341,7 +341,7 @@ type EdgeResetReviewOutput struct {
 // auth provider). A personal access token and an OAuth access token
 // are not that person, even if the principal is an admin. The MCP
 // reset_edge_review tool calls resetEdgeReview directly and
-// is gated by mcp:review instead of this REST check. It still cannot reset
+// is gated by mcp:review plus an admin user instead of this REST check. It still cannot reset
 // a human decision: review_source human, or a CONFIRMED/REJECTED row with
 // no source (written before the column existed). Resetting an assistant
 // decision is allowed. An assistant reset-then-confirm is not a way around

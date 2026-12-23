@@ -72,6 +72,18 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		http.Error(w, "authentication required", http.StatusInternalServerError)
 		return
 	}
+	// The row above does not carry idp_admin_lost_at. A disabled user is
+	// refused by accountGate, downstream.
+	status, err := s.db.Reader.GetUserAdminStatus(r.Context(), row.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		auth.OAuthForbidden(w, meta, false)
+		return
+	}
+	if err != nil {
+		s.log.Warn("mcp oauth: user status", "error", err)
+		http.Error(w, "authentication required", http.StatusInternalServerError)
+		return
+	}
 	scopes := auth.MapOAuthScopes(ident.Claims, s.mcpOAuth.ScopeClaims())
 	if len(scopes) == 0 {
 		auth.OAuthForbidden(w, meta, true)
@@ -90,7 +102,7 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		AuthProvider:  auth.AuthProviderOAuth,
 		UserID:        row.ID,
 	}
-	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, row.IsAdmin != 0)
+	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid)
 	next.ServeHTTP(w, r.WithContext(ctx))
 }
 

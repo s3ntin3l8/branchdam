@@ -483,16 +483,15 @@ func TestMCPPAT_NonAdminScopes(t *testing.T) {
 	assert.Equal(t, []string{"mcp:read"}, minted.Scopes)
 	readToken := minted.Plaintext
 
-	rr = mintPATViaAPI(t, handler, userCookie, `{"name":"review","scopes":["mcp:review"]}`)
+	rr = mintPATViaAPI(t, handler, adminCookie, `{"name":"review","scopes":["mcp:review"]}`)
 	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &minted))
 	reviewToken := minted.Plaintext
 
-	rr = mintPATViaAPI(t, handler, userCookie, `{"name":"both","scopes":["mcp:read","mcp:review"]}`)
+	rr = mintPATViaAPI(t, handler, adminCookie, `{"name":"both","scopes":["mcp:read","mcp:review"]}`)
 	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &minted))
 	assert.Equal(t, []string{"mcp:read", "mcp:review"}, minted.Scopes)
-	bothToken := minted.Plaintext
 
 	// pairings:write is not MCP-only, so a non-admin cannot hold one.
 	// The admin mints it; it must still be turned away at /mcp.
@@ -552,7 +551,7 @@ func TestMCPPAT_NonAdminScopes(t *testing.T) {
 				DisabledAt: sql.NullInt64{Int64: time.Now().Unix(), Valid: true},
 			})
 		}))
-		rr := hit(http.MethodGet, "/mcp", bothToken)
+		rr := hit(http.MethodGet, "/mcp", readToken)
 		assert.Equal(t, http.StatusForbidden, rr.Code, "disabled owner body: %s", rr.Body.String())
 	})
 }

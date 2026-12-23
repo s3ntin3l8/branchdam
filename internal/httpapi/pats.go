@@ -26,9 +26,9 @@ import (
 //                                         owned by the caller)
 //
 // All three require an authenticated user. Admins may mint any
-// grantable scope list. A live non-admin may mint, list and revoke
-// only their own MCP-only tokens (see auth.MCPOnlyScopes and
-// isOwnPATManagement); any other scope list is 403 from Mint. When
+// grantable scope list. A live non-admin may mint only mcp:read and
+// mcp:enrich (any other scope is 403 from Mint), and may list and
+// revoke their own tokens (see isOwnPATManagement). When
 // the caller is a PAT, patScopeFor additionally requires pats:write
 // -- an MCP-only token therefore 403s here and cannot mint anything.
 
@@ -120,11 +120,10 @@ func (s *Server) handleCreatePAT(ctx context.Context, in *CreatePATInput) (*Crea
 	plaintext, row, err := s.patService.Mint(ctx, uid, in.Body.Name, in.Body.Scopes, in.Body.ExpiresAt)
 	if err != nil {
 		if errors.Is(err, auth.ErrPATOwnerNotAdmin) {
-			// Non-MCP tokens authenticate only for a live admin.
-			// A live non-admin may mint an MCP-only list; anything
-			// else (admin, a mix, a disabled owner) is a 403 rather
-			// than a token that would 401 on first use.
-			return nil, huma.Error403Forbidden("only a live admin may mint that scope list; a live non-admin may mint MCP-only tokens", err)
+			// A live non-admin may mint mcp:read and mcp:enrich;
+			// anything else (admin, mcp:review, a disabled owner) is
+			// a 403 rather than a token that would be refused on use.
+			return nil, huma.Error403Forbidden("only a live admin may mint that scope list; a live non-admin may mint mcp:read and mcp:enrich", err)
 		}
 		if errors.Is(err, auth.ErrPATInvalidScope) {
 			// Scopes outside the grantable allowlist would mint a
