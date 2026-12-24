@@ -29,7 +29,7 @@ func TestMigration00126DowngradesDormantLegacyMoves(t *testing.T) {
 		(1, 'master', '/m', 'TIER3_MASTER_ARCHIVE'),
 		(2, 'exports', '/e', 'TIER2_EXPORTS')`)
 	// 1-3 have a move of unknown origin, one per dormant state, and 4 a device
-	// move. 5 was moved by repath, 6 moved before its provenance, 7 is not
+	// move. 9 was dormant at 00125 and restored before 00126. 5 was moved by repath, 6 moved before its provenance, 7 is not
 	// Tier 3 and 8 vouches for another hash than the node's.
 	for _, n := range []struct {
 		id, location int
@@ -45,6 +45,7 @@ func TestMigration00126DowngradesDormantLegacyMoves(t *testing.T) {
 		{6, 1, "ARCHIVED", nil, 500},
 		{7, 2, "ARCHIVED", nil, 2000},
 		{8, 1, "ARCHIVED", nil, 2000},
+		{9, 1, "ARCHIVED", nil, 2000},
 	} {
 		hash := strings.Repeat(string(rune('0'+n.id)), 64)
 		vouched := hash
@@ -59,6 +60,8 @@ func TestMigration00126DowngradesDormantLegacyMoves(t *testing.T) {
 			n.id, n.replacedAt, n.origin)
 	}
 
+	exec(`UPDATE media_nodes SET lifecycle_state = 'ACTIVE' WHERE id = 9`)
+
 	if err := goose.UpTo(database, migrationsDir, 126); err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +73,11 @@ func TestMigration00126DowngradesDormantLegacyMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "1/AGENT/1/0/1;2/AGENT/1/0/1;3/AGENT/1/0/1;4/AGENT/1/0/1;" +
-		"5/SERVER/0/2/0;6/SERVER/0/2/0;7/SERVER/0/2/0;8/SERVER/0/2/0"
+		"5/SERVER/0/2/0;6/SERVER/0/2/0;7/SERVER/0/2/0;8/SERVER/0/2/0;9/AGENT/1/0/1"
 	if got != want {
 		t.Fatalf("after migration = %q\nwant %q", got, want)
 	}
-	for id := 1; id <= 8; id++ {
+	for id := 1; id <= 9; id++ {
 		var hash string
 		if err := database.QueryRow(`SELECT full_hash FROM media_nodes WHERE id = ?`, id).Scan(&hash); err != nil {
 			t.Fatal(err)

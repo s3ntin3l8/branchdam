@@ -3,18 +3,23 @@
 -- before #1562 still has SERVER provenance, and could authorise a purge once
 -- it is live again although the server never read the file at that path.
 --
+-- There is no lifecycle_state filter: a skipped node may be live again by the
+-- time this runs. 00125's own rows no longer match, as its downgrade moved
+-- recorded_at past the move, and nor does a hash the server recorded since.
+--
 -- What brings each state back:
 --   - TRASHED (restore) and ARCHIVED (restore): only lifecycle_state changes,
 --     the vouch is neither withdrawn nor re-established.
---   - MISSING (a scan finds the file, at its path or a new one): the scan
---     already withdraws the vouch when it computes no full hash
---     (withdrawUnreadVouch, move detection), and records SERVER again when the
---     full hash it computes matches. A device move goes through RebaseNodeTx,
---     which withdraws it. Downgraded here all the same: until then the row
---     claims what the server never read, and rehash or that scan restores it.
+--   - MISSING (a scan or the watcher finds the file, at its path or a new
+--     one): both withdraw the vouch when they compute no full hash
+--     (withdrawUnreadVouch, move detection, rebaseIfMoved), and record SERVER
+--     again when the full hash they compute matches. A device move goes
+--     through RebaseNodeTx, which withdraws it. A still-MISSING node is
+--     downgraded all the same: until then the row claims what the server
+--     never read, and rehash, a scan or the watcher restores it.
 --
 -- Otherwise the selection and the written values are 00125's. internal/rehash
--- reads only ACTIVE/HIDDEN nodes, so it takes these up once they are live.
+-- reads only ACTIVE/HIDDEN nodes, so it takes the others up once they are live.
 
 -- +goose Up
 UPDATE full_hash_provenance
@@ -29,7 +34,6 @@ WHERE source = 'SERVER'
     JOIN full_hash_provenance p ON p.node_id = n.id
     JOIN node_path_history h ON h.node_id = n.id
     WHERE s.tier = 'TIER3_MASTER_ARCHIVE'
-      AND n.lifecycle_state IN ('ARCHIVED', 'TRASHED', 'MISSING')
       AND p.full_hash = n.full_hash
       AND h.replaced_at > p.recorded_at
       AND (h.origin IS NULL OR h.origin = 'agent')
