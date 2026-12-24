@@ -93,7 +93,7 @@ rewrites them (`media_nodes.file_path` and `node_path_history.file_path`) and lo
 Nothing is merged or deleted, and later starts neither rescan nor log. `skipped` counts values left
 as they were: not an absolute path, outside every location, in a virtual one, reserved (`.trash`,
 `.part`, inbox), ending in a segment that cleaning would change (a trailing `/.`), with a `..` after
-anything but an existing real directory, or a history row whose clean spelling the node already has.
+anything but an existing real directory, running through a file where a directory was, or a history row whose clean spelling the node already has.
 While a location cannot be loaded or a path cannot be read (`retryNextStart=true`), or a re-path
 move is still being recovered, the repair runs again on the next start.
 

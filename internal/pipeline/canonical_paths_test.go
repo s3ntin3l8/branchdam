@@ -55,14 +55,20 @@ func newRepairEnv(t *testing.T) *repairEnv {
 // node inserts a row whose path is stored exactly as root+rel spells it.
 func (e *repairEnv) node(t *testing.T, rel, state string) sqlcgen.MediaNode {
 	t.Helper()
+	return e.nodeAt(t, e.root+rel, state)
+}
+
+// nodeAt inserts a row whose file_path is exactly path.
+func (e *repairEnv) nodeAt(t *testing.T, path, state string) sqlcgen.MediaNode {
+	t.Helper()
 	ctx := context.Background()
 	var n sqlcgen.MediaNode
 	require.NoError(t, e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
 		n, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 			NodeUuid: uuid.NewString(), StorageLocationID: e.locID,
-			FilePath: e.root + rel, FileName: filepath.Base(rel), FileExt: filepath.Ext(rel),
-			FilenameStem:   sql.NullString{String: "stem-" + filepath.Base(rel), Valid: true},
+			FilePath: path, FileName: filepath.Base(path), FileExt: filepath.Ext(path),
+			FilenameStem:   sql.NullString{String: "stem-" + filepath.Base(path), Valid: true},
 			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: state,
 		})
 		return err
@@ -191,6 +197,7 @@ func TestRepairNonCanonicalPathsSkipsWhatMayBeAnotherFile(t *testing.T) {
 	} {
 		kept = append(kept, e.node(t, rel, "ACTIVE"))
 	}
+	kept = append(kept, e.nodeAt(t, "a/./b.mov", "ACTIVE")) // not absolute
 
 	stats := e.repair(t, false)
 	assert.Equal(t, pipeline.PathRepairStats{Skipped: len(kept)}, stats)
