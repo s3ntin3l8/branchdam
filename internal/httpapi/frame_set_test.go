@@ -327,9 +327,10 @@ func TestFrameSetFirstFrameMovedOutReElects(t *testing.T) {
 	first := f.node("001_0189/TIMELAPSE_0001.JPG")
 	moved := filepath.Join(f.root, "elsewhere", "TIMELAPSE_0001.JPG")
 	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
-		return q.RebaseMissingNodePath(t.Context(), sqlcgen.RebaseMissingNodePathParams{
+		_, err := q.RebaseMissingNodePath(t.Context(), sqlcgen.RebaseMissingNodePathParams{
 			ID: first.ID, FilePath: moved, FileName: first.FileName, StorageLocationID: f.loc.ID,
 		})
+		return err
 	}))
 	node, err := f.database.Reader.GetMediaNodeByID(t.Context(), first.ID)
 	require.NoError(t, err)

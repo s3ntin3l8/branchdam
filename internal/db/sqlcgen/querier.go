@@ -2632,8 +2632,9 @@ type Querier interface {
 	// every edge referencing this node (as parent or child) survives the move
 	// untouched -- no CASCADE, no rewrite needed.
 	// Refuses ARCHIVED/TRASHED rows: they are retired states, and a stale
-	// earlier read must not resurrect them by rebasing.
-	RebaseMissingNodePath(ctx context.Context, arg RebaseMissingNodePathParams) error
+	// earlier read must not resurrect them by rebasing. Returns the number of
+	// rows changed: 0 means refused, and the caller must not report a move.
+	RebaseMissingNodePath(ctx context.Context, arg RebaseMissingNodePathParams) (int64, error)
 	// A device re-points its node. Call it through agent.RebaseNodeTx, which also
 	// withdraws the server's verification of the stored full_hash.
 	RebaseNodePathByUUID(ctx context.Context, arg RebaseNodePathByUUIDParams) error

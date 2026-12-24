@@ -3005,7 +3005,7 @@ func (q *Queries) MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNode
 	return result.RowsAffected()
 }
 
-const rebaseMissingNodePath = `-- name: RebaseMissingNodePath :exec
+const rebaseMissingNodePath = `-- name: RebaseMissingNodePath :execrows
 UPDATE media_nodes
 SET file_path = ?2, file_name = ?3, storage_location_id = ?4,
     lifecycle_state = 'ACTIVE', mtime_unix = ?5,
@@ -3025,16 +3025,20 @@ type RebaseMissingNodePathParams struct {
 // every edge referencing this node (as parent or child) survives the move
 // untouched -- no CASCADE, no rewrite needed.
 // Refuses ARCHIVED/TRASHED rows: they are retired states, and a stale
-// earlier read must not resurrect them by rebasing.
-func (q *Queries) RebaseMissingNodePath(ctx context.Context, arg RebaseMissingNodePathParams) error {
-	_, err := q.db.ExecContext(ctx, rebaseMissingNodePath,
+// earlier read must not resurrect them by rebasing. Returns the number of
+// rows changed: 0 means refused, and the caller must not report a move.
+func (q *Queries) RebaseMissingNodePath(ctx context.Context, arg RebaseMissingNodePathParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rebaseMissingNodePath,
 		arg.ID,
 		arg.FilePath,
 		arg.FileName,
 		arg.StorageLocationID,
 		arg.MtimeUnix,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const rebaseNodePathByUUID = `-- name: RebaseNodePathByUUID :exec

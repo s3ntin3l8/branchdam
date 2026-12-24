@@ -503,16 +503,20 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			if skip, err := skipDuplicateContent(ctx, q, locationID, r, missing.ID, stats, log); skip || err != nil {
 				return err
 			}
-			stats.Moved++
-			if err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
+			rows, err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
 				ID:                missing.ID,
 				FilePath:          r.Path,
 				FileName:          r.FileName,
 				StorageLocationID: locationID,
 				MtimeUnix:         r.ModTime.Unix(),
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
+			if rows != 1 {
+				continue // refused: not a move
+			}
+			stats.Moved++
 			if err := db.RecordNodePathHistory(ctx, q, missing.ID, missing.FilePath, r.Path); err != nil {
 				return fmt.Errorf("record node path history: %w", err)
 			}

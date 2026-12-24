@@ -124,10 +124,11 @@ func TestInheritMetadataConflicts(t *testing.T) {
 			t.Fatalf("seed ro location: %v", err)
 		}
 		err = database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-			return q.RebaseMissingNodePath(context.Background(), sqlcgen.RebaseMissingNodePathParams{
+			_, err := q.RebaseMissingNodePath(context.Background(), sqlcgen.RebaseMissingNodePathParams{
 				ID: child.ID, FilePath: filepath.Join(resolved, "child.jpg"), FileName: "child.jpg",
 				StorageLocationID: roLocID, MtimeUnix: time.Now().Unix(),
 			})
+			return err
 		})
 		if err != nil {
 			t.Fatalf("rebase child: %v", err)
