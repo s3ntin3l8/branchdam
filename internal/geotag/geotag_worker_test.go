@@ -824,13 +824,13 @@ func TestSuggestionPassLogsTheEmptyPassAtInfo(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	w := NewWorker(nil, nil, logger)
 
-	w.logSuggestionPass(Stats{Candidates: 3})
+	w.logSuggestionPass(context.Background(), Stats{Candidates: 3})
 	if !strings.Contains(buf.String(), `"level":"INFO"`) {
 		t.Errorf("a pass that examined rows and proposed nothing logged no info line: %s", buf.String())
 	}
 
 	buf.Reset()
-	w.logSuggestionPass(Stats{Suggested: 2, Candidates: 3})
+	w.logSuggestionPass(context.Background(), Stats{Suggested: 2, Candidates: 3})
 	if strings.Contains(buf.String(), `"level":"INFO"`) {
 		t.Errorf("a pass that proposed something logged at info: %s", buf.String())
 	}

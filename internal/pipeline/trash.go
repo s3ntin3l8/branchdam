@@ -535,15 +535,17 @@ func (m *moveLog) record(from, to string) {
 	}
 }
 
-// undo renames every recorded move back, newest first, best effort.
+// undo renames every recorded move back, newest first, best effort. It never
+// overwrites: a file that has since appeared at the old path is kept, and the
+// moved copy stays where the move put it.
 func (m *moveLog) undo(guard *storage.Guard, log *slog.Logger) {
 	if m == nil {
 		return
 	}
 	for i := len(m.moves) - 1; i >= 0; i-- {
 		mv := m.moves[i]
-		if err := guard.Rename(mv.to, mv.from); err != nil {
-			log.Error("trash: failed to undo file move after rollback; file remains in .trash/",
+		if err := renameNoClobber(guard, mv.to, mv.from, log); err != nil {
+			log.Error("trash: failed to undo file move after rollback; file remains at its moved path",
 				"from", mv.to, "to", mv.from, "err", err)
 		}
 	}
@@ -619,6 +621,9 @@ func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string
 //     caller (HTTP layer / drainer) to surface the conflict to the user
 //     instead of silently overwriting one copy with the other. Same shape
 //     as the live-path collision check earlier in the restore pipeline.
+//
+// A file that appears at the original path after the stats is not overwritten
+// either: the move itself refuses (renameNoClobber) with the same error.
 func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog.Logger, ml *moveLog) error {
 	loc, err := guard.Resolve(filePath)
 	if err != nil {
@@ -665,7 +670,10 @@ func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog
 		if err := guard.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 			return fmt.Errorf("mkdir restore parent: %w", err)
 		}
-		if err := guard.Rename(trashPath, filePath); err != nil {
+		if err := renameNoClobber(guard, trashPath, filePath, log); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("%w: a file appeared at %s during restore; trash copy %s kept: %w", ErrAssetAlreadyExists, filePath, trashPath, err)
+			}
 			return fmt.Errorf("rename %s -> %s: %w", trashPath, filePath, err)
 		}
 		ml.record(trashPath, filePath)

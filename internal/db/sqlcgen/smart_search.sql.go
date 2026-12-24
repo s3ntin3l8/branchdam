@@ -185,11 +185,56 @@ func (q *Queries) ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFra
 	return items, nil
 }
 
+const listClipFramesForNode = `-- name: ListClipFramesForNode :many
+SELECT node_id, frame_ms, embedding FROM node_clip_frames
+WHERE node_id = ?1 AND model = ?2
+ORDER BY frame_ms
+`
+
+type ListClipFramesForNodeParams struct {
+	NodeID int64
+	Model  string
+}
+
+type ListClipFramesForNodeRow struct {
+	NodeID    int64
+	FrameMs   int64
+	Embedding []byte
+}
+
+// One node's stored frame vectors of one model, to put a restored node
+// back into the index.
+func (q *Queries) ListClipFramesForNode(ctx context.Context, arg ListClipFramesForNodeParams) ([]ListClipFramesForNodeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClipFramesForNode, arg.NodeID, arg.Model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClipFramesForNodeRow{}
+	for rows.Next() {
+		var i ListClipFramesForNodeRow
+		if err := rows.Scan(&i.NodeID, &i.FrameMs, &i.Embedding); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listClipFramesPage = `-- name: ListClipFramesPage :many
 SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
 WHERE f.model = ?1 AND f.node_id IN (
     SELECT DISTINCT p.node_id FROM node_clip_frames p
+    JOIN media_nodes n ON n.id = p.node_id
     WHERE p.model = ?1 AND p.node_id > ?2
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
     ORDER BY p.node_id LIMIT ?3)
 ORDER BY f.node_id, f.frame_ms
 `
@@ -207,7 +252,9 @@ type ListClipFramesPageRow struct {
 }
 
 // One keyset page of the frame vectors of one model, for loading the
-// in-memory index: every frame of the first lim nodes after after_node_id.
+// in-memory index: every frame of the first lim live nodes after
+// after_node_id. Rows of nodes that are not live stay stored, so a restored
+// node needs no re-embedding.
 func (q *Queries) ListClipFramesPage(ctx context.Context, arg ListClipFramesPageParams) ([]ListClipFramesPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClipFramesPage, arg.Model, arg.AfterNodeID, arg.Lim)
 	if err != nil {
@@ -389,6 +436,71 @@ func (q *Queries) ListClipScanStatesForTest(ctx context.Context) ([]ClipScanStat
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveClipFrameNodeIDs = `-- name: ListLiveClipFrameNodeIDs :many
+SELECT DISTINCT c.node_id FROM node_clip_frames c
+JOIN media_nodes n ON n.id = c.node_id
+WHERE c.model = ?1
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+ORDER BY c.node_id
+`
+
+// Live nodes with stored vectors of one model: the ones the index should
+// hold.
+func (q *Queries) ListLiveClipFrameNodeIDs(ctx context.Context, model string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveClipFrameNodeIDs, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveClipNodeIDs = `-- name: ListLiveClipNodeIDs :many
+SELECT id FROM media_nodes
+WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN') AND superseded_by IS NULL
+ORDER BY id
+`
+
+// Every live node: the only ones the index may hold and a tag rule preview
+// may count.
+func (q *Queries) ListLiveClipNodeIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveClipNodeIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

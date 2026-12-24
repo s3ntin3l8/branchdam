@@ -70,7 +70,8 @@ func (s *Server) registerLocalAuthRoutes(mux *http.ServeMux) {
 		// Local auth disabled. The setup endpoints 503; the session
 		// DELETE endpoint is a no-op. We mount them anyway so a
 		// SPA accidentally hitting them in forward-only mode gets a
-		// clean response, not a 404.
+		// clean response, not a 404. Disable and enable work on
+		// forward-auth accounts (forward_users.go).
 		mux.HandleFunc("GET /api/v1/setup/status", s.handleSetupStatusNoLocal)
 		mux.HandleFunc("POST /api/v1/setup/admin", s.handleSetupAdminNoLocal)
 		mux.HandleFunc("POST /api/v1/login", s.handleLoginNoLocal)
@@ -79,8 +80,8 @@ func (s *Server) registerLocalAuthRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/v1/password-reset/confirm", s.handlePasswordResetConfirmNoLocal)
 		mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.handleAdminResetPasswordNoLocal)
 		mux.HandleFunc("POST /api/v1/admin/users", s.handleAdminCreateUserNoLocal)
-		mux.HandleFunc("POST /api/v1/admin/users/{id}/disable", s.handleAdminDisableUserNoLocal)
-		mux.HandleFunc("POST /api/v1/admin/users/{id}/enable", s.handleAdminEnableUserNoLocal)
+		mux.HandleFunc("POST /api/v1/admin/users/{id}/disable", s.handleForwardDisableUser)
+		mux.HandleFunc("POST /api/v1/admin/users/{id}/enable", s.handleForwardEnableUser)
 		mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.handleAdminUpdateUserNoLocal)
 		mux.HandleFunc("POST /api/v1/admin/users/{id}/revoke-sessions", s.handleAdminRevokeSessionsNoLocal)
 		return
@@ -354,12 +355,6 @@ func (s *Server) handleAdminResetPasswordNoLocal(w http.ResponseWriter, _ *http.
 	writeJSONError(w, http.StatusServiceUnavailable, "local auth is not configured")
 }
 func (s *Server) handleAdminCreateUserNoLocal(w http.ResponseWriter, _ *http.Request) {
-	writeJSONError(w, http.StatusServiceUnavailable, "local auth is not configured")
-}
-func (s *Server) handleAdminDisableUserNoLocal(w http.ResponseWriter, _ *http.Request) {
-	writeJSONError(w, http.StatusServiceUnavailable, "local auth is not configured")
-}
-func (s *Server) handleAdminEnableUserNoLocal(w http.ResponseWriter, _ *http.Request) {
 	writeJSONError(w, http.StatusServiceUnavailable, "local auth is not configured")
 }
 func (s *Server) handleAdminUpdateUserNoLocal(w http.ResponseWriter, _ *http.Request) {

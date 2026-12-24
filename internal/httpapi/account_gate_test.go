@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/auth/session"
 	"github.com/s3ntin3l8/branchdam/internal/auth/users"
@@ -68,6 +69,7 @@ func newGateEnv(t *testing.T, mode auth.AuthMode, mutate ...func(*config.Config)
 	deps := Deps{
 		Config: cfg, DB: database, Hub: sse.New(), Version: "test",
 		PAT: patSvc, Attribution: attr,
+		Audit:          audit.NewService(database, attr),
 		agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey),
 	}
 	if mode != auth.AuthModeForward {
