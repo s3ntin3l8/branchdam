@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 
@@ -28,7 +29,8 @@ const (
 // CAMERA_PAIR row for the pair already exists, the old edge is deactivated
 // instead, because UNIQUE (source, target, type) forbids a rewrite in place.
 // An edge running still -> RAW has its source and target swapped in place (id
-// and review state kept), so CAMERA_PAIR always runs RAW -> still.
+// and review state kept), so CAMERA_PAIR always runs RAW -> still. When that
+// reorientation would close a cycle, the edge is left as it is.
 // Rows are never deleted. Reads run outside the writer and writes are
 // committed in batches.
 func RetypeCameraPairEdges(ctx context.Context, database *db.DB) (int64, error) {
@@ -143,7 +145,8 @@ type cameraPairWork struct {
 }
 
 // retypeOneEdge rewrites e to CAMERA_PAIR, or retires it when the pair already
-// has a CAMERA_PAIR row. It reports whether the edge changed.
+// has a CAMERA_PAIR row. It reports whether the edge changed. q must be the
+// writer transaction, so the cycle check and the write cannot be split.
 func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActiveCameraPairCandidateEdgesRow, swap bool) (bool, error) {
 	src, tgt := e.SourceNodeID, e.TargetNodeID
 	if swap {
@@ -152,8 +155,27 @@ func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActive
 	existing, err := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
 		SourceNodeID: src, TargetNodeID: tgt, RelationshipType: "CAMERA_PAIR",
 	})
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	missing := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !missing {
+		return false, fmt.Errorf("look up CAMERA_PAIR row for edge %d: %w", e.ID, err)
+	}
+	// Only a swap adds a direction the graph did not already have, either by
+	// rewriting e or by reviving the reversed row.
+	revivable := !missing && existing.IsActive == 0 &&
+		(existing.ReviewState == "NEEDS_REVIEW" || existing.ReviewState == "AUTO_ACCEPTED")
+	if swap && (missing || revivable) {
+		cycle, err := q.CameraPairSwapWouldCreateCycle(ctx, sqlcgen.CameraPairSwapWouldCreateCycleParams{
+			ParentNodeID: src, ChildNodeID: tgt,
+		})
+		if err != nil {
+			return false, fmt.Errorf("cycle check for edge %d: %w", e.ID, err)
+		}
+		if cycle {
+			slog.Warn("graph: reorienting camera pair edge would close a cycle, leaving it", "edge", e.ID)
+			return false, nil
+		}
+	}
+	if missing {
 		var n int64
 		var err error
 		if swap {
@@ -165,8 +187,6 @@ func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActive
 			return false, fmt.Errorf("retype edge %d to CAMERA_PAIR: %w", e.ID, err)
 		}
 		return n > 0, nil
-	case err != nil:
-		return false, fmt.Errorf("look up CAMERA_PAIR row for edge %d: %w", e.ID, err)
 	}
 	n, err := q.DeactivateSupersededCameraPairSource(ctx, e.ID)
 	if err != nil {
