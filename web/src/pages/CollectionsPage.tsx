@@ -1,11 +1,10 @@
-import { ORIGIN_OPTIONS } from "../lib/collectionParams";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Collection, CollectionQuery } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
-import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams } from "../lib/collectionParams";
+import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams, ORIGIN_OPTIONS } from "../lib/collectionParams";
 import { useCollectionCount, useCollections, useConfig, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
 
 // The Collections page: smart collections are saved asset-list searches

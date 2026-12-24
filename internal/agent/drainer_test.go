@@ -301,6 +301,10 @@ func TestDrainer_PathRebased_Known_And_Unknown_Node(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, rebasedPath2, node2.FilePath)
 		require.Equal(t, "ACTIVE", node2.LifecycleState)
+
+		origin, err := q.GetNodeOrigin(ctx, node2.ID)
+		require.NoError(t, err)
+		require.Equal(t, "agent-test", origin.AgentID.String)
 		return nil
 	})
 	require.NoError(t, err)
