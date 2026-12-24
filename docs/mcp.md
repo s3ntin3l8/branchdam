@@ -327,8 +327,9 @@ Claude's custom-connector docs.
   - JWTs checked against the issuer's JWKS (asymmetric algs only),
     with issuer, audience, expiry and a required `sub`
 - **Identity:** `sub` must already be a forward-auth `users` row
-  (`auth_provider=authentik`, `external_uid=sub`). No row is created,
-  and a disabled user is refused.
+  (`auth_provider=authentik`, `external_uid=sub`), or the token must match
+  a `forward-jit` row ([local-auth.md](local-auth.md), "Forward-JIT"). No
+  row is created, and a disabled user is refused.
   `mcp.oauth.scopeClaims` maps claim values (Authentik groups) to
   `mcp:read`, `mcp:review` and `mcp:enrich`. A mapped `mcp:review`
   works only for an admin, by the same stored status that

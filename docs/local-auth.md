@@ -251,6 +251,21 @@ Username-clash behavior: JIT never adopts another account's row.
 - When a request carries both a local session and a forward-auth identity,
   the session's name, email and `is_admin` win (`mergePrincipals` in
   `route.go`) and JIT does not run.
+- An MCP OAuth token (`mcp.oauth`) acts as the forward-auth row whose
+  `external_uid` is the token's `sub`. Without such a row it can act as a
+  `forward-jit` row, matched by the key JIT itself uses:
+  - a token with an `email` claim selects the `forward-jit` row with exactly
+    that email, and never falls back to the username;
+  - a token without one selects the `forward-jit` row named by
+    `preferred_username`, only if that row has no email and
+    `requireEmailForJIT` is `false`;
+  - otherwise it is refused with 403.
+
+  The identity provider must put those claims in the access token (in
+  Authentik, the `email` and `profile` scopes). `email_verified` is not
+  read: forward-auth headers carry no such flag either. A disabled row is
+  refused, and `mcp:review` needs the row to be an admin that has not lost
+  the identity-provider admin group. OAuth never creates a row.
 
 ## 8. Login audit log
 

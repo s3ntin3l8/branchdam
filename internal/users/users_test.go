@@ -884,7 +884,7 @@ func TestResolveOrCreate_OAuthDoesNotProvision(t *testing.T) {
 	}
 	got, err := svc.ResolveOrCreate(ctx, auth.Principal{
 		Kind: auth.KindUser, Name: "alice", ExternalUID: "uid-alice",
-		AuthProvider: auth.AuthProviderOAuth, Authenticated: true,
+		AuthProvider: auth.AuthProviderOAuth, UserID: owner.ID, Authenticated: true,
 	})
 	if err != nil {
 		t.Fatalf("ResolveOrCreate(oauth): %v", err)
@@ -896,7 +896,7 @@ func TestResolveOrCreate_OAuthDoesNotProvision(t *testing.T) {
 		Kind: auth.KindUser, Name: "ghost", ExternalUID: "uid-missing",
 		AuthProvider: auth.AuthProviderOAuth, Authenticated: true,
 	}); !errors.Is(err, ErrInvalidPrincipal) {
-		t.Fatalf("missing subject err = %v, want ErrInvalidPrincipal", err)
+		t.Fatalf("no users.id err = %v, want ErrInvalidPrincipal", err)
 	}
 	if _, err := svc.db.Reader.GetAttributionUserByExternalUID(ctx, sqlcgen.GetAttributionUserByExternalUIDParams{
 		AuthProvider: "oauth", ExternalUid: "uid-alice",
