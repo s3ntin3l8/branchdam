@@ -27,9 +27,9 @@ import (
 // stays above the server's own testServerTimeout, so only the upload handling
 // can explain a request that lasts longer than that.
 const (
-	testUploadIdle    = 400 * time.Millisecond
+	testUploadIdle    = 200 * time.Millisecond
 	testServerTimeout = 100 * time.Millisecond
-	testUploadPace    = 50 * time.Millisecond
+	testUploadPace    = 25 * time.Millisecond
 )
 
 func shortenUploadTimeouts(srv *Server) {
@@ -141,12 +141,14 @@ func TestStalledUploadsTimeOutAndRemovePartialFiles(t *testing.T) {
 			require.NoError(t, err)
 			defer conn.Close() //nolint:errcheck // test cleanup
 			require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+			// Taken before the first write: the server may arm its deadline
+			// while the client is still sending.
+			started := time.Now()
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n", template.URL.Path, ts.Listener.Addr(), len(body))
 			require.NoError(t, err)
 			require.NoError(t, template.Header.Write(conn))
 			_, err = conn.Write(append([]byte("\r\n"), body[:len(body)/2]...))
 			require.NoError(t, err)
-			started := time.Now()
 			resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodPost})
 			if err == nil {
 				defer resp.Body.Close() //nolint:errcheck // read-only response
