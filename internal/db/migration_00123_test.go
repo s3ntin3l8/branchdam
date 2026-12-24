@@ -72,6 +72,19 @@ func TestMigration00123PathOriginBackfillAndDowngrade(t *testing.T) {
 	if err := goose.DownTo(database, migrationsDir, 122); err != nil {
 		t.Fatal(err)
 	}
+	// Down drops the columns and leaves the downgraded rows as they are.
+	var columns, downgraded int
+	if err := database.QueryRow(`SELECT count(*) FROM pragma_table_info('node_path_history')
+		WHERE name IN ('origin', 'verified')`).Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.QueryRow(`SELECT count(*) FROM full_hash_provenance
+		WHERE node_id IN (2, 5, 6, 7) AND source = 'AGENT' AND was_server = 1`).Scan(&downgraded); err != nil {
+		t.Fatal(err)
+	}
+	if columns != 0 || downgraded != 4 {
+		t.Fatalf("after down: path history columns = %d, downgraded rows = %d; want 0, 4", columns, downgraded)
+	}
 }
 
 // Open reports how many rows 00123 downgraded; see migrate.
