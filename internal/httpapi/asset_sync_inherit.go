@@ -146,6 +146,9 @@ func (s *Server) handleSyncRetry(ctx context.Context, in *SyncRetryInput) (*Sync
 	if err != nil {
 		return nil, huma.Error500InternalServerError("requeue failed sync", err)
 	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
 	out := &SyncRetryOutput{}
 	out.Body.Requeued = requeued
 	return out, nil
@@ -278,6 +281,10 @@ func (s *Server) handleInheritMetadata(ctx context.Context, in *InheritMetadataI
 			return nil, huma.Error503ServiceUnavailable("exiftool not available")
 		}
 		return nil, huma.Error500InternalServerError("inherit metadata", err)
+	}
+
+	if !in.DryRun && s.hub != nil {
+		s.hub.Broadcast()
 	}
 
 	out.Body.Inherited = tags

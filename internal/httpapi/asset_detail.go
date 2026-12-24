@@ -276,6 +276,10 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 		}
 	}
 
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+
 	out := &DeleteAssetOutput{}
 	out.Body.OK = true
 	return out, nil
@@ -330,6 +334,9 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 			}
 		}
 		writeAssetRestoredAudit(s, ctx, node, frameIDs)
+		if s.hub != nil {
+			s.hub.Broadcast()
+		}
 
 	case "ARCHIVED":
 		if node.SupersededBy.Valid && node.SupersededBy.Int64 != 0 {
@@ -366,6 +373,9 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 		}
 
 		writeAssetRestoredAudit(s, ctx, node, nil)
+		if s.hub != nil {
+			s.hub.Broadcast()
+		}
 	}
 
 	out := &RestoreAssetOutput{}
