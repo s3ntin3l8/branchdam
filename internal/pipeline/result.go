@@ -78,6 +78,13 @@ type Result struct {
 	// unknown; persisted as node_metadata (source='exiftool', width/height).
 	ImageWidth, ImageHeight int
 
+	// ContainerOrientation is probe.ExifResult.ContainerOrientation, stored as
+	// internal:container_orientation; 0 when there is none.
+	ContainerOrientation int
+	// ContainerOrientationUnknown keeps a stored row when this pass could not
+	// read the container.
+	ContainerOrientationUnknown bool
+
 	// ExifRaw is the bounded, explicit allowlist subset of probe.ExifResult.Raw
 	// the scan decided to persist. Empty means "nothing persisted". The full
 	// Raw map is deliberately never dumped -- see exifRawAllowlist.

@@ -35,6 +35,9 @@ func setDisplayMetadata(dto *assetDTO, raw string) {
 	case mediatype.IsImage(dto.FileExt):
 		width, height = num("exiftool", "width"), num("exiftool", "height")
 		orientation = num("exiftool", "EXIF:Orientation")
+		if orientation == 0 {
+			orientation = num("internal", probe.ContainerOrientationMetadataKey)
+		}
 	}
 	if w, h, ok := probe.DisplaySize(width, height, orientation, rotation); ok {
 		dto.DisplayWidth, dto.DisplayHeight = w, h

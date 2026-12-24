@@ -103,6 +103,14 @@ type ExifResult struct {
 	AbsoluteAltitude *float64
 
 	Orientation int // EXIF:Orientation (1-8, 0 if absent/invalid)
+	// ContainerOrientation is the EXIF-equivalent orientation (1-8) a
+	// HEIC/HEIF container's irot and imir state, set only when Orientation is
+	// 0. It is derived, not a tag of the file, so it is never stored or
+	// inherited as EXIF:Orientation.
+	ContainerOrientation int
+	// ContainerOrientationUnknown is true when the container read failed, so
+	// ContainerOrientation being 0 says nothing about the file.
+	ContainerOrientationUnknown bool
 
 	// Width and Height are the stored pixel size, before any orientation is
 	// applied (see DisplaySize). Both are 0 when unknown.
@@ -221,7 +229,16 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	return exifResultWithSidecar(row, sidecar), nil
+	result := exifResultWithSidecar(row, sidecar)
+	if result.Orientation == 0 && mediatype.IsHEIC(filepath.Ext(path)) {
+		// A second read: the -n one above gives irot as a bare number whose
+		// unit differs between exiftool releases.
+		// A failure here must not cost the metadata already read.
+		if result.ContainerOrientation, err = p.heifOrientation(ctx, path); err != nil {
+			result.ContainerOrientationUnknown = true
+		}
+	}
+	return result, nil
 }
 
 func exifResultWithSidecar(row, sidecar map[string]any) *ExifResult {

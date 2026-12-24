@@ -47,7 +47,8 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 13 re-reads files so a HEIC/HEIF still that states its rotation only in the
+// 14 re-reads files so a HEIC/HEIF still without an EXIF orientation records
+// the one its container states (internal:container_orientation). 13 re-reads files so a HEIC/HEIF still that states its rotation only in the
 // container gets an upright perceptual hash. 12 re-reads files so HEIC/HEIF
 // stills, now decoded through ffmpeg, get the perceptual hash they were
 // missing. 11 re-reads files so XMP:Flag (the embedded pick field) reaches
@@ -57,7 +58,7 @@ import (
 // internal:capture_file_offset_min) reaches existing nodes. 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
 // exiftool's width and height. 6 is the DJI exposure bump and does not.
-const Version = "13"
+const Version = "14"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
