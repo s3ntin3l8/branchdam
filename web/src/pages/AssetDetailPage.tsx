@@ -183,7 +183,7 @@ function AssetPruneControl({ asset }: { asset: Asset }) {
   // eligibility right before deleting, so a 200 response can still report
   // purged=false (e.g. the Tier-3 master went MISSING between the dry-run
   // and this click), which must not be shown as "Cache purged."
-  const [purgeResult, setPurgeResult] = useState<{ purged: boolean; error?: string } | null>(null);
+  const [purgeResult, setPurgeResult] = useState<{ purged: boolean; gone?: boolean; error?: string } | null>(null);
   const pruneCache = usePruneCache();
 
   // Storage locations are always fetched at app startup elsewhere, so this
@@ -209,13 +209,16 @@ function AssetPruneControl({ asset }: { asset: Asset }) {
         onSuccess: (res) => {
           setChecked(null);
           const outcome = res.candidates.find((c) => c.nodeId === asset.id);
-          setPurgeResult(outcome ? { purged: outcome.purged, error: outcome.error } : { purged: false });
+          setPurgeResult(outcome ?? { purged: false });
         },
       },
     );
   };
 
   if (purgeResult) {
+    if (purgeResult.gone) {
+      return <span className="text-xs text-neutral-400">Cache file was already gone.</span>;
+    }
     return purgeResult.purged ? (
       <span className="text-xs text-neutral-400">Cache purged.</span>
     ) : (
