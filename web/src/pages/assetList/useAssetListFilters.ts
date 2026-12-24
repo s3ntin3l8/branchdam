@@ -36,6 +36,8 @@ import {
   mediaTypeFromParams,
   minQualityFromParams,
   orientationFromParams,
+  ORIGIN_OPTIONS,
+  originValuesFromParams,
   pickValuesFromParams,
 } from "../../lib/collectionParams";
 import { assetViewFrom, clampRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../../lib/assetView";
@@ -167,6 +169,8 @@ export function useAssetListFilters({
   const addedToAPI = addedToDay ? localDayStart(addedToDay, 1) : isISOInstant(rawAddedTo) ? rawAddedTo : undefined;
   const pickValues = pickValuesFromParams(searchParams);
   const pick = pickValues[0];
+  const originValues = originValuesFromParams(searchParams);
+  const deviceValues = getUniqueList(searchParams, "device");
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
   const labelValues = getUniqueList(searchParams, "label");
@@ -268,6 +272,8 @@ export function useAssetListFilters({
     addedFrom: addedFromAPI,
     addedTo: addedToAPI,
     pick: listParam(pickValues),
+    origin: listParam(originValues),
+    device: listParam(deviceValues),
     minRating: minRating || undefined,
     minQuality,
     minAltitude: minAltitude !== undefined ? Number(minAltitude) : undefined,
@@ -507,6 +513,10 @@ export function useAssetListFilters({
     `Pick/reject: ${formatFacetValues(pickValues, pickLabelFor)}`,
     ["pick"],
   );
+  const originLabelFor = (v: string) => ORIGIN_OPTIONS.find((o) => o.value === v)?.label ?? v;
+  addFilter(originValues.length > 0, "origin", "origin", `Origin: ${formatFacetValues(originValues, originLabelFor)}`, ["origin"]);
+  const deviceLabelFor = facetLabelLookup(facetsData?.device ?? []);
+  addFilter(deviceValues.length > 0, "device", "device", `Device: ${formatFacetValues(deviceValues, deviceLabelFor)}`, ["device"]);
   addFilter(minRating, "minRating", "rating", `Rating ≥ ${minRating}`, ["minRating"]);
   addFilter(labelValues.length > 0, "label", "colour label", `Label: ${formatFacetValues(labelValues, labelLabelFor)}`, ["label"]);
   addFilter(fpsValues.length > 0, "fps", "frame rate", `Frame rate: ${formatFacetValues(fpsOptionValues, (v) => `${v} fps`)}`, ["fps"]);
@@ -604,6 +614,8 @@ export function useAssetListFilters({
     addedToRaw,
     pick,
     pickValues,
+    originValues,
+    deviceValues,
     minRating,
     label,
     labelValues,

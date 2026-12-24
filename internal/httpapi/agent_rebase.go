@@ -329,6 +329,9 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 		if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: in.Body.NodeUUID, AgentID: p.Name}); err != nil {
 			return err
 		}
+		if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: newNode.ID, AgentID: p.Name}); err != nil {
+			return err
+		}
 		if err := db.RecordFullHashSource(ctx, q, newNode.ID, nullFullHash, db.HashSourceAgent); err != nil {
 			return err
 		}

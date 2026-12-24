@@ -103,6 +103,7 @@ func TestResolveSnapshotCreateRefreshAndSoftDetach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertOrigin(t, database, targetUUID, "", routeTestDevice)
 	metadata, err := database.Reader.ListNodeMetadata(ctx, target.ID)
 	if err != nil || len(metadata) != 1 || metadata[0].Source != "resolve_snapshot_evidence" {
 		t.Fatalf("snapshot metadata slot = %+v, %v", metadata, err)

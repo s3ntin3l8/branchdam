@@ -1,4 +1,4 @@
-import type { AssetMediaType, AssetOrientation, AssetPick, CollectionQuery, VideoColorProfile, VideoHDR } from "../api/types";
+import type { AssetMediaType, AssetOrientation, AssetOrigin, AssetPick, CollectionQuery, VideoColorProfile, VideoHDR } from "../api/types";
 import { localDayStart } from "./fileMetadata";
 
 // The asset list page keeps its filters in the URL as strings; a smart
@@ -6,7 +6,7 @@ import { localDayStart } from "./fileMetadata";
 // These two functions convert between the shapes.
 
 const SINGLE_STRING_KEYS = ["q", "smart", "tag"] as const;
-const MULTI_STRING_KEYS = ["person", "location", "label", "cameraMake", "cameraModel", "graphStatus", "lifecycleState"] as const;
+const MULTI_STRING_KEYS = ["person", "location", "label", "device", "cameraMake", "cameraModel", "graphStatus", "lifecycleState"] as const;
 const STRING_KEYS = [...SINGLE_STRING_KEYS, ...MULTI_STRING_KEYS] as const;
 
 function collapseValues<T>(values: T[]): T | T[] | undefined {
@@ -86,6 +86,19 @@ export function pickValuesFromParams(params: URLSearchParams): AssetPick[] {
   return out;
 }
 
+export const ORIGIN_OPTIONS: readonly { value: AssetOrigin; label: string }[] = [
+  { value: "mobile", label: "Phone" },
+  { value: "agent", label: "Desktop agent" },
+  { value: "browser", label: "Browser upload" },
+  { value: "scan", label: "Scan" },
+  { value: "inbox", label: "Inbox" },
+];
+
+export function originValuesFromParams(params: URLSearchParams): AssetOrigin[] {
+  const raw = params.getAll("origin");
+  return ORIGIN_OPTIONS.map((o) => o.value).filter((v) => raw.includes(v));
+}
+
 const HDR_VALUES: readonly VideoHDR[] = ["pq", "hlg", "none"];
 
 // hdrFromParams is ?hdr= when it is a value the server accepts; anything
@@ -148,6 +161,8 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (params.get("editedNotExported") === "true") query.editedNotExported = true;
   const pick = collapseValues(pickValuesFromParams(params));
   if (pick !== undefined) query.pick = pick;
+  const origin = collapseValues(originValuesFromParams(params));
+  if (origin !== undefined) query.origin = origin;
   const uploadedBy = params.get("myUploads") === "true" && myUserId > 0 ? myUserId : positiveInt(params.get("uploadedByUserId"));
   if (uploadedBy) query.uploadedByUserId = uploadedBy;
   // The page's capture days are inclusive local dates; the API (and so the
@@ -233,6 +248,7 @@ export function collectionSearchParams(id: number, query: CollectionQuery): URLS
   if (query.hasMetadataConflicts) params.set("hasMetadataConflicts", "true");
   if (query.editedNotExported) params.set("editedNotExported", "true");
   appendValue(params, "pick", query.pick);
+  appendValue(params, "origin", query.origin);
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
   const { from, to } = collectionCaptureDays(query);
   if (from) params.set("capturedFrom", localDay(from));

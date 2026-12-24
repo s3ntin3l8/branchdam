@@ -643,6 +643,9 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: p.NodeUUID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node creator: %w", err)
 	}
+	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
+		return 0, fmt.Errorf("record node origin: %w", err)
+	}
 	// The device asserted this hash; it authorises nothing until
 	// internal/rehash re-reads the file (#505).
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
@@ -1375,6 +1378,9 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: p.NodeUUID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node creator: %w", err)
 	}
+	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
+		return 0, fmt.Errorf("record node origin: %w", err)
+	}
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
 		return 0, fmt.Errorf("record full_hash provenance: %w", err)
 	}
@@ -1565,6 +1571,9 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 
 	if err := q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: p.NodeUUID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node creator: %w", err)
+	}
+	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
+		return 0, fmt.Errorf("record node origin: %w", err)
 	}
 
 	// Persist EvidenceJSON as node_metadata overflow if provided.

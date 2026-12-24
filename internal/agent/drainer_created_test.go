@@ -352,6 +352,10 @@ func TestDrainer_VirtualNodeCreated_BasicFlow(t *testing.T) {
 		require.Equal(t, "INDEXED_SHALLOW", node.IndexingStatus)
 		require.Equal(t, "UNLINKED", node.GraphStatus)
 		require.Equal(t, "ACTIVE", node.LifecycleState)
+
+		origin, err := q.GetNodeOrigin(ctx, node.ID)
+		require.NoError(t, err)
+		require.Equal(t, "agent-test", origin.AgentID.String)
 		return nil
 	})
 	require.NoError(t, err)

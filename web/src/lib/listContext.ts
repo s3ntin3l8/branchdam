@@ -19,7 +19,7 @@ export const LIST_PAGE_SIZE = 50;
 export const LIST_CONTEXT_PARAM = "ctx";
 
 // The params assetFilterQuery calls string methods on.
-const STRING_PARAMS = ["q", "tag", "person", "location", "label", "fps", "smart"];
+const STRING_PARAMS = ["q", "tag", "person", "location", "label", "device", "fps", "smart"];
 
 export function encodeListContext({ search, params, pos }: ListContext): string {
   return JSON.stringify({ search, params, pos });

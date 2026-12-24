@@ -486,6 +486,13 @@ type NodeMetadatum struct {
 	Value  string
 }
 
+type NodeOrigin struct {
+	NodeID    int64
+	Kind      sql.NullString
+	AgentID   sql.NullString
+	CreatedAt int64
+}
+
 type NodePathHistory struct {
 	ID         int64
 	NodeID     int64

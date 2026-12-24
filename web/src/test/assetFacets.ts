@@ -12,6 +12,8 @@ export function mockAssetFacets(overrides: Partial<AssetFacets> = {}): AssetFace
     label: [],
     rating: [],
     flag: [],
+    origin: [],
+    device: [],
     fps: [],
     hdr: [],
     colorProfile: [],

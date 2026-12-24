@@ -656,6 +656,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		}
 	}
 	procResult.CreatorAgentID = params.CreatorAgentID
+	procResult.BrowserUpload = params.CreatorAgentID == ""
 	procResult.IngestOverNonLive = true
 
 	stats, err := pipeline.Commit(ctx, s.db, targetLoc.ID, []pipeline.Result{*procResult}, params.UserID, s.log)
@@ -870,6 +871,8 @@ func (s *Server) createImmichExport(
 	stem := naming.Stem(targetFileName)
 
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// No node_origins row, on purpose: an Immich export copy is the
+		// server's own output, not a file that came from anywhere.
 		// The export hardlink/copy stores no full_hash, so it does not
 		// conflict with the ux_media_nodes_live_full_hash unique index on
 		// the master archive node; its indexing status follows from that.

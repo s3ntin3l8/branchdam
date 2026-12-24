@@ -73,6 +73,8 @@ describe("collectionHref", () => {
       addedTo: "2025-06-15T12:00:00.000Z",
       minRating: 4,
       pick: "pick",
+      origin: "mobile",
+      device: "pixel-9",
       minQuality: 73,
       hasMetadataConflicts: true,
       editedNotExported: true,

@@ -4,7 +4,7 @@ import type { Collection, CollectionQuery } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
-import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams } from "../lib/collectionParams";
+import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams, ORIGIN_OPTIONS } from "../lib/collectionParams";
 import { useCollectionCount, useCollections, useConfig, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
 
 // The Collections page: smart collections are saved asset-list searches
@@ -219,6 +219,10 @@ function describeQuery(query: CollectionQuery): string {
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);
   if (listOf(query.pick).length > 0) parts.push(listOf(query.pick).map((p) => (p === "pick" ? "picked" : "rejected")).join(", "));
+  if (listOf(query.origin).length > 0) {
+    parts.push(`from ${listOf(query.origin).map((v) => ORIGIN_OPTIONS.find((o) => o.value === v)?.label ?? v).join(", ")}`);
+  }
+  if (listOf(query.device).length > 0) parts.push(`device: ${listOf(query.device).join(", ")}`);
   if (listOf(query.label).length > 0) parts.push(`label: ${listOf(query.label).join(", ")}`);
   if (query.hasMetadataConflicts) parts.push("has metadata conflicts");
   if (query.editedNotExported) parts.push("edited, not exported");

@@ -40,6 +40,8 @@ type AssetFacetsOutput struct {
 		Label           []facetOptionDTO `json:"label"`
 		Rating          []facetOptionDTO `json:"rating"`
 		Flag            []facetOptionDTO `json:"flag"`
+		Origin          []facetOptionDTO `json:"origin"`
+		Device          []facetOptionDTO `json:"device"`
 		FPS             []facetOptionDTO `json:"fps"`
 		HDR             []facetOptionDTO `json:"hdr"`
 		ColorProfile    []facetOptionDTO `json:"colorProfile"`
@@ -273,6 +275,24 @@ func (s *Server) handleListAssetFacets(ctx context.Context, in *ListAssetsInput)
 			opts = append(opts, facetOptionDTO{Value: r.Value, Label: label, Count: r.Count})
 		}
 		out.Body.Flag = opts
+	}
+
+	// origin and device (node_origins)
+	{
+		ids, err := excluding(base.meta.origin.Valid, func(f *assetFilters) { f.meta.origin = sql.NullString{} })
+		if err != nil {
+			return nil, err
+		}
+		if out.Body.Origin, err = s.originFacets(ctx, ids); err != nil {
+			return nil, err
+		}
+		ids, err = excluding(base.meta.device.Valid, func(f *assetFilters) { f.meta.device = sql.NullString{} })
+		if err != nil {
+			return nil, err
+		}
+		if out.Body.Device, err = s.deviceFacets(ctx, ids); err != nil {
+			return nil, err
+		}
 	}
 
 	// fps

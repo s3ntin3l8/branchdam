@@ -200,6 +200,13 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 					IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
 				})
 				inserted = err == nil
+				if inserted {
+					// p.Name, the authenticated device (b.AgentID was
+					// checked equal to it above).
+					if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: node.ID, AgentID: p.Name}); err != nil {
+						return fmt.Errorf("record node origin: %w", err)
+					}
+				}
 			}
 			if isLivePathConflict(err) {
 				return resolveSnapshotConflict{message: "another node already holds the Resolve timeline path"}

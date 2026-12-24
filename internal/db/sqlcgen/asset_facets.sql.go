@@ -131,6 +131,49 @@ func (q *Queries) CountAssetColorProfileFacets(ctx context.Context, ids interfac
 	return items, nil
 }
 
+const countAssetDeviceFacets = `-- name: CountAssetDeviceFacets :many
+SELECT CAST(o.agent_id AS TEXT) AS value,
+       CAST(COALESCE((SELECT p.friendly_label FROM device_pairings p
+                      WHERE p.agent_id = o.agent_id
+                      ORDER BY p.id DESC LIMIT 1), '') AS TEXT) AS label,
+       COUNT(*) AS count
+FROM json_each(?1) AS j
+CROSS JOIN node_origins o ON o.node_id = CAST(j.value AS INTEGER)
+WHERE o.agent_id IS NOT NULL
+GROUP BY o.agent_id
+ORDER BY label ASC, value ASC
+`
+
+type CountAssetDeviceFacetsRow struct {
+	Value string
+	Label string
+	Count int64
+}
+
+// The label is the newest pairing's, so a revoked device keeps its name.
+func (q *Queries) CountAssetDeviceFacets(ctx context.Context, ids interface{}) ([]CountAssetDeviceFacetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, countAssetDeviceFacets, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountAssetDeviceFacetsRow{}
+	for rows.Next() {
+		var i CountAssetDeviceFacetsRow
+		if err := rows.Scan(&i.Value, &i.Label, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countAssetFPSFacets = `-- name: CountAssetFPSFacets :many
 SELECT CAST(round(CAST(nm.value AS REAL), 2) AS REAL) AS fps,
        COUNT(*) AS count
@@ -527,6 +570,44 @@ func (q *Queries) CountAssetMediaTypeFacets(ctx context.Context, arg CountAssetM
 		&i.PanoramaCount,
 	)
 	return i, err
+}
+
+const countAssetOriginFacets = `-- name: CountAssetOriginFacets :many
+SELECT CAST(o.kind AS TEXT) AS value,
+       COUNT(*) AS count
+FROM json_each(?1) AS j
+CROSS JOIN node_origins o ON o.node_id = CAST(j.value AS INTEGER)
+WHERE o.kind IS NOT NULL
+GROUP BY o.kind
+ORDER BY o.kind ASC
+`
+
+type CountAssetOriginFacetsRow struct {
+	Value string
+	Count int64
+}
+
+func (q *Queries) CountAssetOriginFacets(ctx context.Context, ids interface{}) ([]CountAssetOriginFacetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, countAssetOriginFacets, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountAssetOriginFacetsRow{}
+	for rows.Next() {
+		var i CountAssetOriginFacetsRow
+		if err := rows.Scan(&i.Value, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countAssetPersonFacets = `-- name: CountAssetPersonFacets :many

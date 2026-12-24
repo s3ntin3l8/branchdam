@@ -284,6 +284,8 @@ describe("CollectionsPage", () => {
       addedTo: "2026-08-10T12:00:00.000Z",
       minRating: 4,
       pick: "pick",
+      origin: "mobile",
+      device: "pixel-9",
       label: "Red",
       minQuality: 80,
       hasMetadataConflicts: true,
