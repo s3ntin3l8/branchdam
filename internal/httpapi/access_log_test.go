@@ -129,6 +129,28 @@ func TestAccessLogPrincipalAndLevel(t *testing.T) {
 	}
 }
 
+func TestAccessLogPATPrincipal(t *testing.T) {
+	t.Parallel()
+	srv, _, patSvc, userID := newPATTestServer(t)
+	buf := &lockedBuffer{}
+	srv.log = slog.New(slog.NewJSONHandler(buf, nil))
+	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{HTTP: config.HTTP{AccessLog: true}}}
+	token, _, err := patSvc.Mint(context.Background(), userID, "access-log", []string{"*"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/users/me/pats", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+
+	lines := accessLines(t, buf)
+	if len(lines) != 1 {
+		t.Fatalf("got %d access lines, want 1: %s", len(lines), buf.String())
+	}
+	assertLine(t, lines[0], map[string]any{"principal": "pat", "status": float64(200)})
+}
+
 func TestAccessLogDisabled(t *testing.T) {
 	t.Parallel()
 	srv, buf := accessLogServer(t, false)

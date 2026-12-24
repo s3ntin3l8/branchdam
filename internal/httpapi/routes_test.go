@@ -44,7 +44,7 @@ func fullTestServer(t *testing.T) (*Server, *db.DB) {
 	pool.Run(ctx)
 
 	srv := New(Deps{
-		Config: &config.Config{Agent: config.Agent{}},
+		Config: &config.Config{HTTP: config.HTTP{AccessLog: true}},
 		DB:     database, Prober: probe.New(), Pool: pool,
 		Engine: graph.NewEngine(database, nil), Hub: sse.New(),
 		Version: "test",
