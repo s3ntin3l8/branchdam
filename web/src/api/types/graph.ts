@@ -25,7 +25,8 @@ export interface AuditNode {
   // captureUtcOffsetMin: UTC offset in minutes at the place of capture.
   captureUtcOffsetMin?: number;
   cameraModel?: string;
-  phash?: number;
+  /** 64-bit perceptual hash as 16 lowercase hex digits. */
+  phash?: string;
   thumbState: ThumbState;
   thumbUpdatedAt?: number;
 }
