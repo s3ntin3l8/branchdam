@@ -1612,13 +1612,15 @@ type Querier interface {
 	//   * the attribution row ('authentik', uid);
 	//   * the same row under its pre-uid key ('authentik', username);
 	//   * when no uid is asserted (?1 = ?2), a row that was keyed on a uid
-	//     earlier, found by username;
+	//     earlier, found by username, including one stored as
+	//     "<name>@authentik:<uid>" beside a local account (the suffix is
+	//     rebuilt from the row's own uid, so no other name can match it);
 	//   * the forward-jit row, by the two keys JIT provisioning uses.
 	// Matching is deliberately wide, for refusing and demoting only: a changed
-	// email must not shed a disabled flag. users.username is UNIQUE, so a
-	// person given a reused username cannot have a row of their own beside the
-	// old one anyway. Giving admin status back needs the exact JIT key; the
-	// caller checks it. Local accounts are separate identities, never matched.
+	// email must not shed a disabled flag. Without a uid, a person given a
+	// reused username cannot be told apart from the earlier holder. Giving
+	// admin status back needs the exact JIT key; the caller checks it. Local
+	// accounts are separate identities, never matched.
 	ListForwardIdentityRows(ctx context.Context, arg ListForwardIdentityRowsParams) ([]ListForwardIdentityRowsRow, error)
 	// The nodes whose file_path starts with a directory prefix: path_from is
 	// "<dir>/" and path_to is "<dir>0", the next byte after "/". A range, not
