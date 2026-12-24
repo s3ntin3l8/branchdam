@@ -166,7 +166,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR (EXISTS (SELECT 1 FROM json_each(p.person_query) WHERE value = char(0) || 'none')
            AND NOT EXISTS (
                SELECT 1 FROM node_people np JOIN face_clusters fc
-                 ON fc.person_name = np.person_name AND fc.hidden = 0
+                 ON fc.person_name = np.person_name COLLATE NOCASE
+                AND fc.person_name = np.person_name AND fc.hidden = 0
                WHERE np.node_id = media_nodes.id))
        OR EXISTS (
            SELECT 1 FROM node_people
@@ -588,7 +589,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR (EXISTS (SELECT 1 FROM json_each(p.person_query) WHERE value = char(0) || 'none')
            AND NOT EXISTS (
                SELECT 1 FROM node_people np JOIN face_clusters fc
-                 ON fc.person_name = np.person_name AND fc.hidden = 0
+                 ON fc.person_name = np.person_name COLLATE NOCASE
+                AND fc.person_name = np.person_name AND fc.hidden = 0
                WHERE np.node_id = media_nodes.id))
        OR EXISTS (
            SELECT 1 FROM node_people
@@ -962,7 +964,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR (EXISTS (SELECT 1 FROM json_each(p.person_query) WHERE value = char(0) || 'none')
            AND NOT EXISTS (
                SELECT 1 FROM node_people np JOIN face_clusters fc
-                 ON fc.person_name = np.person_name AND fc.hidden = 0
+                 ON fc.person_name = np.person_name COLLATE NOCASE
+                AND fc.person_name = np.person_name AND fc.hidden = 0
                WHERE np.node_id = media_nodes.id))
        OR EXISTS (
            SELECT 1 FROM node_people
