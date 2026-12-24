@@ -273,6 +273,35 @@ func TestUnchangedNodeKeepsVouch(t *testing.T) {
 	}
 }
 
+// A metadata refresh skips the full hash whatever the policy, so only under
+// "never" may it withdraw the vouch of an unchanged node.
+func TestMetadataRefreshVouch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		policy    string
+		source    string
+		wasServer int64
+		prunable  bool
+	}{
+		{"tier3_and_collision", db.HashSourceServer, 0, true},
+		{"never", db.HashSourceAgent, 1, false},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			f := newVouchFixture(t, tc.policy)
+			info, err := os.Stat(f.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := indexer.Record{Path: f.path, Size: info.Size(), ModTime: info.ModTime()}
+			if err := RefreshMetadata(context.Background(), f.deps, f.loc, rec); err != nil {
+				t.Fatal(err)
+			}
+			f.assertVouch(t, tc.source, tc.wasServer)
+			f.assertPrunable(t, tc.prunable)
+		})
+	}
+}
+
 func seedLocationAt(t *testing.T, database *db.DB, tier, root string) int64 {
 	t.Helper()
 	var id int64
