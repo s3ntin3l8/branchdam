@@ -39,6 +39,11 @@ type Querier interface {
 	// write-once intent documented at pipeline.Commit's rescan path (which
 	// never has an uploader identity to offer in the first place).
 	BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) error
+	// WouldCreateCycle for reorienting a candidate still -> RAW edge to run
+	// parent (RAW) -> child (still). It ignores the active still -> RAW
+	// filename_stem candidates themselves: the swapped edge has that direction,
+	// and any sibling of it is retired by the same pass.
+	CameraPairSwapWouldCreateCycle(ctx context.Context, arg CameraPairSwapWouldCreateCycleParams) (bool, error)
 	// A restore cancels removals the device has not carried out yet.
 	CancelPendingRemovalsForNode(ctx context.Context, nodeID int64) error
 	// Phase 1 (#32): a WATCH job torn down by a clean shutdown ends CANCELLED,

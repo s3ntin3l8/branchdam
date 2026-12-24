@@ -9,6 +9,41 @@ import (
 	"context"
 )
 
+const cameraPairSwapWouldCreateCycle = `-- name: CameraPairSwapWouldCreateCycle :one
+WITH RECURSIVE descendants(id) AS (
+    SELECT ?2 AS id
+    UNION
+    SELECT e.target_node_id
+    FROM media_edges e
+    JOIN descendants d ON e.source_node_id = d.id
+    WHERE e.is_active = 1
+      AND NOT (
+          e.source_node_id = ?2
+          AND e.target_node_id = ?1
+          AND e.resolver = 'filename_stem'
+          AND e.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
+          AND e.review_state IN ('NEEDS_REVIEW', 'AUTO_ACCEPTED')
+      )
+)
+SELECT EXISTS(SELECT 1 FROM descendants WHERE id = ?1) AS would_cycle
+`
+
+type CameraPairSwapWouldCreateCycleParams struct {
+	ParentNodeID int64
+	ChildNodeID  int64
+}
+
+// WouldCreateCycle for reorienting a candidate still -> RAW edge to run
+// parent (RAW) -> child (still). It ignores the active still -> RAW
+// filename_stem candidates themselves: the swapped edge has that direction,
+// and any sibling of it is retired by the same pass.
+func (q *Queries) CameraPairSwapWouldCreateCycle(ctx context.Context, arg CameraPairSwapWouldCreateCycleParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, cameraPairSwapWouldCreateCycle, arg.ParentNodeID, arg.ChildNodeID)
+	var would_cycle bool
+	err := row.Scan(&would_cycle)
+	return would_cycle, err
+}
+
 const deactivateSupersededCameraPairSource = `-- name: DeactivateSupersededCameraPairSource :execrows
 UPDATE media_edges
 SET is_active = 0, updated_at = unixepoch()
