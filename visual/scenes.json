@@ -13,6 +13,9 @@
   "baseHarness": ["scripts/demo"],
   "clock": "2026-10-15T10:00:00Z",
   "workers": 6,
+  "viewports": {
+    "tablet": { "width": 820, "height": 1180, "scale": 1 }
+  },
   "scenes": [
     {
       "name": "assets",
@@ -211,6 +214,14 @@
       "settle": "[role=\"menu\"][aria-label=\"Add filter\"]",
       "target": "#add-filter-popover",
       "padding": 16
+    },
+    {
+      "name": "assets-add-filter-menu-edge",
+      "path": "/assets",
+      "viewports": ["tablet"],
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "button:text-is(\"+ Filter\")" }],
+      "settle": "[role=\"menu\"][aria-label=\"Add filter\"]"
     },
     {
       "name": "assets-person-picker",
