@@ -1461,8 +1461,11 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.ExifRaw = selectExifRaw(exif.Raw)
 			result.MetadataConflicts = exif.MetadataConflicts
 			result.ExifProbed = true
-			phashOrientation = max(1, exif.Orientation)
-			if exif.Orientation == 0 && mediatype.IsHEIC(ext) {
+			result.ContainerOrientation = exif.ContainerOrientation
+			result.ContainerOrientationUnknown = exif.ContainerOrientationUnknown
+			// At most one of the two is set.
+			phashOrientation = max(1, exif.Orientation, exif.ContainerOrientation)
+			if exif.ContainerOrientationUnknown {
 				// 0 makes the pHash step ask for the container's rotation.
 				phashOrientation = 0
 			}

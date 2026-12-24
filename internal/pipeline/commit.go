@@ -1081,6 +1081,11 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			if err := clearStaleConflictMetadata(ctx, q, node.ID, internal, prior); err != nil {
 				return err
 			}
+			if !r.ContainerOrientationUnknown {
+				if err := clearStaleContainerOrientation(ctx, q, node.ID, internal, prior); err != nil {
+					return err
+				}
+			}
 		}
 		if err := refreshEmbeddedTags(ctx, q, node.ID, exif, prior, r.ExifProbed); err != nil {
 			return err
@@ -1214,6 +1219,17 @@ func clearStaleAudioPictureMetadata(ctx context.Context, q *sqlcgen.Queries, nod
 }
 
 // Remove old warnings that the latest probe no longer reports.
+func clearStaleContainerOrientation(ctx context.Context, q *sqlcgen.Queries, nodeID int64, internal map[string]string, prior map[metadataRowKey]string) error {
+	key := probe.ContainerOrientationMetadataKey
+	if _, stored := prior[metadataRowKey{"internal", key}]; !stored || internal[key] != "" {
+		return nil
+	}
+	if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: "internal", Key: key}); err != nil {
+		return fmt.Errorf("delete node_metadata %s: %w", key, err)
+	}
+	return nil
+}
+
 func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID int64, internal map[string]string, prior map[metadataRowKey]string) error {
 	deleteRow := func(row metadataRowKey) error {
 		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: row.source, Key: row.key}); err != nil {
@@ -1492,6 +1508,9 @@ func internalMetadata(r Result) map[string]string {
 	if r.CameraModelRaw != "" {
 		kv[cameramodel.RawKey] = r.CameraModelRaw
 	}
+	if r.ContainerOrientation != 0 {
+		kv[probe.ContainerOrientationMetadataKey] = strconv.Itoa(r.ContainerOrientation)
+	}
 	if r.FFProbe != nil && r.FFProbe.ColorProfile != "" {
 		kv[probe.ColorProfileMetadataKey] = r.FFProbe.ColorProfile
 	}
@@ -1568,6 +1587,7 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		ImageHeight:          exif.Height,
 		CapturedAtSource:     exif.CapturedAtSource,
 		CaptureFileOffsetMin: exif.CapturedAtOffsetMin,
+		ContainerOrientation: exif.ContainerOrientation,
 		ExifRaw:              selectExifRaw(exif.Raw),
 		MetadataConflicts:    exif.MetadataConflicts,
 		ExifProbed:           true,

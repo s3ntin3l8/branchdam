@@ -933,6 +933,12 @@ and `height` (`File:ImageWidth`/`File:ImageHeight`, else `Composite:ImageSize`,
 else `EXIF:ExifImageWidth`/`EXIF:ExifImageHeight`). A video carries these rows
 too, unrotated; the asset list ignores them there in favour of ffprobe's.
 
+A HEIC/HEIF still with no usable `EXIF:Orientation` may state its turn only in
+the container (`irot`/`imir`). The equivalent orientation (1-8) is stored as
+`source = 'internal'`, `internal:container_orientation`, never as an EXIF tag, so
+metadata inheritance does not copy or write it. A re-read that no longer derives
+it deletes the row.
+
 `source = 'exiftool'`, through the ingest allowlist (`exifRawAllowlist` in
 `internal/pipeline/result.go`), under exiftool's `-G` group names:
 
@@ -982,7 +988,8 @@ the minimum when both are supplied.
 `orientation=landscape|portrait|square` keeps assets whose displayed orientation matches
 `probe.DisplaySize`: videos read `ffprobe`'s `width`, `height` and `ffprobe:rotation`
 (quarter turns at `abs(rotation % 180) = 90`), and stills read `exiftool`'s `width`,
-`height` and `EXIF:Orientation` (quarter turns at 5 to 8). Assets with missing, non-positive
+`height` and `EXIF:Orientation` (quarter turns at 5 to 8), falling back to
+`internal:container_orientation` when the tag is absent or 0. Assets with missing, non-positive
 or out-of-range size metadata match none of the three values. Anything else is a 422.
 
 The OCR worker writes a slate's `Scene`/`Take` pair under the same

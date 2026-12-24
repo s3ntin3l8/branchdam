@@ -7,6 +7,11 @@ import (
 	"strings"
 )
 
+// ContainerOrientationMetadataKey is the node_metadata key (source
+// "internal") holding ExifResult.ContainerOrientation. The asset list's
+// queries name it literally.
+const ContainerOrientationMetadataKey = "internal:container_orientation"
+
 // containerOrientation maps a HEIF container's irot and imir properties, as
 // exiftool reports them, onto the equivalent EXIF orientation (1-8). It
 // returns 0 when the container states neither.
