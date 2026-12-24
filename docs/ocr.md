@@ -163,8 +163,8 @@ stays in this server's database.
 
 - Handwriting accuracy is not tuned; this feature targets printed slates,
   signs and screen text.
-- Camera RAW and HEIC stills need `exiftool` to supply an embedded preview,
-  and a video needs `ffmpeg`; without them the scan is failed or skipped
+- Camera RAW stills need `exiftool` to supply an embedded preview, HEIC
+  stills (ffmpeg 7.1 or newer) and videos need `ffmpeg`; without them the scan is failed or skipped
   with the reason on the asset.
 - The web UI lists the text on asset detail and in the Settings group; there
   is no dedicated OCR page.

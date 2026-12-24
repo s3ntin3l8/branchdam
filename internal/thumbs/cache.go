@@ -164,7 +164,7 @@ func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hd
 
 // Frame decodes the still image at filePath through the same paths as
 // Generate (Go's decoders, then an exiftool-extracted embedded preview for
-// RAW/HEIC), applying EXIF orientation without caching. Images within
+// RAW, or ffmpeg for HEIC/HEIF), applying EXIF orientation without caching. Images within
 // probe.MaxOrientationPixels (or without non-trivial orientation) are returned
 // at full resolution; larger oriented stills (e.g. 45-102 MP cameras) are
 // downscaled to fit within probe.MaxOrientationPixels before rotating so

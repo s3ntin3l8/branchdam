@@ -226,15 +226,22 @@ type Stats struct {
 	Done, Skipped, Failed int
 }
 
-func (w *Worker) fingerprint(cfg Config) string {
-	hasFFmpeg := true
+func (w *Worker) stillDecoderFingerprint() string {
+	return db.DigestFingerprint(thumbs.StillDecodeVersion, strconv.FormatBool(w.hasFFmpeg()))
+}
+
+func (w *Worker) hasFFmpeg() bool {
 	if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok {
-		hasFFmpeg = t.HasFFmpeg()
+		return t.HasFFmpeg()
 	}
+	return true
+}
+
+func (w *Worker) fingerprint(cfg Config) string {
 	return db.DigestFingerprint(
 		strings.TrimSpace(cfg.MLURL),
 		strings.TrimSpace(cfg.Model),
-		strconv.FormatBool(hasFFmpeg),
+		strconv.FormatBool(w.hasFFmpeg()),
 	)
 }
 
@@ -261,8 +268,13 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return stats, err
 	}
+	heic, err := db.SyncStillDecoder(ctx, w.db, db.WorkerFaces, w.stillDecoderFingerprint())
+	if err != nil {
+		return stats, err
+	}
+	requeued += heic
 	if requeued > 0 {
-		w.log.Info("faces: re-queued failed items after config change", "count", requeued)
+		w.log.Info("faces: re-queued items after config or decoder change", "count", requeued)
 		w.notify()
 	}
 	det := w.detector(cfg)
@@ -522,7 +534,7 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 	} else {
 		img, err := w.frames.Still(ctx, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
-			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW and HEIC need exiftool for their embedded preview)"}, nil
+			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"}, nil
 		}
 		if err != nil {
 			if ctx.Err() != nil {

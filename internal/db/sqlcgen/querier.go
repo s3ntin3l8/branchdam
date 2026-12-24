@@ -2802,6 +2802,12 @@ type Querier interface {
 	// removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
 	// is a JSON array of camera names; '[]' leaves nothing out.
 	RequeueColorProfileThumbnails(ctx context.Context, arg RequeueColorProfileThumbnailsParams) (int64, error)
+	RequeueSkippedHEICClipScans(ctx context.Context) (int64, error)
+	// HEIC/HEIF files a worker skipped as undecodable (db.SyncStillDecoder).
+	// Clearing the stamp makes the row a scan candidate again and keeps whatever
+	// an earlier scan of the node stored.
+	RequeueSkippedHEICFaceScans(ctx context.Context) (int64, error)
+	RequeueSkippedHEICOcrScans(ctx context.Context) (int64, error)
 	// Retry earlier terminal results once the tools or the clip version differ.
 	RequeueStaleTerminalPreviewClips(ctx context.Context, capability string) (int64, error)
 	// Bound each startup writer transaction and resume after the last id

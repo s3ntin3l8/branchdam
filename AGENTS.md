@@ -43,6 +43,7 @@ This repo's non-obvious correctness invariants are in `.claude/skills/branchdam/
 - **Geocoder corrections:** curated rows can set `radius_km` to a value greater than zero and at most 5 km. The radius defaults to 1 km when omitted. Preserve the 250 m stand-down for places of the polygon country. Bump `geo.Version` after changing the embedded data or lookup rules so stored names refresh.
 - **Probe version:** Bump `probe.Version` after changing what `internal/probe` extracts, so existing files are re-read in the background (`internal/reprobe`), with no sweep or scan needed.
 - **Thumbnail generation version:** Bump `thumbs.GenerationVersion` after changing how a successful thumbnail looks, so existing thumbnails are regenerated in the background.
+- **Still decode version:** Bump `thumbs.StillDecodeVersion` after `thumbs.Cache.Frame` learns to decode another still format, so faces, smart search and OCR rescan the files they skipped as undecodable (`db.SyncStillDecoder`).
 - **Preview clip version:** Bump `thumbs.PreviewClipVersion` after changing what a preview clip looks like, so existing clips are regenerated in the background.
 - **Smart search embed version:** Bump `smartsearch.EmbedVersion` after changing frame sampling or preprocessing for CLIP, so existing vectors are re-embedded.
 - **PR titles feed release-please** (squash-merge title → changelog). Existing scopes include `upload`, `uiux` and `ci`. PRs use `.github/pull_request_template.md`, issues `.github/ISSUE_TEMPLATE/issue-blueprint.md`.
