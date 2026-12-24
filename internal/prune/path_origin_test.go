@@ -13,7 +13,7 @@ import (
 )
 
 // TestPlanWaitsForRehashOfADowngradedMaster: a master downgraded the way
-// migration 00123 downgrades it (#1578) authorises no purge until
+// migration 00125 downgrades it (#1578) authorises no purge until
 // internal/rehash has read its bytes and matched them.
 func TestPlanWaitsForRehashOfADowngradedMaster(t *testing.T) {
 	ctx := context.Background()

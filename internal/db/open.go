@@ -204,7 +204,7 @@ func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 		slog.Info("ingest hash backfill (migration 00097) finished", "nodes_recovered", recovered)
 	}
 	if downgraded >= 0 {
-		slog.Info("unproven legacy moves downgraded for re-hashing (migration 00123)", "rows_downgraded", downgraded)
+		slog.Info("unproven legacy moves downgraded for re-hashing (migration 00125)", "rows_downgraded", downgraded)
 	}
 
 	return &DB{
@@ -326,7 +326,7 @@ const ingestHashBackfillVersion = 97
 
 // pathOriginVersion is the migration that downgrades the hash provenance of
 // unproven legacy moves in plain SQL, which cannot log (#1578).
-const pathOriginVersion = 123
+const pathOriginVersion = 125
 
 // gooseMu guards goose's package-level dialect and base filesystem.
 var gooseMu sync.Mutex
@@ -350,7 +350,7 @@ var gooseMu sync.Mutex
 // ran it on an existing database, with no done-flag. A database already at
 // 00097 or later has no recoverable "before" and reports nothing.
 //
-// downgraded is the same kind of count for 00123: how many provenance rows it
+// downgraded is the same kind of count for 00125: how many provenance rows it
 // turned from SERVER back to AGENT, or -1 under the same conditions.
 func migrate(ctx context.Context, writerDB *sql.DB, backupDir string, keep int) (recovered, downgraded int64, err error) {
 	gooseMu.Lock()

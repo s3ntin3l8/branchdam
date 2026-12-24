@@ -9,14 +9,14 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestMigration00123PathOriginBackfillAndDowngrade(t *testing.T) {
+func TestMigration00125PathOriginBackfillAndDowngrade(t *testing.T) {
 	database := openRawWriter(t, filepath.Join(t.TempDir(), "path-origin.db"))
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.UpTo(database, migrationsDir, 122); err != nil {
+	if err := goose.UpTo(database, migrationsDir, 124); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(statement string, args ...any) {
@@ -48,7 +48,7 @@ func TestMigration00123PathOriginBackfillAndDowngrade(t *testing.T) {
 			VALUES ('user', 'admin', 'repath.applied', 'storage_location', ?, json_object('moved', ?), 10000)`, location, moved)
 	}
 
-	if err := goose.UpTo(database, migrationsDir, 123); err != nil {
+	if err := goose.UpTo(database, migrationsDir, 125); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,7 +69,7 @@ func TestMigration00123PathOriginBackfillAndDowngrade(t *testing.T) {
 		t.Fatalf("after migration = %q\nwant %q", got, want)
 	}
 
-	if err := goose.DownTo(database, migrationsDir, 122); err != nil {
+	if err := goose.DownTo(database, migrationsDir, 124); err != nil {
 		t.Fatal(err)
 	}
 	// Down drops the columns and leaves the downgraded rows as they are.
@@ -87,8 +87,8 @@ func TestMigration00123PathOriginBackfillAndDowngrade(t *testing.T) {
 	}
 }
 
-// Open reports how many rows 00123 downgraded; see migrate.
-func TestMigrate00123ReportsDowngradedRows(t *testing.T) {
+// Open reports how many rows 00125 downgraded; see migrate.
+func TestMigrate00125ReportsDowngradedRows(t *testing.T) {
 	database := openRawWriter(t, filepath.Join(t.TempDir(), "downgraded.db"))
 	func() {
 		goose.SetBaseFS(migrationsFS)
@@ -96,7 +96,7 @@ func TestMigrate00123ReportsDowngradedRows(t *testing.T) {
 		if err := goose.SetDialect("sqlite3"); err != nil {
 			t.Fatal(err)
 		}
-		if err := goose.UpTo(database, migrationsDir, 122); err != nil {
+		if err := goose.UpTo(database, migrationsDir, 124); err != nil {
 			t.Fatal(err)
 		}
 	}()
