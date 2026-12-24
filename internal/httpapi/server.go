@@ -870,6 +870,8 @@ func (s *Server) Handler() http.Handler {
 	// Outermost, so every auth source (forward-auth, session, PAT, OAuth)
 	// passes it: they all hand the request to authzHandler.
 	authzHandler = s.accountGate(authzHandler)
+	// Passive: only tells the access log who was authenticated.
+	authzHandler = noteAccessPrincipal(authzHandler)
 	// Pass adminGroups + requireEmail only when s.cfg() is non-nil;
 	// tests that build a Server without Config (see routes_test.go's
 	// fullTestServer helper) would otherwise deref a nil cfg here.
@@ -975,7 +977,11 @@ func (s *Server) Handler() http.Handler {
 	routed = s.crossSiteGuard(routed)
 	routed = s.pairingForwardedMiddleware(routed)
 
-	return recoverMiddleware(s.log, s.securityHeaders(logMiddleware(s.log, routed)))
+	if cfg := s.cfg(); cfg == nil || cfg.HTTP.AccessLog {
+		routed = accessLogMiddleware(s.log, mux, routed)
+	}
+
+	return recoverMiddleware(s.log, s.securityHeaders(routed))
 }
 
 // noAuthLocalAuthPaths are the local-auth endpoints that MUST be reachable
@@ -1263,16 +1269,6 @@ func recoverMiddleware(log *slog.Logger, next http.Handler) http.Handler {
 			}
 		}()
 		next.ServeHTTP(w, r)
-	})
-}
-
-func logMiddleware(log *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := clock.Real()
-		next.ServeHTTP(w, r)
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			log.Debug("request", "method", r.Method, "path", sanitizeForLog(r.URL.Path), "dur", time.Since(start))
-		}
 	})
 }
 

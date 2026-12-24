@@ -101,7 +101,7 @@ func TestRecoveryMiddleware(t *testing.T) {
 }
 
 // TestSanitizeForLog is the unit-level guard for the go/log-injection
-// CodeQL alerts on recoverMiddleware/logMiddleware: r.URL.Path is
+// CodeQL alerts on recoverMiddleware: r.URL.Path is
 // client-controlled (a percent-encoded %0d%0a in the request line decodes
 // to a literal CR/LF by the time net/url has parsed it into r.URL.Path),
 // so a value containing CR/LF must have both replaced with a visible
@@ -140,25 +140,6 @@ func TestRecoveryMiddlewareSanitizesPathInLog(t *testing.T) {
 	rr := httptest.NewRecorder()
 
 	recoverMiddleware(log, panicHandler).ServeHTTP(rr, req)
-
-	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
-	if len(lines) != 1 {
-		t.Fatalf("log output = %q, want exactly one line -- the injected CR/LF must not split it into %d", buf.String(), len(lines))
-	}
-}
-
-// TestLogMiddlewareSanitizesPathInLog is logMiddleware's counterpart to
-// TestRecoveryMiddlewareSanitizesPathInLog.
-func TestLogMiddlewareSanitizesPathInLog(t *testing.T) {
-	t.Parallel()
-	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	noop := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {})
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.URL.Path = "/api/v1/assets\r\nlevel=ERROR msg=\"forged by client\""
-	rr := httptest.NewRecorder()
-
-	logMiddleware(log, noop).ServeHTTP(rr, req)
 
 	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 	if len(lines) != 1 {
