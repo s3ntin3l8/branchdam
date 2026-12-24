@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -418,593 +417,20 @@ func (u *uncertainPaths) list() []string {
 // entire point is reusing the same clean-completion-gated MISSING sweep,
 // not approximating it.
 func runScan(ctx context.Context, deps ScanDeps, location storage.Location, jobID, startedAt int64, differential bool) {
-	log := deps.Log
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+	r := newScanRun(ctx, deps, location, jobID, startedAt, differential)
+
+	// The walk is still running while drainAndCommit consumes its results.
+	walk := walkStage(ctx, r)
+	total, sidecarPaths := drainAndCommit(ctx, deps, location.ID, jobID, r.results, &r.filesSeen, &r.filesFailed, &r.cachedDuplicates, r.uncertain, r.log)
+	walked := walk.wait()
+
+	var sweep sweepOutcome
+	if walked.err == nil {
+		retrySidecarEdges(ctx, r, sidecarPaths, &total)
+		sweep = sweepMissing(ctx, deps, location, walked.seen, walked.uncertain, walked.walkClean)
+		pruneArchivedMetadata(ctx, deps, jobID)
 	}
-
-	results := make(chan Result, batchSize*2)
-	var wg sync.WaitGroup
-	var filesSeen, filesFailed, cachedDuplicates atomic.Int32
-	var abandonedCount atomic.Int32
-	// interrupted is set when work is interrupted or refused due to shutdown:
-	// - OnAbandon (jobs queued when a pool's context was cancelled)
-	// - jobCtx.Done() inside Run (pool context cancelled while sending result)
-	// - Submit refused while isClosed(deps.Shutdown) is true
-	// - the hash stage failing while jobCtx.Err() != nil.
-	// It is NOT set on ordinary submit backpressure (queue full / duplicate key
-	// when shutdown has not begun).
-	var interrupted atomic.Bool
-	uncertain := newUncertainPaths()
-	touchBatch := newTouchBatcher(deps.DB, uncertain, &filesFailed, log)
-	copySweep := loadDuplicateSweep(ctx, deps.DB, location.ID, log)
-
-	// The per-path claim spans both stages -- see ScanDeps.Dedup. Without a
-	// process-wide set, a per-scan one still covers the hash->probe window
-	// for this scan's own paths.
-	dedup := deps.Dedup
-	if dedup == nil {
-		dedup = workers.NewDeduper[string]()
-	}
-
-	// readCtx ends on this scan's own cancellation OR on server shutdown.
-	// The scan's ctx deliberately survives shutdown (WithoutCancel), but a
-	// walk blocked waiting for a location's read slot must not outlive the
-	// pool it is submitting to.
-	readCtx, stopReads := context.WithCancel(ctx)
-	defer stopReads()
-	if deps.Shutdown != nil {
-		go func() {
-			select {
-			case <-deps.Shutdown:
-				stopReads()
-			case <-readCtx.Done():
-			}
-		}()
-	}
-
-	walkFn := deps.WalkFn
-	if walkFn == nil {
-		walkFn = indexer.Walk
-	}
-
-	// The walk runs on its own goroutine so drainAndCommit (below) can start
-	// consuming results while the walk is still in progress, instead of
-	// after it finishes. Without this, nobody reads `results` for the
-	// entire walk: once the buffer (batchSize*2) fills, every pool worker
-	// blocks on `results <- *result`, the pool's own queue then fills
-	// behind them, and Submit starts refusing -- silently capping a scan at
-	// roughly the first `cap(results) + queue depth + worker count` files
-	// and reporting the rest as failed rather than failing the job.
-	//
-	// walkDone is joined explicitly (rather than relying on close(results)
-	// having already happened-before drainAndCommit's return) so that
-	// reading walkErr below is unambiguously safe -- today drainAndCommit
-	// has only one return path, the `!ok` branch after close(results), so
-	// this join is currently redundant with that happens-before edge, but
-	// it documents the actual requirement instead of an implicit one.
-	//
-	// This join is safe even during server shutdown (#92): a pool worker
-	// that's still blocked on `results <- *result` when the pool's Run(ctx)
-	// is cancelled unblocks via its select's `<-jobCtx.Done()` case (jobCtx
-	// is that same pool ctx), and a job still sitting in the pool's queue,
-	// never dequeued at all, has its OnAbandon hook (set on the Submit call
-	// below) release the same wg token Run() would have. Pool.Submit also
-	// refuses any further submissions once the pool's own ctx is done
-	// (independent of this scan's own ctx, which deliberately survives
-	// shutdown -- see RunScan's context.WithoutCancel), so the walk
-	// goroutine's wg.Wait() is guaranteed to see every token it handed out
-	// eventually released, one way or another, and always terminates.
-	var walkErr error
-	walkDone := make(chan struct{})
-	go func() {
-		defer close(walkDone)
-		// changedSidecars feeds the post-walk sidecar refresh below. Only
-		// touched from this goroutine (indexer.Walk calls onFile serially,
-		// and the refresh runs after it returns), so it needs no lock.
-		var changedSidecars []string
-		submit := func(rec indexer.Record, skipFullHash bool) {
-			// The per-path claim spans BOTH stages: the hash pool releases
-			// its own key as soon as the hash half returns, which is
-			// exactly when the probe half starts, so a second scan
-			// submitting this path in that window must still be refused.
-			if !dedup.Claim(rec.Path) {
-				uncertain.add(rec.Path)
-				filesFailed.Add(1)
-				if isClosed(deps.Shutdown) {
-					interrupted.Store(true)
-				}
-				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
-				return
-			}
-
-			// The location's read slot is acquired here, on the producer,
-			// not inside the hash job: a worker that blocked on the
-			// semaphore would still occupy a worker slot while it waited,
-			// so a deep queue for one limited location could starve every
-			// other location exactly as the shared pool did before.
-			releaseSlot, slotOK := deps.ReadLimiter.Acquire(readCtx, location.ID)
-			if !slotOK {
-				dedup.Release(rec.Path)
-				uncertain.add(rec.Path)
-				filesFailed.Add(1)
-				interrupted.Store(true) // Acquire only refuses when ctx is done
-				return
-			}
-
-			wg.Add(1)
-
-			// finish releases the chain's bookkeeping exactly once: its wg
-			// token and its per-path claim. Exactly one of the hash job's
-			// Run, the probe job's Run, an OnAbandon on either pool, or a
-			// refused handoff calls it.
-			var finishOnce sync.Once
-			finish := func() {
-				finishOnce.Do(func() {
-					dedup.Release(rec.Path)
-					wg.Done()
-				})
-			}
-			var slotOnce sync.Once
-			releaseSlotOnce := func() { slotOnce.Do(releaseSlot) }
-
-			// deliver sends a finished Result to drainAndCommit. A send that
-			// loses to shutdown is the one path that must record the failure
-			// while still holding the job's context.
-			deliver := func(jobCtx context.Context, result *Result) {
-				select {
-				case results <- *result:
-				case <-jobCtx.Done():
-					// jobCtx is the pool's own Run context, so its Done()
-					// firing can only mean the pool is shutting down -- safe
-					// to record directly, no race with deps.Shutdown.
-					uncertain.add(rec.Path)
-					filesFailed.Add(1)
-					interrupted.Store(true)
-				}
-			}
-
-			recordFailure := func(jobCtx context.Context, err error) {
-				if errors.Is(err, ErrFileChangedDuringHash) {
-					// Still being written: skip (not a failure) and keep it
-					// out of the MISSING sweep; the next scan or the
-					// watcher's event for the finished write indexes it.
-					uncertain.add(rec.Path)
-					log.Info("pipeline: file changed while hashing, skipping until it settles", "path", rec.Path)
-					return
-				}
-				uncertain.add(rec.Path)
-				filesFailed.Add(1)
-				if jobCtx.Err() != nil {
-					interrupted.Store(true)
-				}
-				log.Warn("pipeline: index file failed", "path", rec.Path, "err", err)
-			}
-
-			submitted := deps.Pool.SubmitWait(ctx, workers.Job[string]{
-				Key: rec.Path,
-				Run: func(jobCtx context.Context) error {
-					hashed, err := deps.hashStage(jobCtx, location, rec, skipFullHash)
-					releaseSlotOnce()
-					if err != nil {
-						recordFailure(jobCtx, err)
-						finish()
-						return err
-					}
-					if deps.ProbePool == nil {
-						probeFile(jobCtx, deps, rec, hashed, skipFullHash)
-						deliver(jobCtx, hashed)
-						finish()
-						return nil
-					}
-					// Hand the hashed file to the probe stage. SubmitWait
-					// applies backpressure only while the probe queue is
-					// full; a closed pool, a cancelled ctx or a duplicate key
-					// refuse immediately. The claim stays held throughout,
-					// so the probe job owns it until its Run/OnAbandon calls
-					// finish.
-					handedOff := deps.ProbePool.SubmitWait(jobCtx, workers.Job[string]{
-						Key: rec.Path,
-						Run: func(probeCtx context.Context) error {
-							probeFile(probeCtx, deps, rec, hashed, skipFullHash)
-							deliver(probeCtx, hashed)
-							finish()
-							return nil
-						},
-						OnAbandon: func() {
-							uncertain.add(rec.Path)
-							filesFailed.Add(1)
-							abandonedCount.Add(1)
-							interrupted.Store(true)
-							finish()
-						},
-					})
-					if !handedOff {
-						// Probe pool shutting down (or ctx cancelled): no
-						// probe job owns the token or the claim.
-						uncertain.add(rec.Path)
-						filesFailed.Add(1)
-						if jobCtx.Err() != nil || isClosed(deps.Shutdown) {
-							interrupted.Store(true)
-						}
-						log.Warn("pipeline: probe handoff refused (pool shutting down)", "path", rec.Path)
-						finish()
-					}
-					return nil
-				},
-				// OnAbandon covers the case Run never even starts: the job
-				// was accepted into the hash pool's queue but the pool shut
-				// down before a worker dequeued it. Same bookkeeping as a
-				// refused submit, so the walk goroutine's wg.Wait() below
-				// still sees this token released. Abandons are counted, not
-				// logged individually here -- a shutdown with a full queue
-				// (queueDepth defaults to 1024) would otherwise emit one Warn
-				// line per queued file; a single summary line is logged once
-				// after wg.Wait() below instead.
-				OnAbandon: func() {
-					releaseSlotOnce()
-					uncertain.add(rec.Path)
-					filesFailed.Add(1)
-					abandonedCount.Add(1)
-					interrupted.Store(true)
-					finish()
-				},
-			})
-			if !submitted {
-				releaseSlotOnce()
-				uncertain.add(rec.Path)
-				filesFailed.Add(1)
-				if isClosed(deps.Shutdown) {
-					interrupted.Store(true)
-				}
-				// SubmitWait already waited out a merely-full queue, so a
-				// refusal here is a duplicate in-flight path, the scan's own
-				// ctx ending, or the pool shutting down. If deps.Shutdown is
-				// already closed it is recorded as interrupted by shutdown;
-				// otherwise the scan can still complete.
-				log.Warn("pipeline: submit refused (duplicate in flight or pool shutting down)", "path", rec.Path)
-				finish()
-			}
-		}
-		walkErr = walkFn(ctx, location.RootPath, func(rec indexer.Record) error {
-			if ctx.Err() != nil {
-				interrupted.Store(true)
-				return ctx.Err()
-			}
-			if rec.IsSymlink {
-				return nil // following a symlink is a storage.Guard-mediated decision elsewhere, not this pass's
-			}
-			filesSeen.Add(1)
-			skipFullHash := false
-			if copy, knownCopy := copySweep[rec.Path]; knownCopy {
-				delete(copySweep, rec.Path)
-				if cached, hasNode := touchUnchangedDuplicate(ctx, deps.DB, copy, rec, log); cached {
-					cachedDuplicates.Add(1)
-					if !hasNode {
-						return nil
-					}
-					skipFullHash = true
-				}
-			}
-
-			if differential {
-				if node, unchanged := sweepUnchanged(ctx, deps, rec); unchanged {
-					if probeStale(deps, node.ProbeFingerprint) {
-						// The same two stages RefreshMetadata runs (hash with
-						// skipFullHash=true, probe, Commit), here spread over
-						// the hash and probe pools.
-						submit(rec, true)
-						return nil
-					}
-					touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix())
-					return nil
-				}
-			}
-
-			if differential && probe.IsSidecarPath(rec.Path) {
-				changedSidecars = append(changedSidecars, rec.Path)
-			}
-			submit(rec, skipFullHash)
-			return nil
-		})
-		// #733: an XMP sidecar's tags are merged into its media file's probe
-		// (probe.SidecarPath), so a new or changed sidecar must re-probe
-		// that media file in this same pass -- even when the media file
-		// itself is unchanged and the differential sweep just touched it
-		// instead. A full scan needs nothing extra: it probes every file,
-		// so changedSidecars stays empty there. Run after the walk, not
-		// inline, so the media file's own visit has already happened
-		// whichever order the two names sort in. Only owners whose node
-		// still matches the disk are refreshed (sidecarOwnerFinder.owners):
-		// one that changed itself was already submitted by its own visit,
-		// and one that appeared after the walk passed its slot is left to
-		// the next pass rather than hashed unsettled. skipFullHash: the
-		// owner's bytes are known unchanged (its node matches size and
-		// mtime), so this is a metadata-only refresh -- the existing
-		// full_hash is kept, never re-read for a rating edit. The
-		// sidecar's own node is handled above exactly as before.
-		if walkErr == nil && len(changedSidecars) > 0 {
-			finder := newSidecarOwnerFinder()
-			for _, sidecar := range changedSidecars {
-				if ctx.Err() != nil {
-					break
-				}
-				for _, owner := range finder.owners(ctx, deps, sidecar) {
-					submit(owner, true)
-				}
-			}
-		}
-		// Flush whatever's left in the touch batch regardless of walkErr --
-		// every file that reached this point was genuinely seen and matched,
-		// so those touches are valid even when the walk failed partway and
-		// the MISSING sweep below never runs.
-		touchBatch.flush(ctx)
-		wg.Wait()
-		if n := abandonedCount.Load(); n > 0 {
-			log.Warn("pipeline: jobs abandoned (pool shut down before they ran)", "count", n)
-		}
-		close(results)
-	}()
-
-	total, sidecarPaths := drainAndCommit(ctx, deps, location.ID, jobID, results, &filesSeen, &filesFailed, &cachedDuplicates, uncertain, log)
-	<-walkDone
-
-	finalErr := walkErr
-	if finalErr != nil {
-		if errors.Is(finalErr, context.Canceled) || interrupted.Load() {
-			log.Info("pipeline: scan cancelled", "location", location.RootPath, "jobID", jobID)
-			if err := deps.DB.InTx(context.WithoutCancel(ctx), func(q *sqlcgen.Queries) error {
-				return q.CancelScanJob(context.WithoutCancel(ctx), jobID)
-			}); err != nil {
-				log.Error("pipeline: cancel scan job", "jobID", jobID, "err", err)
-			}
-			if deps.Nudge != nil {
-				deps.Nudge()
-			}
-			return
-		}
-		log.Error("pipeline: walk failed", "location", location.RootPath, "err", finalErr)
-		// A walk that failed partway means the sweep cannot know which nodes
-		// were genuinely unseen vs. just not reached -- sweep never runs. The
-		// job is failed in its own transaction, so it reaches a terminal state
-		// barring a failure of the terminalizing write itself -- which only
-		// happens when the DB is failing, and there is nothing else the scan
-		// can do about it.
-		if err := deps.DB.InTx(context.WithoutCancel(ctx), func(q *sqlcgen.Queries) error {
-			return q.FailScanJob(context.WithoutCancel(ctx), sqlcgen.FailScanJobParams{ID: jobID, LastError: sql.NullString{String: finalErr.Error(), Valid: true}})
-		}); err != nil {
-			log.Error("pipeline: fail scan job", "jobID", jobID, "err", err)
-		}
-		return
-	}
-
-	// #169: retry every project-sidecar node once more now that every batch
-	// in the whole scan has committed. A sidecar processed in an earlier
-	// batch than the media node(s) it references can't resolve that
-	// reference within its own batch -- the target genuinely isn't in the
-	// DB yet -- and resolveEdgesForBatch's per-batch attempt silently drops
-	// that candidate rather than retrying it (see resolvers.go's
-	// ProjectSidecarResolver.resolveReference). ResolveAndCommit is
-	// idempotent (an already-created edge upserts as "existed", not
-	// duplicated), so retrying is always safe; cost is bounded by how many
-	// sidecar files this scan actually saw, not by the scan's total size.
-	// Every sidecar path is retried unconditionally, not just the ones whose
-	// first attempt created zero edges: a sidecar with multiple references
-	// (e.g. an .edl listing several clips) could have resolved some and
-	// missed only a later one, and resolveEdgesForBatch's return value
-	// doesn't distinguish "resolved nothing" from "resolved some" -- only
-	// unconditional retry covers that partial case too.
-	if deps.Engine != nil && len(sidecarPaths) > 0 {
-		var retryCreated int
-		for _, p := range sidecarPaths {
-			retryCreated += resolveNodeEdges(ctx, deps, p, log, nil)
-		}
-		if retryCreated > 0 {
-			// CompleteScanJob below only ever writes state/finished_at -- it
-			// never touches edges_created -- so without this extra write the
-			// retry's edges would never reach scan_jobs at all, even though
-			// they're already committed to media_edges. This write and
-			// CompleteScanJob's are sequenced, not concurrent: this whole
-			// block runs to completion before the sweep/prune/terminalize
-			// sequence below even starts.
-			total.EdgesCreated += retryCreated
-			if err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
-				return q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
-					ID:             jobID,
-					FilesSeen:      int64(filesSeen.Load()),
-					FilesHashed:    int64(total.Inserted + total.Touched + total.VersionCollisions + total.Moved),
-					FilesFailed:    int64(filesFailed.Load()),
-					FilesDuplicate: int64(total.Duplicates),
-					EdgesCreated:   int64(total.EdgesCreated),
-				})
-			}); err != nil {
-				log.Error("pipeline: update scan job progress after sidecar retry", "jobID", jobID, "err", err)
-			}
-			if deps.Nudge != nil {
-				deps.Nudge()
-			}
-		}
-	}
-
-	// #225: a walk that completed without error but observed zero files is
-	// not proof the location is genuinely empty -- a stale NFS handle
-	// recovered as an empty directory, or a remount at the wrong subpath,
-	// walks successfully with filesSeen == 0 too. Unlike the walkErr guard
-	// above (which catches a walk that errored outright), nothing previously
-	// stood between a *successful-but-empty* walk and MarkUnseenNodesMissing,
-	// which would then flip every previously ACTIVE node under this location
-	// to MISSING in one transaction, since none of them were "seen" this
-	// pass. The call is skipped unconditionally on filesSeen == 0 alone --
-	// not scaled by what fraction of previously known nodes would be
-	// affected -- per #225's decision to take the zero-only fix.
-	sweepSkippedZeroFiles := filesSeen.Load() == 0
-	var swept int64
-	var sweepWarningNeeded bool
-	if sweepSkippedZeroFiles {
-		// A brand-new, genuinely empty location (first-ever scan, zero
-		// previously known nodes) must not be misreported as a possible
-		// vanished mount -- MarkUnseenNodesMissing would have affected zero
-		// rows for it regardless, so the skip above is a no-op either way.
-		// CountMediaNodesFiltered (existing query, backing the audit/asset
-		// list filters) already gives an exact ACTIVE-node count scoped to
-		// this location -- the same population MarkUnseenNodesMissing would
-		// have targeted -- so reusing it here, rather than adding a new
-		// query, is what lets the warning be conditioned on "there was
-		// something to lose" instead of firing unconditionally.
-		priorActive, err := deps.DB.Reader.CountMediaNodesFiltered(ctx, sqlcgen.CountMediaNodesFilteredParams{
-			LifecycleState:    sql.NullString{String: `["ACTIVE"]`, Valid: true},
-			StorageLocationID: sql.NullString{String: fmt.Sprintf("[%d]", location.ID), Valid: true},
-		})
-		if err != nil {
-			// Can't tell whether prior live nodes exist -- err on the side of
-			// surfacing the warning rather than silently swallowing a
-			// possible vanished-mount signal.
-			log.Warn("pipeline: count prior ACTIVE nodes for zero-files sweep skip (assuming warning applies)", "jobID", jobID, "locationID", location.ID, "err", err)
-			priorActive = 1
-		}
-		sweepWarningNeeded = priorActive > 0
-		if sweepWarningNeeded {
-			log.Warn("pipeline: skipping MISSING sweep -- scan saw zero files, possible unmounted or misconfigured storage location", "jobID", jobID, "locationID", location.ID, "locationRoot", location.RootPath, "priorActiveNodes", priorActive)
-		} else {
-			log.Info("pipeline: skipping MISSING sweep -- scan saw zero files, but the location has no prior ACTIVE nodes to lose (first scan of a genuinely empty location)", "jobID", jobID, "locationID", location.ID, "locationRoot", location.RootPath)
-		}
-	} else {
-		if !interrupted.Load() && ctx.Err() == nil {
-			if marked, err := copySweep.markMissing(ctx, deps.DB); err != nil {
-				log.Error("pipeline: mark unseen duplicate copies missing", "jobID", jobID, "err", err)
-			} else if marked > 0 && deps.Nudge != nil {
-				deps.Nudge()
-			}
-		}
-
-		// The sweep runs on every successful, non-empty walk, excluding this
-		// pass's seen-but-uncertain paths. A file the walk saw but failed to
-		// commit never had last_seen_at bumped -- sweeping it would flip a
-		// live file to MISSING and can feed a spurious RebaseMissingNodePath
-		// steal -- so exclusion, not a whole-location skip, is the fix:
-		// everything else this scan genuinely did not see is still swept.
-		keepActive := uncertain.list()
-		if len(keepActive) > 0 {
-			log.Info("pipeline: excluding seen-but-uncertain paths from MISSING sweep", "jobID", jobID, "excluded", len(keepActive))
-		}
-
-		// A sweep failure is logged, never fatal -- the scan itself succeeded, and
-		// the node is simply swept one pass later (delayed-not-wrong).
-		if err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
-			// Exclude already-indexed housekeeping rows (which Walk skips) from
-			// being flipped to MISSING. Evaluated in Go so the full filename rule
-			// (including the camera .db regex) stays in mediatype.IsHousekeepingFile.
-			unseenRows, err := q.ListUnseenActiveNodesForSweep(ctx, sqlcgen.ListUnseenActiveNodesForSweepParams{
-				StorageLocationID: location.ID,
-				LastSeenAt:        startedAt,
-			})
-			if err != nil {
-				return err
-			}
-			for _, row := range unseenRows {
-				if mediatype.IsHousekeepingFile(row.FileName) {
-					keepActive = append(keepActive, row.FilePath)
-				}
-			}
-			if len(keepActive) == 0 {
-				// sqlc substitutes NULL for an empty slice, and file_path NOT IN
-				// (NULL) is unknown -- false -- in SQL's three-valued logic: an empty
-				// list would silently disable the sweep on every clean pass. A real
-				// file_path is always a non-empty absolute path, so this sentinel can
-				// never match one and NOT IN stays true for every row.
-				keepActive = []string{""}
-			}
-			jsonKeepActive, _ := json.Marshal(keepActive)
-			swept, err = q.MarkUnseenNodesMissing(ctx, sqlcgen.MarkUnseenNodesMissingParams{
-				StorageLocationID: location.ID,
-				LastSeenAt:        startedAt,
-				KeepActivePaths:   string(jsonKeepActive),
-			})
-			return err
-		}); err != nil {
-			log.Error("pipeline: MISSING sweep failed (delayed-not-wrong, swept next pass)", "jobID", jobID, "err", err)
-		} else if swept > 0 {
-			log.Info("pipeline: marked unseen nodes MISSING", "jobID", jobID, "count", swept)
-		}
-	}
-
-	// #89: prune node_metadata rows belonging to ARCHIVED nodes. ARCHIVED
-	// nodes are superseded versions that no longer participate in the live
-	// graph; their metadata grows monotonically with editing activity.
-	// Runs after the MISSING sweep (which may archive further nodes) so the
-	// pruning scope is as broad as possible. A failure here is non-fatal --
-	// the metadata is simply pruned on the next pass.
-	var pruned int64
-	if err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
-		var err error
-		pruned, err = q.PruneArchivedNodeMetadata(ctx)
-		return err
-	}); err != nil {
-		log.Error("pipeline: prune archived node_metadata failed (delayed-not-wrong)", "jobID", jobID, "err", err)
-	} else if pruned > 0 {
-		log.Info("pipeline: pruned node_metadata for archived nodes", "jobID", jobID, "count", pruned)
-	}
-
-	// #99 / #353: a scan that lost work to a mid-shutdown pool close is
-	// CANCELLED, not COMPLETED -- mirroring watchLocation's own
-	// CANCELLED-by-default convention (watcher.go) for a clean-shutdown
-	// termination, as opposed to FAILED for a genuine error (the walkErr
-	// branch above, which already returned before this point).
-	//
-	// Audit finding G6 (#345 / #353): we distinguish "shutdown before work
-	// finished" (in-flight work or submissions were cancelled/aborted by
-	// shutdown, tracked by interrupted) from "work completed with failures"
-	// (all batches drained and committed, filesFailed > 0 due to genuine
-	// errors or prior backpressure). If no work was interrupted by shutdown,
-	// the scan terminalizes as COMPLETED even if shutdown was signaled
-	// after all batches finished.
-	//
-	// The three-state contract this produces:
-	//   CANCELLED  -- clean shutdown; work in-flight was interrupted before completion.
-	//   FAILED     -- a genuine walk error (above), OR the process died
-	//                 before terminalizing at all and reconcileOrphanedScanJobs
-	//                 (cmd/branchdam, #88) flipped the orphaned RUNNING row
-	//                 at the next boot.
-	interruptedByShutdown := interrupted.Load() || errors.Is(ctx.Err(), context.Canceled)
-
-	// CompleteScanJob/CancelScanJob runs in its own transaction, after the
-	// sweep: the two are deliberately not atomic. A crash between them
-	// leaves the job RUNNING with already-swept nodes -- status-only rows,
-	// the swept rows are already correctly MISSING, and the next scan
-	// re-sweeps harmlessly. Gating the sweep and the terminal write behind
-	// one transaction would instead widen the "RUNNING forever" failure
-	// window on a mid-write crash.
-	if err := deps.DB.InTx(context.WithoutCancel(ctx), func(q *sqlcgen.Queries) error {
-		switch {
-		case interruptedByShutdown:
-			return q.CancelScanJob(context.WithoutCancel(ctx), jobID)
-		case sweepWarningNeeded:
-			// #225: distinguishable, on the job row itself, from a walkErr
-			// abort -- this scan reaches COMPLETED (it did complete, cleanly),
-			// not FAILED, but last_error still carries a note an operator can
-			// see without cross-referencing server logs. Only reached when
-			// there were prior ACTIVE nodes this pass would otherwise have
-			// swept -- a genuinely empty, never-before-seen location gets a
-			// plain COMPLETED with no warning (the default case below).
-			return q.CompleteScanJobWithWarning(context.WithoutCancel(ctx), sqlcgen.CompleteScanJobWithWarningParams{
-				ID: jobID,
-				LastError: sql.NullString{
-					String: fmt.Sprintf("MISSING sweep skipped: scan saw zero files under %s (possible unmounted or misconfigured storage location) -- no nodes were marked MISSING this pass", location.RootPath),
-					Valid:  true,
-				},
-			})
-		default:
-			return q.CompleteScanJob(context.WithoutCancel(ctx), jobID)
-		}
-	}); err != nil {
-		log.Error("pipeline: terminalize scan job", "jobID", jobID, "cancelled", interruptedByShutdown, "sweepSkippedZeroFiles", sweepSkippedZeroFiles, "sweepWarningNeeded", sweepWarningNeeded, "err", err)
-	}
-	log.Info("pipeline: scan finished", "jobID", jobID, "seen", filesSeen.Load(), "failed", filesFailed.Load(),
-		"cancelled", interruptedByShutdown, "inserted", total.Inserted, "touched", total.Touched,
-		"versionCollisions", total.VersionCollisions, "moved", total.Moved, "edgesCreated", total.EdgesCreated, "duplicates", total.Duplicates,
-		"metadataWritten", total.MetadataWritten, "promotedColumnsRefreshed", total.PromotedColumnsRefreshed,
-		"differential", differential, "sweepTouched", touchBatch.total, "sweepSkippedZeroFiles", sweepSkippedZeroFiles,
-		"sweepWarningNeeded", sweepWarningNeeded)
+	finalizeJob(ctx, r, walked.err, sweep, total)
 }
 
 // isClosed reports whether ch has been closed, without blocking. A nil
@@ -1111,6 +537,59 @@ func drainAndCommit(ctx context.Context, deps ScanDeps, locationID, jobID int64,
 		case <-ticker.C:
 			flush()
 		}
+	}
+}
+
+// retrySidecarEdges is #169: retry every project-sidecar node once more now
+// that every batch in the whole scan has committed, adding any new edges to
+// total and to the job row.
+//
+// A sidecar processed in an earlier batch than the media node(s) it references
+// can't resolve that reference within its own batch -- the target genuinely
+// isn't in the DB yet -- and resolveEdgesForBatch's per-batch attempt silently
+// drops that candidate rather than retrying it (see resolvers.go's
+// ProjectSidecarResolver.resolveReference). ResolveAndCommit is idempotent (an
+// already-created edge upserts as "existed", not duplicated), so retrying is
+// always safe; cost is bounded by how many sidecar files this scan actually
+// saw, not by the scan's total size. Every sidecar path is retried
+// unconditionally, not just the ones whose first attempt created zero edges: a
+// sidecar with multiple references (e.g. an .edl listing several clips) could
+// have resolved some and missed only a later one, and resolveEdgesForBatch's
+// return value doesn't distinguish "resolved nothing" from "resolved some" --
+// only unconditional retry covers that partial case too.
+func retrySidecarEdges(ctx context.Context, r *scanRun, sidecarPaths []string, total *Stats) {
+	deps, log, jobID := r.deps, r.log, r.jobID
+	if deps.Engine == nil || len(sidecarPaths) == 0 {
+		return
+	}
+	var retryCreated int
+	for _, p := range sidecarPaths {
+		retryCreated += resolveNodeEdges(ctx, deps, p, log, nil)
+	}
+	if retryCreated == 0 {
+		return
+	}
+	// CompleteScanJob only ever writes state/finished_at -- it never touches
+	// edges_created -- so without this extra write the retry's edges would
+	// never reach scan_jobs at all, even though they're already committed to
+	// media_edges. This write and CompleteScanJob's are sequenced, not
+	// concurrent: this runs to completion before the sweep/prune/terminalize
+	// steps even start.
+	total.EdgesCreated += retryCreated
+	if err := deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
+			ID:             jobID,
+			FilesSeen:      int64(r.filesSeen.Load()),
+			FilesHashed:    int64(total.Inserted + total.Touched + total.VersionCollisions + total.Moved),
+			FilesFailed:    int64(r.filesFailed.Load()),
+			FilesDuplicate: int64(total.Duplicates),
+			EdgesCreated:   int64(total.EdgesCreated),
+		})
+	}); err != nil {
+		log.Error("pipeline: update scan job progress after sidecar retry", "jobID", jobID, "err", err)
+	}
+	if deps.Nudge != nil {
+		deps.Nudge()
 	}
 }
 
