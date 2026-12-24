@@ -1,7 +1,7 @@
 // Network bounds of the CI probe-tools installer. Run: make test-demo
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,11 +64,15 @@ describe("ci-probe-tools.sh", { skip }, () => {
   });
 
   it("carries on when a retry of the pull succeeds", () => {
+    fake("apt-get");
     fake("docker", `if [ "$1" = pull ] && [ "$(grep -c ^pull "${bin}/docker.log")" -lt 3 ]; then exit 1; fi`);
     const res = run(PROBE_TOOLS);
     assert.equal(res.status, 0, res.stdout + res.stderr);
     assert.equal(calls("docker", "pull").length, 3);
     assert.equal(calls("docker", "create").length, 1);
+    // No apt fast path to protect: apt-get is never run, directly or via sudo.
+    assert.ok(!existsSync(path.join(bin, "apt-get.log")));
+    assert.ok(!calls("sudo").some((line) => line.includes("apt")));
   });
 });
 
