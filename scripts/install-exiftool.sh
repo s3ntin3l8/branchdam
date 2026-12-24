@@ -28,7 +28,12 @@ trap 'rm -rf "$TMPDIR_ET"' EXIT
 TARBALL="${TMPDIR_ET}/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"
 URL="https://sourceforge.net/projects/exiftool/files/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz/download"
 
-curl -fsSL --retry 3 --retry-delay 2 "$URL" -o "$TARBALL"
+# Three attempts, each bounded: a stalled mirror must not hang the caller.
+if ! curl -fsSL --connect-timeout 20 --max-time 120 \
+  --retry 2 --retry-delay 2 --retry-all-errors "$URL" -o "$TARBALL"; then
+  echo "::error::install-exiftool: download of ExifTool ${EXIFTOOL_VERSION} failed after 3 attempts" >&2
+  exit 1
+fi
 echo "${EXIFTOOL_SHA256}  ${TARBALL}" | sha256sum -c -
 
 tar -xzf "$TARBALL" -C "$TMPDIR_ET"

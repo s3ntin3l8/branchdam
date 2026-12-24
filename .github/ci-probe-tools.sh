@@ -70,6 +70,30 @@ if [ -z "$ffmpeg_image" ]; then
   exit 1
 fi
 echo "::group::install ffmpeg and ffprobe from ${ffmpeg_image}"
+# Every network call here is bounded, so a stalled connection fails with its own
+# name instead of using up the job's time budget. The download in
+# install-exiftool.sh carries the same kind of bound in its curl flags. The
+# environment overrides exist for scripts/demo/ci-probe-tools.test.mjs.
+net_timeout="${CI_NET_TIMEOUT_SECONDS:-180}"
+net_retry_delay="${CI_NET_RETRY_DELAY_SECONDS:-5}"
+bounded() {
+  local step="$1" attempt
+  shift
+  for attempt in 1 2 3; do
+    if timeout --kill-after=10 "$net_timeout" "$@"; then
+      return 0
+    fi
+    echo "${step}: attempt ${attempt} of 3 failed or ran past ${net_timeout}s" >&2
+    if [ "$attempt" -lt 3 ]; then
+      sleep "$net_retry_delay"
+    fi
+  done
+  echo "::error::${step} failed after 3 attempts of at most ${net_timeout}s each"
+  return 1
+}
+
+# Pulled on its own, because `docker create` would pull it with no bound.
+bounded "docker pull of the pinned ffmpeg image" docker pull --quiet "$ffmpeg_image"
 # The image has no default command, so name one; the container is never started.
 container="$(docker create "$ffmpeg_image" /ffmpeg)"
 for tool in ffmpeg ffprobe; do

@@ -24,6 +24,7 @@ jobs:
   detect:
     name: Detect optional build inputs
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       has_web: ${{ steps.check.outputs.has_web }}
       has_dockerfile: ${{ steps.check.outputs.has_dockerfile }}
@@ -83,6 +84,7 @@ jobs:
   golangci-lint:
     name: golangci-lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
