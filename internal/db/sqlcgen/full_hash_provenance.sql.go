@@ -74,7 +74,8 @@ WHERE p.source = 'AGENT'
   AND (p.rehash_state IS NULL
        OR (p.rehash_state = 'ERROR' AND p.rehash_checked_at < ?2)
        OR (p.rehash_state = 'MISMATCH' AND p.rehash_retry_at <= ?3))
-  AND s.tier = 'TIER3_MASTER_ARCHIVE'
+  AND s.is_virtual = 0
+  AND s.is_active = 1
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 ORDER BY p.node_id
 LIMIT ?4
@@ -97,8 +98,9 @@ type ListRehashCandidatesRow struct {
 	RehashMismatches int64
 }
 
-// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
-// node id order after after_id, whose current full_hash is only
+// internal/rehash's claim query: up to batch_limit live nodes on any active,
+// non-virtual location, in node id order after after_id, whose current
+// full_hash is only
 // agent-asserted and has not been re-hashed yet -- or whose last attempt
 // failed to read the file (ERROR) before retry_before, or read bytes that
 // did not match (MISMATCH) and whose rehash_retry_at has come (now_unix).

@@ -134,7 +134,7 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 | `internal/qr` | SVG QR rendering for companion pairing |
 | `internal/quality` | Pure culling metrics on a decoded frame (Laplacian-variance sharpness, exposure, clipped share) and the versioned 0-100 quality score; computed by the smart-search worker (`docs/smart-search.md` "Quality scores") |
 | `internal/reprobe` | Background worker that re-reads unchanged files whose `probe_fingerprint` is stale (through `pipeline.RefreshMetadata`, one file at a time, `Guard` reads only), whatever the location's `sweep`/`watch`; never changes `full_hash`/`fast_hash`/identity; paused while a scan runs |
-| `internal/rehash` | Background worker that re-reads agent-asserted Tier-3 `full_hash` values through `Guard.OpenRead` and marks matches server-computed (`full_hash_provenance`) |
+| `internal/rehash` | Background worker that re-reads agent-asserted `full_hash` values (any non-virtual tier) through `Guard.OpenRead` and marks matches server-computed (`full_hash_provenance`) |
 | `internal/secrets` | `BRANCHDAM_SECRET_KEY`-based encryption of secret settings values (`secrets.Box`) |
 | `internal/settings` | `app_settings` UI overrides on top of `config.yaml`; field registry and live/restart apply modes |
 | `internal/smartsearch` | Opt-in semantic search: background CLIP worker over masters and exports, int8 in-memory index (max over frames, model/dimension guard), text-query cache; vectors never leave the server (`docs/smart-search.md`) |

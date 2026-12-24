@@ -1073,22 +1073,22 @@ likewise acknowledged without checking its target.
 64 hex characters (BLAKE3-256), and **server-computed** (#505). A `fullHash` a device supplied in
 an `EVENT_NODE_CREATED`/`EVENT_PATH_REBASED` event or a `POST /agent/rebase` is only *asserted*:
 `verified` stays `false` for it until the server's background re-hash worker (`internal/rehash`)
-has re-read the file on the Tier-3 archive and matched it, which normally happens within minutes
-of the node landing there (a hash that does not match never becomes verified). Right after
-upgrading to a server with this check, the worker first re-reads the whole existing archive in
-node order, so a newly landed master waits behind that backlog -- hours to days on a large
-archive; see [`operations.md`](operations.md). Bytes sent through
+has re-read the file and matched it, which normally happens within minutes
+of the node landing (a hash that does not match never becomes verified). The worker reads nodes
+on every active, non-virtual storage location, whatever its tier, one file at a time in node
+order, so a newly landed file waits behind any backlog -- hours to days on a large archive; see
+[`operations.md`](operations.md). A node on a virtual location has no bytes and stays
+`verified: false`. Bytes sent through
 `POST /agent/upload` are hashed by the server while streaming and are verified at once: the hash
 is the server's own, taken over the bytes as it received and wrote them, though not over a re-read
 of the stored file afterwards. Clients
-that gate local deletion on `verified` therefore wait a little longer after an event-based ingest;
-Tier-3 masters that existed before the upgrade re-verify the same way. The worker reads Tier-3
-archive locations only: a device-asserted hash on any other tier stays `verified: false` until a
-scan of that location recomputes it. Moving a node has the same effect: after an
+that gate local deletion on `verified` therefore wait a little longer after an event-based ingest.
+`verified` vouches for the node's hash, not for where the node is: check `tier` for that. A
+verified node outside Tier 3 never authorises the server's own pruning.
+Moving a node has the same effect: after an
 `EVENT_NODE_MOVED`, `EVENT_PATH_REBASED` or `POST /agent/rebase` that changes the path, mtime or
 size, `verified` goes back to `false` until the server has read the file at the new path and
-matched the stored hash. On a Tier-3 location the worker does that; on any other tier it stays
-`false` unless a scan computes the full hash there (`fullHashPolicy`). Repeating a report that
+matched the stored hash. Repeating a report that
 changes nothing keeps it. `fullHash` is the node's stored BLAKE3-256 `full_hash`, so a
 client about to delete its local copy can compare it with the hash it computed itself rather than
 trusting `verified` alone; it is omitted when the node is not found or has no full hash (added

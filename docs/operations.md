@@ -204,7 +204,11 @@ A Tier-1 node is eligible only if **all** of:
 archive itself reports its `fullHash` in an event; the server records that hash as *asserted*
 (`full_hash_provenance.source = 'AGENT'`) and it authorises no purge -- here or through the agent's
 own `node-status` -- until the background re-hash worker (`internal/rehash`) has read the file
-through the Guard's read path and matched it. The worker runs continuously, one file at a time in
+through the Guard's read path and matched it. It reads asserted files on every active, non-virtual
+location, but only a Tier-3 master's hash ever authorises a purge. A file whose size or mtime
+changes while it is read, or that is replaced, counts as unreadable. Files are read in node order
+whatever their tier, so a new Tier-3 master waits behind any backlog on other tiers, and pruning
+under it waits too. The worker runs continuously, one file at a time in
 batches of 16 with a short pause between batches, and idles once nothing is left; a file it cannot
 read is retried after an hour. A **mismatch** is logged at `WARN` (`rehash: agent-asserted
 full_hash does not match the file`, with the node UUID, path and both hashes) and recorded as

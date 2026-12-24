@@ -2295,8 +2295,9 @@ type Querier interface {
 	// fields.Effective, as GET /api/v1/assets/{id}/fields does.
 	ListRatingLabelFields(ctx context.Context, nodeIds string) ([]AssetField, error)
 	ListRecentScanJobs(ctx context.Context, limit int64) ([]ScanJob, error)
-	// internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
-	// node id order after after_id, whose current full_hash is only
+	// internal/rehash's claim query: up to batch_limit live nodes on any active,
+	// non-virtual location, in node id order after after_id, whose current
+	// full_hash is only
 	// agent-asserted and has not been re-hashed yet -- or whose last attempt
 	// failed to read the file (ERROR) before retry_before, or read bytes that
 	// did not match (MISMATCH) and whose rehash_retry_at has come (now_unix).

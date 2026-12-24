@@ -99,8 +99,9 @@ DELETE FROM full_hash_provenance
 WHERE node_id = ?1 AND full_hash = ?2;
 
 -- name: ListRehashCandidates :many
--- internal/rehash's claim query: up to batch_limit live Tier-3 nodes, in
--- node id order after after_id, whose current full_hash is only
+-- internal/rehash's claim query: up to batch_limit live nodes on any active,
+-- non-virtual location, in node id order after after_id, whose current
+-- full_hash is only
 -- agent-asserted and has not been re-hashed yet -- or whose last attempt
 -- failed to read the file (ERROR) before retry_before, or read bytes that
 -- did not match (MISMATCH) and whose rehash_retry_at has come (now_unix).
@@ -122,7 +123,8 @@ WHERE p.source = 'AGENT'
   AND (p.rehash_state IS NULL
        OR (p.rehash_state = 'ERROR' AND p.rehash_checked_at < sqlc.arg(retry_before))
        OR (p.rehash_state = 'MISMATCH' AND p.rehash_retry_at <= sqlc.arg(now_unix)))
-  AND s.tier = 'TIER3_MASTER_ARCHIVE'
+  AND s.is_virtual = 0
+  AND s.is_active = 1
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 ORDER BY p.node_id
 LIMIT sqlc.arg(batch_limit);

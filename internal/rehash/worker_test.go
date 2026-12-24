@@ -311,28 +311,104 @@ func TestReadErrorRetriesAfterWindow(t *testing.T) {
 	}
 }
 
-// TestOnlyClaimsLiveTier3AgentRows: server-computed rows, other tiers and
-// MISSING nodes are never read.
-func TestOnlyClaimsLiveTier3AgentRows(t *testing.T) {
+// TestOnlyClaimsLiveAgentRows: server-computed rows, MISSING nodes and nodes
+// on an inactive location are never read.
+func TestOnlyClaimsLiveAgentRows(t *testing.T) {
 	e := newEnv(t)
+	ctx := context.Background()
 	c := "x"
 	server := e.node(t, e.tier3ID, e.archive, "server.mov", strp(c), hashOf(t, c), db.HashSourceServer)
-	tier1 := e.node(t, e.tier1ID, e.scratch, "scratch.mov", strp("y"), hashOf(t, "y"), db.HashSourceAgent)
+	inactive := e.node(t, e.tier1ID, e.scratch, "scratch.mov", strp("y"), hashOf(t, "y"), db.HashSourceAgent)
 	missing := e.node(t, e.tier3ID, e.archive, "missing.mov", strp("z"), hashOf(t, "z"), db.HashSourceAgent)
-	if err := e.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		return q.MarkNodeMissing(context.Background(), missing)
+	if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.SetStorageLocationActive(ctx, sqlcgen.SetStorageLocationActiveParams{ID: e.tier1ID}); err != nil {
+			return err
+		}
+		return q.MarkNodeMissing(ctx, missing)
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	stats, err := NewWorker(e.db, e.guard, nil).ProcessBatch(context.Background())
+	stats, err := NewWorker(e.db, e.guard, nil).ProcessBatch(ctx)
 	if err != nil || stats != (Stats{}) {
 		t.Fatalf("stats = %+v, %v; want nothing claimed", stats, err)
 	}
-	for _, id := range []int64{server, tier1, missing} {
+	for _, id := range []int64{server, inactive, missing} {
 		if p := e.provenance(t, id); p.RehashAttempts != 0 {
 			t.Errorf("node %d provenance = %+v, want untouched", id, p)
 		}
+	}
+}
+
+// TestClaimsNonTier3AgentRows: a node outside Tier 3 is re-read too. A match
+// verifies its hash and a mismatch is recorded; a node on a virtual location
+// has no bytes and is skipped.
+func TestClaimsNonTier3AgentRows(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var virtualID int64
+	if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		v, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "cloud", RootPath: "/virtual/cloud", Tier: "TIER2_EXPORTS", IsVirtual: 1,
+		})
+		virtualID = v.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	match := e.node(t, e.tier1ID, e.scratch, "match.mov", strp("y"), hashOf(t, "y"), db.HashSourceAgent)
+	mismatch := e.node(t, e.tier1ID, e.scratch, "mismatch.mov", strp("on disk"), hashOf(t, "claimed"), db.HashSourceAgent)
+	virtual := e.node(t, virtualID, "/virtual/cloud", "v.mov", nil, hashOf(t, "v"), db.HashSourceAgent)
+
+	stats, err := NewWorker(e.db, e.guard, nil).ProcessBatch(ctx)
+	if err != nil || stats != (Stats{Matched: 1, Mismatched: 1}) {
+		t.Fatalf("stats = %+v, %v; want one match and one mismatch", stats, err)
+	}
+	if p := e.provenance(t, match); p.Source != db.HashSourceServer {
+		t.Errorf("match provenance = %+v, want SERVER", p)
+	}
+	if p := e.provenance(t, mismatch); p.Source != db.HashSourceAgent || p.RehashState.String != stateMismatch {
+		t.Errorf("mismatch provenance = %+v, want AGENT/MISMATCH", p)
+	}
+	if p := e.provenance(t, virtual); p.Source != db.HashSourceAgent || p.RehashAttempts != 0 {
+		t.Errorf("virtual provenance = %+v, want untouched", p)
+	}
+}
+
+// TestFileChangedDuringReadIsRetried: a file written to or replaced while it
+// is read records ERROR, neither a match nor a mismatch.
+func TestFileChangedDuringReadIsRetried(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(path string) error
+	}{
+		{"appended to", func(path string) error { return os.WriteFile(path, []byte("yy"), 0o644) }},
+		{"new mtime", func(path string) error { return os.Chtimes(path, time.Unix(5, 0), time.Unix(5, 0)) }},
+		{"replaced", func(path string) error {
+			if err := os.WriteFile(path+".new", []byte("y"), 0o644); err != nil {
+				return err
+			}
+			return os.Rename(path+".new", path)
+		}},
+		{"removed", os.Remove},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.node(t, e.tier1ID, e.scratch, "a.mov", strp("y"), hashOf(t, "y"), db.HashSourceAgent)
+			w := NewWorker(e.db, e.guard, nil)
+			w.afterHash = func(path string) {
+				if err := tc.change(path); err != nil {
+					t.Error(err)
+				}
+			}
+			stats, err := w.ProcessBatch(context.Background())
+			if err != nil || stats != (Stats{Errored: 1}) {
+				t.Fatalf("stats = %+v, %v; want one error", stats, err)
+			}
+			if p := e.provenance(t, id); p.Source != db.HashSourceAgent || p.RehashState.String != stateError {
+				t.Errorf("provenance = %+v, want AGENT/ERROR", p)
+			}
+		})
 	}
 }
 
