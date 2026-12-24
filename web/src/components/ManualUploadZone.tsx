@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { useStorageLocations, useUploadFile } from "../hooks/queries";
 import type { StorageLocation, UploadProgressEvent, WebUploadResponse } from "../api/types";
 import DedupNotice from "./DedupNotice";
+import ConfirmDialog from "./ConfirmDialog";
+import { useDirtyGuard } from "../hooks/useDirtyFormGuard";
 import { formatBytes } from "../lib/formatBytes";
 
 export interface QueueItem {
@@ -69,8 +71,29 @@ export default function ManualUploadZone() {
   // (items removed or added mid-run), not the snapshot from the click.
   const queueRef = useRef<QueueItem[]>([]);
   queueRef.current = queue;
+  // Ids the current run has already started, so it tries each file once.
+  const attemptedRef = useRef(new Set<string>());
+
+  // What leaving now would cancel: the in-flight upload plus everything the
+  // run has yet to try (queued, or failed/cancelled awaiting a retry).
+  const pendingCount = isProcessingQueue
+    ? queue.filter(
+        (i) => i.status === "uploading" || (i.status !== "complete" && !attemptedRef.current.has(i.id))
+      ).length
+    : 0;
+  const blocker = useDirtyGuard(pendingCount);
+
+  // If the run ends while the dialog is open there is nothing left to lose,
+  // so carry on to where the user was going.
+  useEffect(() => {
+    if (blocker.state === "blocked" && pendingCount === 0) blocker.proceed();
+  }, [blocker, pendingCount]);
+
   // Set on unmount: stops the loop and aborts the in-flight XHR so leaving
   // the page doesn't keep uploading the rest of the queue in the background.
+  // While a run is active useDirtyGuard above asks first, on in-app
+  // navigation (Stay / Leave) and on tab close or reload. Switching Ingest
+  // tabs is not a navigation, so it unmounts and aborts without asking.
   const cancelledRef = useRef(false);
   // Set by "Cancel All": stops the current run after aborting the in-flight
   // upload. Unlike cancelledRef it is reset at the start of every run.
@@ -245,6 +268,7 @@ export default function ManualUploadZone() {
     // Each item is attempted at most once per run, so a failing file isn't
     // retried in a tight loop; the next pick always reads the live queue.
     const attempted = new Set<string>();
+    attemptedRef.current = attempted;
     const nextItem = () =>
       queueRef.current.find(
         (i) =>
@@ -673,6 +697,19 @@ export default function ManualUploadZone() {
             ))}
           </div>
         </div>
+      )}
+
+      {blocker.state === "blocked" && pendingCount > 0 && (
+        <ConfirmDialog
+          title="Leave this page?"
+          body={`${pendingCount} ${pendingCount === 1 ? "upload" : "uploads"} will be cancelled.`}
+          cancelLabel="Stay"
+          confirmLabel="Leave"
+          pendingLabel="Leaving…"
+          isPending={false}
+          onConfirm={() => blocker.proceed()}
+          onCancel={() => blocker.reset()}
+        />
       )}
     </div>
   );
