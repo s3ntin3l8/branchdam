@@ -37,6 +37,9 @@ func TestThumbnailVersionMatchesWebCases(t *testing.T) {
 		t.Fatalf("read cases: %v", err)
 	}
 	var cases []struct {
+		FullHash       string `json:"fullHash"`
+		FastHash       string `json:"fastHash"`
+		ThumbVersion   string `json:"thumbVersion"`
 		ThumbUpdatedAt int64  `json:"thumbUpdatedAt"`
 		Version        string `json:"version"`
 	}
@@ -44,7 +47,8 @@ func TestThumbnailVersionMatchesWebCases(t *testing.T) {
 		t.Fatalf("parse cases: %v (%d cases)", err, len(cases))
 	}
 	for _, c := range cases {
-		node := sqlcgen.MediaNode{ThumbVersion: "1", UpdatedAt: c.ThumbUpdatedAt}
+		// The hashes and ThumbVersion must not leak into the version.
+		node := sqlcgen.MediaNode{FullHash: &c.FullHash, FastHash: &c.FastHash, ThumbVersion: c.ThumbVersion, UpdatedAt: c.ThumbUpdatedAt}
 		if got := thumbnailURLVersion(thumbUpdatedAt(node)); got != c.Version {
 			t.Errorf("version for stamp %d = %q, want %q", c.ThumbUpdatedAt, got, c.Version)
 		}
