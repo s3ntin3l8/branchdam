@@ -17,6 +17,7 @@ import {
 } from "../../hooks/queries";
 import type { ScanJob, TagRule, TagRuleInput, TagRuleSuggestion } from "../../api/types";
 import { thumbnailVersion } from "../../lib/thumbnailVersion";
+import { errorMessage } from "../../lib/errorMessage";
 
 // Tag rules (docs/smart-search.md "Tag rules"): a CLIP text prompt that tags
 // every asset whose best frame scores at or above a threshold. The editor
@@ -28,10 +29,6 @@ const DEFAULT_THRESHOLD = 0.24;
 // How long the prompt and threshold must hold still before the preview
 // re-scores them: one request per pause, not one per keystroke or slider step.
 const PREVIEW_DEBOUNCE_MS = 400;
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 // Several rules may share a tag (docs/smart-search.md), so a row's control
 // names carry the threshold too, keeping "Edit rule beach" unambiguous.
@@ -70,7 +67,7 @@ function TagRulePreviewGrid({ prompt, threshold }: { prompt: string; threshold: 
   } else if (preview.isError) {
     body = (
       <p role="alert" className="text-xs text-red-400">
-        Preview failed: {errorText(preview.error)}
+        Preview failed: {errorMessage(preview.error)}
       </p>
     );
   } else if (!preview.data) {
@@ -170,7 +167,7 @@ function TagRuleForm({
     onSubmit(result.value);
   };
 
-  const errorMessage = validationError ?? (serverError ? errorText(serverError) : null);
+  const formError = validationError ?? (serverError ? errorMessage(serverError) : null);
   const inputClass = "w-full rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1.5 text-sm text-neutral-200";
 
   return (
@@ -233,9 +230,9 @@ function TagRuleForm({
 
       <TagRulePreviewGrid prompt={prompt} threshold={threshold} />
 
-      {errorMessage && (
+      {formError && (
         <p role="alert" className="text-xs text-red-400">
-          {errorMessage}
+          {formError}
         </p>
       )}
 
@@ -264,7 +261,7 @@ function TagRuleMatchCount({ rule }: { rule: TagRule }) {
   if (isLoading) return <span className="text-xs text-neutral-400">…</span>;
   if (isError) {
     return (
-      <span className="text-xs text-neutral-400" title={errorText(error)}>
+      <span className="text-xs text-neutral-400" title={errorMessage(error)}>
         — matches
       </span>
     );
@@ -427,12 +424,12 @@ export function TagRuleSuggestionsPanel() {
 
       {run.isError && (
         <p role="alert" className="text-xs text-red-400">
-          Could not start: {errorText(run.error)}
+          Could not start: {errorMessage(run.error)}
         </p>
       )}
       {accept.isError && (
         <p role="alert" className="text-xs text-red-400">
-          Accept failed: {errorText(accept.error)}
+          Accept failed: {errorMessage(accept.error)}
         </p>
       )}
       {accepted && !accept.isError && (
@@ -444,7 +441,7 @@ export function TagRuleSuggestionsPanel() {
       {isLoading ? (
         <p className="text-xs text-neutral-400">Loading suggestions…</p>
       ) : isError ? (
-        <p className="text-xs text-red-400">Failed to load suggestions: {errorText(error)}</p>
+        <p className="text-xs text-red-400">Failed to load suggestions: {errorMessage(error)}</p>
       ) : visible.length === 0 ? (
         job && job.state === "COMPLETED" && <p className="text-xs text-neutral-400">No suggestions to review.</p>
       ) : (

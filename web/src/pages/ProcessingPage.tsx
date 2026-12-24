@@ -14,6 +14,7 @@ import {
 } from "../hooks/queries";
 import type { ProcessingWorker } from "../api/types";
 import { PROCESSING_WORKERS, PROCESSING_WORKER_LABELS, processingAttemptsLabel } from "../lib/processing";
+import { errorMessage } from "../lib/errorMessage";
 
 const PAGE_SIZE = 50;
 // Workers do not all broadcast on SSE as they work, so the page also polls.
@@ -254,7 +255,7 @@ export default function ProcessingPage() {
         )}
         {retry.isError && (
           <p role="alert" className="text-xs text-red-400">
-            Retry failed: {String(retry.error)}
+            Retry failed: {errorMessage(retry.error)}
           </p>
         )}
 
@@ -262,7 +263,7 @@ export default function ProcessingPage() {
             admin. A failed refetch keeps the last result on screen. */}
         {isError && (
           <p role="alert" className="text-sm text-red-400">
-            Failed to load processing failures: {String(error)}
+            Failed to load processing failures: {errorMessage(error)}
           </p>
         )}
         {isPending ? (

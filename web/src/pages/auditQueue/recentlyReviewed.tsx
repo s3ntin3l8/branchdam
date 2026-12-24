@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useInvalidateEdgeReviewQueries, useResetEdgeReview } from "../../hooks/queries";
 import type { RecentDecision } from "./types";
+import { errorMessage } from "../../lib/errorMessage";
 
 // RecentlyReviewed lists this session's decisions with an Undo each: the
 // reset-review endpoint hands a CONFIRMED/REJECTED edge back to the queue.
@@ -80,7 +81,7 @@ export function RecentlyReviewed({
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {reset.isError && targetId === d.id && (
-                <span className="text-red-400">Undo failed: {String(reset.error)}</span>
+                <span className="text-red-400">Undo failed: {errorMessage(reset.error)}</span>
               )}
               <button
                 type="button"

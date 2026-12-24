@@ -6,6 +6,7 @@ import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
 import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams, ORIGIN_OPTIONS } from "../lib/collectionParams";
 import { useCollectionCount, useCollections, useConfig, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
+import { errorMessage } from "../lib/errorMessage";
 
 // The Collections page: smart collections are saved asset-list searches
 // that fill themselves. It lists the caller's own and every shared one.
@@ -350,7 +351,7 @@ function CollectionCard({
       )}
       {update.isError && (
         <p role="alert" className="text-xs text-red-400">
-          Could not save: {String(update.error)}
+          Could not save: {errorMessage(update.error)}
         </p>
       )}
       {(canEdit || canDelete || (mapEnabled && collection.queryValid)) && (

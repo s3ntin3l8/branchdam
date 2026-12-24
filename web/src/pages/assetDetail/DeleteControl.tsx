@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useConfig, useMe, usePairings, useRestoreAsset, useTrashAsset } from "../../hooks/queries";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import type { Asset } from "../../api/types";
+import { errorMessage } from "../../lib/errorMessage";
 
 function TrashAssetDialog({
   asset,
@@ -124,7 +125,7 @@ export default function AssetDeleteControl({ asset }: { asset: Asset }) {
         </button>
         {restoreAsset.isError && (
           <span className="text-xs text-red-400">
-            Failed to restore: {restoreAsset.error instanceof Error ? restoreAsset.error.message : String(restoreAsset.error)}
+            Failed to restore: {errorMessage(restoreAsset.error)}
           </span>
         )}
       </div>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Dialog from "./Dialog";
+import { errorMessage } from "../lib/errorMessage";
 
 // ConfirmDialog is the shared Cancel/Confirm modal for destructive actions,
 // built on the Dialog primitive (focus trap, Escape, labelled title). Focus
@@ -40,7 +41,7 @@ export default function ConfirmDialog({
         <div className="text-xs text-neutral-300 leading-relaxed">{body}</div>
         {error !== undefined && error !== null && (
           <p className="text-xs text-red-400">
-            {errorLabel}: {String(error)}
+            {errorLabel}: {errorMessage(error)}
           </p>
         )}
         <div className="flex justify-end gap-2 pt-2">

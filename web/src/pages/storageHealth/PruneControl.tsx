@@ -2,6 +2,7 @@ import { useState } from "react";
 import { usePruneCache } from "../../hooks/queries";
 import type { PruneCandidate } from "../../api/types";
 import { formatBytes } from "../../lib/formatBytes";
+import { errorMessage } from "../../lib/errorMessage";
 
 // A cache location can have thousands of prune candidates; the preview
 // lists this many and says how many more there are.
@@ -108,7 +109,7 @@ export function PruneControl({ locationId }: { locationId: number }) {
           </p>
         )}
         {pruneCache.isError && (
-          <p className="text-red-400">Purge failed: {String(pruneCache.error)}</p>
+          <p className="text-red-400">Purge failed: {errorMessage(pruneCache.error)}</p>
         )}
         <div className="flex gap-2">
           {plan.length > 0 && (
@@ -138,7 +139,7 @@ export function PruneControl({ locationId }: { locationId: number }) {
   return (
     <div>
       {pruneCache.isError && (
-        <p className="mb-1 text-xs text-red-400">Plan failed: {String(pruneCache.error)}</p>
+        <p className="mb-1 text-xs text-red-400">Plan failed: {errorMessage(pruneCache.error)}</p>
       )}
       <button
         type="button"

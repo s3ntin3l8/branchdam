@@ -249,7 +249,7 @@ describe("ProcessingPage", () => {
   it("shows a load error", async () => {
     vi.mocked(api.listProcessingFailures).mockRejectedValue(new Error("boom"));
     renderPage();
-    expect(await screen.findByText(/Failed to load processing failures: Error: boom/)).toBeInTheDocument();
+    expect(await screen.findByText(/Failed to load processing failures: boom/)).toBeInTheDocument();
     expect(screen.queryByText("Loading failed items…")).not.toBeInTheDocument();
   });
 

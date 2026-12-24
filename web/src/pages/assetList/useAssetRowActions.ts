@@ -7,6 +7,7 @@ import { canTrash } from "./options";
 import { useStackVersions } from "../../hooks/useStackVersions";
 import { placeVersions, useStackedTiles, type StackView } from "../../lib/stackTiles";
 import { sectionIdsKey } from "../../lib/assetSections";
+import { errorMessage } from "../../lib/errorMessage";
 
 export function useAssetRowActions({
   searchParams,
@@ -373,7 +374,7 @@ export function useAssetRowActions({
       });
     } catch (err) {
       if (selectionScopeRef.current === selectionScope) {
-        setSectionError(`Could not read the section: ${err instanceof Error ? err.message : String(err)}`);
+        setSectionError(`Could not read the section: ${errorMessage(err)}`);
       }
     } finally {
       setBusySection(null);
@@ -427,7 +428,7 @@ export function useAssetRowActions({
         if (ids.length === 0) throw new Error("No matching asset IDs were found.");
       } catch (err) {
         setBatchPending(false);
-        setBatchResolveError(err instanceof Error ? err.message : String(err));
+        setBatchResolveError(errorMessage(err));
         return;
       }
     }
@@ -445,7 +446,7 @@ export function useAssetRowActions({
       } catch (err) {
         failed.push(id);
         if (firstErrorMessage === undefined) {
-          firstErrorMessage = err instanceof Error ? err.message : String(err);
+          firstErrorMessage = errorMessage(err);
         }
       }
       completed += 1;
@@ -494,7 +495,7 @@ export function useAssetRowActions({
         if (ids.length === 0) throw new Error("No matching asset IDs were found.");
       } catch (err) {
         setPurgeResolving(false);
-        setPurgeResolveError(err instanceof Error ? err.message : String(err));
+        setPurgeResolveError(errorMessage(err));
         return;
       }
       setPurgeResolving(false);

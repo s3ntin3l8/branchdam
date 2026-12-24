@@ -13,6 +13,7 @@ import {
 import { ASSET_DETAIL_QUERY_KEYS, useUpdateCollectionItems } from "../hooks/queries";
 import AddToCollectionButton from "./AddToCollectionButton";
 import Dialog from "./Dialog";
+import { errorMessage } from "../lib/errorMessage";
 
 export type BulkActionKind = "tag" | "rating" | "pick" | "label" | "location" | "text" | "inherit";
 
@@ -198,7 +199,7 @@ export default function BulkSelectionBar({
         { onSuccess: onRemoveFromCollection },
       );
     } catch (error) {
-      setRemoveError(error instanceof Error ? error.message : String(error));
+      setRemoveError(errorMessage(error));
     } finally {
       setResolvingRemoval(false);
     }
@@ -388,7 +389,7 @@ export default function BulkSelectionBar({
             : "Bulk edit cancelled."
         );
       } else {
-        setRequestError(err instanceof Error ? err.message : String(err));
+        setRequestError(errorMessage(err));
       }
       setPhase("results");
     } finally {

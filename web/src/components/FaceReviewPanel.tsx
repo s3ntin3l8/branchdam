@@ -12,6 +12,7 @@ import {
 import { usePageParam } from "../hooks/usePageParam";
 import Pagination from "./Pagination";
 import { FaceCrop } from "./faces";
+import { errorMessage } from "../lib/errorMessage";
 
 const PAGE_SIZE = 50;
 
@@ -132,7 +133,7 @@ function FaceMatchReview() {
       )}
 
       {summary && <p className="text-xs text-neutral-400">{summary}</p>}
-      {bulk.isError && <p className="text-xs text-red-400">Bulk action failed: {String(bulk.error)}</p>}
+      {bulk.isError && <p className="text-xs text-red-400">Bulk action failed: {errorMessage(bulk.error)}</p>}
 
       {items.length === 0 ? (
         <p className="text-neutral-500">No face matches awaiting review.</p>
@@ -199,7 +200,7 @@ function FaceReviewRow({ item, selected, onToggle }: { item: FaceReviewItem; sel
         </p>
         {(confirm.isError || reject.isError) && (
           <p role="alert" className="text-xs text-red-400">
-            {String(confirm.error ?? reject.error)}
+            {errorMessage(confirm.error ?? reject.error)}
           </p>
         )}
       </div>
@@ -287,7 +288,7 @@ function FaceNameSuggestionRow({ suggestion }: { suggestion: FaceNameSuggestion 
           {fileName}
         </Link>
         {rationale && <p className="text-xs text-neutral-300">{rationale}</p>}
-        {review.isError && <p role="alert" className="text-xs text-red-400">{String(review.error)}</p>}
+        {review.isError && <p role="alert" className="text-xs text-red-400">{errorMessage(review.error)}</p>}
       </div>
       <div className="flex w-full justify-end gap-2 sm:w-auto">
         <button

@@ -3,6 +3,7 @@ import type { Collection } from "../api/types";
 import { useCollections, useCreateCollection, useMe, useUpdateCollectionItems } from "../hooks/queries";
 import Dialog from "./Dialog";
 import { Toast } from "./faces";
+import { errorMessage } from "../lib/errorMessage";
 
 const TITLE = "Add to collection…";
 
@@ -89,7 +90,7 @@ function AddToCollectionDialog({
       const count = await updateItems.mutateAsync({ id: collection.id, action: "add", nodeIds });
       onAdded(count, collection.name);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setPending(false);
     }

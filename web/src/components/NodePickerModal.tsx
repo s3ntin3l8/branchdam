@@ -5,6 +5,7 @@ import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import Thumbnail from "./Thumbnail";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import type { Asset } from "../api/types";
+import { errorMessage } from "../lib/errorMessage";
 
 export interface NodePickerModalProps {
   isOpen: boolean;
@@ -118,7 +119,7 @@ function NodePickerDialog({
 
           {isError && (
             <div className="flex h-48 items-center justify-center text-sm text-red-400">
-              Failed to load assets: {String(error)}
+              Failed to load assets: {errorMessage(error)}
             </div>
           )}
 

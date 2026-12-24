@@ -8,6 +8,7 @@ import {
   useUpdatePlace,
 } from "../../hooks/queries";
 import type { Place, PlaceInput } from "../../api/types";
+import { errorMessage } from "../../lib/errorMessage";
 
 const MIN_RADIUS_M = 10;
 const MAX_RADIUS_M = 50_000;
@@ -73,9 +74,7 @@ function PlaceForm({
     onSubmit(result.value);
   };
 
-  const errorMessage =
-    validationError ??
-    (serverError ? (serverError instanceof Error ? serverError.message : String(serverError)) : null);
+  const formError = validationError ?? (serverError ? errorMessage(serverError) : null);
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-3">
@@ -138,9 +137,9 @@ function PlaceForm({
         </div>
       </div>
 
-      {errorMessage && (
+      {formError && (
         <p role="alert" className="text-xs text-red-400">
-          {errorMessage}
+          {formError}
         </p>
       )}
 

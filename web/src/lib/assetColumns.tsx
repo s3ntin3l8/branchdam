@@ -8,6 +8,7 @@ import { captureTimeTitle, formatCaptureTime } from "./captureTime";
 import { captureTimeLabels } from "./captureTimeLabels";
 import { formatBytes } from "./formatBytes";
 import { formatMediaTime } from "./videoMetadata";
+import { errorMessage } from "./errorMessage";
 
 // What a cell needs from the page beyond its own row.
 export interface AssetCellContext {
@@ -261,7 +262,7 @@ export const ASSET_COLUMNS: AssetColumn[] = [
             {ctx.restorePending && ctx.restoreTargetId === a.id ? "Restoring…" : "Restore"}
           </button>
           {ctx.restoreError !== null && ctx.restoreTargetId === a.id && (
-            <span className="text-[10px] text-red-400">Failed to restore: {String(ctx.restoreError)}</span>
+            <span className="text-[10px] text-red-400">Failed to restore: {errorMessage(ctx.restoreError)}</span>
           )}
         </div>
       ) : a.lifecycleState === "MISSING" ? (

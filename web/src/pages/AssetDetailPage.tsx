@@ -31,6 +31,7 @@ import AssetInheritMetadataControl from "./assetDetail/InheritMetadataControl";
 import AssetPruneControl from "./assetDetail/PruneControl";
 import AssetDeleteControl from "./assetDetail/DeleteControl";
 import AssetMetadataInspector from "./assetDetail/MetadataInspector";
+import { errorMessage } from "../lib/errorMessage";
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -363,7 +364,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
             <p className="text-sm text-neutral-500">No sync state yet.</p>
           )}
           {retrySync.isError && (
-            <p className="mt-3 text-xs text-red-400">Failed to retry sync: {String(retrySync.error)}</p>
+            <p className="mt-3 text-xs text-red-400">Failed to retry sync: {errorMessage(retrySync.error)}</p>
           )}
         </div>
       </section>

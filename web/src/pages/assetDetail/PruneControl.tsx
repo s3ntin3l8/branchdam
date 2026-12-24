@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { usePruneCache, useStorageLocations } from "../../hooks/queries";
 import type { Asset } from "../../api/types";
+import { errorMessage } from "../../lib/errorMessage";
 
 // AssetPruneControl is the per-asset counterpart to StorageHealthPage's
 // location-level purge control: same dry-run-then-confirm flow, narrowed
@@ -87,7 +88,7 @@ export default function AssetPruneControl({ asset }: { asset: Asset }) {
   if (checked === "eligible") {
     return (
       <span className="flex items-center gap-2 text-xs">
-        {pruneCache.isError && <span className="text-red-400">Purge failed: {String(pruneCache.error)}</span>}
+        {pruneCache.isError && <span className="text-red-400">Purge failed: {errorMessage(pruneCache.error)}</span>}
         <button
           type="button"
           onClick={confirmPurge}
@@ -109,7 +110,7 @@ export default function AssetPruneControl({ asset }: { asset: Asset }) {
 
   return (
     <span>
-      {pruneCache.isError && <span className="mr-2 text-xs text-red-400">Check failed: {String(pruneCache.error)}</span>}
+      {pruneCache.isError && <span className="mr-2 text-xs text-red-400">Check failed: {errorMessage(pruneCache.error)}</span>}
       <button
         type="button"
         onClick={checkEligibility}

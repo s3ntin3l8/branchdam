@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { errorMessage } from "../../lib/errorMessage";
 
 // COLLECTION_QUERY_KEYS are the smart-collection queries a collection
 // write makes stale. SSE (useEventStream) refreshes the list and counts
@@ -65,7 +66,7 @@ export function useUpdateCollectionItems() {
         }
       } catch (error) {
         if (done === 0) throw error;
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = errorMessage(error);
         throw new Error(`${done} of ${nodeIds.length} assets updated. ${detail}`, { cause: error });
       }
       return done;

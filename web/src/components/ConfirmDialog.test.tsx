@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
 import ConfirmDialog from "./ConfirmDialog";
 
 function renderDialog(overrides: Partial<React.ComponentProps<typeof ConfirmDialog>> = {}) {
@@ -50,7 +51,13 @@ describe("ConfirmDialog", () => {
 
   it("shows the error with its label", () => {
     renderDialog({ error: new Error("disk full"), errorLabel: "Failed to delete" });
-    expect(screen.getByText("Failed to delete: Error: disk full")).toBeInTheDocument();
+    expect(screen.getByText("Failed to delete: disk full")).toBeInTheDocument();
+  });
+
+  it("shows an API error's detail without the ApiError prefix", () => {
+    renderDialog({ error: new ApiError(409, "already trashed"), errorLabel: "Trash failed" });
+    expect(screen.getByText("Trash failed: already trashed")).toBeInTheDocument();
+    expect(screen.queryByText(/ApiError/)).not.toBeInTheDocument();
   });
 
   it("stays visible when rendered under a hidden ancestor", () => {

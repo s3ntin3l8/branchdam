@@ -13,6 +13,7 @@ import { LocationSuggestionsPanel } from "./auditQueue/locationSuggestions";
 import { RecentlyReviewed } from "./auditQueue/recentlyReviewed";
 import { sortFromUrl } from "./auditQueue/sort";
 import type { RecentDecision, ReviewAction } from "./auditQueue/types";
+import { errorMessage } from "../lib/errorMessage";
 
 // "Select all matching" pulls the filtered queue in pages of this size and
 // stops at SELECT_ALL_CAP edges, so one click can't queue an unbounded batch.
@@ -235,7 +236,7 @@ export default function AuditQueuePage() {
       }
       setSelected(next);
     } catch (err) {
-      setSelectAllError(err instanceof Error ? err.message : String(err));
+      setSelectAllError(errorMessage(err));
     } finally {
       setSelectingAll(false);
     }

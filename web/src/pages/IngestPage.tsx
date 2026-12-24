@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useProgress, useStartScan, useStorageLocations } from "../hooks/queries";
 import ManualUploadZone from "../components/ManualUploadZone";
+import { errorMessage } from "../lib/errorMessage";
 
 type IngestTab = "upload" | "scan";
 
@@ -134,10 +135,10 @@ export default function IngestPage() {
             </label>
           )}
           {startScan.isError && (
-            <p className="mb-4 text-sm text-red-400">Failed to start scan: {String(startScan.error)}</p>
+            <p className="mb-4 text-sm text-red-400">Failed to start scan: {errorMessage(startScan.error)}</p>
           )}
           {isError && (
-            <p className="mb-4 text-sm text-red-400">Failed to load storage locations: {String(error)}</p>
+            <p className="mb-4 text-sm text-red-400">Failed to load storage locations: {errorMessage(error)}</p>
           )}
           {hasReadOnly && (
             <p className="mb-4 text-xs text-neutral-500">

@@ -18,6 +18,7 @@ import { edgeSummary, formatTimestamp } from "./formatters";
 import { sortFromUrl } from "./sort";
 import type { RecentDecision, ReviewAction } from "./types";
 import { thumbnailVersion } from "../../lib/thumbnailVersion";
+import { errorMessage } from "../../lib/errorMessage";
 
 function EvidenceRows({ rows }: { rows: EvidenceRow[] }) {
   return (
@@ -223,7 +224,7 @@ export function AuditRow({
       </div>
 
       {confirm.isError && (
-        <div className="mb-3 text-xs text-red-400">Failed to confirm edge: {String(confirm.error)}</div>
+        <div className="mb-3 text-xs text-red-400">Failed to confirm edge: {errorMessage(confirm.error)}</div>
       )}
 
       {/* Side-by-side comparison */}

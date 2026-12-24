@@ -10,6 +10,7 @@ import { captureTimeLabels } from "../lib/captureTimeLabels";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import { isPreviewableVideo } from "../lib/videoMetadata";
 import NodePickerModal from "./NodePickerModal";
+import { errorMessage } from "../lib/errorMessage";
 
 const inputClass = "rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm text-neutral-100";
 const buttonClass = "rounded border border-neutral-700 px-2.5 py-1.5 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50";
@@ -119,7 +120,7 @@ export default function AssetCaptureTime({ asset }: { asset: AssetDetail }) {
           <CaptureTimeForm asset={asset} onClose={() => setEditing(false)} onSaved={(result) => setNote(saveNote(result))} />
         )}
         {note && <p role="status" className="text-sm text-neutral-300">{note}</p>}
-        {reset.isError && <p role="alert" className="text-sm text-red-400">{String(reset.error)}</p>}
+        {reset.isError && <p role="alert" className="text-sm text-red-400">{errorMessage(reset.error)}</p>}
         {hasTime && (asset.cameraSerial || asset.cameraModel) && <CaptureClockEditor asset={asset} />}
       </div>
     </section>
@@ -186,7 +187,7 @@ function CaptureTimeForm({ asset, onClose, onSaved }: {
         </button>
         <button type="button" className={buttonClass} disabled={save.isPending} onClick={onClose}>Cancel</button>
         {problem && <p role="alert" className="text-red-400">{problem}</p>}
-        {save.isError && <p role="alert" className="text-red-400">{String(save.error)}</p>}
+        {save.isError && <p role="alert" className="text-red-400">{errorMessage(save.error)}</p>}
       </div>
     </form>
   );
@@ -311,7 +312,7 @@ function CaptureClockForm({ asset }: { asset: Asset }) {
         {save.data && (
           <p role="status">Saved {save.data.offsetSeconds > 0 ? "+" : ""}{save.data.offsetSeconds} s. Existing assets update in batches.</p>
         )}
-        {save.isError && <p role="alert" className="text-red-400">{String(save.error)}</p>}
+        {save.isError && <p role="alert" className="text-red-400">{errorMessage(save.error)}</p>}
       </div>
       <NodePickerModal isOpen={picking} onClose={() => setPicking(false)} selectedAssetId={reference?.id}
         title="Choose a reference clip" onSelect={(candidate) => {
