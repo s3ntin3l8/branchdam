@@ -364,6 +364,10 @@ type Querier interface {
 	// singleton-per-location via WatcherSupervisor.Start's sync.Once and are
 	// long-lived by design, so they must not block (or be blocked by) either.
 	CountRunningScansForLocationByKind(ctx context.Context, arg CountRunningScansForLocationByKindParams) (int64, error)
+	CountSavedAssetFilters(ctx context.Context, userID int64) (int64, error)
+	// Names compare without ASCII case. except_id skips the row being renamed
+	// (0 when creating).
+	CountSavedAssetFiltersNamed(ctx context.Context, arg CountSavedAssetFiltersNamedParams) (int64, error)
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
 	// Live nodes whose current full_hash the server computed itself.
 	CountServerHashed(ctx context.Context) (int64, error)
@@ -904,6 +908,7 @@ type Querier interface {
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
 	GetRepathMove(ctx context.Context, id int64) (RepathMove, error)
+	GetSavedAssetFilterName(ctx context.Context, arg GetSavedAssetFilterNameParams) (string, error)
 	GetScanJob(ctx context.Context, id int64) (ScanJob, error)
 	GetServerID(ctx context.Context) (string, error)
 	// Hot path: called by SessionMiddleware on every authenticated browser
