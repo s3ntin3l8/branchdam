@@ -174,7 +174,8 @@ func (s *Server) handleFileInboxItem(ctx context.Context, in *FileInboxItemInput
 	switch {
 	case errors.Is(err, inbox.ErrItemNotFound):
 		return nil, huma.Error404NotFound(err.Error())
-	case errors.Is(err, inbox.ErrNotHeld), errors.Is(err, inbox.ErrFileChanged), errors.Is(err, inbox.ErrDuplicate):
+	case errors.Is(err, inbox.ErrNotHeld), errors.Is(err, inbox.ErrFileChanged), errors.Is(err, inbox.ErrDuplicate),
+		errors.Is(err, inbox.ErrItemChanged):
 		return nil, huma.Error409Conflict(err.Error())
 	case errors.Is(err, inbox.ErrBadOriginal), errors.Is(err, inbox.ErrNotMedia):
 		return nil, huma.Error422UnprocessableEntity(err.Error())

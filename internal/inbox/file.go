@@ -37,10 +37,9 @@ var (
 	ErrBadOriginal  = errors.New("the original must be a photo or video in the archive")
 	ErrNotMedia     = errors.New("only a photo or video can be filed as an edit")
 	ErrUnavailable  = errors.New("filing needs an inbox and exiftool")
+	// ErrItemChanged means the row was dismissed or changed while it was filed.
+	ErrItemChanged = errors.New("the inbox item changed while it was being filed")
 )
-
-// errItemChanged means the row was dismissed or changed while it was filed.
-var errItemChanged = errors.New("the inbox item changed while it was being filed")
 
 // review is who accepted the lineage of a filed edit. The zero value is the
 // edit_inbox resolver itself.
@@ -106,8 +105,16 @@ func (p *Poller) FileByHand(ctx context.Context, itemID, originalID int64, revie
 	if err != nil {
 		return err
 	}
-	if len(nodes) > 0 {
-		return ErrDuplicate
+	// A row alone is no proof (see ProveArchived): a duplicate_unverified
+	// item is filed when a person asks for it.
+	for _, n := range nodes {
+		_, proven := ProveArchived(ctx, p.guard, n, hash, info)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if proven {
+			return ErrDuplicate
+		}
 	}
 	o, ok, err := p.toOriginal(ctx, originalID)
 	if err != nil {
@@ -240,7 +247,7 @@ func (p *Poller) place(ctx context.Context, staged string, o original, ext strin
 	stem := strings.TrimSuffix(o.FileName, filepath.Ext(o.FileName))
 	for ; ; n++ {
 		target := filepath.Join(filepath.Dir(o.FilePath), stem+"_edit_"+strconv.FormatInt(n, 10)+ext)
-		err := p.renameNoReplace(staged, target)
+		err := p.guard.MoveNoReplace(staged, target, p.log, p.moveOps)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
@@ -430,7 +437,7 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 			return err
 		}
 		if rows == 0 {
-			return errItemChanged
+			return ErrItemChanged
 		}
 		return p.fault("commit")
 	})

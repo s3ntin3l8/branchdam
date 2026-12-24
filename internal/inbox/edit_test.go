@@ -519,3 +519,55 @@ func TestEditNumbersDoNotCollide(t *testing.T) {
 		t.Fatalf("archive = %v, want %v", got, want)
 	}
 }
+
+func TestEditByHandUnprovenDuplicate(t *testing.T) {
+	e := newEditEnv(t)
+	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	path := filepath.Join(e.box, "copy.jpg")
+	e.photo(t, path)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A row records these bytes, but its file does not hold them.
+	e.node(t, "broken.jpg", "damaged", string(content))
+	e.poll(t, 2)
+	item := e.latest(t)
+	e.wantHeld(t, item, ReasonDuplicateUnverified)
+	if err := e.p.FileByHand(context.Background(), item.ID, orig.ID, "admin", "human"); err != nil {
+		t.Fatal(err)
+	}
+	if node := e.filed(t, e.latest(t)); node.FileName != "IMG_1_edit_1.jpg" {
+		t.Fatalf("name = %s", node.FileName)
+	}
+}
+
+func TestEditByHandItemDismissedWhileFiling(t *testing.T) {
+	e := newEditEnv(t)
+	ctx := context.Background()
+	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	item := e.export(t, "other.jpg", camera("R6", shot)...)
+	e.p.failStep = func(step string) error {
+		if step != "rename" {
+			return nil
+		}
+		return e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			_, err := q.DismissInboxItem(ctx, item.ID)
+			return err
+		})
+	}
+	if err := e.p.FileByHand(ctx, item.ID, orig.ID, "admin", "human"); !errors.Is(err, ErrItemChanged) {
+		t.Fatalf("err = %v, want ErrItemChanged", err)
+	}
+	if got := e.files(t, e.archive); len(got) != 1 {
+		t.Fatalf("archive = %v", got)
+	}
+}
+
+func TestEditHeldWhenCandidatesReachTheCap(t *testing.T) {
+	e := newEditEnv(t)
+	e.p.candidateCap = 1
+	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	e.wantHeld(t, e.export(t, "IMG_1.jpg", camera("R5", shot)...), ReasonSeveralMatches)
+	e.wantHeld(t, e.export(t, "beach.jpg", "-XMP-xmpMM:DerivedFromDocumentID="+orig.NodeUuid), ReasonSeveralMatches)
+}

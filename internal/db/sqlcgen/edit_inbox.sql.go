@@ -108,11 +108,13 @@ WHERE n.captured_at_unix = ?1
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AND n.superseded_by IS NULL
   AND s.tier = 'TIER3_MASTER_ARCHIVE' AND s.is_virtual = 0 AND s.is_active = 1
 ORDER BY n.id
+LIMIT ?3
 `
 
 type ListEditOriginalsByCaptureParams struct {
 	CapturedAtUnix sql.NullInt64
 	CameraModel    string
+	MaxRows        int64
 }
 
 type ListEditOriginalsByCaptureRow struct {
@@ -125,7 +127,7 @@ type ListEditOriginalsByCaptureRow struct {
 
 // Live archive files taken at the same second by the same camera model.
 func (q *Queries) ListEditOriginalsByCapture(ctx context.Context, arg ListEditOriginalsByCaptureParams) ([]ListEditOriginalsByCaptureRow, error) {
-	rows, err := q.db.QueryContext(ctx, listEditOriginalsByCapture, arg.CapturedAtUnix, arg.CameraModel)
+	rows, err := q.db.QueryContext(ctx, listEditOriginalsByCapture, arg.CapturedAtUnix, arg.CameraModel, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +165,13 @@ WHERE (n.node_uuid IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AND n.superseded_by IS NULL
   AND s.tier = 'TIER3_MASTER_ARCHIVE' AND s.is_virtual = 0 AND s.is_active = 1
 ORDER BY n.id
+LIMIT ?2
 `
+
+type ListEditOriginalsByDocumentIDsParams struct {
+	Ids     string
+	MaxRows int64
+}
 
 type ListEditOriginalsByDocumentIDsRow struct {
 	ID       int64
@@ -177,8 +185,8 @@ type ListEditOriginalsByDocumentIDsRow struct {
 // (docs/curation.md 5.3). Id lists are JSON arrays.
 // Live archive files that an XMP document id in the export names, by node
 // uuid or by their own document id.
-func (q *Queries) ListEditOriginalsByDocumentIDs(ctx context.Context, ids string) ([]ListEditOriginalsByDocumentIDsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listEditOriginalsByDocumentIDs, ids)
+func (q *Queries) ListEditOriginalsByDocumentIDs(ctx context.Context, arg ListEditOriginalsByDocumentIDsParams) ([]ListEditOriginalsByDocumentIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEditOriginalsByDocumentIDs, arg.Ids, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}

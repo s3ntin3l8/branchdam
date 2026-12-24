@@ -11,7 +11,8 @@ WHERE (n.node_uuid IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)))
     OR n.document_id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT))))
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AND n.superseded_by IS NULL
   AND s.tier = 'TIER3_MASTER_ARCHIVE' AND s.is_virtual = 0 AND s.is_active = 1
-ORDER BY n.id;
+ORDER BY n.id
+LIMIT sqlc.arg(max_rows);
 
 -- name: ListEditOriginalsByCapture :many
 -- Live archive files taken at the same second by the same camera model.
@@ -22,7 +23,8 @@ WHERE n.captured_at_unix = sqlc.arg(captured_at_unix)
   AND n.camera_model = CAST(sqlc.arg(camera_model) AS TEXT) COLLATE NOCASE
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AND n.superseded_by IS NULL
   AND s.tier = 'TIER3_MASTER_ARCHIVE' AND s.is_virtual = 0 AND s.is_active = 1
-ORDER BY n.id;
+ORDER BY n.id
+LIMIT sqlc.arg(max_rows);
 
 -- name: GetEditOriginal :one
 SELECT n.id, n.node_uuid, n.file_path, n.file_name, n.file_ext

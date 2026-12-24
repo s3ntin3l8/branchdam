@@ -16,6 +16,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -56,6 +57,8 @@ type Poller struct {
 	hand   sync.WaitGroup
 	// failStep is a test seam, see fault.
 	failStep func(step string) error
+	// candidateCap bounds the rows one match reads; reaching it holds the file.
+	candidateCap int64
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -81,7 +84,8 @@ func NewPoller(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	p := &Poller{db: database, guard: guard, log: log, notify: func() {}}
+	p := &Poller{db: database, guard: guard, log: log, notify: func() {},
+		candidateCap: graph.DocumentIDCandidateCap}
 	for _, o := range opts {
 		o(p)
 	}
@@ -401,7 +405,7 @@ func (p *Poller) match(ctx context.Context, box storage.Location, item sqlcgen.I
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		if errors.Is(err, errItemChanged) || errors.Is(err, ErrFileChanged) {
+		if errors.Is(err, ErrItemChanged) || errors.Is(err, ErrFileChanged) {
 			return false, nil
 		}
 	}

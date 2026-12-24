@@ -150,9 +150,14 @@ func (p *Poller) findOriginals(ctx context.Context, box storage.Location, name, 
 		if err != nil {
 			return nil, "", "", err
 		}
-		rows, err := p.db.Reader.ListEditOriginalsByDocumentIDs(ctx, string(encoded))
+		rows, err := p.db.Reader.ListEditOriginalsByDocumentIDs(ctx, sqlcgen.ListEditOriginalsByDocumentIDsParams{
+			Ids: string(encoded), MaxRows: p.candidateCap,
+		})
 		if err != nil {
 			return nil, "", "", err
+		}
+		if int64(len(rows)) >= p.candidateCap {
+			return nil, "", ReasonSeveralMatches, nil
 		}
 		matched := make([]int64, 0, len(rows))
 		for _, r := range rows {
@@ -178,9 +183,14 @@ func (p *Poller) findOriginals(ctx context.Context, box storage.Location, name, 
 	rows, err := p.db.Reader.ListEditOriginalsByCapture(ctx, sqlcgen.ListEditOriginalsByCaptureParams{
 		CapturedAtUnix: sql.NullInt64{Int64: probed.CapturedAt.Unix(), Valid: true},
 		CameraModel:    probed.CameraModel,
+		MaxRows:        p.candidateCap,
 	})
 	if err != nil {
 		return nil, "", "", err
+	}
+	// A full page may have cut off a second match, so none is certain.
+	if int64(len(rows)) >= p.candidateCap {
+		return nil, "", ReasonSeveralMatches, nil
 	}
 	var matched []int64
 	for _, r := range rows {

@@ -1587,7 +1587,7 @@ type Querier interface {
 	// (docs/curation.md 5.3). Id lists are JSON arrays.
 	// Live archive files that an XMP document id in the export names, by node
 	// uuid or by their own document id.
-	ListEditOriginalsByDocumentIDs(ctx context.Context, ids string) ([]ListEditOriginalsByDocumentIDsRow, error)
+	ListEditOriginalsByDocumentIDs(ctx context.Context, arg ListEditOriginalsByDocumentIDsParams) ([]ListEditOriginalsByDocumentIDsRow, error)
 	// The exiftool EXIF:Software and XMP:CreatorTool values of the given nodes in
 	// one read; node_ids is a JSON array. Backs the editor-export still path of the
 	// Tier-3 spatial-temporal resolver (#1332), which names the editor in these tags.
