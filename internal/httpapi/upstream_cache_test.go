@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -125,6 +126,23 @@ func TestTTLCacheSkipsCancelledFetchAndIsConcurrencySafe(t *testing.T) {
 	for range 16 {
 		wg.Go(func() {
 			assert.Equal(t, 2, c.get(context.Background(), "k", func(context.Context) int { return 3 }))
+		})
+	}
+	wg.Wait()
+
+	// Cold misses: the barrier holds every fetch until all have started, so
+	// the stores run concurrently. It also hangs if get holds the lock
+	// across fetch.
+	var started sync.WaitGroup
+	started.Add(16)
+	for i := range 16 {
+		wg.Go(func() {
+			got := c.get(context.Background(), strconv.Itoa(i), func(context.Context) int {
+				started.Done()
+				started.Wait()
+				return i
+			})
+			assert.Equal(t, i, got)
 		})
 	}
 	wg.Wait()
