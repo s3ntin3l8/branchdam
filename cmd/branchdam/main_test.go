@@ -870,6 +870,14 @@ func TestValidatePruneConfig(t *testing.T) {
 			t.Fatal("validatePruneConfig = nil, want an error")
 		}
 	})
+	t.Run("the inbox ignores cacheTtlHours", func(t *testing.T) {
+		cfg := []config.StorageLocation{
+			{Name: "inbox", RootPath: "/i", Tier: "TIER1_LOCAL_SCRATCH", Inbox: true, CacheTTLHours: 1},
+		}
+		if err := validatePruneConfig(cfg); err != nil {
+			t.Errorf("validatePruneConfig = %v, want nil", err)
+		}
+	})
 	t.Run("cacheTtlHours with prunable is accepted", func(t *testing.T) {
 		cfg := []config.StorageLocation{
 			{Name: "scratch", RootPath: "/s", Tier: "TIER1_LOCAL_SCRATCH", Prunable: true, CacheTTLHours: 24},

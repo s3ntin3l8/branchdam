@@ -1655,7 +1655,8 @@ func validatePruneConfig(cfgs []config.StorageLocation) error {
 		if c.CacheTTLHours < 0 {
 			return fmt.Errorf("storage location %q: cacheTtlHours must not be negative", c.Name)
 		}
-		if c.CacheTTLHours > 0 && !c.Prunable {
+		// The inbox is never pruned; seeding clears both settings.
+		if c.CacheTTLHours > 0 && !c.Prunable && !c.Inbox {
 			return fmt.Errorf("storage location %q: cacheTtlHours is set but prunable is false", c.Name)
 		}
 	}

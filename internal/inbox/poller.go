@@ -367,11 +367,10 @@ func (p *Poller) fileDuplicate(ctx context.Context, box storage.Location, item s
 		return false, err
 	}
 
-	archived, err := os.Stat(node.FilePath)
-	if err != nil || !os.SameFile(archived, proof) || !p.inInbox(box, item.Path) || !unchanged(item.Path, info) {
+	if !p.inInbox(box, item.Path) || !unchanged(item.Path, info) {
 		return true, p.removeFailed(ctx, item.ID)
 	}
-	if err := p.removeFiled(box, item, node.FilePath); err != nil {
+	if err := p.removeFiled(box, item, info, node.FilePath, proof); err != nil {
 		p.log.Warn("inbox: remove filed file", "item", item.ID, "err", err)
 		return true, p.removeFailed(ctx, item.ID)
 	}
@@ -379,11 +378,17 @@ func (p *Poller) fileDuplicate(ctx context.Context, box storage.Location, item s
 	return true, nil
 }
 
-// removeFiled removes the item's file, moving it to a hidden name first. Two
-// network mounts of one folder give the same file different device and inode
-// numbers, so the only sure sign that archivePath is this very file is that it
-// stops opening once the file is moved. Then the file is put back.
-func (p *Poller) removeFiled(box storage.Location, item sqlcgen.InboxItem, archivePath string) error {
+// removeFiled removes the item's file, described by info, moving it to a hidden
+// name first. Either file can change after the checks before the move, so both
+// are checked again between the move and the removal: what was moved must still
+// be the file that was hashed, and archivePath must still open as the file proof
+// describes. Two network mounts of one folder give the same file different
+// device and inode numbers, so the only sure sign that archivePath is this very
+// file is that it stops opening once the file is moved. A failed check puts the
+// file back.
+func (p *Poller) removeFiled(box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo,
+	archivePath string, proof fs.FileInfo,
+) error {
 	aside := filepath.Join(box.RootPath, ".filing-"+strconv.FormatInt(item.ID, 10))
 	if _, err := os.Lstat(aside); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s is in the way: %w", aside, fs.ErrExist)
@@ -391,14 +396,48 @@ func (p *Poller) removeFiled(box storage.Location, item sqlcgen.InboxItem, archi
 	if err := p.guard.Rename(item.Path, aside); err != nil {
 		return err
 	}
-	f, err := p.guard.OpenRead(archivePath)
+	err := p.stillProven(archivePath, proof)
+	if err == nil && !unchanged(aside, info) {
+		err = errors.New("the inbox file changed while it was being filed")
+	}
 	if err == nil {
-		_ = f.Close()
 		if err = p.guard.Remove(aside); err == nil {
 			return nil
 		}
 	}
-	return errors.Join(err, p.guard.Rename(aside, item.Path))
+	return errors.Join(err, p.putBack(box, item, aside))
+}
+
+// stillProven reports, as an error, that archivePath no longer opens as the
+// file proof describes.
+func (p *Poller) stillProven(archivePath string, proof fs.FileInfo) error {
+	f, err := p.guard.OpenRead(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	now, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(now, proof) || now.Size() != proof.Size() || !now.ModTime().Equal(proof.ModTime()) {
+		return errors.New("the archived copy changed after it was read")
+	}
+	return nil
+}
+
+// putBack moves aside back to the item's name. An editor may have written a new
+// file there meanwhile; a rename would replace it, so the old one then gets a
+// visible name of its own and is taken in like any other file.
+func (p *Poller) putBack(box storage.Location, item sqlcgen.InboxItem, aside string) error {
+	target := item.Path
+	if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+		target = filepath.Join(box.RootPath, "recovered-"+strconv.FormatInt(item.ID, 10)+"-"+item.FileName)
+		if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s is in the way: %w", target, fs.ErrExist)
+		}
+	}
+	return p.guard.Rename(aside, target)
 }
 
 func (p *Poller) removeFailed(ctx context.Context, id int64) error {

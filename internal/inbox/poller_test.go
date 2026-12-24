@@ -415,12 +415,64 @@ func TestRemoveFiledPutsBackAFileThatIsTheArchiveCopy(t *testing.T) {
 	box, _ := location(e.guard)
 	// The archive path stops opening once the inbox file is moved, as it
 	// would if both named one file through two mounts.
-	if err := e.p.removeFiled(box, sqlcgen.InboxItem{ID: 1, Path: path}, path); err == nil {
+	info := lstat(t, path)
+	if err := e.p.removeFiled(box, sqlcgen.InboxItem{ID: 1, Path: path}, info, path, info); err == nil {
 		t.Fatal("want an error")
 	}
 	if !exists(path) || exists(filepath.Join(e.box, ".filing-1")) {
 		t.Fatal("file was not put back")
 	}
+}
+
+// Each case changes a file after it was read, as a writer on the share could
+// between the checks and the move.
+func TestRemoveFiledKeepsAFileWhenEitherSideChanged(t *testing.T) {
+	for name, change := range map[string]string{"inbox": "box", "archive": "archive"} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			path := filepath.Join(e.box, "a.mov")
+			master := filepath.Join(e.archive, "a.mov")
+			write(t, path, "one")
+			write(t, master, "one")
+			info, proof := lstat(t, path), lstat(t, master)
+			changed := map[string]string{"box": path, "archive": master}[change]
+			write(t, changed, "a newer export")
+			box, _ := location(e.guard)
+			if err := e.p.removeFiled(box, sqlcgen.InboxItem{ID: 1, Path: path}, info, master, proof); err == nil {
+				t.Fatal("want an error")
+			}
+			if !exists(path) || exists(filepath.Join(e.box, ".filing-1")) {
+				t.Fatal("file was not put back")
+			}
+		})
+	}
+}
+
+func TestPutBackDoesNotReplaceANewFile(t *testing.T) {
+	e := newEnv(t)
+	path := filepath.Join(e.box, "a.mov")
+	aside := filepath.Join(e.box, ".filing-1")
+	write(t, aside, "old")
+	write(t, path, "new")
+	box, _ := location(e.guard)
+	item := sqlcgen.InboxItem{ID: 1, Path: path, FileName: "a.mov"}
+	if err := e.p.putBack(box, item, aside); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{path: "new", filepath.Join(e.box, "recovered-1-a.mov"): "old"} {
+		if got, err := os.ReadFile(p); err != nil || string(got) != want {
+			t.Fatalf("%s = %q, %v; want %q", p, got, err, want)
+		}
+	}
+}
+
+func lstat(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
 }
 
 func TestPollIgnoresAnIngestHashThatAnotherNodeHolds(t *testing.T) {

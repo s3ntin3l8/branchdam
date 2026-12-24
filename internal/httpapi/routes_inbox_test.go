@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -43,6 +44,19 @@ func TestInboxRoutes(t *testing.T) {
 	} {
 		assert.Equal(t, http.StatusForbidden, inboxReq(t, srv, c.method, c.path, "viewers").Code, "%s %s", c.method, c.path)
 	}
+
+	// An assistant acting for an admin is refused too.
+	asAssistant := auth.ContextWithOAuth(ctx, auth.Principal{
+		Kind: auth.KindUser, Name: "alice", ExternalUID: "uid-alice",
+		AuthProvider: auth.AuthProviderOAuth, UserID: 1, Authenticated: true,
+	}, []string{"mcp:review"}, true)
+	require.True(t, srv.callerIsAdmin(asAssistant))
+	_, err = srv.handleListInbox(asAssistant, nil)
+	require.ErrorContains(t, err, "managed by an admin")
+	_, err = srv.handleDismissInboxItem(asAssistant, &InboxItemInput{ID: id})
+	require.ErrorContains(t, err, "managed by an admin")
+	_, err = srv.handleRetryInboxItem(asAssistant, &InboxItemInput{ID: id})
+	require.ErrorContains(t, err, "managed by an admin")
 
 	state := func(rec *httptest.ResponseRecorder) string {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
