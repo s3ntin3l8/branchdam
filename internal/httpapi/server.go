@@ -341,6 +341,10 @@ type Server struct {
 	clipWorker        Kicker
 	// upstream caches the status routes' upstream calls (upstream_cache.go).
 	upstream upstreamCaches
+	// totals caches asset list totals (asset_list_total.go).
+	totals listTotals
+	// countFault is a test seam that fails the asset list's total.
+	countFault func() error
 	// tus is the resumable-upload store the /api/v1/uploads/tus mounts use.
 	// Nil when Deps.TUS was not supplied (every test that doesn't exercise
 	// tus) or when its staging root turned out to be inside a storage

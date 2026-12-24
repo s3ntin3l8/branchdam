@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,16 +19,16 @@ import (
 // countingDB counts the statements sqlc sends through it.
 type countingDB struct {
 	sqlcgen.DBTX
-	n *int
+	n *atomic.Int64 // the list runs its page and total side by side
 }
 
 func (c countingDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	*c.n++
+	c.n.Add(1)
 	return c.DBTX.QueryContext(ctx, query, args...)
 }
 
 func (c countingDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	*c.n++
+	c.n.Add(1)
 	return c.DBTX.QueryRowContext(ctx, query, args...)
 }
 
@@ -170,15 +171,15 @@ func TestListAssetsColumnFields(t *testing.T) {
 	raw, err := sql.Open("sqlite3_branchdam_ro", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
-	n := 0
+	var n atomic.Int64
 	counted.Reader = sqlcgen.New(countingDB{DBTX: raw, n: &n})
-	count := func(limit int64) int {
-		n = 0
+	count := func(limit int64) int64 {
+		n.Store(0)
 		out, err := (&Server{db: counted}).handleListAssets(ctx, &ListAssetsInput{Limit: limit})
 		require.NoError(t, err)
 		require.Len(t, out.Body.Assets, int(limit))
 		require.Equal(t, "3", out.Body.Assets[0].Rating)
-		return n
+		return n.Load()
 	}
 	require.Equal(t, count(1), count(5))
 }

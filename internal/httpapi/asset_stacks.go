@@ -116,6 +116,19 @@ func (s *Server) stackPairs(ctx context.Context, f assetFilters, roots []int64) 
 		return nil, err
 	}
 	var out []stackPair
+	if f.unfiltered() {
+		// Checks only the nodes the walk reaches, not the whole library.
+		rows, err := s.db.Reader.ListStackPairsUnfiltered(ctx, sqlcgen.ListStackPairsUnfilteredParams{
+			Roots: string(raw), IncludeCompanions: f.includeCompanions,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			out = append(out, stackPair{rootID: r.RootID, nodeID: r.NodeID})
+		}
+		return out, nil
+	}
 	if !f.hasFilters() {
 		rows, err := s.db.Reader.ListStackPairsSearch(ctx, sqlcgen.ListStackPairsSearchParams{
 			Roots:     string(raw),
