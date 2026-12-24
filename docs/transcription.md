@@ -306,7 +306,9 @@ is what the engine reported (or the hint when it reported none).
 - Originals are read in place through `storage.Guard`; nothing is copied to
   the engine except the decoded mono 16 kHz WAV.
 - The temp WAV lives in `/data/tmp`, the volume the process already owns, and
-  is removed after every attempt, successful or not.
+  is removed after every attempt, successful or not. A process that is killed
+  mid-attempt cannot remove it, so the worker deletes `transcribe-*.wav` files
+  there that are older than one minute when it starts.
 - The engine receives no file names, metadata or database content — only the
   audio file part, the model name and the optional language hint.
 - The engine URL is validated like `faces.mlUrl` (http/https, host, no
