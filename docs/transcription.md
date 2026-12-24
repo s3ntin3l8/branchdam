@@ -174,7 +174,7 @@ count and up to 500 characters), or `null` when there is none.
 | Field | Meaning |
 |---|---|
 | `enabled`, `configured` | `transcribe.enabled`, and whether `transcribe.url` is set |
-| `reachable` | the engine answered `GET /v1/models` (checked only when enabled and configured) |
+| `reachable` | the engine answered `GET /v1/models` (checked only when enabled and configured). Cached for up to 30 seconds, so the status card can lag; a new URL is checked at once |
 | `model`, `language` | the active settings |
 | `transcribed` | assets with a `DONE` transcript for the active model |
 | `backlog` | assets still to transcribe: new, changed, another model, or `FAILED` with retries left |

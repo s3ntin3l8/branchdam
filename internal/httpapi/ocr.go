@@ -135,9 +135,11 @@ func (s *Server) handleOcrStatus(ctx context.Context, _ *struct{}) (*OcrStatusOu
 	out.Body.MaxFramesPerClip = cfg.MaxFrames()
 	out.Body.Configured = strings.TrimSpace(cfg.URL) != ""
 	if cfg.Usable() {
-		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		out.Body.Reachable = ocr.New(cfg.URL).Ping(pctx) == nil
-		cancel()
+		out.Body.Reachable = s.upstream.ocr.get(ctx, cfg.URL, func(ctx context.Context) bool {
+			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			return ocr.New(cfg.URL).Ping(pctx) == nil
+		})
 	}
 	rows, err := s.db.Reader.ListOcrStates(ctx)
 	if err != nil {

@@ -203,7 +203,8 @@ faces:
 - **CPU defaults:** a frame takes roughly 0.2–1 s, so a large backlog takes days in the
   background. Settings → Faces shows progress, the review count and how many originals are
   still to scan (`GET /api/v1/faces/status`: `scans`, `backlog`, `review`); videos waiting for a
-  rescan after a sampling change count in `backlog`.
+  rescan after a sampling change count in `backlog`. Whether the ML service is shown as
+  reachable is cached for up to 30 seconds; a new `mlUrl` is checked at once.
 - **With a GPU:** use a `-cuda`/`-openvino`/`-rocm`/`-armnn` image tag, and raise
   `faces.maxFramesPerClip` and `faces.concurrency`.
 

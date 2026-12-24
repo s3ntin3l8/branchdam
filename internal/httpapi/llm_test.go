@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
 	"github.com/s3ntin3l8/branchdam/internal/summarize"
@@ -379,6 +381,8 @@ func TestLLMModelsRoute(t *testing.T) {
 	t.Parallel()
 	srv, database, _, _ := newMCPReviewServer(t)
 	admin, _ := mintSessionForUser(t, database, srv.localAuth.users, "llm-admin", true, "local")
+	var skew time.Duration
+	srv.upstream.llmModels.now = func() time.Time { return clock.Real().Add(skew) }
 	handler := srv.Handler()
 	get := func() llmModelsOut {
 		return getJSON[llmModelsOut](t, handler, withSessionCookie(http.MethodGet, "/api/v1/llm/models", admin, nil))
@@ -402,8 +406,11 @@ func TestLLMModelsRoute(t *testing.T) {
 	assert.Empty(t, out.Error)
 	assert.Equal(t, []string{"a-model", "b-model"}, out.Models)
 
-	// Upstream down: 200 with an error and no models.
+	// Upstream down: the cached list stands until the TTL passes, then 200
+	// with an error and no models.
 	up.Close()
+	assert.Equal(t, []string{"a-model", "b-model"}, get().Models)
+	skew = upstreamCacheTTL
 	out = get()
 	assert.NotEmpty(t, out.Error)
 	assert.Empty(t, out.Models)

@@ -284,9 +284,11 @@ func (s *Server) handleTranscribeStatus(ctx context.Context, _ *struct{}) (*Tran
 	out.Body.Language = cfg.Language
 	out.Body.Configured = strings.TrimSpace(cfg.URL) != ""
 	if cfg.Usable() {
-		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		out.Body.Reachable = transcribe.New(cfg.URL).Ping(pctx) == nil
-		cancel()
+		out.Body.Reachable = s.upstream.transcribe.get(ctx, cfg.URL, func(ctx context.Context) bool {
+			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			return transcribe.New(cfg.URL).Ping(pctx) == nil
+		})
 	}
 	if cfg.Model == "" {
 		return out, nil
