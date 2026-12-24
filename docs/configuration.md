@@ -74,6 +74,7 @@ implications and what happens if that key is absent or lost.
 |---|---|---|---|
 | `listenAddr` | string | `:8080` | The stdlib `http.Server` bind address. Only ever reached by Traefik in the shipped compose setup — the container publishes no ports. |
 | `logLevel` | string | `info` | One of `debug`/`info`/`warn`/`error`. The `-debug` CLI flag or `BRANCHDAM_DEBUG` env var overrides this to `debug` regardless of what's here. |
+| `logFormat` | string | `text` | `text` or `json`; any other value fails startup. `json` writes one JSON object per line, for Loki, ELK and the like. An error loading the config file itself, and warnings raised while loading it, are always text. Set only in `config.yaml`; restart to change. |
 
 ## `database`
 
@@ -89,6 +90,7 @@ implications and what happens if that key is absent or lost.
 | `readTimeoutSecs` | int | 15 | `http.Server.ReadTimeout`. Authenticated agent/browser uploads use this as the idle budget for each body read instead of a total transfer deadline (`0` disables it). |
 | `writeTimeoutSecs` | int | 15 | `http.Server.WriteTimeout`. Authenticated agent/browser uploads clear it during transfer and processing, then apply a fresh deadline when the response begins. |
 | `trustedProxies` | list of string | unset | IPs / CIDRs (or `"*"`) from which `X-Forwarded-*` headers are honored. **Unset trusts every source** (backward-compat; logs a startup WARN). **An explicit empty list `[]` denies all forwarded headers.** In `auth.mode: both` forward-auth identity headers are honored only from a non-empty list; with it unset/empty, forward login is disabled (local login still works). The companion-pairing QR is stricter: its `server=` value — the host the paired device's plaintext API key is delivered to — honors `X-Forwarded-Host` **only** from a peer in this list, so with it unset the QR carries the server's own listen address instead. Set it to your reverse proxy's IP/CIDR (Traefik's) for a QR a phone can reach. Restart to change. |
+| `accessLog` | bool | `true` | Logs one `http request` line per request: `method`, `pattern` (the matched route, never the raw URL), `status`, `bytes`, `duration` (nanoseconds in `json` format) and `principal` (`user`, `machine`, `pat` or `anonymous`; OAuth callers count as `user`, and a request whose credential was refused, including a token lacking the route's scope, counts as `anonymous`). No path, query, header or user identifier is written. `GET`/`HEAD` of `/healthz`, `/readyz`, `/api/v1/events` and the web app's static files are logged at `debug`, everything else at `info`. Set only in `config.yaml`; restart to change. |
 | `exposeOpenAPI` | bool | `false` | Serves `/openapi.json`, `/openapi.yaml`, and `/docs`. **Recommended `true` for a test deploy**: the route is already behind Authentik like everything else, and a live, always-current API reference beats a hand-written one that drifts. Leave `false` once you're not actively poking at the API. |
 
 ## `workers`

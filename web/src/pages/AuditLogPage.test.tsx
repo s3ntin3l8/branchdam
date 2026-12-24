@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import AuditLogPage from "./AuditLogPage";
 import { api } from "../api/client";
@@ -238,5 +238,99 @@ describe("AuditLogPage: filters and loading", () => {
         expect.objectContaining({ type: "login", event: "bad-password", resourceType: undefined }),
       ),
     );
+  });
+});
+
+describe("AuditLogPage: URL state", () => {
+  function renderAt(url: string) {
+    const router = createMemoryRouter([{ path: "/audit-log", element: <AuditLogPage /> }], {
+      initialEntries: [url],
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    return router;
+  }
+  const params = (router: ReturnType<typeof renderAt>) => new URLSearchParams(router.state.location.search);
+
+  it("restores the filters and page from the URL", async () => {
+    vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 500 });
+    renderAt("/audit-log?type=login&actor=2&since=2026-01-01&page=3");
+
+    await waitFor(() =>
+      expect(api.listAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "login",
+          actorUserId: 2,
+          sinceUnix: Math.floor(new Date(2026, 0, 1).getTime() / 1000),
+          offset: 100,
+        }),
+      ),
+    );
+    expect(screen.getByLabelText("Log Stream")).toHaveValue("login");
+    expect(screen.getByLabelText("Actor")).toHaveValue("2");
+    expect(screen.getByLabelText("From")).toHaveValue("2026-01-01");
+  });
+
+  it("ignores malformed values", async () => {
+    vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 0 });
+    renderAt("/audit-log?type=nope&actor=abc&since=2026-02-31&until=yesterday&page=x");
+
+    await screen.findByText("No audit entries recorded for this stream.");
+    expect(api.listAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "activity",
+        actorUserId: undefined,
+        sinceUnix: undefined,
+        untilUnix: undefined,
+        offset: 0,
+      }),
+    );
+  });
+
+  it("writes filters to the URL, resetting the page, and clears all but the stream", async () => {
+    vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 500 });
+    const router = renderAt("/audit-log?type=login&page=3");
+    await screen.findByRole("option", { name: "bob" });
+
+    fireEvent.change(screen.getByLabelText("Actor"), { target: { value: "7" } });
+    await waitFor(() => expect(params(router).get("actor")).toBe("7"));
+    expect(params(router).has("page")).toBe(false);
+
+    await userEvent.type(screen.getByLabelText(/filter event/i), "bad password");
+    await waitFor(() => expect(params(router).get("event")).toBe("bad password"));
+    expect(screen.getByLabelText(/filter event/i)).toHaveValue("bad password");
+
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-01-01" } });
+    await waitFor(() => expect(params(router).get("since")).toBe("2026-01-01"));
+
+    await userEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+    await waitFor(() => expect(router.state.location.search).toBe("?type=login"));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(router.state.location.search).toBe("?type=login");
+    expect(screen.getByLabelText(/filter event/i)).toHaveValue("");
+  });
+
+  it("follows the URL when it changes elsewhere", async () => {
+    vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 0 });
+    const router = renderAt("/audit-log?event=scan.started");
+    const input = screen.getByLabelText(/filter event/i);
+    expect(input).toHaveValue("scan.started");
+
+    await act(() => router.navigate("/audit-log"));
+    expect(input).toHaveValue("");
+    await act(() => router.navigate(-1));
+    expect(input).toHaveValue("scan.started");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(params(router).get("event")).toBe("scan.started");
+  });
+
+  it("steps back from a page past the end", async () => {
+    vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 60 });
+    const router = renderAt("/audit-log?page=9");
+    await waitFor(() => expect(params(router).get("page")).toBe("2"));
   });
 });

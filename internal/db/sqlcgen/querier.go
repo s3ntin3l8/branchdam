@@ -177,7 +177,9 @@ type Querier interface {
 	// visible person (a face cluster) with at least one of the filtered
 	// nodes (ids, as for CountAssetGroups). A node showing several people
 	// counts once in each. The name join is exact, like the list's person
-	// filter, so a group's count is what that filter returns.
+	// filter, so a group's count is what that filter returns. The extra NOCASE
+	// term changes no result: it lets ux_face_clusters_name (a NOCASE index)
+	// find the cluster by name.
 	CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error)
 	CountAssetRatingFacets(ctx context.Context, ids interface{}) ([]CountAssetRatingFacetsRow, error)
 	CountAssetStorageLocationFacets(ctx context.Context, ids interface{}) ([]CountAssetStorageLocationFacetsRow, error)
@@ -219,6 +221,7 @@ type Querier interface {
 	// ListOcrScanCandidates).
 	CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error)
 	CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	CountFailedReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedSummary(ctx context.Context, arg CountFailedSummaryParams) (int64, error)
 	CountFailedThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	// Failed background-worker items (GET /api/v1/processing/failures and
@@ -354,6 +357,7 @@ type Querier interface {
 	// Non-zero while a re-path run holds the location or has unfinished moves on it.
 	CountRepathBlocks(ctx context.Context, storageLocationID int64) (int64, error)
 	// Nodes ListReprobeCandidates would ever return: the pass log's "remaining".
+	// Includes the ones waiting out a retry.
 	CountReprobeBacklog(ctx context.Context, fingerprint string) (int64, error)
 	// Called in the same transaction as CreateScanJob for a job kind that runs
 	// one at a time (TAG_SUGGESTIONS).
@@ -635,6 +639,7 @@ type Querier interface {
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
 	DeleteRepathMove(ctx context.Context, id int64) error
 	DeleteRepathRun(ctx context.Context, storageLocationID int64) error
+	DeleteReprobeAttempt(ctx context.Context, nodeID int64) error
 	DeleteSavedAssetFilter(ctx context.Context, arg DeleteSavedAssetFilterParams) (int64, error)
 	// Repeats the visibility rule (owner ?2, or shared) so a collection made
 	// private after the handler's check is never deleted by someone else.
@@ -651,6 +656,10 @@ type Querier interface {
 	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
 	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
+	// Rows that describe nothing any more: the node's size or mtime moved, the
+	// prober's fingerprint changed, or something else (a scan) has re-read the
+	// node since.
+	DeleteStaleReprobeAttempts(ctx context.Context, fingerprint string) error
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
 	// A skipped scan replaces an earlier transcript without an index row.
@@ -776,11 +785,21 @@ type Querier interface {
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	GetCameraNameReapplyCursor(ctx context.Context) (int64, error)
 	// What the offset resolution reads for one node: its corrected capture
-	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix:
-	// the view's priority; one row per node and source, so the join is one row),
+	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
 	// the zone and source recorded for a zone-less capture time, the offset the
 	// file itself states, and whether a camera clock offset applies.
+	// The position rule here and in the two neighbour queries below is
+	// v_node_first_hand_position's, spelled out as key lookups: SQLite builds that
+	// UNION ALL view for the whole library before it filters by node.
+	// TestCaptureOffsetQueriesMatchPositionView keeps them the same. lo joins only
+	// when latitude and longitude make a usable fix, so lo.node_id says "has EXIF".
 	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
+	// Everything the default-zone sweep reads, as two strings, so the geotag
+	// worker can tell whether a sweep could now answer differently. neighbours
+	// must keep the same eligibility and columns as ListCaptureZoneNeighbours;
+	// candidates covers every node ListDefaultCaptureTZCandidates can return
+	// (without its neighbour test) and every column the zone choice reads.
+	GetCaptureZoneState(ctx context.Context) (GetCaptureZoneStateRow, error)
 	// One catalog's annotation of one node, edit state included.
 	GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnotationParams) (CatalogAnnotation, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
@@ -919,6 +938,7 @@ type Querier interface {
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
 	GetRepathMove(ctx context.Context, id int64) (RepathMove, error)
+	GetReprobeAttempt(ctx context.Context, nodeID int64) (ReprobeAttempt, error)
 	GetSavedAssetFilterName(ctx context.Context, arg GetSavedAssetFilterNameParams) (string, error)
 	GetScanJob(ctx context.Context, id int64) (ScanJob, error)
 	GetServerID(ctx context.Context) (string, error)
@@ -1374,8 +1394,14 @@ type Querier interface {
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
 	ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFrameSetLeftoversParams) ([]int64, error)
-	// Every stored frame vector of one model, for loading the in-memory index.
-	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
+	// One node's stored frame vectors of one model, to put a restored node
+	// back into the index.
+	ListClipFramesForNode(ctx context.Context, arg ListClipFramesForNodeParams) ([]ListClipFramesForNodeRow, error)
+	// One keyset page of the frame vectors of one model, for loading the
+	// in-memory index: every frame of the first lim live nodes after
+	// after_node_id. Rows of nodes that are not live stay stored, so a restored
+	// node needs no re-embedding.
+	ListClipFramesPage(ctx context.Context, arg ListClipFramesPageParams) ([]ListClipFramesPageRow, error)
 	// Live masters (a still or camera RAW, or anything on a Tier-3 master
 	// archive) that could be child_id's source: captured no later than
 	// child_unix (a master with no capture time passes), at least 90 percent
@@ -1597,6 +1623,7 @@ type Querier interface {
 	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
 	ListFailedOcr(ctx context.Context, arg ListFailedOcrParams) ([]ListFailedOcrRow, error)
 	ListFailedRehash(ctx context.Context, arg ListFailedRehashParams) ([]ListFailedRehashRow, error)
+	ListFailedReprobe(ctx context.Context, arg ListFailedReprobeParams) ([]ListFailedReprobeRow, error)
 	ListFailedSummary(ctx context.Context, arg ListFailedSummaryParams) ([]ListFailedSummaryRow, error)
 	ListFailedThumbnail(ctx context.Context, arg ListFailedThumbnailParams) ([]ListFailedThumbnailRow, error)
 	ListFailedTranscript(ctx context.Context, arg ListFailedTranscriptParams) ([]ListFailedTranscriptRow, error)
@@ -1708,6 +1735,12 @@ type Querier interface {
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
 	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
+	// Live nodes with stored vectors of one model: the ones the index should
+	// hold.
+	ListLiveClipFrameNodeIDs(ctx context.Context, model string) ([]int64, error)
+	// Every live node: the only ones the index may hold and a tag rule preview
+	// may count.
+	ListLiveClipNodeIDs(ctx context.Context) ([]int64, error)
 	// Live companion files folded under a parent, with how many parents each has.
 	ListLiveCompanionsForRefile(ctx context.Context, parentID int64) ([]ListLiveCompanionsForRefileRow, error)
 	ListLiveExtStatsByLocation(ctx context.Context, storageLocationID int64) ([]ListLiveExtStatsByLocationRow, error)
@@ -2279,7 +2312,9 @@ type Querier interface {
 	// availability. Live means ACTIVE or HIDDEN and not superseded, on an
 	// active, non-virtual storage location. The location's sweep and watch
 	// settings are deliberately not consulted: a location nobody ever scans
-	// again is exactly the one that needs this.
+	// again is exactly the one that needs this. A node that failed to re-read
+	// waits for its reprobe_attempts row's retry_at; a row recorded for another
+	// size, mtime or fingerprint is ignored.
 	ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
@@ -2734,7 +2769,7 @@ type Querier interface {
 	RecordNodePurged(ctx context.Context, arg RecordNodePurgedParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file
-	// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the
+	// mtime, which a failed os.Chtimes in pipeline.moveToTrashLogged left at the
 	// file's original (old) time.
 	// pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
 	// same transaction, for the master and for every export/companion the trash
@@ -2945,6 +2980,7 @@ type Querier interface {
 	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 	// that one timestamp moves. Never source, full_hash, state or counters.
 	RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	RetryReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	RetrySummary(ctx context.Context, arg RetrySummaryParams) (int64, error)
 	RetryThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	RetryTranscript(ctx context.Context, arg RetryTranscriptParams) (int64, error)
@@ -3309,6 +3345,8 @@ type Querier interface {
 	// kept. Every transition sets updated_at explicitly -- no triggers, per this
 	// repo's invariant. This is the ONLY way a (node_id, remote) row is created.
 	UpsertRemoteSyncState(ctx context.Context, arg UpsertRemoteSyncStateParams) (RemoteSyncState, error)
+	// Records a failed re-read. The caller computes attempts and retry_at.
+	UpsertReprobeAttempt(ctx context.Context, arg UpsertReprobeAttemptParams) error
 	// One hand-picked node (00085). Setting the other mode flips the row.
 	UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) (int64, error)
 	// Backs config-driven seeding at startup (cmd/branchdam): config.yaml's

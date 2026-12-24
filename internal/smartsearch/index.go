@@ -99,6 +99,14 @@ func (x *Index) Reset(model string) {
 	x.model, x.dim, x.nodes = model, 0, map[int64][]qframe{}
 }
 
+// adopt atomically takes over from's model and vectors. from must not be
+// used afterwards.
+func (x *Index) adopt(from *Index) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.model, x.dim, x.nodes = from.model, from.dim, from.nodes
+}
+
 // Set replaces a node's frames (none removes the node). The first vector
 // fixes the index's dimension; a vector of another length is refused.
 func (x *Index) Set(model string, nodeID int64, frames []Frame) error {

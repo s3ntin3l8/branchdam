@@ -109,3 +109,50 @@ WHERE n.id > sqlc.arg(after_id)
         AND NOT (msrc.value = 'exif_local' AND COALESCE(mtzs.value, '') = ''))
 ORDER BY n.id
 LIMIT sqlc.arg(page_size);
+
+-- name: GetCaptureZoneState :one
+-- Everything the default-zone sweep reads, as two strings, so the geotag
+-- worker can tell whether a sweep could now answer differently. neighbours
+-- must keep the same eligibility and columns as ListCaptureZoneNeighbours;
+-- candidates covers every node ListDefaultCaptureTZCandidates can return
+-- (without its neighbour test) and every column the zone choice reads.
+SELECT
+    CAST(COALESCE((
+        SELECT group_concat(
+            n.id || ',' || quote(n.captured_at_unix) || ',' || quote(n.uploaded_by_user_id)
+            || ',' || quote(l.lat) || ',' || quote(l.lon), ';')
+        FROM media_nodes n
+        JOIN node_locations l ON l.node_id = n.id
+        JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
+            AND src.key = 'internal:capture_time_source'
+        LEFT JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
+            AND tzs.key = 'internal:capture_tz_source'
+        WHERE n.captured_at_unix IS NOT NULL
+          AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+          AND n.superseded_by IS NULL
+          AND l.source IN ('exif', 'dji_srt', 'user')
+          AND src.value NOT IN ('client', 'filename', 'upload_time')
+          AND COALESCE(tzs.value, '') NOT IN ('default', 'neighbours')
+          AND NOT (src.value = 'exif_local' AND COALESCE(tzs.value, '') = '')
+    ), '') AS TEXT) AS neighbours,
+    CAST(COALESCE((
+        SELECT group_concat(
+            n.id || ',' || quote(n.captured_at_unix) || ',' || quote(n.uploaded_by_user_id)
+            || ',' || quote(n.camera_serial) || ',' || quote(n.camera_model)
+            || ',' || quote((SELECT m.value FROM node_metadata m
+                             WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:camera_model_raw'))
+            || ',' || quote((SELECT m.value FROM node_metadata m
+                             WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLatitude'))
+            || ',' || quote((SELECT m.value FROM node_metadata m
+                             WHERE m.node_id = n.id AND m.source = 'exiftool' AND m.key = 'Composite:GPSLongitude'))
+            || ',' || quote((SELECT m.value FROM node_metadata m
+                             WHERE m.node_id = n.id AND m.source = 'internal' AND m.key = 'internal:capture_tz')), ';')
+        FROM media_nodes n
+        JOIN node_metadata src ON src.node_id = n.id AND src.source = 'internal'
+            AND src.key = 'internal:capture_time_source' AND src.value = 'exif_local'
+        JOIN node_metadata tzs ON tzs.node_id = n.id AND tzs.source = 'internal'
+            AND tzs.key = 'internal:capture_tz_source' AND tzs.value = 'default'
+        WHERE n.captured_at_unix IS NOT NULL
+          AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+          AND n.superseded_by IS NULL
+    ), '') AS TEXT) AS candidates;

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   useAdminResetPassword,
@@ -10,7 +10,8 @@ import {
   useUpdateUser,
   useUsers,
 } from "../hooks/queries";
-import { useDebouncedValue } from "../hooks/useDebouncedValue";
+import { usePageParam } from "../hooks/usePageParam";
+import { useUrlTextParams } from "../hooks/useUrlTextParams";
 import { ApiError } from "../api/client";
 import type { AttributionUser } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -47,23 +48,20 @@ function Modal({ open, onClose, title, dismissible = true, children }: ModalProp
   );
 }
 
+const SEARCH_KEYS = ["q"] as const;
+
 export default function UsersPage() {
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState("");
+  const [page, setPage] = usePageParam();
   const navigate = useNavigate();
   const pageSize = 25;
   const { data: me } = useMe();
   // Search runs server-side (?q= on /api/v1/users, username or email) so
   // it covers every user, not just the loaded page. A new query starts
   // again from the first page.
-  const debouncedSearch = useDebouncedValue(search.trim(), 300);
-  const [prevSearch, setPrevSearch] = useState(debouncedSearch);
-  if (debouncedSearch !== prevSearch) {
-    setPrevSearch(debouncedSearch);
-    setPage(0);
-  }
-  const { data, isLoading, error } = useUsers(
-    { limit: pageSize, offset: page * pageSize, q: debouncedSearch || undefined },
+  const { draft, values, setText } = useUrlTextParams(SEARCH_KEYS, 300);
+  const debouncedSearch = values.q.trim();
+  const { data, isLoading, isFetching, error } = useUsers(
+    { limit: pageSize, offset: (page - 1) * pageSize, q: debouncedSearch || undefined },
     { keepPreviousData: true }
   );
 
@@ -244,6 +242,13 @@ export default function UsersPage() {
 
   const filteredUsers = data?.users ?? [];
 
+  // A shared or edited link can name a page past the end: step back to the
+  // last page that has rows.
+  const pastEnd = Boolean(data) && !isFetching && !error && filteredUsers.length === 0 && page > 1;
+  useEffect(() => {
+    if (pastEnd) setPage(Math.max(1, totalPages), { replace: true });
+  }, [pastEnd, totalPages, setPage]);
+
   return (
     <div className="p-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -271,8 +276,8 @@ export default function UsersPage() {
         <input
           type="search"
           aria-label="Search users"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={draft.q}
+          onChange={(e) => setText("q", e.target.value)}
           placeholder="Search users by username or email…"
           className="w-full max-w-sm rounded border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-100 placeholder-neutral-500 focus:border-brand focus:outline-none"
         />
@@ -475,20 +480,20 @@ export default function UsersPage() {
 
       {totalPages > 1 && (
         <div className="mt-4 flex items-center justify-between text-xs text-neutral-400">
-          <span>Page {page + 1} of {totalPages}</span>
+          <span>Page {page} of {totalPages}</span>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={page === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 1}
+              onClick={() => setPage(page - 1)}
               className="rounded border border-neutral-700 px-2.5 py-1 disabled:opacity-40"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={page + 1 >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={page >= totalPages}
+              onClick={() => setPage(page + 1)}
               className="rounded border border-neutral-700 px-2.5 py-1 disabled:opacity-40"
             >
               Next

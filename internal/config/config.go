@@ -103,6 +103,21 @@ func validateIngestWorkers(cfg Config) error {
 	return nil
 }
 
+// The accepted logFormat values.
+const (
+	LogFormatText = "text"
+	LogFormatJSON = "json"
+)
+
+func validateLogFormat(cfg Config) error {
+	switch cfg.LogFormat {
+	case "", LogFormatText, LogFormatJSON:
+		return nil
+	}
+	return fmt.Errorf("logFormat %q is not valid: must be %q or %q (empty means %q)",
+		cfg.LogFormat, LogFormatText, LogFormatJSON, LogFormatText)
+}
+
 // validateAuthMode rejects an auth.mode the server doesn't recognise. An
 // unknown value used to fall through main's mode switch and boot
 // forward-only, silently: a typo such as "Both" or "lcoal" left local
@@ -149,17 +164,19 @@ func validateSecretExpansion(cfg Config) error {
 // (PR 4) and auth (PR 8) don't force a config shape change later — see
 // docs/schema.md fix #1 for why StorageLocation.Tier's values matter.
 type Config struct {
-	ListenAddr string   `yaml:"listenAddr"`
-	LogLevel   string   `yaml:"logLevel"`
-	Database   Database `yaml:"database"`
-	HTTP       HTTP     `yaml:"http"`
-	Workers    Workers  `yaml:"workers"`
-	Clock      Clock    `yaml:"clock"`
-	Agent      Agent    `yaml:"agent"`
-	Authz      Authz    `yaml:"authz"`
-	Auth       Auth     `yaml:"auth"`
-	Admin      Admin    `yaml:"admin"`
-	Immich     Immich   `yaml:"immich"`
+	ListenAddr string `yaml:"listenAddr"`
+	LogLevel   string `yaml:"logLevel"`
+	// LogFormat is "text" (default) or "json". Restart to change.
+	LogFormat string   `yaml:"logFormat"`
+	Database  Database `yaml:"database"`
+	HTTP      HTTP     `yaml:"http"`
+	Workers   Workers  `yaml:"workers"`
+	Clock     Clock    `yaml:"clock"`
+	Agent     Agent    `yaml:"agent"`
+	Authz     Authz    `yaml:"authz"`
+	Auth      Auth     `yaml:"auth"`
+	Admin     Admin    `yaml:"admin"`
+	Immich    Immich   `yaml:"immich"`
 
 	StorageLocations []StorageLocation `yaml:"storageLocations"`
 
@@ -791,6 +808,8 @@ type HTTP struct {
 	WriteTimeoutSecs int      `yaml:"writeTimeoutSecs"`
 	ExposeOpenAPI    bool     `yaml:"exposeOpenAPI"`
 	TrustedProxies   []string `yaml:"trustedProxies"`
+	// AccessLog logs one line per HTTP request (default true).
+	AccessLog bool `yaml:"accessLog"`
 }
 
 // Workers configures the bounded hash worker pool (internal/workers, PR 4).
@@ -988,6 +1007,7 @@ func defaultConfig() Config {
 	return Config{
 		ListenAddr: ":8080",
 		LogLevel:   "info",
+		LogFormat:  LogFormatText,
 		Database: Database{
 			Path:                "/data/branchdam.db",
 			PreMigrationBackups: 3,
@@ -995,6 +1015,7 @@ func defaultConfig() Config {
 		HTTP: HTTP{
 			ReadTimeoutSecs:  15,
 			WriteTimeoutSecs: 15,
+			AccessLog:        true,
 		},
 		Workers: Workers{
 			HashWorkers:    0,
@@ -1154,6 +1175,10 @@ func Load(path string) (Config, error) {
 	}
 
 	if err := validateIngestWorkers(cfg); err != nil {
+		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
+	if err := validateLogFormat(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 

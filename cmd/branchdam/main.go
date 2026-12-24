@@ -11,6 +11,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	stdlog "log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -88,7 +90,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.LogLevel, *debug)}))
+	log := slog.New(logHandler(os.Stdout, cfg.LogFormat, logLevel(cfg.LogLevel, *debug)))
+	// Package-level slog calls and the standard log package would leave
+	// plain-text lines in a JSON stream. text keeps the defaults as they
+	// were.
+	if cfg.LogFormat == config.LogFormatJSON {
+		setJSONDefaultLogger(os.Stdout, log)
+	}
 
 	if *healthcheck {
 		os.Exit(runHealthcheck(cfg.ListenAddr))
@@ -1606,6 +1614,26 @@ func logLevel(cfgLevel string, debug bool) slog.Level {
 		return slog.LevelDebug
 	}
 	return parseLogLevel(cfgLevel)
+}
+
+// logHandler builds the server's log handler for the logFormat setting.
+func logHandler(w io.Writer, format string, level slog.Level) slog.Handler {
+	opts := &slog.HandlerOptions{Level: level}
+	if format == config.LogFormatJSON {
+		return slog.NewJSONHandler(w, opts)
+	}
+	return slog.NewTextHandler(w, opts)
+}
+
+// setJSONDefaultLogger makes log the slog default and keeps the standard log
+// package (net/http's server errors, goose's migration output) in JSON on w.
+// Those lines have no level of their own, so they are written at INFO whatever
+// logLevel says, as they are in text format. SetDefault's own bridge would
+// drop them at warn or error.
+func setJSONDefaultLogger(w io.Writer, log *slog.Logger) {
+	slog.SetDefault(log)
+	std := logHandler(w, config.LogFormatJSON, slog.LevelInfo)
+	stdlog.SetOutput(slog.NewLogLogger(std, slog.LevelInfo).Writer())
 }
 
 // watchedFromConfig returns the config locations to watch: opt-in via config

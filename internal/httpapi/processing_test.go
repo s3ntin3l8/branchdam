@@ -167,6 +167,11 @@ func (f *procFixture) seed(worker, state string) sqlcgen.MediaNode {
 				RehashRetryAt: sql.NullInt64{Int64: procFarFuture, Valid: true},
 			})
 			return err
+		case db.WorkerReprobe:
+			return q.UpsertReprobeAttempt(ctx, sqlcgen.UpsertReprobeAttemptParams{
+				NodeID: n.ID, SizeBytes: n.SizeBytes, MtimeUnix: n.MtimeUnix, Fingerprint: "fp",
+				Attempts: 3, RetryAt: procFarFuture, LastError: "boom",
+			})
 		}
 		return fmt.Errorf("unknown worker %q", worker)
 	})
@@ -236,6 +241,12 @@ func (f *procFixture) claimed(worker string, id int64) bool {
 		err = e
 	case db.WorkerRehash:
 		rows, e := q.ListRehashCandidates(ctx, sqlcgen.ListRehashCandidatesParams{RetryBefore: sql.NullInt64{Int64: now - 3600, Valid: true}, NowUnix: sql.NullInt64{Int64: now, Valid: true}, BatchLimit: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerReprobe:
+		rows, e := q.ListReprobeCandidates(ctx, sqlcgen.ListReprobeCandidatesParams{Fingerprint: "fp", BatchLimit: 100})
 		for _, r := range rows {
 			ids = append(ids, r.ID)
 		}
@@ -316,6 +327,7 @@ func TestProcessingRetryEveryWorker(t *testing.T) {
 		{db.WorkerHashBackfill, "CHANGED", "CHANGED"},
 		{db.WorkerRehash, "ERROR", "ERROR"},
 		{db.WorkerRehash, "MISMATCH", "MISMATCH"},
+		{db.WorkerReprobe, "FAILED", "boom"},
 	}
 	for _, c := range cases {
 		t.Run(c.worker+"/"+c.state, func(t *testing.T) {
@@ -325,7 +337,7 @@ func TestProcessingRetryEveryWorker(t *testing.T) {
 				t.Fatal("capped row is claimable before the retry")
 			}
 			got := f.list("")
-			if got.Total != 1 || len(got.Items) != 1 || got.Counts[c.worker] != 1 || len(got.Counts) != 8 {
+			if got.Total != 1 || len(got.Items) != 1 || got.Counts[c.worker] != 1 || len(got.Counts) != 9 {
 				t.Fatalf("list = %+v, want the one seeded failure", got)
 			}
 			item := got.Items[0]

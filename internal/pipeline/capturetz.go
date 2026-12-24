@@ -131,6 +131,10 @@ func LoadZoneNeighbours(ctx context.Context, q ZoneNeighbourLister, wall time.Ti
 	if err != nil {
 		return nil, err
 	}
+	return zoneNeighbours(rows), nil
+}
+
+func zoneNeighbours(rows []sqlcgen.ListCaptureZoneNeighboursRow) []ZoneNeighbour {
 	out := make([]ZoneNeighbour, 0, len(rows))
 	for _, r := range rows {
 		if !r.CapturedAtUnix.Valid || !geo.Valid(r.Lat, r.Lon) {
@@ -138,7 +142,7 @@ func LoadZoneNeighbours(ctx context.Context, q ZoneNeighbourLister, wall time.Ti
 		}
 		out = append(out, ZoneNeighbour{ID: r.ID, Lat: r.Lat, Lon: r.Lon, Instant: time.Unix(r.CapturedAtUnix.Int64, 0).UTC(), Uploader: r.UploadedByUserID.Int64})
 	}
-	return out, nil
+	return out
 }
 
 // neighbourZone applies the neighbour rule: the zone name shared by at least
@@ -161,7 +165,7 @@ func neighbourZone(wall time.Time, uploader int64, ns []ZoneNeighbour) (string, 
 		if !ok || !loadable(zone) {
 			continue
 		}
-		loc, err := time.LoadLocation(zone)
+		loc, err := tz.Location(zone)
 		if err != nil {
 			continue
 		}
@@ -240,7 +244,7 @@ func loadable(name string) bool { return tz.Valid(name) }
 // in the named zone and returns that instant. A wall time that does not exist
 // or occurs twice (a DST change) takes time.Date's reading.
 func WallToInstant(t time.Time, zone string) time.Time {
-	loc, err := time.LoadLocation(zone)
+	loc, err := tz.Location(zone)
 	if err != nil {
 		return t
 	}
@@ -251,7 +255,7 @@ func WallToInstant(t time.Time, zone string) time.Time {
 // InstantToWall is the inverse of WallToInstant: the wall-clock fields of the
 // instant in zone, as a UTC time.
 func InstantToWall(t time.Time, zone string) time.Time {
-	loc, err := time.LoadLocation(zone)
+	loc, err := tz.Location(zone)
 	if err != nil {
 		return t
 	}
