@@ -92,6 +92,8 @@ type ThumbnailStatusOutput struct {
 	Body struct {
 		Thumbnails   previewStateCounts `json:"thumbnails"`
 		PreviewClips previewStateCounts `json:"previewClips"`
+		// PreviewClipsEnabled reports whether the preview clip worker runs.
+		PreviewClipsEnabled bool `json:"previewClipsEnabled"`
 	}
 }
 
@@ -99,6 +101,9 @@ type ThumbnailStatusOutput struct {
 // state. thumb_state and preview_clip_state share their value names.
 func (s *Server) handleThumbnailStatus(ctx context.Context, _ *struct{}) (*ThumbnailStatusOutput, error) {
 	out := &ThumbnailStatusOutput{}
+	if c := s.cfg(); c != nil {
+		out.Body.PreviewClipsEnabled = c.Thumbnails.Enabled && c.Thumbnails.PreviewClips
+	}
 	thumbRows, err := s.db.Reader.CountThumbStates(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("thumbnail status", err)

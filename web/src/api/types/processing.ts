@@ -39,6 +39,8 @@ export interface PreviewStateCounts {
 export interface ThumbnailStatus {
   thumbnails: PreviewStateCounts;
   previewClips: PreviewStateCounts;
+  // thumbnails.enabled and thumbnails.previewClips are both on.
+  previewClipsEnabled: boolean;
 }
 
 // HashStatusFigures are one hash worker's done and backlog counts.

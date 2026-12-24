@@ -82,7 +82,7 @@ function useWorkerFigures(enabled: boolean) {
       done: thumbs.data.previewClips.ready,
       backlog: thumbs.data.previewClips.pending,
       skipped: thumbs.data.previewClips.unsupported,
-      off: false,
+      off: thumbs.data.previewClipsEnabled === false,
     },
     hashBackfill: hashes.data && {
       done: hashes.data.hashBackfill.done,

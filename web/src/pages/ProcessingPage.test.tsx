@@ -62,6 +62,7 @@ const faceStatus = {
 const thumbnailStatus = {
   thumbnails: { pending: 62, ready: 61, unsupported: 63, failed: 1 },
   previewClips: { pending: 92, ready: 91, unsupported: 93, failed: 0 },
+  previewClipsEnabled: true,
 };
 const hashStatus = { hashBackfill: { done: 71, backlog: 72 }, rehash: { done: 81, backlog: 82 } };
 const enableWorkerHint = "Turn this worker on in Settings to process failed items.";
@@ -137,6 +138,15 @@ describe("ProcessingPage", () => {
     }
     expect(await ocrRow.findByRole("button", { name: "Retry all failed: OCR" })).toBeEnabled();
     expect(await screen.findByRole("button", { name: "Retry OCR for /archive/a.arw" })).toBeEnabled();
+  });
+
+  it("marks preview clips off when their worker is disabled", async () => {
+    vi.mocked(api.getThumbnailStatus).mockResolvedValue({ ...thumbnailStatus, previewClipsEnabled: false });
+    vi.mocked(api.listProcessingFailures).mockResolvedValue({ items, total: 2, counts: { ...counts, previewClips: 1 } });
+    renderPage();
+    const row = within(screen.getByTestId("processing-worker-previewClips"));
+    expect(await row.findByText("Off")).toBeInTheDocument();
+    expect(await row.findByText(enableWorkerHint)).toBeInTheDocument();
   });
 
   it("does not mark OCR off while its status is loading", async () => {

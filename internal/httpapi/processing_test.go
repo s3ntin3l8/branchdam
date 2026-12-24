@@ -793,3 +793,21 @@ func isForbidden(err error) bool {
 	var se huma.StatusError
 	return errors.As(err, &se) && se.GetStatus() == http.StatusForbidden
 }
+
+func TestThumbnailStatusPreviewClipsEnabled(t *testing.T) {
+	t.Parallel()
+	for _, enabled := range []bool{true, false} {
+		f := newProcFixture(t, func(d *Deps) {
+			d.Config.Thumbnails.Enabled, d.Config.Thumbnails.PreviewClips = true, enabled
+		})
+		rr := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/thumbnails/status", nil))
+		var out struct{ PreviewClipsEnabled bool }
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil || rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, err=%v, body=%s", rr.Code, err, rr.Body)
+		}
+		if out.PreviewClipsEnabled != enabled {
+			t.Fatalf("previewClipsEnabled = %v, want %v", out.PreviewClipsEnabled, enabled)
+		}
+	}
+}
