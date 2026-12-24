@@ -99,7 +99,7 @@ jobs:
           # has no use for the exiftool/ffmpeg the same hook installs for the
           # Go test job.
           BRANCHDAM_CI_SKIP_PROBE_TOOLS: '1'
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           # .golangci.yml declares `version: "2"`, which requires a v2.x
           # binary -- pin explicitly rather than floating to "latest" so a
