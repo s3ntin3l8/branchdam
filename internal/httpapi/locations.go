@@ -526,9 +526,9 @@ type ListLocationPointsInput struct {
 
 	CameraMake           []string      `query:"cameraMake,explode"`
 	CameraModel          []string      `query:"cameraModel,explode"`
-	GraphStatus          []string      `query:"graphStatus,explode"`
+	GraphStatus          []string      `query:"graphStatus,explode" enum:"UNLINKED,LINKED,NEEDS_REVIEW,ROOT"`
 	StorageLocationID    []int64       `query:"storageLocationId,explode"`
-	LifecycleState       []string      `query:"lifecycleState,explode"`
+	LifecycleState       []string      `query:"lifecycleState,explode" enum:"ACTIVE,MISSING,ARCHIVED,HIDDEN,TRASHED"`
 	UnlinkedOnly         bool          `query:"unlinkedOnly"`
 	IncludeCompanions    bool          `query:"includeCompanions"`
 	MediaType            []string      `query:"mediaType,explode" enum:"photo,video,audio,timelapse,panorama"`
