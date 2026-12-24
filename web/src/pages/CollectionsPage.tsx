@@ -67,12 +67,12 @@ const captureDate = { ...captureDay, year: "numeric" } as const;
 function describeCaptureRange(query: CollectionQuery): string | undefined {
   const { from, to } = collectionCaptureDays(query);
   if (from && to) {
-    if (from.toDateString() === to.toDateString()) return from.toLocaleDateString("en-GB", captureDate);
+    if (from.toDateString() === to.toDateString()) return from.toLocaleDateString(undefined, captureDate);
     const startFormat = from.getFullYear() === to.getFullYear() ? captureDay : captureDate;
-    return `${from.toLocaleDateString("en-GB", startFormat)} – ${to.toLocaleDateString("en-GB", captureDate)}`;
+    return `${from.toLocaleDateString(undefined, startFormat)} – ${to.toLocaleDateString(undefined, captureDate)}`;
   }
-  if (from) return `from ${from.toLocaleDateString("en-GB", captureDate)}`;
-  if (to) return `until ${to.toLocaleDateString("en-GB", captureDate)}`;
+  if (from) return `from ${from.toLocaleDateString(undefined, captureDate)}`;
+  if (to) return `until ${to.toLocaleDateString(undefined, captureDate)}`;
 }
 
 const fieldClass =

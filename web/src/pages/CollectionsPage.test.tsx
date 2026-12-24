@@ -244,10 +244,14 @@ describe("CollectionsPage", () => {
         ],
       });
       renderPage();
-      expect(await screen.findByText("2 Aug – 25 Aug 2026")).toBeInTheDocument();
-      expect(screen.getByText("from 2 Aug 2026")).toBeInTheDocument();
-      expect(screen.getByText("until 25 Aug 2026")).toBeInTheDocument();
-      expect(screen.getByText("from 2 Aug 13")).toBeInTheDocument();
+      const full = { day: "numeric", month: "short", year: "numeric" } as const;
+      const format = (iso: string, options: Intl.DateTimeFormatOptions = full) =>
+        new Date(iso).toLocaleDateString(undefined, options);
+      const start = format(capturedFrom, { day: "numeric", month: "short" });
+      expect(await screen.findByText(`${start} – ${format("2026-08-25T00:00:00Z")}`)).toBeInTheDocument();
+      expect(screen.getByText(`from ${format(capturedFrom)}`)).toBeInTheDocument();
+      expect(screen.getByText(`until ${format("2026-08-25T00:00:00Z")}`)).toBeInTheDocument();
+      expect(screen.getByText(`from ${format("0013-08-02T22:00:00.000Z")}`)).toBeInTheDocument();
     } finally {
       vi.unstubAllEnvs();
     }
