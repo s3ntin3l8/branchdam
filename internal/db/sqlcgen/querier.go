@@ -686,6 +686,8 @@ type Querier interface {
 	// NULL is excluded from the index predicate, so any number of
 	// forward-link service rows can carry it.
 	EnsureBootstrapUser(ctx context.Context) (int64, error)
+	// Keeps an existing id: the first insert wins for the life of the database.
+	EnsureServerID(ctx context.Context, serverID string) error
 	// Lazy-provisions the "system" attribution sentinel: background workers
 	// (SweeperSupervisor's INCREMENTAL passes, prune, anything that has no
 	// request Principal) attribute their writes to this user. Idempotent:
@@ -885,6 +887,7 @@ type Querier interface {
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
 	GetRepathMove(ctx context.Context, id int64) (RepathMove, error)
 	GetScanJob(ctx context.Context, id int64) (ScanJob, error)
+	GetServerID(ctx context.Context) (string, error)
 	// Hot path: called by SessionMiddleware on every authenticated browser
 	// request. Returns the full row including revoked_at and mfa_verified_at
 	// so the middleware can reject post-revoke cookies and enforce MFA in
