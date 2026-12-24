@@ -387,13 +387,23 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 	// descendant walk covers every candidate parent checked below instead of
 	// re-running the cycle CTE per candidate.
 	var descendantsOfTarget map[int64]bool
+	// Paths of members whose source node is gone or not live. They count as
+	// unresolved, and protect an existing edge the way a member sent without
+	// sourceNodeUuid does.
+	skipped := make(map[string]bool)
 	for _, m := range desired {
+		// The agent resolves from its local queue, which does not learn that
+		// a node was trashed or lost later. Rejecting the snapshot for that
+		// would block lineage updates for every other clip.
 		src, ok := sources[m.SourceNodeUUID]
-		if !ok {
-			return resolveSnapshotConflict{message: "Resolve source node missing on server; no edges changed"}
-		}
-		if src.LifecycleState != "ACTIVE" && src.LifecycleState != "HIDDEN" {
-			return resolveSnapshotConflict{message: "Resolve source node is not live; no edges changed"}
+		if !ok || (src.LifecycleState != "ACTIVE" && src.LifecycleState != "HIDDEN") {
+			if ok {
+				// The edge's recorded paths may not include this member's.
+				keep[src.ID] = true
+			}
+			skipped[m.MediaFilePath] = true
+			stats.Unresolved++
+			continue
 		}
 		keep[src.ID] = true
 		evidenceJSON := string(m.EvidenceJSON)
@@ -457,10 +467,10 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 		if json.Unmarshal([]byte(edge.EvidenceJson), &ev) != nil {
 			return resolveSnapshotConflict{message: "existing Resolve edge has malformed evidence; refusing to remove it"}
 		}
-		protectedByAlias := protected[ev.MediaFilePath]
+		protectedByAlias := protected[ev.MediaFilePath] || skipped[ev.MediaFilePath]
 		if !protectedByAlias {
 			for _, alias := range ev.MediaFilePaths {
-				if protected[alias] {
+				if protected[alias] || skipped[alias] {
 					protectedByAlias = true
 					break
 				}
