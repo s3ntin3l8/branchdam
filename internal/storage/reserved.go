@@ -13,7 +13,8 @@ import (
 const trashDirName = ".trash"
 
 // ErrReservedPath is returned for a path inside a location that branchDAM
-// keeps for itself: anything in a .trash directory, or a *.part staging file.
+// keeps for itself: anything in a .trash directory, a *.part staging file, or
+// anything in the inbox.
 // Such a file is never a media asset (the indexer skips both), so no node may
 // name it and no download route may serve it. Use errors.As to detect it.
 type ErrReservedPath struct {
@@ -88,7 +89,7 @@ func (g *Guard) OpenMedia(path string) (*os.File, error) {
 // catches a link that leads into the trash, clean catches a trash directory
 // that is itself a link to somewhere else.
 func (g *Guard) isReserved(loc Location, clean, canon string) bool {
-	if isPartName(clean) || isPartName(canon) {
+	if loc.Inbox || isPartName(clean) || isPartName(canon) {
 		return true
 	}
 	if HasTrashSegment(strings.TrimPrefix(canon, loc.RootPath)) {

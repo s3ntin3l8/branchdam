@@ -305,6 +305,7 @@ func (s *Server) reloadGuardLocations(ctx context.Context) error {
 			Tier:      c.Tier,
 			ReadOnly:  c.ReadOnly,
 			IsVirtual: false,
+			Inbox:     c.Inbox,
 		})
 	}
 	return s.guard.ReloadLocations(locs)

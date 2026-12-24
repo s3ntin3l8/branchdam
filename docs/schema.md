@@ -288,6 +288,7 @@ Every migration after `00001_init.sql`, in order:
 | `00119_server_identity.sql` | `server_identity` (`id` PK CHECK = 1, `server_id` TEXT non-empty) | One row holding the random UUID the agent handshake returns as `serverId`. `db.Open` inserts it on first open and never updates it, so it survives restarts and upgrades and is part of a database backup. An identifier only: nothing authorises on it. Down drops the table |
 | `00120_asset_fields_pick.sql` | `asset_fields` rebuilt (00108 recipe) so `field` also allows `pick`; `v_asset_fields_effective` and the `asset_fields_fts_*` triggers recreated; backfills `pick` from `node_metadata` `XMP:Rating` = `-1` (source `embedded`) and from the most recently revised `catalog_annotations.pick` (source `catalog`) | Pick/reject as an asset field (see "Asset fields") |
 | `00121_node_origins.sql` | `node_origins` (`node_id` PK -> media_nodes RESTRICT, `kind` `mobile`/`agent`/`browser`/`scan`/`inbox` or NULL, `agent_id` NULL, `created_at`), index on `agent_id`; backfilled from `node_creators` joined with `device_pairing_kind` | Where each file came from (see "Node origins") |
+| `00122_inbox.sql` | `storage_locations.inbox` (`INTEGER NOT NULL DEFAULT 0`, 0/1); `inbox_items` (`id`, `file_name`, `path`, `origin_kind` default `share`, `agent_id`, `size_bytes`, `mtime_ns`, `full_hash`, `state` `WAITING`/`HELD`/`FILED`/`DISMISSED`/`FAILED`, `reason`, `candidates_json`, `filed_node_id` FK RESTRICT, `created_at`, `updated_at`); partial unique index on `path` `WHERE state <> 'FILED'` | The inbox (see "Inbox"). Down drops the table and the column |
 
 ### Camera names
 
@@ -1751,6 +1752,24 @@ makes SQLite run the filters a second time, or probe the parent index once per n
 set, which is quadratic. With `stack=false`, dedicated unstacked queries skip the `filtered`
 CTE and query `media_nodes` directly (preserving early `LIMIT` termination on the default
 `id DESC` sort).
+
+### Inbox (migration 00122)
+
+`inbox_items` holds one row per file `internal/inbox` sees in the `inbox: true` location. `size_bytes` and
+`mtime_ns` are the last observation: a file is processed once a second poll sees the same values, and a change
+sends the row back to `WAITING`.
+
+| `state` | Meaning | `reason` |
+|---|---|---|
+| `WAITING` | Not processed yet, changed since, or retried | NULL |
+| `HELD` | Waits for a person | `no_match`; `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
+| `FILED` | The archive holds the bytes (`filed_node_id`); the inbox file was removed. History: kept, and outside the one-open-row-per-path index | `duplicate` |
+| `DISMISSED` | A person dismissed it; kept until the file changes | NULL |
+| `FAILED` | The server could not finish | `read_error`; `remove_failed` (matched, but the inbox file was kept) |
+
+The row of a `WAITING`, `HELD` or `FAILED` file that disappears is deleted, the one exception to rows never being
+deleted: it describes a file that was never ingested. `candidates_json`, `origin_kind` other than `share` and
+`agent_id` are for later steps (`docs/curation.md` 5).
 
 ### Archive re-path journal (migration 00078)
 

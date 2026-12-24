@@ -42,7 +42,51 @@ func validateStorageLocations(cfg Config) error {
 			return fmt.Errorf("storage location %q: maxConcurrentReads %d must not be negative (0 means unlimited)", loc.Name, loc.MaxConcurrentReads)
 		}
 	}
+	return validateInbox(cfg.StorageLocations)
+}
+
+// validateInbox allows at most one inbox location. It must be writable (a
+// filed file is removed from it), on TIER1_LOCAL_SCRATCH, and must not share
+// a directory tree with another location: a scan of that location would turn
+// inbox files into nodes.
+func validateInbox(locations []StorageLocation) error {
+	inbox := -1
+	for i, loc := range locations {
+		if !loc.Inbox {
+			continue
+		}
+		if inbox >= 0 {
+			return fmt.Errorf("storage locations %q and %q: only one location may set inbox: true", locations[inbox].Name, loc.Name)
+		}
+		inbox = i
+		if loc.ReadOnly || loc.IsVirtual() {
+			return fmt.Errorf("storage location %q: the inbox must be writable (not readOnly, not virtual)", loc.Name)
+		}
+		if loc.Tier != "TIER1_LOCAL_SCRATCH" {
+			return fmt.Errorf("storage location %q: the inbox must have tier TIER1_LOCAL_SCRATCH, not %q", loc.Name, loc.Tier)
+		}
+	}
+	if inbox < 0 {
+		return nil
+	}
+	root := filepath.Clean(locations[inbox].RootPath)
+	for i, loc := range locations {
+		if i == inbox {
+			continue
+		}
+		if other := filepath.Clean(loc.RootPath); pathContains(root, other) || pathContains(other, root) {
+			return fmt.Errorf("storage location %q: the inbox rootPath %q must not overlap storage location %q (%q)",
+				locations[inbox].Name, root, loc.Name, other)
+		}
+	}
 	return nil
+}
+
+// pathContains reports whether path is dir or lies under it. Both are clean
+// absolute paths.
+func pathContains(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // validateIngestWorkers rejects a negative ingest worker count instead of
@@ -844,6 +888,11 @@ type StorageLocation struct {
 	Tier     string `yaml:"tier"`
 	ReadOnly bool   `yaml:"readOnly"`
 	Prunable bool   `yaml:"prunable"`
+
+	// Inbox marks the one location finished exports are dropped into
+	// (docs/curation.md 5.1). The server polls it (internal/inbox) and never
+	// scans, watches, sweeps or prunes it. See ValidateInbox.
+	Inbox bool `yaml:"inbox"`
 
 	// Watch opts this location into a continuous fsnotify watcher at startup
 	// (kind='WATCH' scan job), off by default. Never honored for Tier 3 --

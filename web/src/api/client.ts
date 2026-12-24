@@ -1,4 +1,6 @@
 import type {
+  InboxItem,
+  ListInboxResponse,
   DisplayLut,
   AssetField,
   AssetFieldName,
@@ -696,6 +698,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(input),
     }),
+
+  // The inbox (docs/curation.md 5.1), admin only.
+  listInbox: () => request<ListInboxResponse>("/api/v1/inbox"),
+  dismissInboxItem: (id: number) => request<InboxItem>(`/api/v1/inbox/${id}/dismiss`, { method: "POST" }),
+  retryInboxItem: (id: number) => request<InboxItem>(`/api/v1/inbox/${id}/retry`, { method: "POST" }),
 
   // Companion pairing API. /qr.svg is registered directly on the mux
   // (Huma is JSON-only), so it lives outside request<T> -- the SPA

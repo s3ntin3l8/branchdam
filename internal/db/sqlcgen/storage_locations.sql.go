@@ -10,9 +10,9 @@ import (
 )
 
 const createStorageLocation = `-- name: CreateStorageLocation :one
-INSERT INTO storage_locations (name, root_path, tier, read_only, prunable, cache_ttl_hours, is_virtual)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-RETURNING id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual
+INSERT INTO storage_locations (name, root_path, tier, read_only, prunable, cache_ttl_hours, is_virtual, inbox)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+RETURNING id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual, inbox
 `
 
 type CreateStorageLocationParams struct {
@@ -23,6 +23,7 @@ type CreateStorageLocationParams struct {
 	Prunable      int64
 	CacheTtlHours int64
 	IsVirtual     int64
+	Inbox         int64
 }
 
 // cache_ttl_hours defaults to 0 ("never eligible", same as handlePrune's
@@ -37,6 +38,7 @@ func (q *Queries) CreateStorageLocation(ctx context.Context, arg CreateStorageLo
 		arg.Prunable,
 		arg.CacheTtlHours,
 		arg.IsVirtual,
+		arg.Inbox,
 	)
 	var i StorageLocation
 	err := row.Scan(
@@ -51,6 +53,7 @@ func (q *Queries) CreateStorageLocation(ctx context.Context, arg CreateStorageLo
 		&i.UpdatedAt,
 		&i.CacheTtlHours,
 		&i.IsVirtual,
+		&i.Inbox,
 	)
 	return i, err
 }
@@ -113,7 +116,7 @@ func (q *Queries) GetLifecycleSizeStatsByLocation(ctx context.Context, storageLo
 }
 
 const getStorageLocationByID = `-- name: GetStorageLocationByID :one
-SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual
+SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual, inbox
 FROM storage_locations
 WHERE id = ?1
 `
@@ -135,12 +138,13 @@ func (q *Queries) GetStorageLocationByID(ctx context.Context, id int64) (Storage
 		&i.UpdatedAt,
 		&i.CacheTtlHours,
 		&i.IsVirtual,
+		&i.Inbox,
 	)
 	return i, err
 }
 
 const getStorageLocationByPath = `-- name: GetStorageLocationByPath :one
-SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual
+SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual, inbox
 FROM storage_locations
 WHERE root_path = ?1
 `
@@ -163,6 +167,7 @@ func (q *Queries) GetStorageLocationByPath(ctx context.Context, rootPath string)
 		&i.UpdatedAt,
 		&i.CacheTtlHours,
 		&i.IsVirtual,
+		&i.Inbox,
 	)
 	return i, err
 }
@@ -298,7 +303,7 @@ func (q *Queries) ListNodeCountsByLocation(ctx context.Context) ([]ListNodeCount
 }
 
 const listStorageLocations = `-- name: ListStorageLocations :many
-SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual
+SELECT id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual, inbox
 FROM storage_locations
 ORDER BY id
 `
@@ -324,6 +329,7 @@ func (q *Queries) ListStorageLocations(ctx context.Context) ([]StorageLocation, 
 			&i.UpdatedAt,
 			&i.CacheTtlHours,
 			&i.IsVirtual,
+			&i.Inbox,
 		); err != nil {
 			return nil, err
 		}
@@ -357,8 +363,8 @@ func (q *Queries) SetStorageLocationActive(ctx context.Context, arg SetStorageLo
 }
 
 const upsertStorageLocation = `-- name: UpsertStorageLocation :one
-INSERT INTO storage_locations (name, root_path, tier, read_only, prunable, cache_ttl_hours, is_virtual)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+INSERT INTO storage_locations (name, root_path, tier, read_only, prunable, cache_ttl_hours, is_virtual, inbox)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
 ON CONFLICT (root_path) DO UPDATE SET
     name = excluded.name,
     tier = excluded.tier,
@@ -366,9 +372,10 @@ ON CONFLICT (root_path) DO UPDATE SET
     prunable = excluded.prunable,
     cache_ttl_hours = excluded.cache_ttl_hours,
     is_virtual = excluded.is_virtual,
+    inbox = excluded.inbox,
     is_active = 1,
     updated_at = unixepoch()
-RETURNING id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual
+RETURNING id, name, root_path, tier, read_only, prunable, is_active, created_at, updated_at, cache_ttl_hours, is_virtual, inbox
 `
 
 type UpsertStorageLocationParams struct {
@@ -379,6 +386,7 @@ type UpsertStorageLocationParams struct {
 	Prunable      int64
 	CacheTtlHours int64
 	IsVirtual     int64
+	Inbox         int64
 }
 
 // Backs config-driven seeding at startup (cmd/branchdam): config.yaml's
@@ -406,6 +414,7 @@ func (q *Queries) UpsertStorageLocation(ctx context.Context, arg UpsertStorageLo
 		arg.Prunable,
 		arg.CacheTtlHours,
 		arg.IsVirtual,
+		arg.Inbox,
 	)
 	var i StorageLocation
 	err := row.Scan(
@@ -420,6 +429,7 @@ func (q *Queries) UpsertStorageLocation(ctx context.Context, arg UpsertStorageLo
 		&i.UpdatedAt,
 		&i.CacheTtlHours,
 		&i.IsVirtual,
+		&i.Inbox,
 	)
 	return i, err
 }

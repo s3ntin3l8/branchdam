@@ -870,6 +870,14 @@ func TestValidatePruneConfig(t *testing.T) {
 			t.Fatal("validatePruneConfig = nil, want an error")
 		}
 	})
+	t.Run("the inbox ignores cacheTtlHours", func(t *testing.T) {
+		cfg := []config.StorageLocation{
+			{Name: "inbox", RootPath: "/i", Tier: "TIER1_LOCAL_SCRATCH", Inbox: true, CacheTTLHours: 1},
+		}
+		if err := validatePruneConfig(cfg); err != nil {
+			t.Errorf("validatePruneConfig = %v, want nil", err)
+		}
+	})
 	t.Run("cacheTtlHours with prunable is accepted", func(t *testing.T) {
 		cfg := []config.StorageLocation{
 			{Name: "scratch", RootPath: "/s", Tier: "TIER1_LOCAL_SCRATCH", Prunable: true, CacheTTLHours: 24},
@@ -1024,7 +1032,7 @@ func TestRunReturnsErrorOnBindFailure(t *testing.T) {
 	probePool.Run(ctx)
 
 	var dbUnsafeToClose bool
-	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, pool, probePool, probe.New(), &dbUnsafeToClose)
+	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, pool, probePool, probe.New(), &dbUnsafeToClose)
 
 	if runErr == nil {
 		t.Fatal("run() = nil, want a non-nil error surfacing the bind failure")

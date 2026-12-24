@@ -28,6 +28,9 @@ func (d *DB) ListStorageLocations(ctx context.Context) ([]storage.StorageLocatio
 			Tier:      r.Tier,
 			ReadOnly:  r.ReadOnly != 0,
 			IsVirtual: r.IsVirtual != 0,
+			// A location dropped from config or disabled keeps its row;
+			// it must not go on being emptied as the inbox.
+			Inbox: r.Inbox != 0 && r.IsActive != 0,
 		}
 	}
 	return out, nil
