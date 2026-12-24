@@ -5,6 +5,7 @@ import Dialog from "./Dialog";
 import { thumbnailVersion } from "../lib/thumbnailVersion";
 import Thumbnail from "./Thumbnail";
 import { formatMediaTime, isPreviewableVideo } from "../lib/videoMetadata";
+import { AUDIO_EXTENSIONS, TRANSCRIPT_EXTENSIONS } from "../lib/transcriptFormats";
 import type { Asset, AssetFrame, LineageResponse } from "../api/types";
 import AssetTranscriptPanel from "./AssetTranscriptPanel";
 import AssetOcrPanel from "./AssetOcrPanel";
@@ -37,12 +38,6 @@ function FrameImage({ frame }: { frame: AssetFrame }) {
 }
 
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "svg", "avif"]);
-const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "flac", "aac", "ogg", "m4a"]);
-// Other transcribable formats (internal/mediatype) use the thumbnail preview.
-const TRANSCRIPT_ONLY_EXTENSIONS = new Set([
-  "avi", "wmv", "mts", "m2ts", "ts", "3gp", "flv", "mpg", "mpeg", "lrf",
-  "braw", "r3d", "crm", "ari", "mxf", "oga", "opus", "wma", "aif", "aiff", "alac",
-]);
 
 function getVideoMimeType(ext: string): string {
   switch (ext.toLowerCase()) {
@@ -122,8 +117,7 @@ export default function AssetMediaPreview({
     edge.targetNodeId === asset.id && edge.relationshipType === "PROXY_OF"
     && (edge.reviewState === "AUTO_ACCEPTED" || edge.reviewState === "CONFIRMED"),
   );
-  const hasTranscriptFormat = isPreviewableVideo(assetExt) || AUDIO_EXTENSIONS.has(assetExt)
-    || TRANSCRIPT_ONLY_EXTENSIONS.has(assetExt) || canInheritTranscript || startMs !== undefined;
+  const hasTranscriptFormat = TRANSCRIPT_EXTENSIONS.has(assetExt) || canInheritTranscript || startMs !== undefined;
   const mediaKey = `${activeAsset.id}:${version}:${startMs ?? ""}`;
   const canSeek = (isVideo || isAudio) && failedSource !== mediaKey;
   // The fragment applies the link's timestamp when the browser loads the
