@@ -80,6 +80,21 @@ jobs:
       version: v0.4.0
       strict: true
 
+  # Fails when the committed internal/db/sqlcgen/ differs from what the queries
+  # and migrations generate. No paths filter, so the check always reports and
+  # can be made required. Keep sqlc-version equal to the version in the header
+  # of the generated files.
+  sqlc:
+    name: sqlc diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5.0.0
+        with:
+          sqlc-version: '1.31.1'
+      - run: sqlc diff
+
   golangci-lint:
     name: golangci-lint
     runs-on: ubuntu-latest
