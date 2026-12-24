@@ -43,6 +43,10 @@ type KeyLookupResult struct {
 	// Never persisted: only the device_pairing_keys row's lookup hash is
 	// stored, so a database-only compromise can't reconstruct it.
 	SigningKey []byte
+	// OwnerDisabled reports that the pairing's owner has disabled_at set.
+	// AgentChain answers 403 ACCOUNT_DISABLED, after it has verified the
+	// key and any signature.
+	OwnerDisabled bool
 }
 
 // SigningKeyForAPIKey returns the HMAC-SHA256 key that X-Signature is
@@ -305,6 +309,13 @@ func AgentChainWithConfig(cfg AgentConfig, log *slog.Logger) func(http.Handler) 
 					apierr.Write(w, apierr.New(http.StatusUnauthorized, apierr.CodeAuthInvalidSignature, "invalid or missing signature"))
 					return
 				}
+			}
+
+			// Last, so only a caller that proved it holds the key (and
+			// signed the request, when required) learns the owner's state.
+			if result.OwnerDisabled {
+				apierr.Write(w, apierr.New(http.StatusForbidden, apierr.CodeAccountDisabled, "the device owner's account is disabled; ask an administrator to re-enable it"))
+				return
 			}
 
 			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal)))

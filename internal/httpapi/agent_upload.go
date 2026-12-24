@@ -62,6 +62,9 @@ func (s *Server) writeJSONError(w http.ResponseWriter, statusCode int, message s
 // pairing's key fails authentication before this ever runs. It exists to
 // cover the narrow TOCTOU window where a pairing is revoked between that
 // auth check and this lookup, for an already-in-flight request.
+//
+// A disabled owner never gets here either: AgentChain refuses the request
+// with ACCOUNT_DISABLED.
 func (s *Server) resolveAgentUploadUserID(ctx context.Context, agentID string) int64 {
 	pairing, err := s.db.Reader.GetDevicePairingByAgentID(ctx, agentID)
 	switch {

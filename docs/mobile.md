@@ -185,6 +185,12 @@ Cancel/Confirm with pending/error states.
 There is no server-wide key to rotate — each pairing is independent, so
 revoking or rotating one device never affects another.
 
+**Disabling the owner** suspends a device instead: while the user who paired
+it is disabled, every agent request returns `403 ACCOUNT_DISABLED` and the
+pairing list marks the device "Owner disabled". Re-enabling the user restores
+it with no re-pairing, unless a key rotation was pending and its grace window
+ran out in the meantime (see [local-auth.md](local-auth.md)).
+
 ### 4.5. QR payload format
 
 The QR encodes the standard `branchdam://?server=…&key=…&agent=…` URL.

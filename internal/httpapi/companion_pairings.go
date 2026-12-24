@@ -62,6 +62,9 @@ type pairingListItemDTO struct {
 	// DeleteDefault is "ignore", "trash" or "ask": what a device delete
 	// without a scope does on the server (see docs/agent-api.md).
 	DeleteDefault string `json:"deleteDefault"`
+	// OwnerDisabled: the pairing's owner is disabled, so the device's
+	// requests are refused (403 ACCOUNT_DISABLED) until re-enabled.
+	OwnerDisabled bool `json:"ownerDisabled"`
 }
 
 type GetPairingInput struct {
@@ -310,6 +313,7 @@ func (s *Server) handleListPairings(ctx context.Context, _ *struct{}) (*ListPair
 			CreatedBy:      r.CreatedBy,
 			ActiveKeyCount: r.ActiveKeyCount,
 			DeleteDefault:  deleteDefaultOrAsk(r.DeleteDefault),
+			OwnerDisabled:  r.OwnerDisabled,
 		}
 		if r.RevokedAt.Valid {
 			v := r.RevokedAt.Int64

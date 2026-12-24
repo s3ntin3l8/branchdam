@@ -789,7 +789,10 @@ type Querier interface {
 	// The hot path: KeyLookup runs this on every authenticated agent request.
 	// UNIQUE index on key_lookup_hash keeps it O(log n). Active means
 	// revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now).
-	GetDevicePairingKeyByHash(ctx context.Context, keyLookupHash string) (DevicePairingKey, error)
+	// A disabled owner is NOT filtered here: owner_disabled_at is returned
+	// so AgentChain can tell it apart from an unknown key. NULL for an
+	// enabled owner and for a pairing with no owner.
+	GetDevicePairingKeyByHash(ctx context.Context, keyLookupHash string) (GetDevicePairingKeyByHashRow, error)
 	GetDevicePairingKeyByID(ctx context.Context, id int64) (DevicePairingKey, error)
 	// Returns just the qr_svg column for the ActiveQRSVG hot path. Skips
 	// the row-wide scan if all the caller wants is the bytes.

@@ -529,6 +529,7 @@ func (s *Server) handleAdminDisableUser(w http.ResponseWriter, r *http.Request) 
 			s.log.Warn("failed to write actor audit for user disable", "error", err)
 		}
 	}
+	s.broadcastUserState()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"id":         id,
@@ -680,7 +681,16 @@ func (s *Server) handleAdminEnableUser(w http.ResponseWriter, r *http.Request) {
 			s.log.Warn("failed to write actor audit for user enable", "error", err)
 		}
 	}
+	s.broadcastUserState()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+// broadcastUserState nudges open pages after a disable or enable: the
+// companion pairing list shows each device owner's disabled state.
+func (s *Server) broadcastUserState() {
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
 }
 
 // handleAdminRevokeSessions: POST /api/v1/admin/users/{id}/revoke-sessions

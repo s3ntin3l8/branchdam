@@ -64,6 +64,7 @@ function parseGraceMinutes(raw: string): number | null {
 
 function pairingStatusLabel(p: CompanionPairingListItem): string {
   if (p.revokedAtUnix) return "Revoked";
+  if (p.ownerDisabled) return "Owner disabled";
   if (p.activeKeyCount === 0) return "No active key";
   return "Active";
 }
@@ -78,6 +79,7 @@ const DELETE_DEFAULT_OPTIONS: { value: DeviceDeleteDefault; label: string }[] = 
 
 function pairingStatusColor(p: CompanionPairingListItem): string {
   if (p.revokedAtUnix) return "text-red-400";
+  if (p.ownerDisabled) return "text-amber-400";
   if (p.activeKeyCount === 0) return "text-amber-400";
   return "text-emerald-400";
 }

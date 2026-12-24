@@ -33,6 +33,9 @@ const (
 	// CodeAuthForbidden: the request is authenticated but not as a paired
 	// agent device. 403.
 	CodeAuthForbidden = "AUTH_FORBIDDEN"
+	// CodeAccountDisabled: the device key is valid but the pairing's owner
+	// is disabled. Lifts when an admin re-enables the owner. 403.
+	CodeAccountDisabled = "ACCOUNT_DISABLED"
 	// CodeAgentIDMismatch: the body's agentId is not the authenticated
 	// device's agent id. 403.
 	CodeAgentIDMismatch = "AGENT_ID_MISMATCH"

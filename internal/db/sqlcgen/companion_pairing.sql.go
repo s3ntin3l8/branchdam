@@ -300,10 +300,10 @@ func (q *Queries) GetDevicePairingByID(ctx context.Context, id int64) (DevicePai
 }
 
 const getDevicePairingKeyByHash = `-- name: GetDevicePairingKeyByHash :one
-SELECT k.id, k.pairing_id, k.key_lookup_hash, k.key_preview, k.created_at,
-       k.expires_at, k.revoked_at, k.rotation_sealed_key, k.awaiting_adoption, k.adopted_at
+SELECT k.id, k.pairing_id, k.key_lookup_hash, k.key_preview, k.created_at, k.expires_at, k.revoked_at, k.rotation_sealed_key, k.awaiting_adoption, k.adopted_at, u.disabled_at AS owner_disabled_at
 FROM device_pairing_keys k
 JOIN device_pairings p ON p.id = k.pairing_id
+LEFT JOIN users u ON u.id = p.user_id
 WHERE k.key_lookup_hash = ?1
   AND p.revoked_at IS NULL
   AND k.revoked_at IS NULL
@@ -311,23 +311,32 @@ WHERE k.key_lookup_hash = ?1
 LIMIT 1
 `
 
+type GetDevicePairingKeyByHashRow struct {
+	DevicePairingKey DevicePairingKey
+	OwnerDisabledAt  sql.NullInt64
+}
+
 // The hot path: KeyLookup runs this on every authenticated agent request.
 // UNIQUE index on key_lookup_hash keeps it O(log n). Active means
 // revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now).
-func (q *Queries) GetDevicePairingKeyByHash(ctx context.Context, keyLookupHash string) (DevicePairingKey, error) {
+// A disabled owner is NOT filtered here: owner_disabled_at is returned
+// so AgentChain can tell it apart from an unknown key. NULL for an
+// enabled owner and for a pairing with no owner.
+func (q *Queries) GetDevicePairingKeyByHash(ctx context.Context, keyLookupHash string) (GetDevicePairingKeyByHashRow, error) {
 	row := q.db.QueryRowContext(ctx, getDevicePairingKeyByHash, keyLookupHash)
-	var i DevicePairingKey
+	var i GetDevicePairingKeyByHashRow
 	err := row.Scan(
-		&i.ID,
-		&i.PairingID,
-		&i.KeyLookupHash,
-		&i.KeyPreview,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.RotationSealedKey,
-		&i.AwaitingAdoption,
-		&i.AdoptedAt,
+		&i.DevicePairingKey.ID,
+		&i.DevicePairingKey.PairingID,
+		&i.DevicePairingKey.KeyLookupHash,
+		&i.DevicePairingKey.KeyPreview,
+		&i.DevicePairingKey.CreatedAt,
+		&i.DevicePairingKey.ExpiresAt,
+		&i.DevicePairingKey.RevokedAt,
+		&i.DevicePairingKey.RotationSealedKey,
+		&i.DevicePairingKey.AwaitingAdoption,
+		&i.DevicePairingKey.AdoptedAt,
+		&i.OwnerDisabledAt,
 	)
 	return i, err
 }
@@ -418,8 +427,10 @@ SELECT
     (
         SELECT MAX(k.created_at) FROM device_pairing_keys k
         WHERE k.pairing_id = p.id
-    ) AS last_key_at
+    ) AS last_key_at,
+    u.disabled_at AS owner_disabled_at
 FROM device_pairings p
+LEFT JOIN users u ON u.id = p.user_id
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT ?1 OFFSET ?2
 `
@@ -430,16 +441,17 @@ type ListDevicePairingsParams struct {
 }
 
 type ListDevicePairingsRow struct {
-	ID             int64
-	AgentID        string
-	FriendlyLabel  string
-	CreatedAt      int64
-	CreatedBy      string
-	RevokedAt      sql.NullInt64
-	DeleteDefault  sql.NullString
-	ActiveKeyCount interface{}
-	NextExpiryUnix interface{}
-	LastKeyAt      interface{}
+	ID              int64
+	AgentID         string
+	FriendlyLabel   string
+	CreatedAt       int64
+	CreatedBy       string
+	RevokedAt       sql.NullInt64
+	DeleteDefault   sql.NullString
+	ActiveKeyCount  interface{}
+	NextExpiryUnix  interface{}
+	LastKeyAt       interface{}
+	OwnerDisabledAt sql.NullInt64
 }
 
 // One row per pairing with a count of currently-active keys (NULL -> 0)
@@ -466,6 +478,7 @@ func (q *Queries) ListDevicePairings(ctx context.Context, arg ListDevicePairings
 			&i.ActiveKeyCount,
 			&i.NextExpiryUnix,
 			&i.LastKeyAt,
+			&i.OwnerDisabledAt,
 		); err != nil {
 			return nil, err
 		}

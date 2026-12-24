@@ -330,8 +330,14 @@ user (via `POST /api/v1/admin/users/{id}/disable`) sets
 auth source: a forward-auth user, a local session, an OAuth token on
 `/mcp` and a personal access token of a disabled account all get 403
 `account is disabled` (`internal/httpapi/account_gate.go`). Login, logout,
-setup and password-reset endpoints stay reachable, and paired devices are
-not affected (revoke the pairing for that). A local account and a
+setup and password-reset endpoints stay reachable. Devices the user paired
+are refused with `403 ACCOUNT_DISABLED` on every agent route until the user
+is re-enabled; no key is revoked, so they resume without re-pairing (revoke
+the pairing to cut a device off for good). The one exception is a key
+rotation the device had not picked up yet: its old key still expires at the
+end of the grace window, and after that the device has to be re-paired. Only the account recorded as the
+pairing's owner counts, and pairings with no owner are unaffected. The
+Companion page marks affected devices. A local account and a
 forward-auth account are separate rows, so disable both if a person has
 both. The disable and enable endpoints exist only in `auth.mode` `local` and
 `both`; the flag is enforced in every mode. Usernames are unique in the
