@@ -177,7 +177,9 @@ type Querier interface {
 	// visible person (a face cluster) with at least one of the filtered
 	// nodes (ids, as for CountAssetGroups). A node showing several people
 	// counts once in each. The name join is exact, like the list's person
-	// filter, so a group's count is what that filter returns.
+	// filter, so a group's count is what that filter returns. The extra NOCASE
+	// term changes no result: it lets ux_face_clusters_name (a NOCASE index)
+	// find the cluster by name.
 	CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error)
 	CountAssetRatingFacets(ctx context.Context, ids interface{}) ([]CountAssetRatingFacetsRow, error)
 	CountAssetStorageLocationFacets(ctx context.Context, ids interface{}) ([]CountAssetStorageLocationFacetsRow, error)
@@ -776,10 +778,14 @@ type Querier interface {
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	GetCameraNameReapplyCursor(ctx context.Context) (int64, error)
 	// What the offset resolution reads for one node: its corrected capture
-	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix:
-	// the view's priority; one row per node and source, so the join is one row),
+	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
 	// the zone and source recorded for a zone-less capture time, the offset the
 	// file itself states, and whether a camera clock offset applies.
+	// The position rule here and in the two neighbour queries below is
+	// v_node_first_hand_position's, spelled out as key lookups: SQLite builds that
+	// UNION ALL view for the whole library before it filters by node.
+	// TestCaptureOffsetQueriesMatchPositionView keeps them the same. lo joins only
+	// when latitude and longitude make a usable fix, so lo.node_id says "has EXIF".
 	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
 	// One catalog's annotation of one node, edit state included.
 	GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnotationParams) (CatalogAnnotation, error)

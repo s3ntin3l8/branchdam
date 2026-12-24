@@ -34,12 +34,14 @@ SELECT n.id,
                       AND m.key = 'internal:capture_tz_source'), '') AS TEXT) AS capture_tz_source,
        CAST(coalesce((SELECT m.value FROM node_metadata m WHERE m.node_id = n.id AND m.source = 'internal'
                       AND m.key = 'internal:capture_file_offset_min'), '') AS TEXT) AS file_offset_min,
-       CAST(coalesce(own.lat, 0) AS REAL) AS own_lat,
-       CAST(coalesce(own.lon, 0) AS REAL) AS own_lon,
-       own.node_id IS NOT NULL AS has_own
+       CAST(coalesce(CASE WHEN lo.node_id IS NOT NULL THEN CAST(la.value AS REAL) ELSE dl.lat END, 0) AS REAL) AS own_lat,
+       CAST(coalesce(CASE WHEN lo.node_id IS NOT NULL THEN CAST(lo.value AS REAL) ELSE dl.lon END, 0) AS REAL) AS own_lon,
+       coalesce(lo.node_id, dl.node_id) IS NOT NULL AS has_own
 FROM media_nodes n
-LEFT JOIN v_node_first_hand_position own ON own.node_id = n.id
-  AND own.priority = (SELECT min(p.priority) FROM v_node_first_hand_position p WHERE p.node_id = n.id)
+LEFT JOIN node_metadata la ON la.node_id = n.id AND la.source = 'exiftool' AND la.key = 'Composite:GPSLatitude'
+LEFT JOIN node_metadata lo ON lo.node_id = la.node_id AND lo.source = 'exiftool' AND lo.key = 'Composite:GPSLongitude'
+  AND NOT (CAST(la.value AS REAL) = 0 AND CAST(lo.value AS REAL) = 0)
+LEFT JOIN node_locations dl ON dl.node_id = n.id AND dl.source = 'dji_srt' AND NOT (dl.lat = 0 AND dl.lon = 0)
 WHERE n.id = ?
 `
 
@@ -60,10 +62,14 @@ type GetCaptureOffsetInputsRow struct {
 }
 
 // What the offset resolution reads for one node: its corrected capture
-// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix:
-// the view's priority; one row per node and source, so the join is one row),
+// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
 // the zone and source recorded for a zone-less capture time, the offset the
 // file itself states, and whether a camera clock offset applies.
+// The position rule here and in the two neighbour queries below is
+// v_node_first_hand_position's, spelled out as key lookups: SQLite builds that
+// UNION ALL view for the whole library before it filters by node.
+// TestCaptureOffsetQueriesMatchPositionView keeps them the same. lo joins only
+// when latitude and longitude make a usable fix, so lo.node_id says "has EXIF".
 func (q *Queries) GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error) {
 	row := q.db.QueryRowContext(ctx, getCaptureOffsetInputs, id)
 	var i GetCaptureOffsetInputsRow
@@ -88,21 +94,24 @@ func (q *Queries) GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCapt
 const listCaptureOffsetNeighbours = `-- name: ListCaptureOffsetNeighbours :many
 WITH matched AS (
     SELECT n.id AS node_id,
-           p.lat AS lat,
-           p.lon AS lon,
+           CASE WHEN lo.node_id IS NOT NULL THEN CAST(la.value AS REAL) ELSE dl.lat END AS lat,
+           CASE WHEN lo.node_id IS NOT NULL THEN CAST(lo.value AS REAL) ELSE dl.lon END AS lon,
            n.captured_at_corrected_unix AS captured_at,
            abs(n.captured_at_corrected_unix - a.instant) AS delta,
            CAST(coalesce(n.uploaded_by_user_id = a.uploader, 0) AS INTEGER) AS same_uploader,
-           round(p.lat, 2) AS lat_bucket,
-           round(p.lon, 2) AS lon_bucket
+           round(CASE WHEN lo.node_id IS NOT NULL THEN CAST(la.value AS REAL) ELSE dl.lat END, 2) AS lat_bucket,
+           round(CASE WHEN lo.node_id IS NOT NULL THEN CAST(lo.value AS REAL) ELSE dl.lon END, 2) AS lon_bucket
     FROM (SELECT CAST(?2 AS INTEGER) AS instant,
                  CAST(?3 AS INTEGER) AS win,
                  CAST(?4 AS INTEGER) AS self_id,
                  CAST(?5 AS INTEGER) AS uploader) AS a
     CROSS JOIN media_nodes n
-    JOIN v_node_first_hand_position p ON p.node_id = n.id
-      AND p.priority = (SELECT min(q.priority) FROM v_node_first_hand_position q WHERE q.node_id = n.id)
+    LEFT JOIN node_metadata la ON la.node_id = n.id AND la.source = 'exiftool' AND la.key = 'Composite:GPSLatitude'
+    LEFT JOIN node_metadata lo ON lo.node_id = la.node_id AND lo.source = 'exiftool' AND lo.key = 'Composite:GPSLongitude'
+      AND NOT (CAST(la.value AS REAL) = 0 AND CAST(lo.value AS REAL) = 0)
+    LEFT JOIN node_locations dl ON dl.node_id = n.id AND dl.source = 'dji_srt' AND NOT (dl.lat = 0 AND dl.lon = 0)
     WHERE n.id <> a.self_id
+      AND coalesce(lo.node_id, dl.node_id) IS NOT NULL
       AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win
     LIMIT -1 -- Prevent flattening (sqlc does not support AS MATERIALIZED).
@@ -238,7 +247,14 @@ CROSS JOIN media_nodes n
 WHERE n.id <> a.self_id
   AND n.captured_at_corrected_unix BETWEEN a.instant - a.win AND a.instant + a.win
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-  AND NOT EXISTS (SELECT 1 FROM v_node_first_hand_position p WHERE p.node_id = n.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM node_metadata la
+      JOIN node_metadata lo ON lo.node_id = la.node_id AND lo.source = 'exiftool' AND lo.key = 'Composite:GPSLongitude'
+      WHERE la.node_id = n.id AND la.source = 'exiftool' AND la.key = 'Composite:GPSLatitude'
+        AND NOT (CAST(la.value AS REAL) = 0 AND CAST(lo.value AS REAL) = 0))
+  AND NOT EXISTS (
+      SELECT 1 FROM node_locations dl
+      WHERE dl.node_id = n.id AND dl.source = 'dji_srt' AND NOT (dl.lat = 0 AND dl.lon = 0))
 ON CONFLICT DO NOTHING
 `
 

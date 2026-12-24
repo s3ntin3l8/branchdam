@@ -106,7 +106,8 @@ SELECT c.id AS person_id,
        COUNT(DISTINCT np.node_id) AS node_count
 FROM json_each(?1) AS j
 JOIN node_people np ON np.node_id = j.value
-JOIN face_clusters c ON c.person_name = np.person_name AND c.hidden = 0
+JOIN face_clusters c ON c.person_name = np.person_name COLLATE NOCASE
+  AND c.person_name = np.person_name AND c.hidden = 0
 GROUP BY c.id, c.person_name
 ORDER BY node_count DESC, c.person_name COLLATE NOCASE, c.id
 `
@@ -121,7 +122,9 @@ type CountAssetPersonGroupsRow struct {
 // visible person (a face cluster) with at least one of the filtered
 // nodes (ids, as for CountAssetGroups). A node showing several people
 // counts once in each. The name join is exact, like the list's person
-// filter, so a group's count is what that filter returns.
+// filter, so a group's count is what that filter returns. The extra NOCASE
+// term changes no result: it lets ux_face_clusters_name (a NOCASE index)
+// find the cluster by name.
 func (q *Queries) CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error) {
 	rows, err := q.db.QueryContext(ctx, countAssetPersonGroups, ids)
 	if err != nil {
@@ -149,7 +152,8 @@ const countAssetsWithoutNamedPerson = `-- name: CountAssetsWithoutNamedPerson :o
 SELECT COUNT(*) FROM json_each(?1) AS j
 WHERE NOT EXISTS (
     SELECT 1 FROM node_people np
-    JOIN face_clusters c ON c.person_name = np.person_name AND c.hidden = 0
+    JOIN face_clusters c ON c.person_name = np.person_name COLLATE NOCASE
+      AND c.person_name = np.person_name AND c.hidden = 0
     WHERE np.node_id = j.value)
 `
 
