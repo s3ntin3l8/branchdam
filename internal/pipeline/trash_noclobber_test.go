@@ -14,7 +14,7 @@ import (
 
 const noClobberUUID = "018d3b2f-7630-7e50-9844-3d96e95924bb"
 
-// noClobberModes drives renameNoClobber down each of its three paths.
+// noClobberModes drives renameNoClobber down its paths, one filesystem per mode.
 var noClobberModes = []struct {
 	name        string
 	noRenameat2 bool
