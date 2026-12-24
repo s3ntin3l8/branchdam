@@ -332,14 +332,22 @@ func (s *Server) handlePreviewSavedTagRule(ctx context.Context, in *TagRulePathI
 }
 
 // previewTagRule scores prompt the way the worker assigns it: against
-// every indexed asset's own frames (a proxy gets the tag through lineage,
-// not here), keeping scores at or above threshold.
+// every live indexed asset's own frames (a proxy gets the tag through
+// lineage, not here), keeping scores at or above threshold.
 func (s *Server) previewTagRule(ctx context.Context, prompt string, threshold float64) (*TagRulePreviewOutput, error) {
 	cfg, vec, err := s.smartSearchVector(ctx, prompt)
 	if err != nil {
 		return nil, err
 	}
-	matches, err := s.smartSearch.Index().Search(smartsearch.Query{Model: cfg.Model, Vec: vec, MinScore: threshold})
+	// The index drops a trashed asset only at the worker's next pass.
+	ids, err := s.db.Reader.ListLiveClipNodeIDs(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list live assets", err)
+	}
+	if ids == nil {
+		ids = []int64{} // nil would score the whole index
+	}
+	matches, err := s.smartSearch.Index().Search(smartsearch.Query{Model: cfg.Model, Vec: vec, IDs: ids, MinScore: threshold})
 	if errors.Is(err, smartsearch.ErrModel) || errors.Is(err, smartsearch.ErrDimension) {
 		return nil, huma.Error503ServiceUnavailable("smart search is loading its index for model " + cfg.Model + "; try again shortly")
 	}

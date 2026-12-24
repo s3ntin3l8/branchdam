@@ -70,7 +70,7 @@ func accessLogMiddleware(log *slog.Logger, mux *http.ServeMux, next http.Handler
 		returned := false
 		// Deferred so a panicking handler still gets its line; the panic
 		// carries on to recoverMiddleware.
-		defer func() {
+		defer func(ctx context.Context) {
 			status := sw.status
 			switch {
 			case status != 0:
@@ -79,14 +79,14 @@ func accessLogMiddleware(log *slog.Logger, mux *http.ServeMux, next http.Handler
 			default:
 				status = http.StatusInternalServerError
 			}
-			log.LogAttrs(context.Background(), level, "http request",
+			log.LogAttrs(ctx, level, "http request",
 				slog.String("method", logMethod(r.Method)),
 				slog.String("pattern", pattern),
 				slog.Int("status", status),
 				slog.Int64("bytes", sw.bytes),
 				slog.Duration("duration", time.Since(start)),
 				slog.String("principal", who.kind))
-		}()
+		}(context.WithoutCancel(r.Context()))
 		next.ServeHTTP(out, r.WithContext(context.WithValue(r.Context(), accessPrincipalKey{}, who)))
 		returned = true
 	})
