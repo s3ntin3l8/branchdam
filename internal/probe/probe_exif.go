@@ -2,6 +2,7 @@ package probe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,7 +70,7 @@ type ExifResult struct {
 
 	OriginalDocumentID string // XMP:OriginalDocumentID
 	DocumentID         string // XMP:DocumentID
-	DerivedFromID      string // XMP:DerivedFrom
+	DerivedFromID      string // XMP:DerivedFromDocumentID, else XMP:DerivedFrom
 
 	CapturedAt       *time.Time // from the precedence list in capturedAt()
 	CapturedAtSource string     // CaptureSource* constant identifying which tag produced CapturedAt
@@ -331,7 +332,7 @@ func exifResultFromRow(row map[string]any) *ExifResult {
 	result := &ExifResult{
 		OriginalDocumentID: valString(row, "XMP:OriginalDocumentID"),
 		DocumentID:         valString(row, "XMP:DocumentID"),
-		DerivedFromID:      valString(row, "XMP:DerivedFrom"),
+		DerivedFromID:      cmp.Or(valString(row, "XMP:DerivedFromDocumentID"), valString(row, "XMP:DerivedFrom")),
 		LensModel:          valString(row, "EXIF:LensModel"),
 		GPSLatitude:        valFloatPtr(row, "Composite:GPSLatitude"),
 		GPSLongitude:       valFloatPtr(row, "Composite:GPSLongitude"),

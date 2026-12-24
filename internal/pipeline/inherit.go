@@ -81,7 +81,7 @@ func (e *ErrParentUnavailable) Error() string {
 // ValidParentRelationships is the closed set of relationship types that
 // represent identity ancestry -- the only kinds of edge inherit-metadata may
 // treat as "this child's parent". DUPLICATE_OF is a content match, not
-// ancestry: stamping a duplicate's node_uuid into XMP-xmpMM:DerivedFrom would
+// ancestry: stamping a duplicate's node_uuid into XMP-xmpMM:DerivedFromDocumentID would
 // fabricate a false lineage. PROJECT_SIDECAR's "parent" is the project file
 // itself (the resolver makes the project file the edge's source), not a
 // media ancestor whose EXIF is meaningful to inherit.
@@ -565,7 +565,7 @@ func planInheritFor(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 	}
 
 	// Short-circuit if planned tags already match child's current state:
-	// Plan unconditionally emits XMP-dc:Identifier and XMP-xmpMM:DerivedFrom once a child has a parent.
+	// Plan unconditionally emits XMP-dc:Identifier and XMP-xmpMM:DerivedFromDocumentID once a child has a parent.
 	// If the child already has this parent recorded as derived_from_id and no
 	// other missing tags were planned (len(tags) <= 2 -- only those two
 	// identity tags), nothing has changed -- do not spawn an exiftool write

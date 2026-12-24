@@ -68,7 +68,7 @@ the migration.
    SQLite (rowid alias, smaller indexes, cheaper joins), but it can't be the *only* ID: Pillar 3
    requires the offline workstation agent to mint node IDs in its own `queue.db` **before the
    server has seen the file**, so lineage survives path rebasing `LOCAL_STAGING → CENTRAL_TIER3`;
-   and Pillar 4 writes `node_id` into `XMP-dc:Identifier`/`XMP-xmpMM:DerivedFrom` on assets
+   and Pillar 4 writes `node_id` into `XMP-dc:Identifier`/`XMP-xmpMM:DerivedFromDocumentID` on assets
    pushed to Immich and Google Photos, where an autoincrement integer is a globally meaningless
    value baked into third-party services. **Fix:** `id INTEGER PRIMARY KEY` for internal joins,
    plus `node_uuid TEXT NOT NULL UNIQUE` (UUIDv7) as the external identity used by the API
