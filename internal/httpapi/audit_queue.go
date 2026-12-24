@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -57,8 +58,10 @@ type auditNodeDTO struct {
 	// minutes east; absent when unknown.
 	CaptureUtcOffsetMin *int64  `json:"captureUtcOffsetMin,omitempty"`
 	CameraModel         *string `json:"cameraModel,omitempty"`
-	Phash               *int64  `json:"phash,omitempty"`
-	ThumbState          string  `json:"thumbState"`
+	// Phash is the 64-bit perceptual hash as 16 lowercase hex digits. A
+	// JSON number would be rounded by JavaScript clients.
+	Phash      *string `json:"phash,omitempty"`
+	ThumbState string  `json:"thumbState"`
 	// ThumbUpdatedAt moves when the thumbnail is regenerated; the client
 	// folds it into the thumbnail URL as a cache-buster.
 	ThumbUpdatedAt int64 `json:"thumbUpdatedAt,omitempty"`
@@ -90,6 +93,12 @@ type AuditQueueOutput struct {
 		// the filter dropdown -- independent of the current filter/page.
 		Resolvers []string `json:"resolvers"`
 	}
+}
+
+// phashHex renders the bit pattern of a stored (signed) perceptual hash.
+func phashHex(v int64) *string {
+	h := fmt.Sprintf("%016x", uint64(v))
+	return &h
 }
 
 func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*AuditQueueOutput, error) {
@@ -180,7 +189,7 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 			sn.CameraModel = &r.SourceCameraModel.String
 		}
 		if r.SourcePhash.Valid {
-			sn.Phash = &r.SourcePhash.Int64
+			sn.Phash = phashHex(r.SourcePhash.Int64)
 		}
 
 		tn := auditNodeDTO{
@@ -201,7 +210,7 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 			tn.CameraModel = &r.TargetCameraModel.String
 		}
 		if r.TargetPhash.Valid {
-			tn.Phash = &r.TargetPhash.Int64
+			tn.Phash = phashHex(r.TargetPhash.Int64)
 		}
 
 		var captureDelta *int64

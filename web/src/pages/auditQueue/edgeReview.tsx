@@ -83,7 +83,7 @@ export function EvidencePanel({ evidenceJson }: { evidenceJson?: string }) {
   );
 }
 
-function NodePanel({
+export function NodePanel({
   heading,
   headingClass,
   nodeId,
