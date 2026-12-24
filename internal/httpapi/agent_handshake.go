@@ -150,7 +150,11 @@ type AgentHandshakeInput struct {
 
 type AgentHandshakeOutput struct {
 	Body struct {
-		OK                    bool   `json:"ok"`
+		OK bool `json:"ok"`
+		// ServerID is the random UUID stored in this server's database. The
+		// same id means the same library. Identifier only: nothing
+		// authorises on it.
+		ServerID              string `json:"serverId"`
 		ServerVersion         string `json:"serverVersion"`
 		ServerTimeUnix        int64  `json:"serverTimeUnix"`
 		AcknowledgedEventUUID string `json:"acknowledgedEventUuid,omitempty"`
@@ -293,9 +297,12 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	}
 
 	var pendingCount, pendingRemovals int64
-	var ackUUID string
+	var ackUUID, serverID string
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
+		if serverID, err = q.GetServerID(ctx); err != nil {
+			return err
+		}
 		pendingCount, err = q.CountPendingAgentEvents(ctx)
 		if err != nil {
 			return err
@@ -331,6 +338,7 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 
 	out := &AgentHandshakeOutput{}
 	out.Body.OK = true
+	out.Body.ServerID = serverID
 	out.Body.ServerVersion = s.version
 	out.Body.ServerTimeUnix = clock.Now().Unix()
 	out.Body.AcknowledgedEventUUID = ackUUID

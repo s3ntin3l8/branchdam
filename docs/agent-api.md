@@ -137,6 +137,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 ```json
 {
   "ok": true,
+  "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
@@ -159,6 +160,12 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "trashOnDeviceDeletion": false
 }
 ```
+
+`serverId` (always set) is a random UUID created once per server database. It survives restarts
+and upgrades and is part of a database backup, so a restored server keeps its id. The same id
+means the same library, even when the server's URL changes. A changed id means a different or
+rebuilt library: the client must not trust its upload history against it. It is an identifier
+only, not a credential.
 
 `pendingRemovalsCount` is the number of removals the server has queued for the calling device and
 that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller

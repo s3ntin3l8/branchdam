@@ -75,6 +75,7 @@ func contractFixtures(t *testing.T) map[string]any {
 
 	var hsOut AgentHandshakeOutput
 	hsOut.Body.OK = true
+	hsOut.Body.ServerID = "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90"
 	hsOut.Body.ServerVersion = "1.2.3"
 	hsOut.Body.ServerTimeUnix = 1760000000
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID

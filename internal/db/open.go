@@ -132,7 +132,15 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	if err := seedFromTemplate(path); err != nil {
 		return nil, err
 	}
-	return open(ctx, path)
+	d, err := open(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.ensureServerID(ctx); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
+	return d, nil
 }
 
 func open(ctx context.Context, path string) (*DB, error) {

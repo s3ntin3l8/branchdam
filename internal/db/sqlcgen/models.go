@@ -702,6 +702,11 @@ type SearchableMetadataKey struct {
 	Key string
 }
 
+type ServerIdentity struct {
+	ID       int64
+	ServerID string
+}
+
 type Session struct {
 	ID            int64
 	CookieID      string
