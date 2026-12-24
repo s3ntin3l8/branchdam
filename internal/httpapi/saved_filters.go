@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -15,7 +16,33 @@ import (
 const (
 	savedFilterNameMaxRunes  = 80
 	savedFilterQueryMaxBytes = 2048
+	savedFiltersPerUserMax   = 100
 )
+
+var (
+	errSavedFilterLimit     = errors.New("saved filter limit reached")
+	errSavedFilterNameTaken = errors.New("saved filter name taken")
+)
+
+const savedFilterNameTakenDetail = "you already have a saved filter with that name"
+
+// checkSavedFilterName fails with errSavedFilterNameTaken when another of the
+// user's filters has name. It runs inside the writer transaction, so two
+// requests cannot both pass it.
+func checkSavedFilterName(ctx context.Context, q *sqlcgen.Queries, userID int64, name string, exceptID int64) error {
+	n, err := q.CountSavedAssetFiltersNamed(ctx, sqlcgen.CountSavedAssetFiltersNamedParams{
+		UserID:   userID,
+		Name:     name,
+		ExceptID: exceptID,
+	})
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return errSavedFilterNameTaken
+	}
+	return nil
+}
 
 // savedFilterDTO is one saved filter belonging to the signed-in user.
 type savedFilterDTO struct {
@@ -111,6 +138,16 @@ func (s *Server) handleCreateSavedFilter(ctx context.Context, in *CreateSavedFil
 	}
 	var row sqlcgen.SavedAssetFilter
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		count, err := q.CountSavedAssetFilters(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if count >= savedFiltersPerUserMax {
+			return errSavedFilterLimit
+		}
+		if err := checkSavedFilterName(ctx, q, userID, name, 0); err != nil {
+			return err
+		}
 		row, err = q.CreateSavedAssetFilter(ctx, sqlcgen.CreateSavedAssetFilterParams{
 			UserID: userID,
 			Name:   name,
@@ -118,6 +155,13 @@ func (s *Server) handleCreateSavedFilter(ctx context.Context, in *CreateSavedFil
 		})
 		return err
 	})
+	if errors.Is(err, errSavedFilterLimit) {
+		return nil, huma.Error409Conflict(fmt.Sprintf(
+			"you can have at most %d saved filters; delete one first", savedFiltersPerUserMax))
+	}
+	if errors.Is(err, errSavedFilterNameTaken) {
+		return nil, huma.Error409Conflict(savedFilterNameTakenDetail)
+	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("create saved filter", err)
 	}
@@ -147,6 +191,21 @@ func (s *Server) handleRenameSavedFilter(ctx context.Context, in *RenameSavedFil
 	}
 	var row sqlcgen.SavedAssetFilter
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		// Read first so another user's id stays a 404.
+		current, err := q.GetSavedAssetFilterName(ctx, sqlcgen.GetSavedAssetFilterNameParams{
+			ID:     in.ID,
+			UserID: userID,
+		})
+		if err != nil {
+			return err
+		}
+		// An unchanged name is not checked: a duplicate saved before the
+		// check existed can still be submitted as it is.
+		if name != current {
+			if err := checkSavedFilterName(ctx, q, userID, name, in.ID); err != nil {
+				return err
+			}
+		}
 		row, err = q.RenameSavedAssetFilter(ctx, sqlcgen.RenameSavedAssetFilterParams{
 			ID:     in.ID,
 			UserID: userID,
@@ -154,6 +213,9 @@ func (s *Server) handleRenameSavedFilter(ctx context.Context, in *RenameSavedFil
 		})
 		return err
 	})
+	if errors.Is(err, errSavedFilterNameTaken) {
+		return nil, huma.Error409Conflict(savedFilterNameTakenDetail)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("saved filter not found")
 	}

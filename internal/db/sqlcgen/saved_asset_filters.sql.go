@@ -9,6 +9,40 @@ import (
 	"context"
 )
 
+const countSavedAssetFilters = `-- name: CountSavedAssetFilters :one
+SELECT COUNT(*) FROM saved_asset_filters
+WHERE user_id = ?1
+`
+
+func (q *Queries) CountSavedAssetFilters(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSavedAssetFilters, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSavedAssetFiltersNamed = `-- name: CountSavedAssetFiltersNamed :one
+SELECT COUNT(*) FROM saved_asset_filters
+WHERE user_id = ?1
+  AND name = ?2 COLLATE NOCASE
+  AND id != ?3
+`
+
+type CountSavedAssetFiltersNamedParams struct {
+	UserID   int64
+	Name     string
+	ExceptID int64
+}
+
+// Names compare without ASCII case. except_id skips the row being renamed
+// (0 when creating).
+func (q *Queries) CountSavedAssetFiltersNamed(ctx context.Context, arg CountSavedAssetFiltersNamedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSavedAssetFiltersNamed, arg.UserID, arg.Name, arg.ExceptID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createSavedAssetFilter = `-- name: CreateSavedAssetFilter :one
 
 INSERT INTO saved_asset_filters (user_id, name, query, created_at, updated_at)
@@ -55,6 +89,23 @@ func (q *Queries) DeleteSavedAssetFilter(ctx context.Context, arg DeleteSavedAss
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getSavedAssetFilterName = `-- name: GetSavedAssetFilterName :one
+SELECT name FROM saved_asset_filters
+WHERE id = ?1 AND user_id = ?2
+`
+
+type GetSavedAssetFilterNameParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) GetSavedAssetFilterName(ctx context.Context, arg GetSavedAssetFilterNameParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSavedAssetFilterName, arg.ID, arg.UserID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const listSavedAssetFilters = `-- name: ListSavedAssetFilters :many

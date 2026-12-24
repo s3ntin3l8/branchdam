@@ -22,3 +22,19 @@ RETURNING *;
 -- name: DeleteSavedAssetFilter :execrows
 DELETE FROM saved_asset_filters
 WHERE id = ?1 AND user_id = ?2;
+
+-- name: GetSavedAssetFilterName :one
+SELECT name FROM saved_asset_filters
+WHERE id = ?1 AND user_id = ?2;
+
+-- name: CountSavedAssetFilters :one
+SELECT COUNT(*) FROM saved_asset_filters
+WHERE user_id = ?1;
+
+-- Names compare without ASCII case. except_id skips the row being renamed
+-- (0 when creating).
+-- name: CountSavedAssetFiltersNamed :one
+SELECT COUNT(*) FROM saved_asset_filters
+WHERE user_id = sqlc.arg(user_id)
+  AND name = sqlc.arg(name) COLLATE NOCASE
+  AND id != sqlc.arg(except_id);
