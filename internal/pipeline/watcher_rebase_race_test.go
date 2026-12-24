@@ -13,6 +13,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -41,6 +42,12 @@ func TestWatcherMoveSkipsNodeRetiredAfterLookup(t *testing.T) {
 			require.NoError(t, err)
 			waitJobDone(t, database, jobID)
 			original := mustGetLiveNode(t, database, oldPath)
+			// A sentinel any rebase reconcile of the new file would overwrite.
+			require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+					NodeID: original.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: "sentinel",
+				})
+			}))
 
 			// The new name carries a full hash, the retired row none.
 			require.NoError(t, os.Rename(oldPath, newPath))
@@ -50,12 +57,16 @@ func TestWatcherMoveSkipsNodeRetiredAfterLookup(t *testing.T) {
 
 			w := NewWatcherSupervisor(deps, nil)
 			var before sqlcgen.MediaNode
+			var beforeMeta []sqlcgen.NodeMetadatum
 			var calls int
 			w.beforeRebaseTx = func(id int64) {
 				calls++
 				require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return retire(ctx, q, id) }))
 				before, err = database.Reader.GetMediaNodeByID(ctx, id)
 				require.NoError(t, err)
+				beforeMeta, err = database.Reader.ListNodeMetadata(ctx, id)
+				require.NoError(t, err)
+				require.NotEmpty(t, beforeMeta)
 			}
 			var seen, hashed, failed, edges atomic.Int32
 			item := watchItem{rec: indexer.Record{Path: newPath, Size: info.Size(), ModTime: info.ModTime()}}
@@ -70,6 +81,9 @@ func TestWatcherMoveSkipsNodeRetiredAfterLookup(t *testing.T) {
 			assert.Equal(t, name, after.LifecycleState)
 			assert.Equal(t, before, after)
 			assert.Nil(t, after.FullHash)
+			afterMeta, err := database.Reader.ListNodeMetadata(ctx, original.ID)
+			require.NoError(t, err)
+			assert.Equal(t, beforeMeta, afterMeta)
 			_, err = database.Reader.GetFullHashProvenance(ctx, original.ID)
 			assert.ErrorIs(t, err, sql.ErrNoRows, "no provenance for a file at another path")
 		})
