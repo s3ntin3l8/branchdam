@@ -356,6 +356,25 @@ async function seedPhones(dbPath, nowUnix) {
   }
 }
 
+// A forward-JIT admin whose last sign-in had no admin group, for the Users page's "suspended" badge.
+async function seedIdpAdminLost(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    // The visual base uses this demo harness too. Older server builds may
+    // predate the column.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'idp_admin_lost_at'").get()) return;
+    db.prepare(
+      `INSERT INTO users (username, email, is_admin, source, created_at, created_by,
+         auth_provider, external_uid, last_seen_at, idp_admin_lost_at)
+       VALUES ('nora', 'nora@example.com', 1, 'forward-jit', ?1, 'forward:nora', 'forward-jit', 'nora', ?1, ?1)`,
+    ).run(SEEDED_AT);
+  } finally {
+    db.close();
+  }
+}
+
 const OLDER_BATCH_OFFSET_SECONDS = 3 * 3600;
 const NEWEST_BURST_SPREAD_SECONDS = 900;
 
@@ -625,6 +644,7 @@ export async function startDemo({ keep = false } = {}) {
     await seedCatalogEdits(cfg.database.path);
     await seedIngestBatches(cfg.database.path);
     await seedPhones(cfg.database.path, uploadUnix);
+    await seedIdpAdminLost(cfg.database.path);
     // Smart collections (saved searches), including one shared with every user.
     // Seeded after the faces so "Anna" already matches.
     for (const body of [

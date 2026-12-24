@@ -763,6 +763,13 @@
       "settle": "section[aria-labelledby=\"pats-heading\"]:has-text(\"No tokens yet.\")"
     },
     {
+      "name": "users-idp-admin-lost",
+      "path": "/users",
+      "viewports": ["desktop"],
+      "tags": ["check", "audit"],
+      "settle": "tr:has-text(\"Admin (suspended)\")"
+    },
+    {
       "name": "audit-queue",
       "path": "/audit",
       "tags": ["presentation", "check", "audit"]

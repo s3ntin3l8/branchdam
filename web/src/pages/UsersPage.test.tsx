@@ -574,3 +574,28 @@ describe("UsersPage server-side search", () => {
     await waitFor(() => expect(listUsersMock).toHaveBeenLastCalledWith({ limit: 25, offset: 0, q: "user" }));
   });
 });
+
+describe("UsersPage role badge", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubSelf();
+  });
+
+  it("shows a suspended admin badge only for an admin whose IdP group was removed", async () => {
+    stubUsers([
+      makeUser({ id: 2, username: "bob", isAdmin: true, idpAdminLost: false }),
+      makeUser({ id: 3, username: "nora", source: "forward-jit", isAdmin: true, idpAdminLost: true }),
+    ]);
+    renderPage();
+
+    const row = (await screen.findByText("nora")).closest("tr")!;
+    expect(within(row).getByText("Admin (suspended)")).toBeInTheDocument();
+    expect(within(row).getByTitle(/access tokens act as non-admin/i)).toBeInTheDocument();
+    expect(within(row).queryByText("Admin")).not.toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Remove Admin" })).toBeInTheDocument();
+
+    const normal = screen.getByText("bob").closest("tr")!;
+    expect(within(normal).getByText("Admin")).toBeInTheDocument();
+    expect(within(normal).queryByText("Admin (suspended)")).not.toBeInTheDocument();
+  });
+});

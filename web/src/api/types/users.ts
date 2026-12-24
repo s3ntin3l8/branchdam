@@ -12,6 +12,9 @@ export interface AttributionUser {
   createdAt: number;
   lastSeenAt: number;
   isAdmin?: boolean;
+  // True while a forward-jit account's last forward-auth sign-in carried no
+  // admin group: its access tokens act as non-admin although isAdmin is set.
+  idpAdminLost?: boolean;
   source?: string;
   disabledAt?: number;
   mfaEnabled?: boolean;

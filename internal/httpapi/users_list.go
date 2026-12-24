@@ -37,6 +37,10 @@ type attributionUserDTO struct {
 	CreatedAt    int64  `json:"createdAt"`
 	LastSeenAt   int64  `json:"lastSeenAt"`
 	IsAdmin      bool   `json:"isAdmin"`
+	// IdpAdminLost is set while a forward-jit account's last forward-auth
+	// sign-in carried no admin group: IsAdmin then does not count for its
+	// personal access tokens.
+	IdpAdminLost bool   `json:"idpAdminLost"`
 	Source       string `json:"source"`
 	DisabledAt   *int64 `json:"disabledAt,omitempty"`
 	MfaEnabled   bool   `json:"mfaEnabled"`
@@ -100,6 +104,7 @@ func (s *Server) handleListUsers(ctx context.Context, in *ListUsersInput) (*List
 			CreatedAt:    r.CreatedAt,
 			LastSeenAt:   r.LastSeenAt,
 			IsAdmin:      r.IsAdmin == 1,
+			IdpAdminLost: r.IdpAdminLostAt.Valid,
 			Source:       r.Source,
 			MfaEnabled:   r.MfaEnabled == 1,
 		}
