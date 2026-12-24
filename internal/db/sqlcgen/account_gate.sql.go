@@ -49,7 +49,7 @@ type ListForwardIdentityRowsRow struct {
 //   - the same row under its pre-uid key ('authentik', username);
 //   - when no uid is asserted (?1 = ?2), a row that was keyed on a uid
 //     earlier, found by username, including one stored as
-//     "<name>@authentik:<uid>" beside a local account (the suffix is
+//     "<name>@authentik:<uid>" beside another account (the suffix is
 //     rebuilt from the row's own uid, so no other name can match it);
 //   - the forward-jit row, by the two keys JIT provisioning uses.
 //

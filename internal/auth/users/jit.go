@@ -95,7 +95,9 @@ func getOrCreateForwardJIT(ctx context.Context, svc *Service, name, email string
 // getOrCreateForwardJITByUsername is the email-less fallback path.
 // Refuses to create a JIT row when a LOCAL user with the same username
 // already exists -- that would silently let the forward-auth user take
-// over a manually-created account.
+// over a manually-created account. A forward-jit row that has an email is
+// refused too: this request has none, so it cannot be told apart from
+// somebody else with the username.
 func getOrCreateForwardJITByUsername(ctx context.Context, svc *Service, username string, log *slog.Logger) (sqlcgen.GetUserByUsernameRow, error) {
 	if username == "" {
 		return sqlcgen.GetUserByUsernameRow{}, errors.New("auth: forward-JIT username path: empty username")
@@ -104,6 +106,9 @@ func getOrCreateForwardJITByUsername(ctx context.Context, svc *Service, username
 	if err == nil {
 		if existing.Source != "forward-jit" {
 			return sqlcgen.GetUserByUsernameRow{}, fmt.Errorf("auth: forward-JIT username %q collides with an existing %s account; refusing to adopt it", username, existing.Source)
+		}
+		if existing.Email.String != "" {
+			return sqlcgen.GetUserByUsernameRow{}, fmt.Errorf("auth: forward-JIT username %q belongs to a forward-jit account with an email and the request has none; refusing to adopt it", username)
 		}
 		return existing, nil
 	}

@@ -245,6 +245,16 @@ Username-clash behavior: JIT never adopts another account's row.
   `<username>@authentik:<uid>` row described under "Disabling users", whose
   admin status follows `authz.groups` only. To give that person the JIT
   override, use a different username at the identity provider.
+- A username held by a `forward-jit` row is not adopted by another person.
+  A forward-auth user uses the `forward-jit` row only when both the username
+  and the email match it, for instance after a move from `both` to `forward`,
+  so their uploads and tokens stay on that row. Two empty emails also match,
+  but only for a user who has no row of their own yet. Anyone else with the
+  username, including a request whose email differs, gets
+  `<username>@authentik:<uid>`, whose admin status follows `authz.groups`
+  only. With `requireEmailForJIT: false`, JIT likewise refuses a request
+  without an email for a row that has one. An MCP OAuth token does not
+  resolve to a `forward-jit` row that JIT created.
 - A matching email alone is not a clash. `forward-jit` rows are looked up
   by email among `forward-jit` rows only, so a local account with the same
   email stays a separate account.
@@ -374,18 +384,21 @@ from another mode cannot sign in there and answers `404`. An admin cannot
 disable their own account.
 
 Usernames are unique in the table. A forward-auth user whose username
-belongs to a local account is stored as `<username>@authentik:<uid>` (the
-uid is the `X-Authentik-Uid` value, or the username again if the proxy sends
-none). The Users page and the "Uploaded by" column show that stored name, so
-there are two rows to tell apart: disabling one leaves the other usable, and
-the forward row gets its admin status from `authz.groups`, never from the
-local account. The row is created on the user's first `GET /api/v1/me` or
-first write; until then there is nothing to disable. Audit log entries keep
-the name the proxy sent. If the proxy stops sending the uid, a disabled
-suffixed row is still matched by username. Without the uid, that match
-covers every suffixed row stored for the username, whatever uid it carries,
-so a second forward identity sharing the username inherits the disabled flag
-too (fail closed). Bear this in mind if usernames are reused across uids.
+belongs to a local account, or to somebody else's `forward-jit` row, is
+stored as `<username>@authentik:<uid>` (the uid is the `X-Authentik-Uid`
+value, or the username again if the proxy sends none). The Users page and the
+"Uploaded by" column show that stored name, so there are two rows to tell
+apart. The forward row gets its admin status from `authz.groups`, never from
+the other account. Disabling a local account leaves the forward row usable,
+and the reverse. Disabling a `forward-jit` row refuses every forward-auth
+request with that username or that row's email, including a user who has a
+suffixed row. The row is created on the user's first `GET /api/v1/me` or first
+write; until then there is nothing to disable. Audit log entries keep the name
+the proxy sent. If the proxy stops sending the uid, a disabled suffixed row is
+still matched by username. Without the uid, that match covers every suffixed
+row stored for the username, whatever uid it carries, so a second forward
+identity sharing the username inherits the disabled flag too (fail closed).
+Bear this in mind if usernames are reused across uids.
 
 Sessions for a disabled
 user are revoked by clearing `revoked_at`; their `login_audit` rows
