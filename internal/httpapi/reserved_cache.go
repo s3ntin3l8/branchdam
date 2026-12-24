@@ -20,9 +20,9 @@ func (s *Server) reservedCache(path string) bool {
 	return s.guard != nil && s.guard.IsReserved(path)
 }
 
-// reservedListing is reservedCache for DTOs, which are built per row on list
-// routes. Only a path whose own spelling looks reserved reaches the Guard, so
-// an ordinary row costs no filesystem I/O and a wedged mount cannot stall a
+// reservedListing is reservedCache for DTOs, on list and single-asset routes
+// alike. Only a path whose own spelling looks reserved reaches the Guard, so an
+// ordinary row costs no filesystem I/O and a wedged mount cannot stall a
 // listing. A symlink that hides a reserved file behind an ordinary name is
 // still advertised; the serving routes refuse it.
 func (s *Server) reservedListing(path string) bool {

@@ -104,6 +104,15 @@ func TestReservedPathCachesNotServed(t *testing.T) {
 				}
 			}
 
+			// A refused request leaves the cache files where they are.
+			for _, file := range []string{
+				srv.thumbs.Path(node.NodeUuid), srv.thumbs.ClipPath(node.NodeUuid), srv.faceCrops.Path(appearances[0]),
+			} {
+				kept, err := os.ReadFile(file)
+				require.NoError(t, err)
+				assert.Equal(t, cached, string(kept), file)
+			}
+
 			data, found, err := mcpBackend{s: srv}.ViewAsset(ctx, node.ID)
 			require.NoError(t, err)
 			assert.Equal(t, !tc.reserved, found)
