@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 
 // Dialog is the SPA's one modal primitive. Every modal -- ConfirmDialog,
 // NodePickerModal, the users/pairing/audit modals, the unsaved-changes
@@ -39,6 +40,9 @@ export interface DialogProps {
   // share a row styled by headerClassName.
   headerAction?: ReactNode;
   headerClassName?: string;
+  // Render into document.body, so a hidden ancestor (an inactive tab
+  // panel) cannot hide the dialog.
+  portal?: boolean;
 }
 
 const FOCUSABLE =
@@ -69,6 +73,7 @@ export default function Dialog({
   titleClassName = variant === "bottom" ? "text-base font-semibold text-neutral-100" : "mb-4 text-base font-semibold text-neutral-100",
   headerAction,
   headerClassName = "mb-4 flex items-center justify-between gap-4",
+  portal = false,
 }: DialogProps) {
   const generatedId = useId();
   const labelId = titleId ?? `dialog-title-${generatedId}`;
@@ -161,7 +166,7 @@ export default function Dialog({
     if (dy > 60 && dy > dx && dismissibleRef.current && onCloseRef.current) onCloseRef.current();
   };
 
-  return (
+  const overlay = (
     <div
       className={
         variant === "bottom"
@@ -221,4 +226,5 @@ export default function Dialog({
       </div>
     </div>
   );
+  return portal ? createPortal(overlay, document.body) : overlay;
 }
