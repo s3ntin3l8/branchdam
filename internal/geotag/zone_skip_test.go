@@ -227,6 +227,38 @@ func TestZoneSweepChangeDuringSweepIsNotLost(t *testing.T) {
 	}
 }
 
+// A change seen by a middle page and undone before the sweep ends leaves the
+// first page's state in place, but that sweep has not proved it clean.
+func TestZoneSweepRevertedChangeIsNotRecordedClean(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	e.defaultPhoto()
+	e.defaultPhoto()
+	e.romeNeighbour(romeAt(-10 * time.Minute)) // one neighbour resolves nothing
+	zs := &pipeline.ZoneSettings{}
+	var reads int
+	w := zoneWorker(e, zs, &reads, WithZoneBudget(1), WithBatchSize(1))
+	run := func() {
+		t.Helper()
+		if _, err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	zs.Default = "Europe/Berlin"
+	run()
+	zs.Default = ""
+	run() // the empty last page
+	if w.zoneResumePoint() != 0 {
+		t.Fatalf("cursor = %d, want a finished sweep", w.zoneResumePoint())
+	}
+	reads = 0
+	run()
+	if reads == 0 {
+		t.Fatal("sweep after a mixed-state sweep was skipped")
+	}
+}
+
 func TestBatchedZoneNeighboursMatchSingleReads(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
