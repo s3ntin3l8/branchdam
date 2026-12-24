@@ -1119,8 +1119,10 @@ annotation removes the row. The rating and label filters and the FTS `meta` colu
   removing a caption in Lightroom drops the embedded value or lets the next
   key take over. A file value is trimmed and cut to 2000 characters but never rejected
   (Lightroom's rejected rating is `-1`; a label can be any text). `user_id`
-  is NULL. The XMP keys are on the ingest allowlist since 00067, so files
-  scanned earlier gain them on their next full scan.
+  is NULL. The XMP keys other than `XMP:Flag` are on the ingest allowlist
+  since 00067, so files scanned earlier gain them on their next full scan.
+  `XMP:Flag` is allowlisted since 00119; probe version 11 re-reads existing
+  files in the background (`internal/reprobe`), so it needs no full scan.
 - `user`: `PUT /api/v1/assets/{id}/fields/{field}` with `{"value": "..."}`.
   Validated: `rating` an integer 0 to 5, `pick` one of `pick`, `reject` or
   `none` (a stored "neither", which outranks a catalog's or file's flag; it
@@ -1138,7 +1140,7 @@ annotation removes the row. The rating and label filters and the FTS `meta` colu
 - `assistant`: reserved; nothing writes it yet (the assistant write tool
   stays `set_description`).
 
-`GET /api/v1/assets/{id}/fields` returns all six fields in that order, each
+`GET /api/v1/assets/{id}/fields` returns all seven fields in that order, each
 with `effective` (null when no source has a value) and `sources` (highest
 first). MCP `get_asset` carries the same list as `fields`.
 

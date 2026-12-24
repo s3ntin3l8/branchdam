@@ -13,7 +13,6 @@ export type AssetFieldName = "rating" | "pick" | "label" | "title" | "caption" |
 // assistant > embedded (the file's own value).
 export type AssetFieldSource = "user" | "catalog" | "assistant" | "embedded";
 
-// The colour labels a user may set.
 // The pick field's values. "none" is a stored choice that outranks a catalog's
 // or the file's flag; only a person sets it.
 export const ASSET_PICK_VALUES = [
@@ -23,6 +22,7 @@ export const ASSET_PICK_VALUES = [
 ] as const;
 export type AssetPickValue = (typeof ASSET_PICK_VALUES)[number]["value"];
 
+// The colour labels a user may set.
 export const ASSET_FIELD_LABELS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
 
 export interface AssetFieldValue {
