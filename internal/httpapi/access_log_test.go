@@ -301,3 +301,35 @@ func TestAccessLogPanic(t *testing.T) {
 	}
 	assertLine(t, lines[0], map[string]any{"status": float64(500), "pattern": "unmatched"})
 }
+
+// errHandler records the state of the context each record is logged with.
+type errHandler struct {
+	slog.Handler
+	errs *[]error
+}
+
+func (h errHandler) Handle(ctx context.Context, r slog.Record) error {
+	*h.errs = append(*h.errs, ctx.Err())
+	return h.Handler.Handle(ctx, r)
+}
+
+// A handler may drop records whose context is done, so a client that goes away
+// must not cancel the context the access line is logged with.
+func TestAccessLogClientCancelled(t *testing.T) {
+	t.Parallel()
+	buf := &lockedBuffer{}
+	var errs []error
+	log := slog.New(errHandler{slog.NewJSONHandler(buf, nil), &errs})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { cancel() })
+	h := accessLogMiddleware(log, http.NewServeMux(), next)
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil))
+
+	if lines := accessLines(t, buf); len(lines) != 1 {
+		t.Fatalf("got %d access lines, want 1", len(lines))
+	}
+	if len(errs) != 1 || errs[0] != nil {
+		t.Errorf("log context errors = %v, want one nil", errs)
+	}
+}
