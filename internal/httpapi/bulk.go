@@ -83,6 +83,7 @@ type BulkOperations struct {
 	AddTags         []string        `json:"addTags,omitempty"`
 	RemoveTags      []string        `json:"removeTags,omitempty"`
 	Rating          *string         `json:"rating,omitempty"`
+	Pick            *string         `json:"pick,omitempty"`
 	Label           *string         `json:"label,omitempty"`
 	Caption         *string         `json:"caption,omitempty"`
 	Title           *string         `json:"title,omitempty"`
@@ -121,6 +122,7 @@ type normalizedBulkOps struct {
 	addTags         []string
 	removeTags      []string
 	rating          *string
+	pick            *string
 	label           *string
 	caption         *string
 	title           *string
@@ -164,6 +166,13 @@ func normalizeBulkOps(op BulkOperations) (normalizedBulkOps, error) {
 			return normalizedBulkOps{}, huma.Error422UnprocessableEntity(err.Error())
 		}
 		out.rating = &v
+	}
+	if op.Pick != nil {
+		v, err := fields.Normalize(fields.Pick, *op.Pick)
+		if err != nil {
+			return normalizedBulkOps{}, huma.Error422UnprocessableEntity(err.Error())
+		}
+		out.pick = &v
 	}
 	if op.Label != nil {
 		v, err := fields.Normalize(fields.Label, *op.Label)
@@ -215,7 +224,7 @@ func normalizeBulkOps(op BulkOperations) (normalizedBulkOps, error) {
 
 func (o normalizedBulkOps) hasDBWrites() bool {
 	return len(o.addTags) > 0 || len(o.removeTags) > 0 ||
-		o.rating != nil || o.label != nil || o.caption != nil || o.hasTextFields() || o.location != nil
+		o.rating != nil || o.pick != nil || o.label != nil || o.caption != nil || o.hasTextFields() || o.location != nil
 }
 
 func (o normalizedBulkOps) hasTextFields() bool {
@@ -232,6 +241,9 @@ func (o normalizedBulkOps) auditSummary() map[string]any {
 	}
 	if o.rating != nil {
 		summary["rating"] = *o.rating
+	}
+	if o.pick != nil {
+		summary["pick"] = *o.pick
 	}
 	if o.label != nil {
 		summary["label"] = *o.label
@@ -571,6 +583,11 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 
 					if ops.rating != nil {
 						if err := applyBulkFieldTx(ctx, q, id, fields.Rating, *ops.rating, actor.UserID); err != nil {
+							return err
+						}
+					}
+					if ops.pick != nil {
+						if err := applyBulkFieldTx(ctx, q, id, fields.Pick, *ops.pick, actor.UserID); err != nil {
 							return err
 						}
 					}

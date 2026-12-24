@@ -1,12 +1,20 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { BulkAssetError, BulkAssetFilter, BulkAssetsRequest, BulkAssetsResponse, BulkOperations } from "../api/types";
+import {
+  ASSET_PICK_VALUES,
+  type AssetPickValue,
+  type BulkAssetError,
+  type BulkAssetFilter,
+  type BulkAssetsRequest,
+  type BulkAssetsResponse,
+  type BulkOperations,
+} from "../api/types";
 import { ASSET_DETAIL_QUERY_KEYS, useUpdateCollectionItems } from "../hooks/queries";
 import AddToCollectionButton from "./AddToCollectionButton";
 import Dialog from "./Dialog";
 
-export type BulkActionKind = "tag" | "rating" | "label" | "location" | "text" | "inherit";
+export type BulkActionKind = "tag" | "rating" | "pick" | "label" | "location" | "text" | "inherit";
 
 // The most nodeIds one bulk request takes (internal/httpapi maxBulkNodeIDs).
 const MAX_BULK_IDS = 5000;
@@ -15,11 +23,14 @@ const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
 const METADATA_ACTIONS = {
   tag: "Tag",
   rating: "Rating",
+  pick: "Pick / reject",
   label: "Label",
   location: "Location",
   text: "Edit text fields",
   inherit: "Inherit metadata",
 };
+
+const PICK_OPTIONS = [...ASSET_PICK_VALUES, { value: "", label: "Clear user choice" }] as const;
 
 const TEXT_FIELDS = [
   { key: "title", label: "Title", multiline: false },
@@ -142,6 +153,7 @@ export default function BulkSelectionBar({
   const [addTagsInput, setAddTagsInput] = useState("");
   const [removeTagsInput, setRemoveTagsInput] = useState("");
   const [ratingValue, setRatingValue] = useState("5");
+  const [pickValue, setPickValue] = useState<AssetPickValue | "">("pick");
   const [labelValue, setLabelValue] = useState("Green");
   const [latInput, setLatInput] = useState("");
   const [lonInput, setLonInput] = useState("");
@@ -203,6 +215,8 @@ export default function BulkSelectionBar({
       setRemoveTagsInput("");
     } else if (kind === "rating") {
       setRatingValue("5");
+    } else if (kind === "pick") {
+      setPickValue("pick");
     } else if (kind === "label") {
       setLabelValue("Green");
     } else if (kind === "location") {
@@ -239,6 +253,8 @@ export default function BulkSelectionBar({
       }
       case "rating":
         return { rating: ratingValue };
+      case "pick":
+        return { pick: pickValue };
       case "label":
         return { label: labelValue };
       case "location": {
@@ -383,6 +399,7 @@ export default function BulkSelectionBar({
   const actionTitle: Record<BulkActionKind, string> = {
     tag: "Bulk Edit Tags",
     rating: "Bulk Set Rating",
+    pick: "Bulk Pick / Reject",
     label: "Bulk Set Label",
     location: "Bulk Set Location",
     text: "Edit text fields",
@@ -530,6 +547,26 @@ export default function BulkSelectionBar({
                     <option value="">Clear user rating</option>
                   </select>
                 </div>
+              )}
+
+              {activeAction === "pick" && (
+                <fieldset>
+                  <legend className="mb-1 text-neutral-400">Pick / reject</legend>
+                  <div className="flex flex-wrap gap-4">
+                    {PICK_OPTIONS.map((option) => (
+                      <label key={option.value} className="flex items-center gap-1.5 text-neutral-200">
+                        <input
+                          type="radio"
+                          name="bulk-pick"
+                          value={option.value}
+                          checked={pickValue === option.value}
+                          onChange={() => setPickValue(option.value)}
+                        />
+                        {option.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
               )}
 
               {activeAction === "label" && (

@@ -98,19 +98,21 @@ GROUP BY CAST(f.value AS INTEGER)
 ORDER BY rating DESC;
 
 -- name: CountAssetFlagFacets :many
--- Counts the effective catalog pick flag from the most recently revised
--- catalog_annotations row with a non-NULL pick, matching the ?pick= filter.
-SELECT CAST(ca.pick AS TEXT) AS value,
+-- Counts the effective pick field, matching the ?pick= filter. A stored
+-- 'none' is not a facet value.
+SELECT CAST(f.value AS TEXT) AS value,
        COUNT(*) AS count
 FROM json_each(sqlc.arg('ids')) AS j
-CROSS JOIN catalog_annotations ca
-  ON ca.node_id = CAST(j.value AS INTEGER) AND ca.pick IN ('pick', 'reject')
-WHERE NOT EXISTS (
-    SELECT 1 FROM catalog_annotations ca2
-    WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
-      AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))
-GROUP BY ca.pick
-ORDER BY ca.pick ASC;
+CROSS JOIN asset_fields f
+  ON f.node_id = CAST(j.value AS INTEGER) AND f.field = 'pick'
+WHERE f.value IN ('pick', 'reject')
+  AND NOT EXISTS (
+      SELECT 1 FROM asset_fields g
+      WHERE g.node_id = f.node_id AND g.field = 'pick'
+        AND (CASE g.source WHEN 'user' THEN 0 WHEN 'catalog' THEN 1 WHEN 'assistant' THEN 2 ELSE 3 END)
+          < (CASE f.source WHEN 'user' THEN 0 WHEN 'catalog' THEN 1 WHEN 'assistant' THEN 2 ELSE 3 END))
+GROUP BY f.value
+ORDER BY f.value ASC;
 
 -- name: CountAssetFPSFacets :many
 SELECT CAST(round(CAST(nm.value AS REAL), 2) AS REAL) AS fps,

@@ -1,3 +1,4 @@
+import type { AssetPickValue } from "./tags";
 import type { Asset } from "./assets";
 
 export type AssetMediaType = "photo" | "video" | "audio" | "timelapse" | "panorama";
@@ -65,8 +66,8 @@ export interface AssetQueryParams {
   // editedNotExported keeps live assets a desktop photo catalog marks as edited
   // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected; a CAMERA_PAIR camera JPEG is not an export).
   editedNotExported?: boolean;
-  // pick keeps assets whose effective catalog pick flag (most recently revised
-  // catalog_annotations row with a non-NULL pick) matches any value.
+  // pick keeps assets whose effective pick field (user > catalog > assistant >
+  // embedded) matches any value.
   pick?: AssetPick | AssetPick[];
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
@@ -169,6 +170,8 @@ export interface BulkLocationOp {
 export interface BulkOperations {
   addTags?: string[];
   removeTags?: string[];
+  // "" clears the user value; "none" stores "neither pick nor reject".
+  pick?: AssetPickValue | "";
   rating?: string;
   label?: string;
   caption?: string;

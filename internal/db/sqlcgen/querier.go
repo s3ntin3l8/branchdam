@@ -131,8 +131,8 @@ type Querier interface {
 	CountAssetCameraModelFacets(ctx context.Context, ids interface{}) ([]CountAssetCameraModelFacetsRow, error)
 	CountAssetColorProfileFacets(ctx context.Context, ids interface{}) ([]CountAssetColorProfileFacetsRow, error)
 	CountAssetFPSFacets(ctx context.Context, ids interface{}) ([]CountAssetFPSFacetsRow, error)
-	// Counts the effective catalog pick flag from the most recently revised
-	// catalog_annotations row with a non-NULL pick, matching the ?pick= filter.
+	// Counts the effective pick field, matching the ?pick= filter. A stored
+	// 'none' is not a facet value.
 	CountAssetFlagFacets(ctx context.Context, ids interface{}) ([]CountAssetFlagFacetsRow, error)
 	CountAssetGraphStatusFacets(ctx context.Context, ids interface{}) ([]CountAssetGraphStatusFacetsRow, error)
 	// Backs GET /api/v1/assets/groups. ids is the JSON array of the filtered
@@ -2230,7 +2230,7 @@ type Querier interface {
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
 	// The values a person (or the assistant) set on a page of nodes: the asset
 	// fields the sidecar write-back owns. Embedded rows are the file's own and
-	// are never written back. node_ids is a JSON array.
+	// are never written back, and nor is pick yet. node_ids is a JSON array.
 	ListSidecarOwnedFields(ctx context.Context, nodeIds string) ([]ListSidecarOwnedFieldsRow, error)
 	// The tags a person (or the assistant) put on a page of nodes. Embedded,
 	// lineage and auto tags are derived from files and edges and stay out of the

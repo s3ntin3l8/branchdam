@@ -69,7 +69,7 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 	field := func(name string) assetFieldDTO {
 		t.Helper()
 		out := getJSON[fieldsOut](t, handler, withSessionCookie(http.MethodGet, fmt.Sprintf("/api/v1/assets/%d/fields", nodeID), userCookie, nil))
-		require.Len(t, out.Fields, 6)
+		require.Len(t, out.Fields, 7)
 		for _, f := range out.Fields {
 			if f.Field == name {
 				return f
@@ -191,5 +191,5 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 		Fields []assetFieldDTO `json:"fields"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &got))
-	require.Len(t, got.Fields, 6)
+	require.Len(t, got.Fields, 7)
 }
