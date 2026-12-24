@@ -249,7 +249,7 @@ func (s *Server) handleListAssetFacets(ctx context.Context, in *ListAssetsInput)
 		out.Body.Rating = opts
 	}
 
-	// flag (effective catalog pick / reject)
+	// flag (effective pick / reject field)
 	{
 		ids, err := excluding(base.meta.pick.Valid, func(f *assetFilters) {
 			f.meta.pick = sql.NullString{}

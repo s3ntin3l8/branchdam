@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
@@ -771,8 +772,11 @@ func (s *Server) writeEnrichmentAudit(ctx context.Context, event string, nodeID 
 	}
 	switch event {
 	case audit.EventFieldSet, audit.EventFieldCleared, audit.EventTagAdded, audit.EventTagRemoved:
-		// A person changed a value the sidecar write-back carries.
-		s.markSidecars(nodeID)
+		// A person changed a value the sidecar write-back carries. pick is
+		// not one (nothing writes lc:flag), so it must not cause a rewrite.
+		if details["field"] != fields.Pick {
+			s.markSidecars(nodeID)
+		}
 	}
 	if s.hub != nil {
 		s.hub.Broadcast()

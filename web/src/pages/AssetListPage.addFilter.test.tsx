@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AssetListPage from "./AssetListPage";
 import { api } from "../api/client";
 import type { Asset } from "../api/types";
@@ -83,6 +83,43 @@ describe("AssetListPage + Filter menu and chips", () => {
     vi.mocked(api.me).mockResolvedValue({ kind: "user", authenticated: true, isAdmin: false });
     vi.mocked(api.listUsers).mockResolvedValue({ users: [], total: 0 });
     vi.mocked(api.getSmartSearchStatus).mockResolvedValue({ enabled: false, configured: false } as never);
+  });
+
+  describe("menu placement", () => {
+    const width = window.innerWidth;
+    afterEach(() => {
+      window.innerWidth = width;
+      vi.restoreAllMocks();
+    });
+
+    async function openAt(left: number) {
+      renderAt();
+      await screen.findByText("/scratch/photo1.jpg");
+      const trigger = screen.getByRole("button", { name: "+ Filter" });
+      vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(left, 0, 70, 30));
+      await userEvent.click(trigger);
+      return { popover: document.getElementById("add-filter-popover")! };
+    }
+
+    it("is left-aligned with the trigger near the left edge", async () => {
+      const { popover } = await openAt(16);
+      expect(popover).toHaveClass("left-0");
+      expect(popover).not.toHaveClass("right-0");
+    });
+
+    it("is right-aligned with the trigger near the right edge", async () => {
+      const { popover } = await openAt(window.innerWidth - 80);
+      expect(popover).toHaveClass("right-0");
+      expect(popover).not.toHaveClass("left-0");
+    });
+
+    it("re-measures when the window is resized while open", async () => {
+      const { popover } = await openAt(600);
+      expect(popover).toHaveClass("left-0");
+      window.innerWidth = 800;
+      fireEvent(window, new Event("resize"));
+      expect(popover).toHaveClass("right-0");
+    });
   });
 
   it("typing fra in the menu search leaves only Frame rate", async () => {

@@ -296,6 +296,9 @@ func projectTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (bool, 
 		if r.Rating.Valid {
 			set(r.NodeID, fields.Rating, strconv.FormatInt(r.Rating.Int64, 10))
 		}
+		if r.Pick.Valid {
+			set(r.NodeID, fields.Pick, r.Pick.String)
+		}
 		if r.ColorLabel.Valid {
 			set(r.NodeID, fields.Label, r.ColorLabel.String)
 		}

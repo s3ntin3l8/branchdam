@@ -423,9 +423,9 @@ Response (`200`): `{"applied": 1, "skippedUnknownNode": 0, "skippedInvalid": 0, 
   items is `413 PAYLOAD_TOO_LARGE` and changes nothing.
 
 The server stores one `catalog_annotations` row per `(app, key, node)` and
-projects it: `rating` and `colorLabel` into the `rating` and `label` asset fields
-(source `catalog`, precedence user > catalog > assistant > embedded), a pick or
-reject into the tag `pick` or `reject` (source `catalog`, precedence user >
+projects it: `rating`, `pick` and `colorLabel` into the `rating`, `pick` and
+`label` asset fields (source `catalog`, precedence user > catalog > assistant >
+embedded), a pick or reject also into the tag `pick` or `reject` (source `catalog`, precedence user >
 assistant > catalog > embedded > auto > lineage; a tag the user removed is never
 projected back). When several catalogs annotate a node, the catalog whose
 annotation changed most recently and holds a non-empty value for a field wins

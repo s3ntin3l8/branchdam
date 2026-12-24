@@ -141,6 +141,7 @@ var exifRawAllowlist = map[string]bool{
 	"EXIF:ImageDescription":        true,
 	"EXIF:DateTimeOriginal":        true, // persisted so #54 can inherit the parent's raw capture time + offset
 	"EXIF:OffsetTimeOriginal":      true,
+	"XMP:Flag":                     true, // LightCraft lc:flag, the embedded pick field
 	"XMP:Rating":                   true,
 	"XMP:Label":                    true,
 	// Lightroom/Bridge captions and rights (XMP-dc, XMP-photoshop; exiftool

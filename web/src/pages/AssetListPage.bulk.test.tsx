@@ -212,6 +212,19 @@ describe("AssetListPage bulk metadata edit", () => {
     );
     await userEvent.click(await screen.findByRole("button", { name: "Done" }));
 
+    // Re-select photo1.jpg to set, then clear, pick / reject.
+    for (const [choice, value] of [["Reject", "reject"], ["Clear user choice", ""]]) {
+      await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
+      await userEvent.click(screen.getByRole("button", { name: "Pick / reject" }));
+      const pickDialog = await screen.findByRole("dialog");
+      await userEvent.click(within(pickDialog).getByRole("radio", { name: choice }));
+      await userEvent.click(within(pickDialog).getByRole("button", { name: "Confirm (1)" }));
+      await waitFor(() =>
+        expect(api.bulkAssets).toHaveBeenLastCalledWith({ nodeIds: [1], operations: { pick: value } }, expect.any(AbortSignal))
+      );
+      await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+    }
+
     // Re-select photo1.jpg for Label action
     await userEvent.click(screen.getByRole("checkbox", { name: "Select photo1.jpg" }));
     await userEvent.click(screen.getByRole("button", { name: "Label" }));

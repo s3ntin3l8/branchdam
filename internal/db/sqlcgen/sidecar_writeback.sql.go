@@ -11,7 +11,7 @@ import (
 
 const listSidecarOwnedFields = `-- name: ListSidecarOwnedFields :many
 SELECT node_id, field, value, source FROM asset_fields
-WHERE source IN ('user', 'assistant')
+WHERE source IN ('user', 'assistant') AND field <> 'pick'
   AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 ORDER BY node_id, field, source
 `
@@ -25,7 +25,7 @@ type ListSidecarOwnedFieldsRow struct {
 
 // The values a person (or the assistant) set on a page of nodes: the asset
 // fields the sidecar write-back owns. Embedded rows are the file's own and
-// are never written back. node_ids is a JSON array.
+// are never written back, and nor is pick yet. node_ids is a JSON array.
 func (q *Queries) ListSidecarOwnedFields(ctx context.Context, nodeIds string) ([]ListSidecarOwnedFieldsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSidecarOwnedFields, nodeIds)
 	if err != nil {

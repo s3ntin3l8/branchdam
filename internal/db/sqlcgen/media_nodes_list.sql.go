@@ -188,16 +188,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
-  -- pick matches the effective catalog pick flag from the most recently
-  -- revised catalog_annotations row with a non-NULL pick.
+  -- pick is the effective pick field (user > catalog > assistant > embedded).
   AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
-       SELECT 1 FROM catalog_annotations ca
-       WHERE ca.node_id = media_nodes.id
-         AND ca.pick IN (SELECT value FROM json_each(p.pick_query))
-         AND NOT EXISTS (
-           SELECT 1 FROM catalog_annotations ca2
-           WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
-             AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
+         AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -747,16 +742,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
-  -- pick matches the effective catalog pick flag from the most recently
-  -- revised catalog_annotations row with a non-NULL pick.
+  -- pick is the effective pick field (user > catalog > assistant > embedded).
   AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
-       SELECT 1 FROM catalog_annotations ca
-       WHERE ca.node_id = media_nodes.id
-         AND ca.pick IN (SELECT value FROM json_each(p.pick_query))
-         AND NOT EXISTS (
-           SELECT 1 FROM catalog_annotations ca2
-           WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
-             AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
+         AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -1254,16 +1244,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
-  -- pick matches the effective catalog pick flag from the most recently
-  -- revised catalog_annotations row with a non-NULL pick.
+  -- pick is the effective pick field (user > catalog > assistant > embedded).
   AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
-       SELECT 1 FROM catalog_annotations ca
-       WHERE ca.node_id = media_nodes.id
-         AND ca.pick IN (SELECT value FROM json_each(p.pick_query))
-         AND NOT EXISTS (
-           SELECT 1 FROM catalog_annotations ca2
-           WHERE ca2.node_id = ca.node_id AND ca2.pick IS NOT NULL
-             AND (ca2.revision > ca.revision OR (ca2.revision = ca.revision AND ca2.id > ca.id)))))
+       SELECT 1 FROM v_asset_fields_effective ef
+       WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
+         AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.

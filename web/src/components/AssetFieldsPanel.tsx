@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useAssetFields, useSetAssetField } from "../hooks/queries";
-import { ASSET_FIELD_LABELS, type AssetField, type AssetFieldName, type AssetFieldSource } from "../api/types";
+import { ASSET_FIELD_LABELS, ASSET_PICK_VALUES, type AssetField, type AssetFieldName, type AssetFieldSource } from "../api/types";
 
 const FIELD_TITLES: Record<AssetFieldName, string> = {
   rating: "Rating",
+  pick: "Pick / reject",
   label: "Label",
   title: "Title",
   caption: "Caption",
@@ -51,7 +52,65 @@ function displayValue(field: AssetFieldName, value: string): string {
     if (Number.isInteger(n) && n >= 0 && n <= 5) return n === 0 ? "No stars" : `${"★".repeat(n)} (${n})`;
     if (n === -1) return "Rejected";
   }
+  if (field === "pick") return ASSET_PICK_VALUES.find((v) => v.value === value)?.label ?? value;
   return value;
+}
+
+// The pick field is a three-way switch: one click stores the person's choice,
+// with no edit form. With no value from any source it rests on None.
+function PickEditor({ assetId, field }: { assetId: number; field: AssetField }) {
+  const setField = useSetAssetField(assetId);
+  const fileValue = field.sources.find((s) => s.source !== "user");
+  const userValue = field.sources.find((s) => s.source === "user");
+  const current = field.effective?.value ?? "none";
+  const title = FIELD_TITLES.pick;
+
+  return (
+    <div className="space-y-1">
+      <dt>
+        <span className="text-xs text-neutral-400">{title}</span>
+      </dt>
+      <dd>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-200">
+          <div role="group" aria-label={title} className="inline-flex overflow-hidden rounded border border-neutral-700">
+            {ASSET_PICK_VALUES.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={current === option.value}
+                disabled={setField.isPending}
+                onClick={() => {
+                  // With no value anywhere, None only looks selected: storing it
+                  // would silently outrank a later catalog or file flag.
+                  if (userValue?.value === option.value || (!field.effective && option.value === "none")) return;
+                  setField.mutate({ field: "pick", value: option.value });
+                }}
+                className={`px-2 py-1 text-xs disabled:opacity-50 ${
+                  current === option.value ? "bg-indigo-600 text-white" : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {field.effective && <FieldSourceBadge source={field.effective.source} />}
+          {userValue && (
+            <button
+              type="button"
+              disabled={setField.isPending}
+              onClick={() => setField.mutate({ field: "pick", value: "" })}
+              aria-label={fileValue ? "Revert pick / reject" : "Clear pick / reject"}
+              title={fileValue ? `Without your choice: ${displayValue("pick", fileValue.value)}` : undefined}
+              className="text-xs text-indigo-400 hover:underline disabled:opacity-50"
+            >
+              {fileValue ? "Revert" : "Clear"}
+            </button>
+          )}
+        </div>
+        {setField.isError && <p className="mt-1 text-xs text-red-400">Could not save that value.</p>}
+      </dd>
+    </div>
+  );
 }
 
 function FieldEditor({ assetId, field }: { assetId: number; field: AssetField }) {
@@ -175,8 +234,8 @@ function FieldEditor({ assetId, field }: { assetId: number; field: AssetField })
   );
 }
 
-// AssetFieldsPanel shows and edits rating, label, title, caption, creator
-// and copyright. A value a person sets outranks the file's, and survives a
+// AssetFieldsPanel shows and edits rating, pick/reject, label, title, caption,
+// creator and copyright. A value a person sets outranks the file's, and survives a
 // rescan; reverting clears it so the file's value applies again.
 export default function AssetFieldsPanel({ assetId }: { assetId: number }) {
   const { data, isLoading, isError } = useAssetFields(assetId);
@@ -191,9 +250,13 @@ export default function AssetFieldsPanel({ assetId }: { assetId: number }) {
         <p className="text-sm text-red-400">Failed to load the details.</p>
       ) : (
         <dl className="grid gap-3 sm:grid-cols-2">
-          {(data?.fields ?? []).map((field) => (
-            <FieldEditor key={field.field} assetId={assetId} field={field} />
-          ))}
+          {(data?.fields ?? []).map((field) =>
+            field.field === "pick" ? (
+              <PickEditor key={field.field} assetId={assetId} field={field} />
+            ) : (
+              <FieldEditor key={field.field} assetId={assetId} field={field} />
+            ),
+          )}
         </dl>
       )}
     </section>
