@@ -346,8 +346,11 @@ end of the grace window, and after that the device has to be re-paired. Only the
 pairing's owner counts, and pairings with no owner are unaffected. The
 Companion page marks affected devices. A local account and a
 forward-auth account are separate rows, so disable both if a person has
-both. The disable and enable endpoints exist only in `auth.mode` `local` and
-`both`; the flag is enforced in every mode.
+both. The flag is enforced in every mode, and the disable and enable
+endpoints (and the Users page actions) work in every mode. In `auth.mode`
+`forward` they act on forward-auth accounts only: a `local` row left over
+from another mode cannot sign in there and answers `404`. An admin cannot
+disable their own account.
 
 Usernames are unique in the table. A forward-auth user whose username
 belongs to a local account is stored as `<username>@authentik:<uid>` (the

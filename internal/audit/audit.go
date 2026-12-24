@@ -87,6 +87,7 @@ const (
 	EventAgentRestoreIgnored = "agent.restore_ignored"
 	EventUserCreated         = "user.created"
 	EventUserDisabled        = "user.disabled"
+	EventUserEnabled         = "user.enabled"
 	EventUserUpdated         = "user.updated"
 	EventUserSessionsRevoked = "user.sessions_revoked"
 	// A human CONFIRMED/REJECTED edge decision handed back to the review

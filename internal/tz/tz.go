@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata" // zone rules for LoadLocation on minimal images
 
@@ -79,12 +80,40 @@ func Lookup(lat, lon float64) (string, bool) {
 	return poly.Contains(z, lon, lat)
 }
 
+// maxCachedLocations bounds the location cache. There are about 600 IANA
+// names; the cap only stops spelling variants from growing it without end.
+const maxCachedLocations = 2048
+
+var (
+	locations     sync.Map // zone name -> *time.Location
+	locationCount atomic.Int64
+)
+
+// Location is time.LoadLocation with successful loads cached by name. Go
+// re-reads and re-parses the zone on every LoadLocation call, which dominates
+// a loop that loads one per file.
+func Location(name string) (*time.Location, error) {
+	if l, ok := locations.Load(name); ok {
+		return l.(*time.Location), nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, err
+	}
+	if locationCount.Load() < maxCachedLocations {
+		if _, loaded := locations.LoadOrStore(name, loc); !loaded {
+			locationCount.Add(1)
+		}
+	}
+	return loc, nil
+}
+
 // Valid reports whether name is an IANA zone this process can load. "" and
 // "Local" are refused: neither names a zone.
 func Valid(name string) bool {
 	if name == "" || name == "Local" {
 		return false
 	}
-	_, err := time.LoadLocation(name)
+	_, err := Location(name)
 	return err == nil
 }

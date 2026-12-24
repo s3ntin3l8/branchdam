@@ -1117,13 +1117,42 @@ INSERT INTO node_clip_frames (node_id, frame_ms, embedding, model) VALUES (?1, ?
 
 -- name: ListClipFramesPage :many
 -- One keyset page of the frame vectors of one model, for loading the
--- in-memory index: every frame of the first lim nodes after after_node_id.
+-- in-memory index: every frame of the first lim live nodes after
+-- after_node_id. Rows of nodes that are not live stay stored, so a restored
+-- node needs no re-embedding.
 SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
 WHERE f.model = sqlc.arg('model') AND f.node_id IN (
     SELECT DISTINCT p.node_id FROM node_clip_frames p
+    JOIN media_nodes n ON n.id = p.node_id
     WHERE p.model = sqlc.arg('model') AND p.node_id > sqlc.arg('after_node_id')
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
     ORDER BY p.node_id LIMIT sqlc.arg('lim'))
 ORDER BY f.node_id, f.frame_ms;
+
+-- name: ListClipFramesForNode :many
+-- One node's stored frame vectors of one model, to put a restored node
+-- back into the index.
+SELECT node_id, frame_ms, embedding FROM node_clip_frames
+WHERE node_id = sqlc.arg('node_id') AND model = sqlc.arg('model')
+ORDER BY frame_ms;
+
+-- name: ListLiveClipNodeIDs :many
+-- Every live node: the only ones the index may hold and a tag rule preview
+-- may count.
+SELECT id FROM media_nodes
+WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN') AND superseded_by IS NULL
+ORDER BY id;
+
+-- name: ListLiveClipFrameNodeIDs :many
+-- Live nodes with stored vectors of one model: the ones the index should
+-- hold.
+SELECT DISTINCT c.node_id FROM node_clip_frames c
+JOIN media_nodes n ON n.id = c.node_id
+WHERE c.model = sqlc.arg('model')
+  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+ORDER BY c.node_id;
 
 -- name: ListProxyMasters :many
 -- (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy

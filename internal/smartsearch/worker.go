@@ -270,11 +270,12 @@ func (w *Worker) loop(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// LoadIndex makes the index hold exactly model's stored vectors. A no-op
-// when it already does. A model change drops the old vectors first, and the
-// vectors are read and quantised a page of nodes at a time. Index().Model()
-// stays "" until every page is in, so no query is answered from a partial
-// index (and a failed load is retried by the next call).
+// LoadIndex makes the index hold model's stored vectors of live nodes. A
+// no-op when it already holds that model (syncLiveIndex keeps it current).
+// A model change drops the old vectors first, and the vectors are read and
+// quantised a page of nodes at a time. Index().Model() stays "" until every
+// page is in, so no query is answered from a partial index (and a failed
+// load is retried by the next call).
 func (w *Worker) LoadIndex(ctx context.Context, model string) error {
 	if w.idx == nil || w.idx.Model() == model {
 		return nil
@@ -378,6 +379,11 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		return stats, err
 	}
 	if err := w.removeFrameSetVectors(ctx, cfg.Model); err != nil {
+		return stats, err
+	}
+	// Before the tag sweep, so it sees the restored nodes and not the
+	// trashed ones.
+	if err := w.syncLiveIndex(ctx, cfg.Model); err != nil {
 		return stats, err
 	}
 	enc := w.encoder(cfg)
