@@ -245,7 +245,10 @@ Username-clash behavior: JIT never adopts another account's row.
   `<username>@authentik:<uid>` row described under "Disabling users", whose
   admin status follows `authz.groups` only. To give that person the JIT
   override, use a different username at the identity provider.
-- A username held by a `forward-jit` row is not adopted by another person.
+- A username held by a `forward-jit` row that has an email is not adopted by
+  anyone presenting a different email or none. A row without an email cannot
+  tell people apart: whoever sends that username without an email, and has no
+  row of their own, gets that row and what it owns.
   A forward-auth user uses the `forward-jit` row only when both the username
   and the email match it, for instance after a move from `both` to `forward`,
   so their uploads and tokens stay on that row. Two empty emails also match,

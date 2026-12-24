@@ -104,27 +104,46 @@ func getOrCreateForwardJITByUsername(ctx context.Context, svc *Service, username
 	}
 	existing, err := svc.GetUserByUsername(ctx, username)
 	if err == nil {
-		if existing.Source != "forward-jit" {
-			return sqlcgen.GetUserByUsernameRow{}, fmt.Errorf("auth: forward-JIT username %q collides with an existing %s account; refusing to adopt it", username, existing.Source)
-		}
-		if existing.Email.String != "" {
-			return sqlcgen.GetUserByUsernameRow{}, fmt.Errorf("auth: forward-JIT username %q belongs to a forward-jit account with an email and the request has none; refusing to adopt it", username)
+		if err := checkEmaillessAdoption(existing); err != nil {
+			return sqlcgen.GetUserByUsernameRow{}, err
 		}
 		return existing, nil
 	}
 	if !errors.Is(err, ErrUserNotFound) {
 		return sqlcgen.GetUserByUsernameRow{}, err
 	}
+	return createForwardJITByUsername(ctx, svc, username, log)
+}
+
+// createForwardJITByUsername inserts the email-less row. When the insert
+// fails because a concurrent request took the username, the winner is
+// returned only if the lookup path would have accepted it.
+func createForwardJITByUsername(ctx context.Context, svc *Service, username string, log *slog.Logger) (sqlcgen.GetUserByUsernameRow, error) {
 	created, err := svc.CreateForwardJITUser(ctx, username, "", true, clock.Now().Unix(), "forward:"+username)
 	if err != nil {
-		existing2, lookupErr := svc.GetUserByUsername(ctx, username)
-		if lookupErr == nil && existing2.Source == "forward-jit" {
-			return existing2, nil
+		winner, lookupErr := svc.GetUserByUsername(ctx, username)
+		if lookupErr != nil {
+			return sqlcgen.GetUserByUsernameRow{}, err
 		}
-		return sqlcgen.GetUserByUsernameRow{}, err
+		if refusal := checkEmaillessAdoption(winner); refusal != nil {
+			return sqlcgen.GetUserByUsernameRow{}, refusal
+		}
+		return winner, nil
 	}
 	log.Info("auth: forward-JIT provisioned local admin (username-keyed, no email)", "username", username)
 	return sqlcgen.GetUserByUsernameRow(created), nil
+}
+
+// checkEmaillessAdoption refuses a row that a request without an email must
+// not be handed.
+func checkEmaillessAdoption(holder sqlcgen.GetUserByUsernameRow) error {
+	if holder.Source != "forward-jit" {
+		return fmt.Errorf("auth: forward-JIT username %q collides with an existing %s account; refusing to adopt it", holder.Username, holder.Source)
+	}
+	if holder.Email.String != "" {
+		return fmt.Errorf("auth: forward-JIT username %q belongs to a forward-jit account with an email and the request has none; refusing to adopt it", holder.Username)
+	}
+	return nil
 }
 
 // slicesContainsAny returns true if any element of a is in b. Cheap
