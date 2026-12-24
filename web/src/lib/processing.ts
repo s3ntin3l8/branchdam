@@ -10,6 +10,7 @@ export const PROCESSING_WORKERS: ProcessingWorker[] = [
   "thumbnails",
   "hashBackfill",
   "rehash",
+  "reprobe",
 ];
 
 export const PROCESSING_WORKER_LABELS: Record<ProcessingWorker, string> = {
@@ -21,10 +22,12 @@ export const PROCESSING_WORKER_LABELS: Record<ProcessingWorker, string> = {
   thumbnails: "Thumbnails",
   hashBackfill: "Hash backfill",
   rehash: "Rehash",
+  reprobe: "Probe re-read",
 };
 
 // A retry of most workers resets the attempt count while the item stays
-// listed until the worker reaches it. Hash backfill and rehash keep theirs.
+// listed until the worker reaches it. Hash backfill, rehash and probe re-read
+// keep theirs.
 export function processingAttemptsLabel(item: ProcessingFailure): string {
   return item.attempts === 0 ? "Queued" : String(item.attempts);
 }

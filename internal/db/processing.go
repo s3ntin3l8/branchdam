@@ -22,6 +22,7 @@ const (
 	WorkerThumbnails    = "thumbnails"
 	WorkerHashBackfill  = "hashBackfill"
 	WorkerRehash        = "rehash"
+	WorkerReprobe       = "reprobe"
 )
 
 // ProcessingWorkers lists every worker in the order failures are paged.
@@ -29,6 +30,7 @@ func ProcessingWorkers() []string {
 	return []string{
 		WorkerTranscription, WorkerOCR, WorkerSmartSearch, WorkerFaces,
 		WorkerSummaries, WorkerThumbnails, WorkerHashBackfill, WorkerRehash,
+		WorkerReprobe,
 	}
 }
 
@@ -83,6 +85,8 @@ func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID 
 		return q.CountFailedHashBackfill(ctx, sqlcgen.CountFailedHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers})
 	case WorkerRehash:
 		return q.CountFailedRehash(ctx, nodeID)
+	case WorkerReprobe:
+		return q.CountFailedReprobe(ctx, nodeID)
 	}
 	return 0, fmt.Errorf("unknown processing worker %q", worker)
 }
@@ -117,6 +121,9 @@ func ListFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID s
 	case WorkerRehash:
 		rows, err := q.ListFailedRehash(ctx, sqlcgen.ListFailedRehashParams{NodeID: nodeID, Lim: limit, Off: offset})
 		return failedItems(rows, err, func(r sqlcgen.ListFailedRehashRow) FailedItem { return FailedItem(r) })
+	case WorkerReprobe:
+		rows, err := q.ListFailedReprobe(ctx, sqlcgen.ListFailedReprobeParams{NodeID: nodeID, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedReprobeRow) FailedItem { return FailedItem(r) })
 	}
 	return nil, fmt.Errorf("unknown processing worker %q", worker)
 }
@@ -158,6 +165,8 @@ func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeI
 		return q.RetryHashBackfill(ctx, sqlcgen.RetryHashBackfillParams{NodeID: nodeID, AllTiers: s.HashAllTiers})
 	case WorkerRehash:
 		return q.RetryRehash(ctx, nodeID)
+	case WorkerReprobe:
+		return q.RetryReprobe(ctx, nodeID)
 	}
 	return 0, fmt.Errorf("unknown processing worker %q", worker)
 }

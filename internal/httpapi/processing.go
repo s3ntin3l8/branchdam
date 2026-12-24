@@ -19,7 +19,7 @@ import (
 )
 
 type ProcessingFailuresInput struct {
-	Worker  string `query:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,hashBackfill,rehash"`
+	Worker  string `query:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,hashBackfill,rehash,reprobe"`
 	AssetID int64  `query:"assetId" minimum:"1"`
 	Limit   int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	Offset  int64  `query:"offset" default:"0" minimum:"0"`
@@ -61,7 +61,7 @@ type ProcessingHashStatusOutput struct {
 
 type ProcessingRetryInput struct {
 	Body struct {
-		Worker  string `json:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,hashBackfill,rehash"`
+		Worker  string `json:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,hashBackfill,rehash,reprobe"`
 		AssetID int64  `json:"assetId,omitempty" minimum:"1"`
 	}
 }
@@ -161,8 +161,9 @@ func (s *Server) handleProcessingFailures(ctx context.Context, in *ProcessingFai
 }
 
 // handleProcessingRetry serves POST /api/v1/processing/retry: re-queues one
-// worker's failed items and wakes the worker. Thumbnails, hash backfill and
-// rehash have no wake-up and pick the rows up on their next interval.
+// worker's failed items and wakes the worker. Thumbnails, hash backfill,
+// rehash and reprobe have no wake-up and pick the rows up on their next
+// interval.
 func (s *Server) handleProcessingRetry(ctx context.Context, in *ProcessingRetryInput) (*ProcessingRetryOutput, error) {
 	if err := s.requireSettingsAdmin(ctx); err != nil {
 		return nil, err
