@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"sync"
@@ -23,8 +24,9 @@ func (s *Server) uploadTimeouts(w http.ResponseWriter, r *http.Request) (http.Re
 		// server's deadlines with, so retain its ordinary protection.
 		return w, func() {}
 	}
-	readTimeout := time.Duration(cfg.HTTP.ReadTimeoutSecs) * time.Second
-	writeTimeout := time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second
+	unit := cmp.Or(s.uploadTimeoutUnit, time.Second)
+	readTimeout := time.Duration(cfg.HTTP.ReadTimeoutSecs) * unit
+	writeTimeout := time.Duration(cfg.HTTP.WriteTimeoutSecs) * unit
 
 	rc := http.NewResponseController(w)
 	// Like the SSE handler, tolerate writers without deadline support (e.g.

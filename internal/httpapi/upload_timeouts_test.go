@@ -20,7 +20,23 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
+
+// testUploadIdle is what the configured 1 s upload timeouts shrink to here. It
+// stays above the server's own testServerTimeout, so only the upload handling
+// can explain a request that lasts longer than that.
+const (
+	testUploadIdle    = 400 * time.Millisecond
+	testServerTimeout = 100 * time.Millisecond
+	testUploadPace    = 50 * time.Millisecond
+)
+
+func shortenUploadTimeouts(srv *Server) {
+	srv.cfg().HTTP.ReadTimeoutSecs = 1
+	srv.cfg().HTTP.WriteTimeoutSecs = 1
+	srv.uploadTimeoutUnit = testUploadIdle
+}
 
 func uploadTimeoutServer(t *testing.T, http2 bool) (*httptest.Server, string) {
 	t.Helper()
@@ -30,14 +46,15 @@ func uploadTimeoutServer(t *testing.T, http2 bool) (*httptest.Server, string) {
 		(name, root_path, tier, read_only, prunable) VALUES (?, ?, 'TIER3_MASTER_ARCHIVE', 0, 0)`, "UploadArchive", archive)
 	require.NoError(t, err)
 	syncGuardFromDB(t, srv, database)
-	srv.cfg().HTTP.ReadTimeoutSecs = 1
-	srv.cfg().HTTP.WriteTimeoutSecs = 1
+	shortenUploadTimeouts(srv)
+	// Probing the fake footage is not under test and costs a process per step.
+	srv.prober = &probe.Prober{}
 
 	ts := httptest.NewUnstartedServer(srv.Handler())
 	// Short whole-request deadlines reproduce the production 15-second
 	// failure without uploading a large file or slowing down the test suite.
-	ts.Config.ReadTimeout = 200 * time.Millisecond
-	ts.Config.WriteTimeout = 200 * time.Millisecond
+	ts.Config.ReadTimeout = testServerTimeout
+	ts.Config.WriteTimeout = testServerTimeout
 	ts.EnableHTTP2 = http2
 	if http2 {
 		ts.StartTLS()
@@ -65,14 +82,15 @@ func uploadTimeoutRequest(t *testing.T, web bool, content []byte) (*http.Request
 }
 
 // Use real TCP connections: ResponseRecorder cannot reproduce server deadlines.
-// These tests rely on real 1 s idle deadlines over TCP, so they stay serial:
-// CPU starvation from parallel tests could fire the deadlines early.
+// These tests rely on real sub-second idle deadlines over TCP, so they stay
+// serial: CPU starvation from parallel tests could fire the deadlines early.
 func TestUploadsOutlastServerTimeouts(t *testing.T) {
 	for _, protocol := range []string{"HTTP1", "HTTP2"} {
 		for _, route := range []string{"agent", "web"} {
 			t.Run(protocol+"/"+route, func(t *testing.T) {
 				ts, archive := uploadTimeoutServer(t, protocol == "HTTP2")
-				content := bytes.Repeat([]byte("vacation footage"), 1024)
+				// About ten paced chunks: longer in total than one idle deadline.
+				content := bytes.Repeat([]byte("vacation footage"), 640)
 				template, body := uploadTimeoutRequest(t, route == "web", content)
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
@@ -106,7 +124,7 @@ type pacedUploadReader struct {
 
 func (r *pacedUploadReader) Read(p []byte) (int, error) {
 	if r.reader.Len() > 0 {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(testUploadPace)
 	}
 	return r.reader.Read(p[:min(len(p), 1024)])
 }
@@ -138,7 +156,7 @@ func TestStalledUploadsTimeOutAndRemovePartialFiles(t *testing.T) {
 				// unfinished request body is being discarded.
 				require.True(t, errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF), "server must close before the client's deadline: %v", err)
 			}
-			require.GreaterOrEqual(t, time.Since(started), 900*time.Millisecond, "request must reach the upload idle deadline")
+			require.GreaterOrEqual(t, time.Since(started), testUploadIdle, "request must reach the upload idle deadline")
 			require.NoError(t, filepath.WalkDir(archive, func(_ string, entry fs.DirEntry, err error) error {
 				require.NoError(t, err)
 				require.True(t, entry.IsDir(), "partial upload must be removed")
@@ -151,8 +169,7 @@ func TestStalledUploadsTimeOutAndRemovePartialFiles(t *testing.T) {
 // Processing after the body is read must not inherit its idle deadline.
 func TestUploadProcessingOutlastsReadTimeout(t *testing.T) {
 	srv, _, _, _, _, _ := serverWithGuard(t)
-	srv.cfg().HTTP.ReadTimeoutSecs = 1
-	srv.cfg().HTTP.WriteTimeoutSecs = 1
+	shortenUploadTimeouts(srv)
 	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w, finishUpload := srv.uploadTimeouts(w, r)
 		defer finishUpload()
@@ -161,11 +178,11 @@ func TestUploadProcessingOutlastsReadTimeout(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		time.Sleep(1200 * time.Millisecond)
+		time.Sleep(testUploadIdle + testServerTimeout)
 		_, _ = w.Write([]byte("stored"))
 	}))
-	ts.Config.ReadTimeout = 200 * time.Millisecond
-	ts.Config.WriteTimeout = 200 * time.Millisecond
+	ts.Config.ReadTimeout = testServerTimeout
+	ts.Config.WriteTimeout = testServerTimeout
 	ts.Start()
 	defer ts.Close()
 	client := ts.Client()
@@ -238,7 +255,7 @@ func TestStalledHTTP2UploadsTimeOutAndRemovePartialFiles(t *testing.T) {
 			started := time.Now()
 			resp, err := ts.Client().Do(req)
 			require.NoError(t, ctx.Err(), "server must stop a stalled HTTP/2 upload before the client deadline")
-			require.GreaterOrEqual(t, time.Since(started), 900*time.Millisecond)
+			require.GreaterOrEqual(t, time.Since(started), testUploadIdle)
 			if err == nil {
 				defer resp.Body.Close() //nolint:errcheck // read-only response
 				require.Equal(t, 2, resp.ProtoMajor)

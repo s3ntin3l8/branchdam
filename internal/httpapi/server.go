@@ -362,6 +362,9 @@ type Server struct {
 	mcpOAuth *auth.OAuthValidator
 	// viewFramesBudget is shortened by the MCP deadline tests.
 	viewFramesBudget time.Duration
+	// uploadTimeoutUnit scales the HTTP read and write timeouts for uploads.
+	// Zero means time.Second; the upload timeout tests shorten it.
+	uploadTimeoutUnit time.Duration
 
 	// localAuth is the bundle the local-auth endpoints depend on.
 	// Nil when auth.mode is "forward" -- see registerLocalAuthRoutes
