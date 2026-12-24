@@ -168,7 +168,7 @@ type Querier interface {
 	// counts once in each. The name join is exact, like the list's person
 	// filter, so a group's count is what that filter returns. The extra NOCASE
 	// term changes no result: it lets ux_face_clusters_name (a NOCASE index)
-	// find the cluster instead of a scan of every cluster per row.
+	// find the cluster by name.
 	CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error)
 	CountAssetRatingFacets(ctx context.Context, ids interface{}) ([]CountAssetRatingFacetsRow, error)
 	CountAssetStorageLocationFacets(ctx context.Context, ids interface{}) ([]CountAssetStorageLocationFacetsRow, error)

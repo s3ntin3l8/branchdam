@@ -497,6 +497,32 @@ func TestAssetGroupsByPersonTies(t *testing.T) {
 	assert.EqualValues(t, 1, groups[1].Count)
 }
 
+// The person joins find clusters through a NOCASE index but match names
+// exactly: a name that differs from the cluster's only in case is not it.
+func TestAssetGroupsByPersonMatchNamesExactly(t *testing.T) {
+	t.Parallel()
+	f := newGroupsFixture(t, []groupAsset{{name: "exact.jpg"}, {name: "lower.jpg"}})
+	f.seedPeople(map[string][]string{"exact.jpg": {"Anna"}})
+	f.exec(func(q *sqlcgen.Queries) error {
+		return q.InsertNodePerson(context.Background(), sqlcgen.InsertNodePersonParams{
+			NodeID: f.ids["lower.jpg"], PersonName: "anna", Source: "immich",
+		})
+	})
+
+	groups := f.groups(url.Values{"groupBy": {"person"}})
+	require.Len(t, groups, 2)
+	assert.Equal(t, "Anna", groups[0].Label)
+	assert.EqualValues(t, 1, groups[0].Count)
+	assert.Equal(t, "none", groups[1].Key)
+	assert.EqualValues(t, 1, groups[1].Count)
+
+	for _, stack := range []string{"true", "false"} {
+		names, total := f.names(url.Values{"personId": {"none"}, "groupBy": {""}, "stack": {stack}})
+		assert.Equal(t, []string{"lower.jpg"}, names, "stack=%s", stack)
+		assert.EqualValues(t, 1, total, "stack=%s", stack)
+	}
+}
+
 func TestAssetGroupsByPersonNoPeople(t *testing.T) {
 	t.Parallel()
 	f := newGroupsFixture(t, []groupAsset{{name: "a.jpg"}})

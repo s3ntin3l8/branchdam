@@ -42,7 +42,7 @@ ORDER BY group_order = '',
 -- counts once in each. The name join is exact, like the list's person
 -- filter, so a group's count is what that filter returns. The extra NOCASE
 -- term changes no result: it lets ux_face_clusters_name (a NOCASE index)
--- find the cluster instead of a scan of every cluster per row.
+-- find the cluster by name.
 SELECT c.id AS person_id,
        CAST(c.person_name AS TEXT) AS person_name,
        COUNT(DISTINCT np.node_id) AS node_count

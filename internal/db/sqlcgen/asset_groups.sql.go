@@ -124,7 +124,7 @@ type CountAssetPersonGroupsRow struct {
 // counts once in each. The name join is exact, like the list's person
 // filter, so a group's count is what that filter returns. The extra NOCASE
 // term changes no result: it lets ux_face_clusters_name (a NOCASE index)
-// find the cluster instead of a scan of every cluster per row.
+// find the cluster by name.
 func (q *Queries) CountAssetPersonGroups(ctx context.Context, ids interface{}) ([]CountAssetPersonGroupsRow, error) {
 	rows, err := q.db.QueryContext(ctx, countAssetPersonGroups, ids)
 	if err != nil {
