@@ -1753,7 +1753,7 @@ set, which is quadratic. With `stack=false`, dedicated unstacked queries skip th
 CTE and query `media_nodes` directly (preserving early `LIMIT` termination on the default
 `id DESC` sort).
 
-### Inbox (migration 00121)
+### Inbox (migration 00122)
 
 `inbox_items` holds one row per file `internal/inbox` sees in the `inbox: true` location. `size_bytes` and
 `mtime_ns` are the last observation: a file is processed once a second poll sees the same values, and a change
