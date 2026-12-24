@@ -780,6 +780,9 @@ type AuthForward struct {
 // Database configures the SQLite file both pools open (internal/db, PR 1).
 type Database struct {
 	Path string `yaml:"path"`
+	// PreMigrationBackups is how many snapshots taken before a schema
+	// migration are kept in backups/ next to Path (default 3; 0 takes none).
+	PreMigrationBackups int `yaml:"preMigrationBackups"`
 }
 
 // HTTP configures the stdlib http.Server wrapping the mux.
@@ -986,7 +989,8 @@ func defaultConfig() Config {
 		ListenAddr: ":8080",
 		LogLevel:   "info",
 		Database: Database{
-			Path: "/data/branchdam.db",
+			Path:                "/data/branchdam.db",
+			PreMigrationBackups: 3,
 		},
 		HTTP: HTTP{
 			ReadTimeoutSecs:  15,
@@ -1143,6 +1147,10 @@ func Load(path string) (Config, error) {
 
 	if err := validateStorageLocations(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
+	if cfg.Database.PreMigrationBackups < 0 {
+		return cfg, fmt.Errorf("config validation: database.preMigrationBackups must be 0 or more")
 	}
 
 	if err := validateIngestWorkers(cfg); err != nil {

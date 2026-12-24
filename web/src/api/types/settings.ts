@@ -98,3 +98,10 @@ export interface NamingTemplatePreview {
 export interface PostRestartResponse {
   ok: boolean;
 }
+
+// PostBackupResponse is POST /api/v1/backup: the file written into backups/
+// next to the database.
+export interface PostBackupResponse {
+  name: string;
+  sizeBytes: number;
+}

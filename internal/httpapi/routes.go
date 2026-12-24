@@ -27,6 +27,7 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Delete(api, "/api/v1/settings/luts/{profile}", s.handleDeleteSettingsLUT)
 	huma.Get(api, "/api/v1/thumbnails/status", s.handleThumbnailStatus)
 	huma.Post(api, "/api/v1/restart", s.handlePostRestart)
+	huma.Post(api, "/api/v1/backup", s.handlePostBackup)
 
 	huma.Get(api, "/api/v1/processing/failures", s.handleProcessingFailures)
 	huma.Get(api, "/api/v1/processing/hash-status", s.handleProcessingHashStatus)

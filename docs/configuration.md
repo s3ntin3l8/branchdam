@@ -80,6 +80,7 @@ implications and what happens if that key is absent or lost.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `path` | string | `/data/branchdam.db` | **Must be absolute.** `storage.Guard`'s `canonicalize` rejects a relative path; more subtly, a storage location with a bad `rootPath` (see below) doesn't fail startup — it's silently skipped and marked inactive, so check Storage Health after first boot rather than trusting a clean startup log alone. |
+| `preMigrationBackups` | int | `3` | Snapshots kept in `backups/` next to `path`, one taken before a startup that applies schema migrations; each is about the size of the database. `0` takes none and deletes none. If a snapshot fails the server refuses to migrate and exits. Restart to change. See [operations.md](operations.md#backup-and-restore). |
 
 ## `http`
 

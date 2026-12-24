@@ -115,6 +115,7 @@ import type {
   SavedFilter,
   CreateSavedFilterInput,
   RenameSavedFilterInput,
+  PostBackupResponse,
   PostRestartResponse,
   ProcessingFailuresParams,
   ProcessingFailuresResponse,
@@ -786,6 +787,7 @@ export const api = {
   retryFailedThumbnails: () =>
     request<RetryFailedThumbnailsResponse>("/api/v1/settings/retry-failed-thumbnails", { method: "POST" }),
   postRestart: () => request<PostRestartResponse>("/api/v1/restart", { method: "POST" }),
+  postBackup: () => request<PostBackupResponse>("/api/v1/backup", { method: "POST" }),
 
   // Failed background-worker items (admin-only; internal/httpapi/processing.go).
   listProcessingFailures: (params: ProcessingFailuresParams = {}) => {

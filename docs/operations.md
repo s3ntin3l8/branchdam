@@ -77,6 +77,56 @@ means the browser is holding a stale shell: hard-refresh (`Ctrl/Cmd+Shift+R`).
 
 ## Backup and restore
 
+### Automatic snapshot before a migration
+
+When an existing database has migrations pending, the server first writes a copy of it to
+`backups/branchdam-pre-v<from>-to-v<to>-<unix>.db` next to `database.path` (`/data/backups/` by
+default), then migrates. The newest `database.preMigrationBackups` snapshots are kept (default 3,
+`0` takes none); older ones are deleted after a successful migration, and no other file is touched.
+If a migration keeps failing, only the first and the latest snapshot of that attempt are kept. When
+an upgrade fails partway and a later start finishes it, the snapshot from before the first attempt
+counts as that upgrade's snapshot and is kept ahead of the newer, half-migrated ones
+(`backups/unfinished-upgrade` records which one it is).
+
+If the snapshot cannot be written (a full disk, for example), nothing is migrated: the server logs
+an error and exits. Free space, or set `database.preMigrationBackups: 0` to migrate without one.
+
+### On-demand backup
+
+An admin can copy the live database without stopping the server:
+
+```sh
+curl -X POST -H "Authorization: Bearer $BRANCHDAM_PAT" https://dam.example.com/api/v1/backup
+# {"name":"branchdam-manual-1798102800.db","sizeBytes":52428800}
+```
+
+The file lands in the same `backups/` directory and the call is recorded in the audit log as
+`server.backup`. Writes to the database wait until the copy is finished, and a second request while
+one is running gets `409`. On-demand backups are never deleted automatically.
+
+**Disk space:** every snapshot or backup is roughly the size of the database, so allow for the
+database size once per file kept, on the same volume. These copies stay on that volume and do not
+protect against losing it; copy them elsewhere for that. They hold everything the database holds,
+including password hashes and encrypted settings.
+
+### Restoring a snapshot or backup
+
+```sh
+docker compose stop branchdam
+docker run --rm -v branchdam_branchdam-data:/data alpine sh -c '
+  cp /data/backups/<file>.db /data/branchdam.db &&
+  rm -f /data/branchdam.db-wal /data/branchdam.db-shm'
+docker compose start branchdam
+```
+
+Removing `-wal` and `-shm` is required: they belong to the replaced database. Everything written
+after the copy was taken is lost. To undo an upgrade, also pin the previous image before starting,
+or the new one migrates the restored database again.
+
+Thumbnails under `/data/thumbs` are regenerated and need no backup.
+
+### Full volume backup
+
 Stop the container, then copy the entire `/data` volume — **not** just `branchdam.db`. SQLite runs
 in WAL mode here, so the live state is spread across `branchdam.db`, `branchdam.db-wal`, and
 `branchdam.db-shm`; the main file alone is not a valid backup while the WAL hasn't been
@@ -89,7 +139,7 @@ docker run --rm -v branchdam_branchdam-data:/data -v "$PWD":/backup alpine \
 docker compose start branchdam
 ```
 
-To restore, stop the container, extract the archive back into the volume, and start it again.
+To restore it, stop the container, extract the archive back into the volume, and start it again.
 
 There is no automated backup scheduler — this is a manual, deliberate step, not a background job.
 

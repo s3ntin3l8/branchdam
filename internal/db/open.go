@@ -121,6 +121,9 @@ type DB struct {
 	// Reader is bound to the reader pool. Safe for concurrent use by many
 	// goroutines -- SetMaxOpenConns is sized to allow it.
 	Reader *sqlcgen.Queries
+
+	backupDir string
+	backupMu  sync.Mutex // held for the length of one Backup
 }
 
 // Open opens both pools against the same SQLite file at path, applies pending
@@ -128,11 +131,14 @@ type DB struct {
 // Close when done (see cmd/branchdam/main.go's shutdown sequence). Test
 // binaries may opt in to seeding a new file from a migrated template
 // (EnableMigratedTemplate); that is a no-op otherwise.
-func Open(ctx context.Context, path string) (*DB, error) {
+//
+// An existing database with migrations pending is snapshotted into
+// <dir of path>/backups first; see WithPreMigrationBackups.
+func Open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 	if err := seedFromTemplate(path); err != nil {
 		return nil, err
 	}
-	d, err := open(ctx, path)
+	d, err := open(ctx, path, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,8 +149,14 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return d, nil
 }
 
-func open(ctx context.Context, path string) (*DB, error) {
+func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 	registerDrivers()
+
+	o := openOptions{preMigrationBackups: DefaultPreMigrationBackups}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	backupDir := filepath.Join(filepath.Dir(path), backupDirName)
 
 	if dir := filepath.Dir(path); dir != "." {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -181,7 +193,8 @@ func open(ctx context.Context, path string) (*DB, error) {
 		return nil, fmt.Errorf("ping writer pool: %w", err)
 	}
 
-	recovered, err := migrate(writer)
+	removePartialBackups(backupDir)
+	recovered, err := migrate(writer, backupDir, o.preMigrationBackups)
 	if err != nil {
 		_ = writer.Close()
 		_ = reader.Close()
@@ -195,6 +208,8 @@ func open(ctx context.Context, path string) (*DB, error) {
 		writer: writer,
 		reader: reader,
 		Reader: sqlcgen.New(reader),
+
+		backupDir: backupDir,
 	}, nil
 }
 
@@ -314,6 +329,10 @@ var gooseMu sync.Mutex
 // serialises it so tests that open many databases in parallel do not race on
 // it (a real process opens exactly one database, so it never contends).
 //
+// Before the first pending migration of an existing database it writes a
+// snapshot into backupDir and keeps the newest keep of them (0: none). A
+// failed snapshot returns an error with no migration applied.
+//
 // When the ingest hash backfill (00097) is among the pending migrations it
 // returns how many nodes that migration gave an ingest hash, counted as the
 // change in nodes carrying one around that single step (the migration only
@@ -323,7 +342,7 @@ var gooseMu sync.Mutex
 // install stays quiet), so the count is reported once, on the startup that
 // ran it on an existing database, with no done-flag. A database already at
 // 00097 or later has no recoverable "before" and reports nothing.
-func migrate(writerDB *sql.DB) (recovered int64, err error) {
+func migrate(writerDB *sql.DB, backupDir string, keep int) (recovered int64, err error) {
 	gooseMu.Lock()
 	defer gooseMu.Unlock()
 	goose.SetBaseFS(migrationsFS)
@@ -336,6 +355,10 @@ func migrate(writerDB *sql.DB) (recovered int64, err error) {
 	current, err := goose.GetDBVersion(writerDB)
 	if err != nil {
 		return -1, fmt.Errorf("read goose version: %w", err)
+	}
+	snapshot, err := snapshotBeforeMigration(writerDB, backupDir, current, keep)
+	if err != nil {
+		return -1, err
 	}
 	recovered = -1
 	if current > 0 && current < ingestHashBackfillVersion {
@@ -358,6 +381,12 @@ func migrate(writerDB *sql.DB) (recovered int64, err error) {
 
 	if err := goose.Up(writerDB, migrationsDir); err != nil {
 		return -1, fmt.Errorf("goose up: %w", err)
+	}
+	if backupDir != "" {
+		finishUpgrade(backupDir)
+	}
+	if snapshot != "" {
+		pruneSnapshots(backupDir, snapshot, keep)
 	}
 	return recovered, nil
 }
