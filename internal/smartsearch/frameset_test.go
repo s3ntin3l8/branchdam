@@ -85,7 +85,7 @@ func TestWorkerRemovesVectorsOfLateFrameSet(t *testing.T) {
 			t.Errorf("frame %d keeps its scan: metadata %+v", id, rows)
 		}
 	}
-	frames, err := e.db.Reader.ListClipFrames(context.Background(), e.config().Model)
+	frames, err := e.allFrames(e.config().Model)
 	if err != nil || len(frames) != 1 {
 		t.Errorf("stored vectors = %d, %v; want the first frame's", len(frames), err)
 	}

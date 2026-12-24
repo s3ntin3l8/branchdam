@@ -1380,8 +1380,9 @@ type Querier interface {
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
 	ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFrameSetLeftoversParams) ([]int64, error)
-	// Every stored frame vector of one model, for loading the in-memory index.
-	ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error)
+	// One keyset page of the frame vectors of one model, for loading the
+	// in-memory index: every frame of the first lim nodes after after_node_id.
+	ListClipFramesPage(ctx context.Context, arg ListClipFramesPageParams) ([]ListClipFramesPageRow, error)
 	// Live masters (a still or camera RAW, or anything on a Tier-3 master
 	// archive) that could be child_id's source: captured no later than
 	// child_unix (a master with no capture time passes), at least 90 percent

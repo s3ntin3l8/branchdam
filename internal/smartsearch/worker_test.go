@@ -298,7 +298,7 @@ func TestWorkerScansMastersAndExportsSkipsProxies(t *testing.T) {
 	if last != "ViT-L-14__openai" {
 		t.Fatalf("encoded with %q", last)
 	}
-	rows, err := e.db.Reader.ListClipFrames(ctx, "ViT-B-32__openai")
+	rows, err := e.allFrames("ViT-B-32__openai")
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("old model frames left: %d %v", len(rows), err)
 	}
@@ -346,7 +346,7 @@ func TestWorkerModelSwitchChangesDimension(t *testing.T) {
 	if _, err := e.idx.Search(Query{Model: DefaultModel, Vec: []float32{0, 1, 0, 0}}); !errors.Is(err, ErrModel) {
 		t.Fatalf("old-model query = %v", err)
 	}
-	if rows, err := e.db.Reader.ListClipFrames(ctx, DefaultModel); err != nil || len(rows) != 0 {
+	if rows, err := e.allFrames(DefaultModel); err != nil || len(rows) != 0 {
 		t.Fatalf("old model frames left: %d %v", len(rows), err)
 	}
 }
@@ -732,7 +732,7 @@ func TestSamplingChangeReembedsVideosOnly(t *testing.T) {
 	if got, err := e.idx.Search(q); err != nil || len(got) != 2 {
 		t.Fatalf("search during re-embedding = %v, %v; want both assets", got, err)
 	}
-	if rows, err := e.db.Reader.ListClipFrames(ctx, e.cfg.Model); err != nil || len(rows) != oldFrames+1 {
+	if rows, err := e.allFrames(e.cfg.Model); err != nil || len(rows) != oldFrames+1 {
 		t.Fatalf("stored frames before re-embedding = %d, %v; want %d", len(rows), err, oldFrames+1)
 	}
 
@@ -748,7 +748,7 @@ func TestSamplingChangeReembedsVideosOnly(t *testing.T) {
 	if st[videoID].Frames != int64(newFrames) || st[videoID].Sampling != "5:8" || st[stillID].Sampling != "10:8" {
 		t.Fatalf("states after re-embedding: video %+v still %+v", st[videoID], st[stillID])
 	}
-	if rows, err := e.db.Reader.ListClipFrames(ctx, e.cfg.Model); err != nil || len(rows) != newFrames+1 {
+	if rows, err := e.allFrames(e.cfg.Model); err != nil || len(rows) != newFrames+1 {
 		t.Fatalf("stored frames after re-embedding = %d, %v; want %d", len(rows), err, newFrames+1)
 	}
 	if got := candidates(); len(got) != 0 {
