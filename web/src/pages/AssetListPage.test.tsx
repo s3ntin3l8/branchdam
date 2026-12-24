@@ -1087,3 +1087,50 @@ describe("AssetListPage Show on map", () => {
     expect(qs.has("sort")).toBe(false);
   });
 });
+
+describe("AssetListPage pages past the end", () => {
+  function CurrentSearch() {
+    return <output aria-label="Current URL query">{useLocation().search}</output>;
+  }
+  const query = () => new URLSearchParams(screen.getByLabelText("Current URL query").textContent ?? "");
+
+  it("moves back to the last page when the current one empties", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    let total = 101;
+    vi.mocked(api.listAssets).mockImplementation(async (params) => {
+      const offset = params?.offset ?? 0;
+      const name = `offset-${offset}.jpg`;
+      return { assets: offset < total ? [baseAsset({ id: offset + 1, filePath: `/scratch/${name}`, fileName: name })] : [], total };
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/assets?page=3"]}>
+          <AssetListPage />
+          <CurrentSearch />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByText("/scratch/offset-100.jpg")).toBeInTheDocument());
+
+    total = 100;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+
+    await waitFor(() => expect(screen.getByText("/scratch/offset-50.jpg")).toBeInTheDocument());
+    expect(query().get("page")).toBe("2");
+  });
+
+  it("treats a page number above 10000 as page 1", async () => {
+    vi.mocked(api.getAssetFacets).mockResolvedValue(mockAssetFacets());
+    vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: [] });
+    vi.mocked(api.listAssets).mockReset().mockResolvedValue({ assets: [baseAsset({})], total: 1 });
+
+    renderWithClient(<AssetListPage />, "/assets?page=999999");
+
+    await waitFor(() => expect(screen.getByText("/scratch/photo1.jpg")).toBeInTheDocument());
+    for (const [params] of vi.mocked(api.listAssets).mock.calls) expect(params?.offset).toBe(0);
+  });
+});
