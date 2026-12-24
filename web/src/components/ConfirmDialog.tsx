@@ -12,6 +12,7 @@ export interface ConfirmDialogProps {
   title: string;
   body: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   pendingLabel: string;
   isPending: boolean;
   error?: unknown;
@@ -25,6 +26,7 @@ export default function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel = "Cancel",
   pendingLabel,
   isPending,
   error,
@@ -48,7 +50,7 @@ export default function ConfirmDialog({
             disabled={isPending}
             className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700"
           >
-            Cancel
+            {cancelLabel}
           </button>
           <button
             type="button"

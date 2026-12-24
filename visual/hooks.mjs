@@ -50,6 +50,17 @@ const FLAT_DEM_TILE_PNG = Buffer.from(
 
 export async function beforeScene({ context, page, scene }) {
   if (scene.name === "asset-duplicate-copies") await hideAltitude(context);
+  if (scene.name === "ingest-leave-uploads") {
+    // Never answered, so the run stays in flight and nothing is written to the demo.
+    await context.route("**/api/v1/upload", () => {});
+    // The demo's only Tier-3 location is read-only, which disables Start Upload.
+    await context.route("**/api/v1/storage-locations", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const locations = body.locations.map((l) => (l.tier === "TIER3_MASTER_ARCHIVE" ? { ...l, readOnly: false } : l));
+      await route.fulfill({ response, json: { ...body, locations } });
+    });
+  }
   if (scene.name.startsWith("assets-grid")) {
     // The grid's day boundaries follow the browser's zone; the demo's clock (DEMO_NOW) decides the rest.
     const session = await context.newCDPSession(page);
@@ -376,6 +387,13 @@ async function holdScroll(page, scene, where) {
 }
 
 export async function settle({ page, scene }) {
+  // The first call, before the click steps: queue one file for them to start.
+  if (scene.name === "ingest-leave-uploads" && (await page.getByText("Upload Queue").count()) === 0) {
+    await page.locator('select#upload-target-location option[value]:not([value=""])').first().waitFor({ state: "attached" });
+    await page
+      .locator('input[type="file"]:not([webkitdirectory])')
+      .setInputFiles({ name: "IMG_0001.JPG", mimeType: "image/jpeg", buffer: Buffer.alloc(1024) });
+  }
   if (scene.name === "settings-filter") {
     // Type once the field rows are in (so the filter has registry fields to search); a repeat call refills the same text.
     await page.locator('[data-testid="settings-page"] [data-testid^="field-row-"]').first().waitFor({ timeout: 10000 });

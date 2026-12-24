@@ -839,6 +839,17 @@
       "settle": "[data-testid^=\"appearance-\"]"
     },
     {
+      "name": "ingest-leave-uploads",
+      "path": "/ingest",
+      "tags": ["check"],
+      "steps": [
+        { "click": "button:text-is(\"Start Upload\")" },
+        { "click": "a[href=\"/jobs\"] >> visible=true" }
+      ],
+      "settle": "[role=dialog]",
+      "viewports": ["desktop"]
+    },
+    {
       "name": "jobs",
       "path": "/jobs",
       "tags": ["presentation", "check", "audit"]

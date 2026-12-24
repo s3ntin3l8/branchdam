@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { Link, RouterProvider, createMemoryRouter } from "react-router";
 import ManualUploadZone from "./ManualUploadZone";
 import { api } from "../api/client";
 import type { StorageLocation, WebUploadResponse } from "../api/types";
@@ -16,10 +16,26 @@ vi.mock("../api/client", () => ({
 
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // A data router, because the upload guard uses useBlocker.
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/ingest",
+        element: (
+          <>
+            <Link to="/assets">Assets</Link>
+            {ui}
+          </>
+        ),
+      },
+      { path: "/assets", element: <p>Assets page</p> },
+    ],
+    { initialEntries: ["/ingest"] }
+  );
   return render(
-    <MemoryRouter>
-      <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   );
 }
 
@@ -391,5 +407,139 @@ describe("ManualUploadZone", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /dismiss skipped files notice/i }));
     expect(screen.queryByText(/Skipped 3 camera preview\/index files/i)).not.toBeInTheDocument();
+  });
+
+  describe("leaving while a run is active", () => {
+    // Uploads stay pending until aborted or explicitly resolved.
+    function mockPendingUploads() {
+      const uploads: { signal?: AbortSignal; resolve: () => void; reject: () => void }[] = [];
+      vi.mocked(api.listStorageLocations).mockResolvedValue({ locations: mockLocations });
+      vi.mocked(api.uploadFile).mockReset();
+      vi.mocked(api.uploadFile).mockImplementation(
+        (_f, _o, _p, signal) =>
+          new Promise<WebUploadResponse>((resolve, reject) => {
+            uploads.push({
+              signal,
+              resolve: () => resolve({ status: "UPLOADED" } as WebUploadResponse),
+              reject: () => reject(new Error("boom")),
+            });
+            signal?.addEventListener("abort", () => reject(new DOMException("Upload aborted", "AbortError")));
+          })
+      );
+      return uploads;
+    }
+
+    async function queueFiles(...names: string[]) {
+      await screen.findByRole("option", { name: /archive/ });
+      const input = document.querySelector('input[type="file"]:not([webkitdirectory])') as HTMLInputElement;
+      await userEvent.upload(
+        input,
+        names.map((n) => new File([n], n, { type: "image/jpeg" }))
+      );
+    }
+
+    const start = () => userEvent.click(screen.getByRole("button", { name: /start upload/i }));
+    const leaveViaLink = () => userEvent.click(screen.getByRole("link", { name: "Assets" }));
+
+    function unloadPrevented() {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+
+    it("asks first, and Stay keeps the route and the upload", async () => {
+      const uploads = mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg", "b.jpg");
+      await start();
+      await leaveViaLink();
+
+      const dialog = await screen.findByRole("dialog", { name: "Leave this page?" });
+      expect(dialog).toHaveTextContent("2 uploads will be cancelled.");
+      expect(uploads[0].signal?.aborted).toBe(false);
+      expect(screen.getByText("Upload Queue (2 files)")).toBeInTheDocument();
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByText("Assets page")).not.toBeInTheDocument();
+      expect(uploads[0].signal?.aborted).toBe(false);
+    });
+
+    it("Leave navigates away and aborts the in-flight upload", async () => {
+      const uploads = mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg");
+      await start();
+      await leaveViaLink();
+
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("1 upload will be cancelled.");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+
+      expect(await screen.findByText("Assets page")).toBeInTheDocument();
+      expect(uploads[0].signal?.aborted).toBe(true);
+    });
+
+    it("guards tab close only while a run is active", async () => {
+      const uploads = mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg");
+      expect(unloadPrevented()).toBe(false);
+
+      await start();
+      expect(unloadPrevented()).toBe(true);
+
+      await act(async () => uploads[0].resolve());
+      expect(unloadPrevented()).toBe(false);
+    });
+
+    it("does not block with a queue that was never started", async () => {
+      mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg");
+      await leaveViaLink();
+
+      expect(await screen.findByText("Assets page")).toBeInTheDocument();
+    });
+
+    it("does not block once only done and failed items are left", async () => {
+      const uploads = mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg", "b.jpg");
+      await start();
+      await act(async () => uploads[0].resolve());
+      await act(async () => uploads[1].reject());
+      await leaveViaLink();
+
+      expect(await screen.findByText("Assets page")).toBeInTheDocument();
+    });
+
+    it("counts failed files still awaiting their retry", async () => {
+      const uploads = mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg", "b.jpg");
+      await start();
+      await act(async () => uploads[0].reject());
+      await act(async () => uploads[1].reject());
+
+      await start();
+      await leaveViaLink();
+
+      expect(await screen.findByRole("dialog")).toHaveTextContent("2 uploads will be cancelled.");
+    });
+
+    it("continues to the destination if the run finishes while asking", async () => {
+      const uploads = mockPendingUploads();
+      renderWithClient(<ManualUploadZone />);
+      await queueFiles("a.jpg");
+      await start();
+      await leaveViaLink();
+      await screen.findByRole("dialog");
+
+      await act(async () => uploads[0].resolve());
+
+      expect(await screen.findByText("Assets page")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });
