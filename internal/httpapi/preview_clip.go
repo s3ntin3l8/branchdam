@@ -25,7 +25,7 @@ func (s *Server) handlePreviewClip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	node, err := s.db.Reader.GetMediaNodeByID(r.Context(), id)
-	if err != nil || !hasServablePreviewClip(node) {
+	if err != nil || !hasServablePreviewClip(node) || s.reservedCache(node.FilePath) {
 		http.NotFound(w, r)
 		return
 	}
@@ -61,8 +61,9 @@ func (s *Server) handlePreviewClip(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
-// hasServablePreviewClip is the one rule behind both the endpoint and the
-// asset DTO's previewClip field.
+// hasServablePreviewClip is the lifecycle and state rule behind both the
+// endpoint and the asset DTO's previewClip field. Both also leave out reserved
+// paths (reserved_cache.go).
 func hasServablePreviewClip(n sqlcgen.MediaNode) bool {
 	return n.PreviewClipState == thumbs.ClipReady && n.LifecycleState != "ARCHIVED"
 }

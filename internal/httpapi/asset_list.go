@@ -480,7 +480,7 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		return hint
 	}
 	for i, r := range rows {
-		assets[i] = toAssetDTO(r)
+		assets[i] = s.assetDTOFor(r)
 		setDisplayMetadata(&assets[i], columns[r.ID].display)
 		assets[i].PreviewNodeID = columns[r.ID].previewNodeID
 		assets[i].LensModel = r.LensModel.String

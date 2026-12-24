@@ -110,13 +110,14 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 		if dist > int(in.MaxDistance) {
 			return nil
 		}
+		thumbState, thumbUpdated := s.listedThumb(row.FilePath, row.ThumbState, thumbStamp(row.ThumbVersion, row.UpdatedAt))
 		considerSimilar(best, similarAssetDTO{
 			ID:             row.ID,
 			NodeUUID:       row.NodeUUID,
 			FilePath:       row.FilePath,
 			FileName:       row.FileName,
-			ThumbState:     row.ThumbState,
-			ThumbUpdatedAt: thumbStamp(row.ThumbVersion, row.UpdatedAt),
+			ThumbState:     thumbState,
+			ThumbUpdatedAt: thumbUpdated,
 			Distance:       &dist,
 		}, int(in.Limit))
 		return nil
@@ -257,13 +258,14 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get asset", err)
 		}
+		thumbState, thumbUpdated := s.listedThumb(n.FilePath, n.ThumbState, thumbUpdatedAt(n))
 		out.Body.Assets = append(out.Body.Assets, similarAssetDTO{
 			ID:             n.ID,
 			NodeUUID:       n.NodeUuid,
 			FilePath:       n.FilePath,
 			FileName:       n.FileName,
-			ThumbState:     n.ThumbState,
-			ThumbUpdatedAt: thumbUpdatedAt(n),
+			ThumbState:     thumbState,
+			ThumbUpdatedAt: thumbUpdated,
 			SmartMatch:     &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs},
 		})
 	}

@@ -95,7 +95,7 @@ func (s *Server) handleGetAssetLocationSuggestion(ctx context.Context, in *Asset
 	}
 	// Same columns as a queue row; the conversion fails to compile if the
 	// two queries drift apart.
-	dto := toLocationSuggestionDTO(sqlcgen.ListLocationSuggestionsRow(row))
+	dto := s.locationSuggestionDTOFor(sqlcgen.ListLocationSuggestionsRow(row))
 	return &AssetLocationSuggestionOutput{Body: &dto}, nil
 }
 
@@ -235,7 +235,7 @@ func (s *Server) handleListLocationSuggestions(ctx context.Context, in *ListLoca
 	out := &ListLocationSuggestionsOutput{}
 	out.Body.Suggestions = make([]locationSuggestionDTO, len(rows))
 	for i, row := range rows {
-		out.Body.Suggestions[i] = toLocationSuggestionDTO(row)
+		out.Body.Suggestions[i] = s.locationSuggestionDTOFor(row)
 	}
 	if err := fillSuggestionFrameSets(ctx, s.db.Reader, out.Body.Suggestions); err != nil {
 		return nil, huma.Error500InternalServerError("load frame sets", err)

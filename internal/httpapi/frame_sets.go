@@ -187,7 +187,7 @@ func (s *Server) handleListAssetFrames(ctx context.Context, in *ListAssetFramesI
 	page := frames[start:min(start+in.Limit, len(frames))]
 	out.Body.Frames = make([]assetFrameDTO, len(page))
 	for i, n := range page {
-		dto := toAssetDTO(n)
+		dto := s.assetDTOFor(n)
 		// The same cache-buster the SPA puts on an asset's thumbnail URL.
 		out.Body.Frames[i] = assetFrameDTO{
 			ID: n.ID, FileName: n.FileName, CapturedAtUnix: dto.CapturedAtUnix,

@@ -360,9 +360,10 @@ func (s *Server) previewTagRule(ctx context.Context, prompt string, threshold fl
 		if err != nil {
 			return nil, huma.Error500InternalServerError("load asset", err)
 		}
+		_, thumbUpdated := s.listedThumb(node.FilePath, node.ThumbState, thumbUpdatedAt(node))
 		out.Body.Matches = append(out.Body.Matches, tagRuleMatchDTO{
 			AssetID: node.ID, NodeUUID: node.NodeUuid, FileName: node.FileName, LifecycleState: node.LifecycleState,
-			Score: m.Score, FrameMs: m.FrameMs, ThumbUpdatedAt: thumbUpdatedAt(node),
+			Score: m.Score, FrameMs: m.FrameMs, ThumbUpdatedAt: thumbUpdated,
 		})
 	}
 	return out, nil
