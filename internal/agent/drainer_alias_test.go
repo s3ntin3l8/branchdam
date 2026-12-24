@@ -136,9 +136,9 @@ func TestDrainer_PathRebasedUnknownUUIDWithExistingHashAliases(t *testing.T) {
 // TestDrainer_AliasedPathRebasedIsAcknowledgedBeforeTargetValidation: an
 // EVENT_PATH_REBASED for a UUID this device had content-deduplicated onto
 // an existing node changes nothing, so it is acknowledged whatever its
-// target is. The alias is resolved before resolveRebaseTarget, so neither a
-// read-only non-Tier-3 target nor a Tier-3 target whose file is not there
-// yet fails the event (both used to be refused first).
+// target is. The alias is looked up before the target's verdict is applied, so
+// neither a read-only non-Tier-3 target nor a Tier-3 target whose file is not
+// there yet fails the event (both used to be refused first).
 func TestDrainer_AliasedPathRebasedIsAcknowledgedBeforeTargetValidation(t *testing.T) {
 	env := setupTestDB(t)
 	ctx := context.Background()

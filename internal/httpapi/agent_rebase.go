@@ -149,7 +149,7 @@ func (s *Server) handleAgentRebase(ctx context.Context, in *AgentRebaseInput) (*
 	// agent has already copied the bytes into the archive itself; this call
 	// only records that location in the database, never writes to the
 	// archive). guard.Exists is a pure stat. See
-	// internal/agent/drainer.go's resolveRebaseTarget for the identical
+	// internal/agent/drainer_targets.go's resolveRebaseTarget for the identical
 	// policy on the event-driven rebase paths.
 	if loc.ReadOnly || loc.Tier == "TIER3_MASTER_ARCHIVE" {
 		if loc.Tier != "TIER3_MASTER_ARCHIVE" {
