@@ -117,11 +117,6 @@ func NameSidecarPath(path string) string { return nameSidecarPath(path) }
 // branchDAM write marker. A larger file is not one branchDAM wrote.
 const maxOwnedSidecarBytes = 4 << 20
 
-// OwnedSidecar reports whether the sidecar at path is a document the sidecar
-// write-back wrote and nobody has changed since (metadata.ParseOwnership), and
-// what it says it owns. Reads only.
-func OwnedSidecar(path string) (metadata.Ownership, bool) { return ownedSidecar(path) }
-
 func ownedSidecar(path string) (metadata.Ownership, bool) {
 	// A deliberate os.Open, not storage.Guard.OpenRead: probe cannot import
 	// storage (import cycle), and this is a bounded read-only look at a

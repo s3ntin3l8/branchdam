@@ -143,7 +143,7 @@ func TestInheritMetadataConflicts(t *testing.T) {
 	t.Run("tier-3-only parent edge 409s", func(t *testing.T) {
 		srv, database, _, child := inheritTestServer(t, t.TempDir())
 		// Reject the seeded valid Tier-2 edge first, so the only remaining
-		// resolved edge is the Tier-3 one seeded below -- pickWinningParent
+		// resolved edge is the Tier-3 one seeded below -- pipeline.PickWinningParent
 		// must never fall back to a heuristic match just because nothing
 		// better is left.
 		var locID int64

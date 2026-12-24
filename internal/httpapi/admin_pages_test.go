@@ -199,8 +199,8 @@ func TestStorageHealth_PendingRestartClearsAfterRestart(t *testing.T) {
 		return body.Locations[0]
 	}
 	apply := func(set map[string]any, unset []string) {
-		if err := settings.ApplyStorageLocationOverride(context.Background(), database, "/data/tier1", set, unset, "tester"); err != nil {
-			t.Fatalf("ApplyStorageLocationOverride: %v", err)
+		if err := applyStorageLocationOverride(context.Background(), database, "/data/tier1", set, unset, "tester"); err != nil {
+			t.Fatalf("applyStorageLocationOverride: %v", err)
 		}
 	}
 

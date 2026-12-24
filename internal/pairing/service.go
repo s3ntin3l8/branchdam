@@ -231,14 +231,6 @@ func nowUnix() int64 { return clock.Now().Unix() }
 // X-Forwarded-* headers (so the QR carries the externally-reachable
 // URL). Passed as a function so the service stays unaware of net/http.
 
-// withTx runs fn inside the writer pool's single transaction. Exposed
-// for tests that need to insert rows with constraints the public API
-// doesn't cover (e.g. deliberately creating a duplicate agent_id to
-// verify the UNIQUE constraint).
-func (s *Service) withTx(ctx context.Context, fn func(*sqlcgen.Queries) error) error {
-	return s.db.InTx(ctx, fn)
-}
-
 // sealCredential returns the values to persist for qr_svg and
 // pairing_url. With a box configured both are sealed (pairing_url holds
 // the plaintext-embedding branchdam:// payload, so it is only ever
@@ -643,8 +635,9 @@ func SealForDevice(currentKey, newKey string) (string, error) {
 	return box.Seal(newKey)
 }
 
-// OpenRotatedKey is the client half of SealForDevice, kept here as the
-// reference implementation for clients and for tests.
+// OpenRotatedKey is the client half of SealForDevice. No server code calls it:
+// docs/agent-api.md names it as the reference implementation for opening a
+// rotated key, so it stays exported. Tests use it too.
 func OpenRotatedKey(currentKey, sealed string) (string, error) {
 	box, err := rotationBox(currentKey)
 	if err != nil {

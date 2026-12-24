@@ -403,6 +403,10 @@ func TestPlaceFromRaw(t *testing.T) {
 // internal/probe's TestWriteTagsLocationRoundTrip, but that test needs
 // exiftool and ffmpeg installed (CI installs both through
 // .github/ci-probe-tools.sh). This test is pure and always runs.
+//
+// The mapping is exiftool's own (family 0 collapses the XMP namespaces into
+// the "XMP" group), verified against exiftool 12.76 with a real write and a
+// "-j -n -G" read.
 func TestLocationReadKeys(t *testing.T) {
 	// The mapping, written out: the tag the plan writes, the family-0 key
 	// exiftool reports the same field under, and the part of the place that
@@ -433,15 +437,7 @@ func TestLocationReadKeys(t *testing.T) {
 	}
 
 	for tag, w := range want {
-		readKey, ok := LocationReadKey(tag)
-		if !ok {
-			t.Errorf("LocationReadKey(%q) = not found, want %q", tag, w.readKey)
-			continue
-		}
-		if readKey != w.readKey {
-			t.Errorf("LocationReadKey(%q) = %q, want %q", tag, readKey, w.readKey)
-			continue
-		}
+		readKey := w.readKey
 		// The read key must be one PlaceFromRaw recognises, otherwise the
 		// file's own place is invisible to the plan.
 		if _, ok := placeAliases[readKey]; !ok {

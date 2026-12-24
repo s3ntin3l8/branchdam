@@ -724,7 +724,7 @@ func (s *Server) Handler() http.Handler {
 	// wrapped AFTER the Huma routes register themselves on it, so
 	// every handler (Huma + direct) inherits the forwarded values.
 	wrappedMux := s.pairingForwardedMiddleware(mux)
-	_ = wrappedMux // referenced by auth.RouteWithConfig below
+	_ = wrappedMux // referenced by auth.RouteWithConfigAndJIT below
 
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	// SSE is registered directly on the mux, not through Huma -- Huma's

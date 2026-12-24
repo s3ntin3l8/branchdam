@@ -1,4 +1,4 @@
-// Package pipeline — trash.go implements the shared TrashAsset /
+// Package pipeline — trash.go implements the shared TrashAssetQueueRemovals /
 // RestoreTrashedAsset operations.
 //
 // The HTTP DELETE /api/v1/assets/{id} endpoint, the POST /api/v1/assets/{id}/trash
@@ -12,7 +12,7 @@
 //     last_seen_at is not seen this scan. The bytes are still presumed to
 //     exist somewhere; we just lost track of them.
 //
-//   - TRASHED is set by TrashAsset. The bytes have been moved into
+//   - TRASHED is set by TrashAssetQueueRemovals. The bytes have been moved into
 //     <storage_root>/.trash/<rel_path> (with a collision suffix if a prior
 //     trashed copy of the same relative path already lives there) and the
 //     row's lifecycle_state is recorded as TRASHED, with the trash time in
@@ -86,7 +86,7 @@ var (
 	ErrCascadeRestoreFailed = errors.New("pipeline: restoring linked exports failed")
 )
 
-// TrashAsset moves the master file to <root>/.trash/<rel_path>, marks the node
+// TrashAssetQueueRemovals moves the master file to <root>/.trash/<rel_path>, marks the node
 // TRASHED, and (when keepExports is false) moves the files of linked Tier-2
 // exports -- reviewed (AUTO_ACCEPTED or CONFIRMED) FINAL_EXPORT or
 // immich_export edges only, never a frame set's camera-rendered result (unless
@@ -98,24 +98,14 @@ var (
 // Returns the post-trash MediaNode (with lifecycle_state = 'TRASHED'). Idempotent
 // for already-TRASHED nodes (returns the existing row without touching disk).
 //
-// Caller owns the audit write -- pipeline.TrashAsset does not write to the
+// Caller owns the audit write -- pipeline does not write to the
 // actor_audit log; the HTTP layer (and the agent drainer) own that so each
 // caller can attach its own caller-specific context (principal, agent id).
-func TrashAsset(
-	ctx context.Context,
-	database *db.DB,
-	guard *storage.Guard,
-	log *slog.Logger,
-	nodeID int64,
-	keepExports bool,
-) (sqlcgen.MediaNode, error) {
-	return TrashAssetQueueRemovals(ctx, database, guard, log, nodeID, keepExports, false)
-}
-
-// TrashAssetQueueRemovals is TrashAsset that, when removeFromDevices is true,
-// also queues a device removal for every node this call trashed (the master,
-// cascaded exports and companions), in the same writer transaction as the
-// trash. A node that was already TRASHED queues nothing.
+//
+// When removeFromDevices is true, a device removal is also queued for every
+// node this call trashed (the master, cascaded exports and companions), in the
+// same writer transaction as the trash. A node that was already TRASHED queues
+// nothing.
 func TrashAssetQueueRemovals(
 	ctx context.Context,
 	database *db.DB,
@@ -146,7 +136,7 @@ func TrashAssetQueueRemovals(
 	return node, err
 }
 
-// TrashAssetTx is the inner transactional body of TrashAsset, extracted so
+// TrashAssetTx is the inner transactional body of TrashAssetQueueRemovals, extracted so
 // callers already inside a transaction (the agent drainer's applyNodeDeleted
 // runs inside ProcessPending's InTx) can avoid the nested-tx deadlock that
 // would otherwise happen against db.DB's single-connection writer pool
@@ -163,7 +153,7 @@ func TrashAssetTx(
 	// undoes it when ITS steps fail. With one, the caller undoes it when its
 	// enclosing transaction fails -- including AFTER this returned nil (a
 	// later step or the commit failing), which this cannot see.
-	// TrashAsset does NOT go through here -- it calls trashAssetTx directly.
+	// TrashAssetQueueRemovals does NOT go through here -- it calls trashAssetTx directly.
 	ml, owned := moveLogFrom(ctx)
 	node, err := trashAssetTx(ctx, q, guard, log, nodeID, keepExports, ml)
 	if err != nil && owned {
@@ -256,7 +246,7 @@ func trashAssetTx(
 
 // RestoreTrashedAsset moves the file back from .trash/<rel> to the original
 // path, sets lifecycle_state back to ACTIVE, and restores the linked exports
-// that this node's own keepExports=false TrashAsset call cascaded into the
+// that this node's own keepExports=false TrashAssetQueueRemovals call cascaded into the
 // trash (recorded in trash_cascades). Exports trashed independently stay
 // trashed.
 //

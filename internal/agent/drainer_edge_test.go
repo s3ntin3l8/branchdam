@@ -138,13 +138,13 @@ func TestDrainer_EdgeAttached_ConfidenceGatesReviewState(t *testing.T) {
 		require.Len(t, edgesB, 1)
 		require.Equal(t, "AUTO_ACCEPTED", edgesB[0].ReviewState)
 
-		evC, err := q.GetAgentEventByUUID(ctx, noConfEvent.EventUuid)
+		evC, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: noConfEvent.EventUuid, AgentID: noConfEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", evC.Status)
 		require.True(t, evC.ErrorLog.Valid)
 		require.Contains(t, evC.ErrorLog.String, "confidence")
 
-		evD, err := q.GetAgentEventByUUID(ctx, humanStateEvent.EventUuid)
+		evD, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: humanStateEvent.EventUuid, AgentID: humanStateEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", evD.Status)
 		require.True(t, evD.ErrorLog.Valid)
@@ -181,7 +181,7 @@ func TestDrainer_EdgeAttached_SelfLoopFails(t *testing.T) {
 	require.Equal(t, 1, stats.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, selfLoopEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: selfLoopEvent.EventUuid, AgentID: selfLoopEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		require.True(t, ev.ErrorLog.Valid)
@@ -227,7 +227,7 @@ func TestDrainer_EdgeAttached_MultiHopCycleRefused(t *testing.T) {
 	require.Equal(t, 1, stats.Failed)    // C->A
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, cycleEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: cycleEvent.EventUuid, AgentID: cycleEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		require.True(t, ev.ErrorLog.Valid)

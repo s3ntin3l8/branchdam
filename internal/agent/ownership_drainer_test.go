@@ -101,7 +101,7 @@ func TestDrainer_NonOwnerDeletionFailsWithDefaultPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, stats.Processed)
 	require.Equal(t, 1, stats.Failed)
-	event, err := env.db.Reader.GetAgentEventByUUID(ctx, eventUUID)
+	event, err := env.db.Reader.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: eventUUID, AgentID: "phone-2"})
 	require.NoError(t, err)
 	require.Equal(t, "FAILED", event.Status)
 	require.Zero(t, event.RetryCount)

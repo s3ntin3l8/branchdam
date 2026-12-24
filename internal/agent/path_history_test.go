@@ -40,7 +40,7 @@ func TestDrainer_NodeMovedRecordsPathHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, stats.Processed)
 	require.Equal(t, 0, stats.Failed)
-	require.Equal(t, "PROCESSED", eventByUUID(t, env.db, evUUID).Status)
+	require.Equal(t, "PROCESSED", eventByUUID(t, env.db, "ws-1", evUUID).Status)
 
 	prev, err := env.db.Reader.ListLiveNodesByPreviousPath(ctx, sqlcgen.ListLiveNodesByPreviousPathParams{
 		FilePath: origPath, Limit: 10,
@@ -74,7 +74,7 @@ func TestDrainer_NodeMovedSamePathWritesNoHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, stats.Processed)
 	require.Equal(t, 0, stats.Failed)
-	require.Equal(t, "PROCESSED", eventByUUID(t, env.db, evUUID).Status)
+	require.Equal(t, "PROCESSED", eventByUUID(t, env.db, "ws-1", evUUID).Status)
 
 	prev, err := env.db.Reader.ListLiveNodesByPreviousPath(ctx, sqlcgen.ListLiveNodesByPreviousPathParams{
 		FilePath: origPath, Limit: 10,

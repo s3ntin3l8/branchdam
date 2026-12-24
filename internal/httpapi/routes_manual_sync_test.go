@@ -94,7 +94,7 @@ func TestCreateManualEdge(t *testing.T) {
 // not use a project file (.drp/.fcpxml/.edl/.dam.json/.prproj) as the
 // CHILD/target of an identity-ancestry relationship (DERIVED_FROM/
 // FINAL_EXPORT/PROXY_OF) -- the edge is never created CONFIRMED. This is the
-// dangerous shape: it would pass pickWinningParent and make
+// dangerous shape: it would pass pipeline.PickWinningParent and make
 // handleInheritMetadata run exiftool's write in-place against the project
 // archive (WriteTags always targets the CHILD's file). There is no
 // source-side (parent) refusal -- see
@@ -176,7 +176,7 @@ func TestCreateManualEdgeRefusesProjectFileNodes(t *testing.T) {
 // target a project file -- ProjectSidecarResolver.Resolve always makes the
 // project file the child of such an edge (media node as parent/source). It is
 // excluded from validParentRelationships, so it can never reach
-// pickWinningParent/handleInheritMetadata's exiftool call, and the manual
+// pipeline.PickWinningParent/handleInheritMetadata's exiftool call, and the manual
 // path must keep allowing exactly the shape the automatic resolver emits.
 func TestCreateManualEdgeAllowsProjectSidecarTarget(t *testing.T) {
 	t.Parallel()
@@ -237,7 +237,7 @@ func TestCreateManualEdgeAllowsProjectSidecarTarget(t *testing.T) {
 
 // TestCreateManualEdgeAllowsProjectFileAsSourceForNonAncestryRelationship
 // backs the source-side scoping fix: DUPLICATE_OF is excluded from
-// validParentRelationships, so it can never reach pickWinningParent/
+// validParentRelationships, so it can never reach pipeline.PickWinningParent/
 // handleInheritMetadata's exiftool call regardless of which endpoint is a
 // project file -- a user marking two project files (or a project file and a
 // media node) as DUPLICATE_OF poses none of the hazard the source-side
@@ -247,7 +247,7 @@ func TestCreateManualEdgeAllowsProjectSidecarTarget(t *testing.T) {
 // #199's review: unlike the target/child side, a project file as the
 // SOURCE/parent of ANY relationship type -- including the identity-ancestry
 // ones (DERIVED_FROM/FINAL_EXPORT/PROXY_OF) -- poses no exiftool hazard and
-// must be allowed. handleInheritMetadata's loadTagSet reads a node's tags
+// must be allowed. handleInheritMetadata's pipeline.LoadTagSet reads a node's tags
 // entirely from the DB (ListNodeMetadata + promoted columns); it never runs
 // exiftool against the PARENT's file, only WriteTags against the CHILD's.
 // So a real use case like "this export is the FINAL_EXPORT of this .drp

@@ -360,7 +360,7 @@ func TestFrameSetFollowsFirstFrameThroughTrashAndRestore(t *testing.T) {
 	f.scan()
 	first := f.node("001_0189/TIMELAPSE_0001.JPG")
 
-	_, err := pipeline.TrashAsset(t.Context(), f.database, f.deps.Guard, slog.New(slog.DiscardHandler), first.ID, false)
+	_, err := pipeline.TrashAssetQueueRemovals(t.Context(), f.database, f.deps.Guard, slog.New(slog.DiscardHandler), first.ID, false, false)
 	require.NoError(t, err)
 	assert.Equal(t, 0, f.listed("&includeCompanions=true"))
 
@@ -427,7 +427,7 @@ func TestFrameSetConfirmedFrameFollowsNewFirstFrame(t *testing.T) {
 
 	first := f.node("001_0189/TIMELAPSE_0001.JPG")
 	log := slog.New(slog.DiscardHandler)
-	_, err := pipeline.TrashAsset(t.Context(), f.database, f.deps.Guard, log, first.ID, false)
+	_, err := pipeline.TrashAssetQueueRemovals(t.Context(), f.database, f.deps.Guard, log, first.ID, false, false)
 	require.NoError(t, err)
 	assert.Equal(t, 0, f.listed("&includeCompanions=true"))
 	_, err = pipeline.RestoreTrashedAsset(t.Context(), f.database, f.deps.Guard, log, first.ID)

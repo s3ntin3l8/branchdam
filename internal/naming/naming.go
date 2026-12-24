@@ -125,13 +125,6 @@ func pixelRawBurstStart(base string) int {
 	return match[0]
 }
 
-// IsPixelRawBurst reports whether fileName carries a Google Pixel RAW+JPEG
-// pair marker (".RAW-01.COVER", ".RAW-02.ORIGINAL", ...).
-func IsPixelRawBurst(fileName string) bool {
-	base, _ := splitBase(fileName)
-	return pixelRawBurstStart(strings.TrimSpace(base)) >= 0
-}
-
 // Analyze strips the extension, lowercases, trims whitespace, and repeatedly
 // strips one trailing index or role marker at a time. When it strips markers of
 // both kinds ("photo-2_edit.jpg"), the returned SuffixKind is SuffixIndex:

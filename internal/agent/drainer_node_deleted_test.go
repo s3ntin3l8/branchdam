@@ -315,7 +315,7 @@ func TestDrainer_NodeDeleted_Tier3Master(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 1, stats.Processed)
 			require.Zero(t, stats.Failed)
-			processed, err := env.db.Reader.GetAgentEventByUUID(ctx, ev.EventUuid)
+			processed, err := env.db.Reader.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: ev.EventUuid, AgentID: ev.AgentID})
 			require.NoError(t, err)
 			require.Equal(t, "PROCESSED", processed.Status)
 			require.Zero(t, processed.RetryCount)

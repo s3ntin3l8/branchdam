@@ -1,5 +1,5 @@
 -- name: RecordTrashCascade :exec
--- pipeline.TrashAsset records each export or companion it cascade-trashes
+-- pipeline.TrashAssetQueueRemovals records each export or companion it cascade-trashes
 -- with its parent (for exports, keepExports=false; for companions, always),
 -- in the same transaction as the cascaded node's MarkNodeTrashed.
 INSERT INTO trash_cascades (parent_node_id, export_node_id)

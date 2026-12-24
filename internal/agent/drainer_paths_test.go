@@ -48,7 +48,7 @@ func TestDrainer_RefusesReservedPaths(t *testing.T) {
 				stats, err := d.DrainAll(ctx)
 				require.NoError(t, err)
 				require.Equal(t, 1, stats.Failed, "a reserved path is refused on the first attempt")
-				row := eventByUUID(t, env.db, ev)
+				row := eventByUUID(t, env.db, "ws-1", ev)
 				require.Equal(t, "FAILED", row.Status)
 
 				node, err := env.db.Reader.GetMediaNodeByUUID(ctx, id)
@@ -104,7 +104,7 @@ func TestDrainer_VirtualNodePathCanonicalised(t *testing.T) {
 			agent.VirtualNodeCreated{NodeUUID: id, FilePath: path, DisplayName: "Edit"})
 		_, err := d.DrainAll(ctx)
 		require.NoError(t, err)
-		return id, eventByUUID(t, env.db, ev).Status
+		return id, eventByUUID(t, env.db, agentID, ev).Status
 	}
 
 	// A project name may look like a staging file; there are no bytes here.

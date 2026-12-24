@@ -742,7 +742,6 @@ type Querier interface {
 	// the visibility of ListAgentAssets (live, not superseded, not a companion
 	// folded under a live parent), with the detail columns the list leaves out.
 	GetAgentAsset(ctx context.Context, nodeUuid string) (GetAgentAssetRow, error)
-	GetAgentEventByUUID(ctx context.Context, eventUuid string) (GetAgentEventByUUIDRow, error)
 	GetAgentEventByUUIDAndAgent(ctx context.Context, arg GetAgentEventByUUIDAndAgentParams) (GetAgentEventByUUIDAndAgentRow, error)
 	GetAgentScratchTelemetry(ctx context.Context, agentID string) (AgentScratchTelemetry, error)
 	// Backs GET /api/v1/agent/assets/{nodeUuid}/content: the node, only when
@@ -2487,7 +2486,7 @@ type Querier interface {
 	// stale by the time this write runs; without the guard a node that was
 	// trashed or archived in between was silently flipped to MISSING.
 	MarkNodeMissing(ctx context.Context, id int64) error
-	// pipeline.TrashAsset calls this on the master node and on every linked
+	// pipeline.TrashAssetQueueRemovals calls this on the master node and on every linked
 	// FINAL_EXPORT/immich_export edge target whose edge is AUTO_ACCEPTED or
 	// CONFIRMED (when keepExports=false), never a frame_set_result edge. The
 	// pipeline function has already moved the bytes to <root>/.trash/<rel>
@@ -2726,7 +2725,7 @@ type Querier interface {
 	// 'AGENT', so the value keeps authorising nothing. Same ?2 condition as
 	// MarkRehashMatched.
 	RecordRehashMismatch(ctx context.Context, arg RecordRehashMismatchParams) (int64, error)
-	// pipeline.TrashAsset records each export or companion it cascade-trashes
+	// pipeline.TrashAssetQueueRemovals records each export or companion it cascade-trashes
 	// with its parent (for exports, keepExports=false; for companions, always),
 	// in the same transaction as the cascaded node's MarkNodeTrashed.
 	RecordTrashCascade(ctx context.Context, arg RecordTrashCascadeParams) error

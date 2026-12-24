@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
-	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/immichml"
 )
@@ -114,11 +112,4 @@ func parsePredict(raw []byte) ([]Detection, error) {
 		})
 	}
 	return out, nil
-}
-
-// ValidBase reports whether s parses as an absolute http(s) URL; full
-// validation is immich.ValidateAPIURL at the settings layer.
-func ValidBase(s string) bool {
-	u, err := url.Parse(strings.TrimSpace(s))
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

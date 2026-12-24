@@ -77,7 +77,7 @@ func TestDrainer_NodeCreated_And_Idempotency(t *testing.T) {
 // source="exiftool" with exactly the key format
 // internal/pipeline/commit.go's exifMetadata would have written for a
 // scanned node -- Composite:GPSLatitude/Composite:GPSLongitude -- so
-// downstream readers like httpapi's loadTagSet (which filters strictly on
+// downstream readers like pipeline.LoadTagSet (which filters strictly on
 // source=="exiftool") see an agent-ingested node's GPS point the same way
 // they'd see a scanned one.
 func TestDrainer_NodeCreated_GPSMetadata(t *testing.T) {

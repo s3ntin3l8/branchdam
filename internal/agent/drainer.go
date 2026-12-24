@@ -682,7 +682,7 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 // encoding internal/pipeline/commit.go's exifMetadata writes during a
 // normal scan (Composite:GPSLatitude/Composite:GPSLongitude, signed decimal
 // degrees via strconv.FormatFloat(_, 'f', -1, 64)) -- so a downstream reader
-// like httpapi's loadTagSet, which filters strictly on source=="exiftool",
+// like pipeline.LoadTagSet, which filters strictly on source=="exiftool",
 // sees an agent-ingested node's GPS point exactly the way it would see a
 // scanned one, even though no exiftool process ever ran on this path.
 // Reuses node_metadata.sql's existing InsertNodeMetadata upsert (ON
@@ -1028,7 +1028,7 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 	// companion agent. Map it to TRASHED (the new lifecycle state for user
 	// trash, distinguishing it from MISSING which is scan-detected
 	// disappearance). Use the *Tx variant because we're already inside
-	// ProcessPending's InTx; the public pipeline.TrashAsset would deadlock
+	// ProcessPending's InTx; the public pipeline.TrashAssetQueueRemovals would deadlock
 	// the writer pool (single connection per Invariant 2).
 	//
 	// Preserve ARCHIVED semantics: if the node was already ARCHIVED (from

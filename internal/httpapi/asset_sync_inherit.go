@@ -10,7 +10,6 @@ import (
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
-	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
@@ -287,18 +286,6 @@ func (s *Server) handleInheritMetadata(ctx context.Context, in *InheritMetadataI
 
 var validParentRelationships = pipeline.ValidParentRelationships
 
-func pickWinningParent(edges []sqlcgen.MediaEdge) *sqlcgen.MediaEdge {
-	return pipeline.PickWinningParent(edges)
-}
-
-func hasResolvedButIneligibleParent(edges []sqlcgen.MediaEdge) bool {
-	return pipeline.HasResolvedButIneligibleParent(edges)
-}
-
-func loadTagSet(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.MediaNode) (metadata.TagSet, error) {
-	return pipeline.LoadTagSet(ctx, q, node)
-}
-
 // --- /api/v1/edges ---
 
 type CreateEdgeInput struct {
@@ -340,7 +327,7 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	// #199: a manual edge must not use a project file as the CHILD/target of
 	// an identity-ancestry relationship (.drp/.fcpxml/.edl/.dam.json/.prproj,
 	// whatever internal/projectfile's registry recognizes). That specific
-	// shape is the exiftool hazard: it would pass pickWinningParent's filters
+	// shape is the exiftool hazard: it would pass pipeline.PickWinningParent's filters
 	// (its validParentRelationships) and make handleInheritMetadata run
 	// exiftool's write in-place against the project archive
 	// (s.prober.WriteTags always targets the CHILD's file path -- see below).
@@ -350,11 +337,11 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	// edge's child, the media node its source/parent), and DUPLICATE_OF is a
 	// symmetric relationship a user may reasonably want between two project
 	// files. Both are excluded from validParentRelationships, so neither can
-	// ever reach pickWinningParent/handleInheritMetadata regardless of which
+	// ever reach pipeline.PickWinningParent/handleInheritMetadata regardless of which
 	// endpoint is a project file.
 	//
 	// There is deliberately NO source-side (parent) project-file refusal.
-	// loadTagSet (below) reads a node's tags entirely from the DB
+	// pipeline.LoadTagSet (below) reads a node's tags entirely from the DB
 	// (ListNodeMetadata + promoted columns) -- inherit-metadata never runs
 	// exiftool against the PARENT's file at all, only WriteTags against the
 	// child's. A DERIVED_FROM/FINAL_EXPORT/PROXY_OF edge with a project file

@@ -63,9 +63,9 @@ func enqueueAsUUID(t *testing.T, database *db.DB, agentID, eventType string, pay
 	return eventUUID
 }
 
-func eventByUUID(t *testing.T, database *db.DB, eventUUID string) sqlcgen.GetAgentEventByUUIDRow {
+func eventByUUID(t *testing.T, database *db.DB, agentID, eventUUID string) sqlcgen.GetAgentEventByUUIDAndAgentRow {
 	t.Helper()
-	ev, err := database.Reader.GetAgentEventByUUID(context.Background(), eventUUID)
+	ev, err := database.Reader.GetAgentEventByUUIDAndAgent(context.Background(), sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: eventUUID, AgentID: agentID})
 	require.NoError(t, err)
 	return ev
 }
@@ -83,12 +83,12 @@ func edgesInto(t *testing.T, database *db.DB, targetID int64) []sqlcgen.MediaEdg
 
 // attachAs enqueues one EVENT_EDGE_ATTACHED as agentID, drains, and returns
 // the event's final row.
-func attachAs(t *testing.T, env *testEnv, drainer *agent.Drainer, agentID string, payload any) sqlcgen.GetAgentEventByUUIDRow {
+func attachAs(t *testing.T, env *testEnv, drainer *agent.Drainer, agentID string, payload any) sqlcgen.GetAgentEventByUUIDAndAgentRow {
 	t.Helper()
 	eventUUID := enqueueAsUUID(t, env.db, agentID, agent.EventEdgeAttached, payload)
 	_, err := drainer.DrainAll(context.Background())
 	require.NoError(t, err)
-	return eventByUUID(t, env.db, eventUUID)
+	return eventByUUID(t, env.db, agentID, eventUUID)
 }
 
 // TestDrainer_EdgeAttached_DeviceOwnership covers issue #504: a paired
@@ -316,7 +316,7 @@ func TestDrainer_RefuseTrashedNodeRebase(t *testing.T) {
 	require.Equal(t, 2, stats.Failed, "both rebases of a TRASHED node must fail permanently")
 
 	for _, evUUID := range []string{moveUUID, rebaseUUID} {
-		ev := eventByUUID(t, env.db, evUUID)
+		ev := eventByUUID(t, env.db, "ws-1", evUUID)
 		require.Equal(t, "FAILED", ev.Status)
 		require.Contains(t, ev.ErrorLog.String, "trashed")
 	}

@@ -1,6 +1,6 @@
 // Package djisrt parses a DJI drone's ".srt" flight-telemetry sidecar, either
 // for a single representative GPS point (ParseFirstPoint) or for the full
-// per-frame telemetry track (ParseFrames / ParseTrack).
+// per-frame telemetry track (ParseFrames, thinned by Downsample).
 //
 // DJI (and several similar consumer drones) write a subtitle-formatted
 // sidecar alongside the flight video -- one .srt "cue" per frame or second,
@@ -181,17 +181,6 @@ func ParseFrames(r io.Reader) ([]Frame, error) {
 		return nil, ErrNoGPSData
 	}
 	return frames, nil
-}
-
-// ParseTrack reads a DJI .srt sidecar from r and returns its telemetry frames
-// downsampled to at most one point per second (TrackIntervalMs), always
-// preserving the first and last valid points.
-func ParseTrack(r io.Reader) ([]Frame, error) {
-	frames, err := ParseFrames(r)
-	if err != nil {
-		return nil, err
-	}
-	return Downsample(frames, TrackIntervalMs), nil
 }
 
 // Downsample thins frames so intermediate points are at least minIntervalMs

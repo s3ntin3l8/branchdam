@@ -24,10 +24,17 @@ import (
 // them (CI installs both through .github/ci-probe-tools.sh).
 func TestExifRawAllowlistCarriesTheLocationReadKeys(t *testing.T) {
 	t.Parallel()
+	readKeys := map[string]string{
+		"XMP-iptcExt:LocationShownCity": "XMP:LocationShownCity",
+		"XMP-photoshop:City":            "XMP:City",
+		"XMP-photoshop:State":           "XMP:State",
+		"XMP-photoshop:Country":         "XMP:Country",
+		"XMP-iptcCore:CountryCode":      "XMP:CountryCode",
+	}
 	for _, tag := range metadata.LocationTags {
-		readKey, ok := metadata.LocationReadKey(tag)
+		readKey, ok := readKeys[tag]
 		if !ok {
-			t.Errorf("LocationReadKey(%q) = not found, want the family-0 key", tag)
+			t.Errorf("no family-0 read key listed for location tag %q", tag)
 			continue
 		}
 		if !exifRawAllowlist[readKey] {

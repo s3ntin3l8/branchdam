@@ -401,14 +401,6 @@ func removeAppearanceTx(ctx context.Context, q *sqlcgen.Queries, id int64, clust
 	return q.DeleteFaceAppearance(ctx, id)
 }
 
-// RemoveNodeAppearancesTx deletes every appearance of a node (before a
-// rescan) and returns their ids, whose crops the caller deletes after the
-// commit.
-func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, error) {
-	bumpClusterGen()
-	return removeNodeAppearancesTx(ctx, q, nodeID)
-}
-
 func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, error) {
 	rows, err := q.ListFaceAppearancesForNode(ctx, nodeID)
 	if err != nil {
@@ -441,6 +433,10 @@ func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // also is) carries over the same way: the new track that is the same person
 // goes into that cluster as ASSIGNED by user, never as auto, a proposal or a
 // new unnamed person. An assigned old face no new track matches is not kept.
+//
+// The worker itself uses rescanWithSnapshotTx, the same steps over a cached
+// cluster snapshot. RescanTx stays exported for tests here and in
+// internal/httpapi, which cannot reach a _test.go file of this package.
 func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
 	bumpClusterGen()
 	clusters, err := loadClustersForRescan(ctx, q, nodeID)
