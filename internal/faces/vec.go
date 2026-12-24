@@ -38,16 +38,23 @@ func (v Vec) Normalize() Vec {
 	return out
 }
 
-// Dot is the dot product; for unit vectors it is the cosine similarity.
+// Dot is the dot product; for unit vectors it is the cosine similarity. It
+// is the matcher's hot loop, hence the four independent sums per round.
 func (v Vec) Dot(w Vec) float64 {
-	var sum float64
-	for i := range v {
-		if i >= len(w) {
-			break
-		}
-		sum += float64(v[i]) * float64(w[i])
+	n := min(len(v), len(w))
+	v, w = v[:n], w[:n]
+	var s0, s1, s2, s3 float64
+	for len(v) >= 4 && len(w) >= 4 {
+		s0 += float64(v[0]) * float64(w[0])
+		s1 += float64(v[1]) * float64(w[1])
+		s2 += float64(v[2]) * float64(w[2])
+		s3 += float64(v[3]) * float64(w[3])
+		v, w = v[4:], w[4:]
 	}
-	return sum
+	for i := range v {
+		s0 += float64(v[i]) * float64(w[i])
+	}
+	return s0 + s1 + s2 + s3
 }
 
 // Add returns v + w (w may be nil: v copied).

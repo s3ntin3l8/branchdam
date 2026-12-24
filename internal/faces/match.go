@@ -150,30 +150,49 @@ type Cluster struct {
 // different in some pictures still matches, while averaging the top ExemplarK
 // keeps one wrongly assigned face from pulling strangers in.
 func ClusterSimilarity(c Cluster, emb Vec) float64 {
-	centroid := c.Sum.Normalize().Dot(emb)
-	k := min(ExemplarK, len(c.Members))
-	if k == 0 {
-		return centroid
-	}
-	// The ExemplarK best similarities, ascending: one pass, no allocation.
-	var best [ExemplarK]float64
-	for i := range best {
-		best[i] = math.Inf(-1)
-	}
-	for _, m := range c.Members {
-		sim := m.Dot(emb)
-		for i := 0; i < ExemplarK && sim > best[i]; i++ {
-			if i > 0 {
-				best[i-1] = best[i]
-			}
-			best[i] = sim
+	return max(c.Sum.Normalize().Dot(emb), closest(topSims{}, c.Members, emb).mean())
+}
+
+// topSims holds the ExemplarK best similarities seen so far, ascending.
+type topSims struct {
+	best [ExemplarK]float64
+	n    int
+}
+
+// add records one similarity, without allocating.
+func (t *topSims) add(sim float64) {
+	if t.n == 0 {
+		for i := range t.best {
+			t.best[i] = math.Inf(-1)
 		}
 	}
-	var top float64
-	for _, sim := range best[ExemplarK-k:] {
-		top += sim
+	t.n = min(t.n+1, ExemplarK)
+	for i := 0; i < ExemplarK && sim > t.best[i]; i++ {
+		if i > 0 {
+			t.best[i-1] = t.best[i]
+		}
+		t.best[i] = sim
 	}
-	return max(centroid, top/float64(k))
+}
+
+// mean is the average of the recorded similarities, -Inf without any.
+func (t topSims) mean() float64 {
+	if t.n == 0 {
+		return math.Inf(-1)
+	}
+	var sum float64
+	for _, sim := range t.best[ExemplarK-t.n:] {
+		sum += sim
+	}
+	return sum / float64(t.n)
+}
+
+// closest adds the similarity of emb to each member to t.
+func closest(t topSims, members []Vec, emb Vec) topSims {
+	for _, m := range members {
+		t.add(m.Dot(emb))
+	}
+	return t
 }
 
 // Outcome of matching one track.
@@ -210,13 +229,18 @@ type Decision struct {
 // Ties go to the lowest cluster id (clusters are scanned in the given order,
 // which callers keep id-ascending).
 func Match(emb Vec, clusters []Cluster, rejected map[int64]bool, autoAssign float64) Decision {
+	return matchBy(clusters, rejected, autoAssign, func(i int) float64 { return ClusterSimilarity(clusters[i], emb) })
+}
+
+// matchBy is Match with the similarity to clusters[i] supplied by sim.
+func matchBy(clusters []Cluster, rejected map[int64]bool, autoAssign float64, sim func(i int) float64) Decision {
 	namedID, namedSim := int64(0), -2.0
 	otherID, otherSim := int64(0), -2.0
-	for _, c := range clusters {
+	for i, c := range clusters {
 		if c.N <= 0 || rejected[c.ID] {
 			continue
 		}
-		s := ClusterSimilarity(c, emb)
+		s := sim(i)
 		if c.Named && !c.Hidden {
 			if s > namedSim {
 				namedID, namedSim = c.ID, s

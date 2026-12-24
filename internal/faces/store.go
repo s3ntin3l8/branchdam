@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -760,6 +763,35 @@ type RematchResult struct {
 	RemovedClusters int `json:"removedClusters"`
 }
 
+// rematchBlock is how many faces RematchTx scores at a time: enough to keep
+// every core busy, few enough that the scores against every person stay small.
+const rematchBlock = 512
+
+// scoreMembers compares every face with every target's members, on all cores:
+// for a person with many faces this is nearly all of a rematch, which holds
+// the writer while a person waits for their click. tops[i*len(targets)+t]
+// covers the first scored[t] members of targets[t] for embs[i].
+func scoreMembers(embs []Vec, targets []Cluster) (scored []int, tops []topSims) {
+	scored = make([]int, len(targets))
+	for t := range targets {
+		scored[t] = len(targets[t].Members)
+	}
+	tops = make([]topSims, len(embs)*len(targets))
+	workers := min(runtime.GOMAXPROCS(0), len(embs))
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			for i := w; i < len(embs); i += workers {
+				for t := range targets {
+					tops[i*len(targets)+t] = closest(topSims{}, targets[t].Members, embs[i])
+				}
+			}
+		})
+	}
+	wg.Wait()
+	return scored, tops
+}
+
 // RematchTx re-runs matching for existing UNNAMED appearances in unnamed,
 // unhidden clusters against the named, visible clusters in personIDs (or
 // every named, visible person when personIDs is nil).
@@ -780,63 +812,84 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 	if err != nil {
 		return res, err
 	}
-	for _, cand := range candidates {
-		emb, err := Decode(cand.Embedding)
-		if err != nil {
+	centroids := make([]Vec, len(targets))
+	for i := range targets {
+		centroids[i] = targets[i].Sum.Normalize()
+	}
+	for block := range slices.Chunk(candidates, rematchBlock) {
+		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		rejRows, err := q.ListFaceRejectionsForAppearance(ctx, cand.ID)
-		if err != nil {
-			return res, err
+		embs := make([]Vec, len(block))
+		for i := range block {
+			if embs[i], err = Decode(block[i].Embedding); err != nil {
+				return res, err
+			}
 		}
-		rejected := make(map[int64]bool, len(rejRows)+1)
-		if cand.ClusterID.Valid {
-			rejected[cand.ClusterID.Int64] = true
-		}
-		for _, cid := range rejRows {
-			rejected[cid] = true
-		}
-		d := Match(emb, targets, rejected, autoAssign)
-		switch d.Outcome {
-		case Assign:
-			if cand.ClusterID.Valid {
-				if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
+		scored, tops := scoreMembers(embs, targets)
+		for i, cand := range block {
+			emb := embs[i]
+			// Members assigned earlier in this block are not in tops yet.
+			sim := func(t int) float64 {
+				top := closest(tops[i*len(targets)+t], targets[t].Members[scored[t]:], emb)
+				return max(centroids[t].Dot(emb), top.mean())
+			}
+			// A rejection can only rule a target out, so a face that matches
+			// nobody needs no lookup. That is nearly every face.
+			if matchBy(targets, nil, autoAssign, sim).Outcome == NewCluster {
+				continue
+			}
+			rejRows, err := q.ListFaceRejectionsForAppearance(ctx, cand.ID)
+			if err != nil {
+				return res, err
+			}
+			rejected := make(map[int64]bool, len(rejRows))
+			for _, cid := range rejRows {
+				rejected[cid] = true
+			}
+			d := matchBy(targets, rejected, autoAssign, sim)
+			switch d.Outcome {
+			case Assign:
+				if cand.ClusterID.Valid {
+					if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
+						return res, err
+					}
+				}
+				if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
+					ID:         cand.ID,
+					ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
+					State:      StateAssigned,
+					AssignedBy: sql.NullString{String: "auto", Valid: true},
+					Similarity: d.Similarity,
+				}); err != nil {
 					return res, err
 				}
-			}
-			if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
-				ID:         cand.ID,
-				ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
-				State:      StateAssigned,
-				AssignedBy: sql.NullString{String: "auto", Valid: true},
-				Similarity: d.Similarity,
-			}); err != nil {
-				return res, err
-			}
-			if err := adjustCluster(ctx, q, d.ClusterID, emb, +1); err != nil {
-				return res, err
-			}
-			j := targetIdx[d.ClusterID]
-			targets[j].Sum = targets[j].Sum.Add(emb)
-			targets[j].N++
-			targets[j].Members = append(targets[j].Members, emb)
-			res.Assigned++
-		case Review:
-			if cand.ClusterID.Valid {
-				if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
+				if err := adjustCluster(ctx, q, d.ClusterID, emb, +1); err != nil {
 					return res, err
 				}
+				j := targetIdx[d.ClusterID]
+				targets[j].Sum = targets[j].Sum.Add(emb)
+				targets[j].N++
+				targets[j].Members = append(targets[j].Members, emb)
+				centroids[j] = targets[j].Sum.Normalize()
+				res.Assigned++
+			case Review:
+				if cand.ClusterID.Valid {
+					if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
+						return res, err
+					}
+				}
+				if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
+					ID:         cand.ID,
+					ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
+					State:      StateNeedsReview,
+					AssignedBy: sql.NullString{},
+					Similarity: d.Similarity,
+				}); err != nil {
+					return res, err
+				}
+				res.Proposed++
 			}
-			if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
-				ID:         cand.ID,
-				ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
-				State:      StateNeedsReview,
-				AssignedBy: sql.NullString{},
-				Similarity: d.Similarity,
-			}); err != nil {
-				return res, err
-			}
-			res.Proposed++
 		}
 	}
 	removed, err := reapEmptyClusters(ctx, q)
