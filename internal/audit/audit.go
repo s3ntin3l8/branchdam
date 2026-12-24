@@ -45,6 +45,7 @@ const (
 	EventScanStarted        = "scan.started"
 	EventScanFinished       = "scan.finished"
 	EventScanCancelled      = "scan.cancelled"
+	EventBackup             = "server.backup"
 	EventRestart            = "restart.executed"
 	EventSettingsUpdated    = "settings.updated"
 	EventThumbnailsRetried  = "thumbnails.retried"

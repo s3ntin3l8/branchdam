@@ -106,7 +106,7 @@ func main() {
 		log.Warn("clock is FROZEN (clock.fixed, demo instance only)", "at", at.UTC().Format(time.RFC3339))
 	}
 
-	database, err := db.Open(ctx, cfg.Database.Path)
+	database, err := db.Open(ctx, cfg.Database.Path, db.WithPreMigrationBackups(cfg.Database.PreMigrationBackups))
 	if err != nil {
 		log.Error("open database", "err", err)
 		os.Exit(1)

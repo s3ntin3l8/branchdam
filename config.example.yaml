@@ -10,6 +10,9 @@ logLevel: info
 
 database:
   path: /data/branchdam.db
+  # Snapshots kept in backups/ next to the database, taken before a schema
+  # migration (each is about the size of the database). 0 takes none.
+  preMigrationBackups: 3
 
 http:
   readTimeoutSecs: 15

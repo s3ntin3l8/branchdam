@@ -23,7 +23,13 @@ import (
 // and /api/v1/prune handlers write actor_audit rows on success.
 func newAuditWiredServer(t *testing.T, withAudit bool, withAttribution bool, extra func(*Deps)) *Server {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "audit-write.db")
+	return newAuditWiredServerAt(t, filepath.Join(t.TempDir(), "audit-write.db"), withAudit, withAttribution, extra)
+}
+
+// newAuditWiredServerAt is newAuditWiredServer with a database path the test
+// knows, for tests that look at files next to it.
+func newAuditWiredServerAt(t *testing.T, path string, withAudit bool, withAttribution bool, extra func(*Deps)) *Server {
+	t.Helper()
 	database, err := db.Open(context.Background(), path)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)

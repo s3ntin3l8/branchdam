@@ -100,6 +100,7 @@ is preferred over a failed response with no audit trail.
 | `POST /api/v1/scan` | Resolves `Principal` → user_id, sets `scan_jobs.started_by_user_id`, writes `actor_audit('scan.started')`. |
 | `PUT /api/v1/settings` | Writes `actor_audit('settings.updated')` with the diff. |
 | `POST /api/v1/restart` | Writes `actor_audit('restart.executed')` before the restart goroutine. |
+| `POST /api/v1/backup` | Writes `actor_audit('server.backup')` with the file name and size. |
 | `PUT /api/v1/storage-locations/{id}` | Writes `actor_audit('storage_location.upserted')`. |
 | `POST /api/v1/prune` (execute) | Writes `actor_audit('prune.executed')`. |
 | `POST /api/v1/processing/retry` | Writes `actor_audit('processing.retried')` in the same transaction as the reset (resource `processing`, id = worker; details: `worker`, `assetId` when given, `requeued`). |
