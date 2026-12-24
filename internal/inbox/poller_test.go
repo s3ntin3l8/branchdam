@@ -452,13 +452,16 @@ func TestRemoveFiledKeepsAFileWhenEitherSideChanged(t *testing.T) {
 }
 
 func TestPutBackDoesNotReplaceANewFile(t *testing.T) {
-	for name, rename := range map[string]func(string, string) error{
-		"renameat2": nil,
-		"fallback":  func(string, string) error { return syscall.EINVAL },
+	unsupported := func(string, string) error { return syscall.EINVAL }
+	noLinks := func(string, string) error { return syscall.EPERM }
+	for name, seam := range map[string]struct{ rename, link func(string, string) error }{
+		"renameat2":   {},
+		"hardlink":    {rename: unsupported},
+		"reservation": {rename: unsupported, link: noLinks},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
-			e.p.rename = rename
+			e.p.rename, e.p.link = seam.rename, seam.link
 			path := filepath.Join(e.box, "a.mov")
 			aside := filepath.Join(e.box, ".filing-1")
 			recovered := filepath.Join(e.box, "recovered-1-a.mov")

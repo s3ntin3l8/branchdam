@@ -36,8 +36,10 @@ type Poller struct {
 	// touches it.
 	root fs.FileInfo
 
-	// rename is a test seam; nil means the Guard's RenameNoReplace.
+	// rename and link are test seams; nil means the Guard's RenameNoReplace
+	// and Link.
 	rename func(oldpath, newpath string) error
+	link   func(oldname, newname string) error
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -444,8 +446,9 @@ func (p *Poller) putBack(box storage.Location, item sqlcgen.InboxItem, aside str
 
 // renameNoReplace renames from to to unless to exists, failing with
 // fs.ErrExist then. Without renameat2 support (some network mounts) it
-// reserves the name exclusively first, so the plain (overwriting) rename can
-// only replace our own empty file.
+// hardlinks and drops the old name, which replaces nothing either. Without
+// hardlinks too it reserves the name exclusively and renames onto it; a file
+// an editor writes there between those two steps is replaced.
 func (p *Poller) renameNoReplace(from, to string) error {
 	rename := p.rename
 	if rename == nil {
@@ -455,6 +458,34 @@ func (p *Poller) renameNoReplace(from, to string) error {
 	if !storage.IsRenameNoReplaceUnsupported(err) {
 		return err
 	}
+	link := p.link
+	if link == nil {
+		link = p.guard.Link
+	}
+	switch err := link(from, to); {
+	case err == nil:
+		return p.dropLinked(from, to)
+	case !storage.IsLinkUnsupported(err):
+		return err
+	}
+	return p.renameOntoReservation(from, to)
+}
+
+// dropLinked removes from after from was linked as to. It keeps from, and
+// reports fs.ErrExist, if to no longer names the same file: from may then be
+// the only copy left.
+func (p *Poller) dropLinked(from, to string) error {
+	old, err := os.Lstat(from)
+	if err != nil {
+		return err
+	}
+	if now, err := os.Lstat(to); err != nil || !os.SameFile(old, now) {
+		return fmt.Errorf("%s was replaced after linking: %w", to, fs.ErrExist)
+	}
+	return p.guard.Remove(from)
+}
+
+func (p *Poller) renameOntoReservation(from, to string) error {
 	reserved, err := p.guard.CreateExcl(to, 0o644)
 	if err != nil {
 		return err
