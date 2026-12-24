@@ -182,14 +182,14 @@ func (s *Server) measureThumbnailBytes() (int64, time.Time) {
 	if cacheDir != "" {
 		_ = filepath.WalkDir(cacheDir, func(_ string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return nil
+				return nil //nolint:nilerr // best-effort size; skip unreadable entries
 			}
 			if d.IsDir() {
 				return nil
 			}
 			info, err := d.Info()
 			if err != nil {
-				return nil
+				return nil //nolint:nilerr // best-effort size; skip vanished files
 			}
 			if info.Mode().IsRegular() {
 				total += info.Size()

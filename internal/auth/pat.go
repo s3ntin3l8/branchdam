@@ -251,11 +251,11 @@ func (m *PATMiddleware) RequirePAT(next http.Handler) http.Handler {
 		if m.TouchLastUsed != nil {
 			at := m.Now()
 			if m.shouldTouch(hash, at) {
-				go func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				go func(bg context.Context) {
+					ctx, cancel := context.WithTimeout(bg, 5*time.Second)
 					defer cancel()
 					m.TouchLastUsed(ctx, hash, at)
-				}()
+				}(context.WithoutCancel(r.Context()))
 			}
 		}
 
@@ -979,8 +979,10 @@ func RunBootstrapPAT(ctx context.Context, database *db.DB, pepper []byte, envVal
 	// live wildcard PAT behind. Best-effort: a revoke failure is logged,
 	// not substituted for the original error.
 	fail := func(err error) (string, error) {
-		if rerr := database.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-			_, rerr := q.RevokeUserPATByHash(context.Background(), hashed)
+		// The revoke must land even if ctx is already cancelled.
+		rctx := context.WithoutCancel(ctx)
+		if rerr := database.InTx(rctx, func(q *sqlcgen.Queries) error {
+			_, rerr := q.RevokeUserPATByHash(rctx, hashed)
 			return rerr
 		}); rerr != nil {
 			log.Error("bootstrap: revoke orphaned PAT after file write failure", "err", rerr.Error())

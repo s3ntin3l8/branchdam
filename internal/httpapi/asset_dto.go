@@ -268,7 +268,7 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 	}
 	var names []string
 	if err := json.Unmarshal([]byte(person.String), &names); err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // no match spans rather than failing the asset list
 	}
 	if len(names) != 1 || strings.HasPrefix(names[0], "\x00") {
 		return nil, nil

@@ -504,7 +504,7 @@ func (w *Worker) summarize(ctx context.Context, chat Chatter, cfg llm.Config, ro
 		}
 		var reply chunkReply
 		if err := llm.DecodeJSON(content, &reply); err != nil {
-			return result{state: "FAILED", reason: err.Error()}, nil
+			return result{state: "FAILED", reason: err.Error()}, nil //nolint:nilerr // recorded as a FAILED result
 		}
 		s := strings.TrimSpace(reply.Summary)
 		if s == "" {
@@ -532,7 +532,7 @@ func (w *Worker) summarize(ctx context.Context, chat Chatter, cfg llm.Config, ro
 		}
 		var reply chunkReply
 		if err := llm.DecodeJSON(content, &reply); err != nil {
-			return result{state: "FAILED", reason: err.Error()}, nil
+			return result{state: "FAILED", reason: err.Error()}, nil //nolint:nilerr // recorded as a FAILED result
 		}
 		summary = strings.TrimSpace(reply.Summary)
 		if summary == "" {

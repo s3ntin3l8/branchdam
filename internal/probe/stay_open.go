@@ -116,7 +116,7 @@ type stayOpen struct {
 func startStayOpen(path string) (*stayOpen, error) {
 	// Own the pipe ends so Wait can reap an idle child that exits without
 	// closing the parent's readers while a request is draining them.
-	cmd := exec.Command(path, "-stay_open", "True", "-@", "-")
+	cmd := exec.Command(path, "-stay_open", "True", "-@", "-") //nolint:noctx // long-lived process shared across requests; Close ends it
 	var childEnds, parentEnds []*os.File
 	started := false
 	defer func() {

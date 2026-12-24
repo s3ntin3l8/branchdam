@@ -945,6 +945,9 @@ func TestSourcePathHashIndexAndQueryPlan(t *testing.T) {
 		plan.WriteString(detail)
 		plan.WriteString("; ")
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 
 	gotPlan := plan.String()
 	t.Logf("Query plan: %s", gotPlan)
@@ -1078,6 +1081,9 @@ func TestMigration00035BackfillsNodeCreators(t *testing.T) {
 			t.Fatal(err)
 		}
 		got[u] = a
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if a := got[uuidA]; !a.Valid || a.String != "phone-1" {
 		t.Errorf("node A creator = %+v, want phone-1", a)

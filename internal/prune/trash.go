@@ -64,7 +64,7 @@ func PurgeTrash(ctx context.Context, guard *storage.Guard, locRootPath string, r
 
 	err := filepath.WalkDir(trashRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entries, purge the rest
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -75,7 +75,7 @@ func PurgeTrash(ctx context.Context, guard *storage.Guard, locRootPath string, r
 
 		info, err := d.Info()
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // skip vanished entries
 		}
 
 		trashedAt := info.ModTime()
@@ -117,7 +117,7 @@ func cleanEmptyDirs(guard *storage.Guard, dir string) {
 	var dirs []string
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil || path == dir || !d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // best-effort cleanup of empty directories
 		}
 		dirs = append(dirs, path)
 		return nil

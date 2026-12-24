@@ -658,7 +658,7 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 				// Persist the final counts, including any items abandoned
 				// during a fast shutdown drain -- their bookkeeping wasn't
 				// written per-item (see consumeOne).
-				w.updateJob(job.ID, &seen, &hashed, &failed, &edgesCreated)
+				w.updateJob(ctx, job.ID, &seen, &hashed, &failed, &edgesCreated)
 				return
 			}
 			bumped, abandoned := w.consumeOne(ctx, loc, item, &seen, &hashed, &failed, &edgesCreated)
@@ -674,7 +674,7 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 			// bump only when handleWatchItem reports the item was handled: a
 			// nudge means "something changed" (a failed event or a removal
 			// with nothing to mark is not a change).
-			w.updateJob(job.ID, &seen, &hashed, &failed, &edgesCreated)
+			w.updateJob(ctx, job.ID, &seen, &hashed, &failed, &edgesCreated)
 			if bumped {
 				w.bump()
 				w.enqueueSidecarOwners(ctx, work, item)
@@ -720,14 +720,15 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 		state, reason = "FAILED", watchErr.Error()
 		w.log.Error("pipeline: watcher died", "location", loc.RootPath, "err", watchErr)
 	}
-	// context.Background() so a cancelled event ctx can't orphan the row.
-	if ferr := w.deps.DB.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+	// WithoutCancel so a cancelled event ctx can't orphan the row.
+	fctx := context.WithoutCancel(ctx)
+	if ferr := w.deps.DB.InTx(fctx, func(q *sqlcgen.Queries) error {
 		if state == "FAILED" {
-			return q.FailScanJob(context.Background(), sqlcgen.FailScanJobParams{
+			return q.FailScanJob(fctx, sqlcgen.FailScanJobParams{
 				ID: job.ID, LastError: sql.NullString{String: reason, Valid: true},
 			})
 		}
-		return q.CancelScanJob(context.Background(), job.ID)
+		return q.CancelScanJob(fctx, job.ID)
 	}); ferr != nil {
 		w.log.Warn("pipeline: finalize watch job", "jobID", job.ID, "err", ferr)
 	}
@@ -1035,7 +1036,7 @@ func (w *WatcherSupervisor) handleDirectoryRemoval(ctx context.Context, dir stri
 	return true
 }
 
-func (w *WatcherSupervisor) updateJob(jobID int64, seen, hashed, failed, edgesCreated *atomic.Int32) {
+func (w *WatcherSupervisor) updateJob(ctx context.Context, jobID int64, seen, hashed, failed, edgesCreated *atomic.Int32) {
 	// edgesCreated must already be the running total across every item this
 	// consumer has handled, not just this call's item -- see
 	// handleWatchItem, which feeds resolveEdgesForBatch's return value into
@@ -1044,8 +1045,10 @@ func (w *WatcherSupervisor) updateJob(jobID int64, seen, hashed, failed, edgesCr
 	// SETs an absolute value, not an increment, so passing anything less
 	// than the running total here would silently regress edges_created on
 	// this call.
-	if err := w.deps.DB.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		return q.UpdateScanJobProgress(context.Background(), sqlcgen.UpdateScanJobProgressParams{
+	// The counts must land even when shutdown has cancelled ctx.
+	ctx = context.WithoutCancel(ctx)
+	if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.UpdateScanJobProgress(ctx, sqlcgen.UpdateScanJobProgressParams{
 			ID: jobID, FilesSeen: int64(seen.Load()), FilesHashed: int64(hashed.Load()), FilesFailed: int64(failed.Load()),
 			EdgesCreated: int64(edgesCreated.Load()),
 		})

@@ -185,7 +185,7 @@ func enqueueEvent(t *testing.T, database *db.DB, eventType string, payload any) 
 					return nil
 				}
 				if _, err := q.GetMediaNodeByUUID(ctx, ref.NodeUUID); err != nil {
-					return nil // node doesn't exist yet (e.g. insert-on-unknown rebase)
+					return nil //nolint:nilerr // node doesn't exist yet (e.g. insert-on-unknown rebase)
 				}
 				return q.SetNodeCreator(ctx, sqlcgen.SetNodeCreatorParams{NodeUuid: ref.NodeUUID, AgentID: "agent-test"})
 			}))

@@ -68,6 +68,9 @@ func TestMigration00040BackfillsTrashTimesAndUploadIndexing(t *testing.T) {
 		}
 		trashedAt[id] = at.Int64
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if len(trashedAt) != 2 || trashedAt[1] != 5000 || trashedAt[5] != 9000 {
 		t.Errorf("node_trash_times = %v, want map[1:5000 5:9000]", trashedAt)
 	}

@@ -127,8 +127,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// hiccup that the next tick would have recovered from on its own.
 	var errClientGone = errors.New("sse: client gone")
 
+	ctx := r.Context()
 	send := func() error {
-		b, err := s.getSSEPayload(r.Context())
+		b, err := s.getSSEPayload(ctx)
 		if err != nil {
 			// Transient -- log and let the next tick retry.
 			s.log.Warn("sse: get payload", "err", err)
@@ -153,7 +154,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
-	ctx := r.Context()
 	for {
 		select {
 		case <-ctx.Done():

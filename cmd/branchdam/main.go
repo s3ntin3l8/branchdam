@@ -1040,7 +1040,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	<-ctx.Done()
 	log.Info("shutting down")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		// Deliberately NOT returning here: a scan or watcher goroutine
@@ -1065,7 +1065,7 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	// before giving up -- silently defeating the whole point of falling
 	// through instead of exiting immediately, while still logging
 	// "timed out" as if each component had gotten a real drain window.
-	joinCtx, joinCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	joinCtx, joinCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer joinCancel()
 	if supervisor != nil {
 		// Watchers already stopped on ctx.Done; Wait() joins each location's

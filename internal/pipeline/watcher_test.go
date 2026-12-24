@@ -838,7 +838,7 @@ func TestWatchEdgesCreatedAccumulatesAcrossItems(t *testing.T) {
 	// job's whole lifetime, not once at the end).
 	persistedEdgesCreated := func() int64 {
 		t.Helper()
-		w.updateJob(job.ID, &seen, &hashed, &failed, &edgesCreated)
+		w.updateJob(context.Background(), job.ID, &seen, &hashed, &failed, &edgesCreated)
 		persisted, err := database.Reader.GetScanJob(ctx, job.ID)
 		if err != nil {
 			t.Fatalf("get scan job: %v", err)

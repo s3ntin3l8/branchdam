@@ -129,6 +129,8 @@ func (w *Worker) Wait() {
 
 // StartBackfill records a job (started by userID) and runs it in the
 // background, returning the job id. ErrRunning when one is already running.
+//
+//nolint:contextcheck // the job runs on the worker context and outlives the request
 func (w *Worker) StartBackfill(ctx context.Context, userID int64) (int64, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -542,7 +542,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 	if w.guard != nil {
 		f, err := w.guard.OpenRead(row.FilePath)
 		if err != nil {
-			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil
+			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil //nolint:nilerr // recorded as a FAILED scan result
 		}
 		_ = f.Close()
 	}

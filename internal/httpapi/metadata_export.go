@@ -130,7 +130,7 @@ func (s *Server) handleExportMetadataCSV(ctx context.Context, in *ExportMetadata
 	if err != nil {
 		return nil, err
 	}
-	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+	return &huma.StreamResponse{Body: func(hctx huma.Context) { //nolint:contextcheck // the stream runs under hctx, not the handler ctx
 		clearExportWriteDeadline(hctx)
 		hctx.SetHeader("Content-Type", exportCSVContentType)
 		hctx.SetHeader("Content-Disposition", `attachment; filename="`+exportFilename("csv")+`"`)
@@ -178,7 +178,7 @@ func (s *Server) handleExportMetadataXMP(ctx context.Context, in *ExportMetadata
 	if err != nil {
 		return nil, err
 	}
-	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+	return &huma.StreamResponse{Body: func(hctx huma.Context) { //nolint:contextcheck // the stream runs under hctx, not the handler ctx
 		clearExportWriteDeadline(hctx)
 		hctx.SetHeader("Content-Type", exportZIPContentType)
 		hctx.SetHeader("Content-Disposition", `attachment; filename="`+exportFilename("zip")+`"`)

@@ -53,7 +53,7 @@ func (p *FCPXMLParser) Parse(ctx context.Context, r io.Reader) ([]Reference, err
 
 	for {
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

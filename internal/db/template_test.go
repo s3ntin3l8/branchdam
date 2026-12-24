@@ -40,6 +40,9 @@ func TestMigratedTemplateMatchesFreshOpen(t *testing.T) {
 			}
 			schema = append(schema, s)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		if err := d.reader.QueryRowContext(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&version); err != nil {
 			t.Fatal(err)
 		}

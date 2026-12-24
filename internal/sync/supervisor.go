@@ -79,7 +79,7 @@ func (sv *Supervisor) Start(ctx context.Context, cfg *config.Config) {
 		return
 	}
 	sv.rootCtx = ctx
-	sv.startLocked(cfg)
+	sv.startLocked(cfg) //nolint:contextcheck // the worker derives from rootCtx, which is ctx here
 	sv.peopleWG.Add(1)
 	go sv.peopleLoop(ctx)
 }

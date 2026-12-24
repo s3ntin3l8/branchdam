@@ -91,7 +91,7 @@ func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Reque
 	// a strike because they never reach the background job.
 	s.localAuth.resetLimiter.RecordFailure(ip)
 
-	s.dispatchPasswordResetRequest(email, ip, r.UserAgent())
+	s.dispatchPasswordResetRequest(email, ip, r.UserAgent()) //nolint:contextcheck // the job deliberately outlives the request
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

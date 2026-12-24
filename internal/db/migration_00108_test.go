@@ -44,6 +44,9 @@ func TestMigration00108CatalogAnnotations(t *testing.T) {
 			}
 			got = append(got, id)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return got
 	}
 	effective := func(node int64, field string) string {

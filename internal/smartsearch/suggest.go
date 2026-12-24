@@ -176,6 +176,8 @@ type suggestState struct {
 // it in the background; it returns the job id. ErrSuggestOff when smart
 // search is off or the worker is not running, ErrModel while the index
 // still loads the configured model, ErrSuggestRunning when a job runs.
+//
+//nolint:contextcheck // the job runs on the worker context and outlives the request
 func (w *Worker) StartSuggestions(ctx context.Context, userID int64) (int64, error) {
 	cfg := w.cfg()
 	if !cfg.Usable() {

@@ -393,7 +393,7 @@ func migrate(ctx context.Context, writerDB *sql.DB, backupDir string, keep int) 
 
 func countIngestHashes(writerDB *sql.DB) (int64, error) {
 	var n int64
-	if err := writerDB.QueryRow(`SELECT count(*) FROM media_nodes WHERE ingest_full_hash IS NOT NULL`).Scan(&n); err != nil {
+	if err := writerDB.QueryRow(`SELECT count(*) FROM media_nodes WHERE ingest_full_hash IS NOT NULL`).Scan(&n); err != nil { //nolint:noctx // migration path, like the goose calls around it: no context
 		return 0, fmt.Errorf("count ingest hashes: %w", err)
 	}
 	return n, nil

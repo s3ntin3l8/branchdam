@@ -232,7 +232,7 @@ func TestResolveOrCreate_RejectsMachinePrincipal(t *testing.T) {
 		Authenticated: true,
 	}
 	_, err := svc.ResolveOrCreate(context.Background(), p)
-	if err != ErrInvalidPrincipal {
+	if !errors.Is(err, ErrInvalidPrincipal) {
 		t.Errorf("err = %v, want ErrInvalidPrincipal", err)
 	}
 }
@@ -246,7 +246,7 @@ func TestResolveOrCreate_RejectsUnauthenticated(t *testing.T) {
 		Authenticated: false,
 	}
 	_, err := svc.ResolveOrCreate(context.Background(), p)
-	if err != ErrInvalidPrincipal {
+	if !errors.Is(err, ErrInvalidPrincipal) {
 		t.Errorf("err = %v, want ErrInvalidPrincipal", err)
 	}
 }
@@ -260,7 +260,7 @@ func TestResolveOrCreate_RejectsEmptyExternalUID(t *testing.T) {
 		ExternalUID:   "",
 	}
 	_, err := svc.ResolveOrCreate(context.Background(), p)
-	if err != ErrInvalidPrincipal {
+	if !errors.Is(err, ErrInvalidPrincipal) {
 		t.Errorf("err = %v, want ErrInvalidPrincipal", err)
 	}
 }

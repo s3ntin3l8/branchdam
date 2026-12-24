@@ -52,7 +52,7 @@ func TestMigration00044AddsLiveNodeLookupIndexes(t *testing.T) {
 		if err := rows.Err(); err != nil {
 			t.Fatal(err)
 		}
-		_ = rows.Close()
+		_ = rows.Close() //nolint:sqlclosecheck // one result set per loop iteration, closed before the next query
 		if !found {
 			t.Errorf("index %s was not created", name)
 		}
@@ -90,7 +90,7 @@ func TestMigration00044AddsLiveNodeLookupIndexes(t *testing.T) {
 		if err := rows.Err(); err != nil {
 			t.Fatal(err)
 		}
-		_ = rows.Close()
+		_ = rows.Close() //nolint:sqlclosecheck // one result set per loop iteration, closed before the next query
 		if !strings.Contains(plan.String(), p.index) {
 			t.Errorf("%s: query plan does not use %s:\n%s", label, p.index, plan.String())
 		}

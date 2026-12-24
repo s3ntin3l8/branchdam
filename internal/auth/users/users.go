@@ -439,7 +439,7 @@ func (s *Service) VerifyCookieValue(cookieValue string) (string, error) {
 	tagHex := cookieValue[dot+1:]
 	tag, err := hex.DecodeString(tagHex)
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // a malformed cookie is just not signed in
 	}
 	// HMAC-SHA-256 verification, paired with MintCookieValue. The
 	// comparison below uses hmac.Equal (constant-time); there is no

@@ -3,6 +3,7 @@ package thumbs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -228,7 +229,7 @@ func TestCacheGenerateUnsupportedFile(t *testing.T) {
 	defer cancel()
 
 	_, err := c.Generate(ctx, path)
-	if err != ErrUnsupported {
+	if !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Generate on a non-image file returned err = %v, want ErrUnsupported", err)
 	}
 }
@@ -243,7 +244,7 @@ func TestCacheGenerateMissingFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("Generate on a nonexistent file returned nil error")
 	}
-	if err == ErrUnsupported {
+	if errors.Is(err, ErrUnsupported) {
 		t.Error("Generate on a nonexistent file returned ErrUnsupported, want a real I/O error -- OpenRead should fail before extraction is even attempted")
 	}
 }
@@ -358,7 +359,7 @@ func TestCacheGenerateVideoExtensionGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	if _, err := c.Generate(ctx, renamed); err != ErrUnsupported {
+	if _, err := c.Generate(ctx, renamed); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Generate on real video bytes under a non-video extension = %v, want ErrUnsupported (the extension gate must prevent the ffmpeg fallback from ever running here)", err)
 	}
 }
@@ -383,7 +384,7 @@ func TestCacheGenerateVideoPosterContextCancellation(t *testing.T) {
 	if err == nil {
 		t.Fatal("Generate with an already-expired context returned nil error, want a real error")
 	}
-	if err == ErrUnsupported {
+	if errors.Is(err, ErrUnsupported) {
 		t.Error("Generate with an expired context returned ErrUnsupported -- want a real error so worker.processOne retries via FAILED instead of landing on terminal UNSUPPORTED")
 	}
 }

@@ -99,6 +99,8 @@ func (s *Server) WaitSidecars() {
 
 // markSidecars records that the curated metadata of nodeIDs changed. It is a
 // no-op, and never touches the disk, unless some location opted in.
+//
+//nolint:contextcheck // the only I/O here is a cached settings read that one request's cancellation must not decide; the write-back runs later
 func (s *Server) markSidecars(nodeIDs ...int64) {
 	w := s.sidecars
 	if w == nil || len(nodeIDs) == 0 || !w.anyEnabled() {
