@@ -498,6 +498,11 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 			genErr = fmt.Errorf("write cached thumbnail: %w", writeErr)
 		}
 	}
+	// Shutdown interrupted the pass: that is not a failed attempt, and InTx
+	// would refuse the cancelled ctx anyway.
+	if ctx.Err() != nil {
+		return ""
+	}
 	// Attempts made for another version don't count against this one.
 	var attempts int64
 	if node.ThumbCapability == w.generationVersion {
@@ -553,9 +558,9 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 
 // processOne generates and persists a thumbnail for one node, returning the
 // thumb_state it landed in ("READY"/"UNSUPPORTED"/"FAILED"), "RETRY" for a
-// failed attempt below the retry bound (back to PENDING), or "" if the DB
-// write itself failed (logged; not counted in Stats, since the node's
-// thumb_state may not have actually changed).
+// failed attempt below the retry bound (back to PENDING), or "" if ctx was
+// cancelled or the DB write itself failed (logged). "" is not counted in
+// Stats, since the node's thumb_state may not have actually changed.
 func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbnailsRow) string {
 	// Bound one node's generation: a hung exiftool/ffmpeg on a stale NFS
 	// mount must not park the whole batch (and Wait() at shutdown) forever.
@@ -566,6 +571,11 @@ func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbna
 		if writeErr := w.cache.Write(node.NodeUuid, data); writeErr != nil {
 			genErr = fmt.Errorf("write cached thumbnail: %w", writeErr)
 		}
+	}
+	// Shutdown interrupted the pass: that is not a failed attempt, and InTx
+	// would refuse the cancelled ctx anyway.
+	if ctx.Err() != nil {
+		return ""
 	}
 
 	switch {
