@@ -26,7 +26,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 
 - Files in `internal/db/queries/*.sql` must be **ASCII-only, comments included**. sqlc v1.31.1 corrupts every later statement after a multi-byte character. `TestQueryFilesAreASCII` enforces this.
 - In a recursive CTE, the anchor `SELECT` must alias every column (`SELECT sqlc.arg(x) AS id`). Otherwise you get `*ast.ResTarget has nil name`.
-- After editing a migration or query, run `sqlc generate` and commit `internal/db/sqlcgen/`. The `sqlc-diff` hook does nothing when `sqlc` isn't installed, and CI has no codegen step, so a stale `sqlcgen/` breaks `go build` on `main`.
+- After editing a migration or query, run `sqlc generate` and commit `internal/db/sqlcgen/`. The `sqlc-diff` hook does nothing when `sqlc` isn't installed; the CI `sqlc diff` job (sqlc v1.31.1) is what fails a stale `sqlcgen/`.
 - A table-rebuild migration must be `-- +goose NO TRANSACTION` (`PRAGMA foreign_keys` is a no-op inside a transaction), run its own `BEGIN`/`COMMIT`, and verify `pragma_foreign_key_check` through a CHECK-constrained temp table (a bare PRAGMA's rows are discarded). It must recreate every partial index that filters on `lifecycle_state`. Adding a lifecycle state means widening every `NOT IN ('ARCHIVED','TRASHED')` predicate. See `00032`.
 - Check the guards in a correlated `UPDATE ... SET (subquery) WHERE id IN (...)` before simplifying them. Several backfill migrations (`00027`, `00039`) say their guard is load-bearing. In optional-filter clauses, write `col = sqlc.narg(x) OR sqlc.narg(x) IS NULL`, comparison first: sqlc infers the parameter type from the comparison, and leading with `IS NULL` turns every parameter into `interface{}` (`media_nodes.sql`).
 
