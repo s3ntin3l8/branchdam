@@ -500,6 +500,36 @@ describe("UsersPage row actions", () => {
   });
 });
 
+describe("UsersPage in auth.mode forward", () => {
+  // Forward mode has no session, so /me carries no localUserId.
+  it("offers Disable and Re-enable for forward-auth accounts", async () => {
+    meMock.mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true });
+    stubUsers([
+      makeUser({ id: 2, username: "bob", source: "forward-link", authProvider: "authentik" }),
+      makeUser({
+        id: 3,
+        username: "carol",
+        source: "forward-jit",
+        authProvider: "forward-jit",
+        disabledAt: 1700002000,
+      }),
+    ]);
+
+    const user = userEvent.setup();
+    renderPage();
+    const bob = (await screen.findByText("bob")).closest("tr")!;
+    const carol = screen.getByText("carol").closest("tr")!;
+    expect(within(carol).getByRole("button", { name: /re-enable/i })).toBeInTheDocument();
+
+    await user.click(within(bob).getByRole("button", { name: /^disable$/i }));
+    await user.click(screen.getByRole("button", { name: /confirm disable/i }));
+    await waitFor(() => expect(disableUserMock).toHaveBeenCalledWith(2));
+
+    await user.click(within(carol).getByRole("button", { name: /re-enable/i }));
+    await waitFor(() => expect(enableUserMock).toHaveBeenCalledWith(3));
+  });
+});
+
 describe("UsersPage dialogs", () => {
   // The temporary password is shown once and can't be fetched again, so
   // its dialog only closes through Done -- never Escape or the backdrop.
