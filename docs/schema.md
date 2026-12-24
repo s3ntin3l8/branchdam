@@ -287,6 +287,7 @@ Every migration after `00001_init.sql`, in order:
 | `00118_user_idp_admin_lost.sql` | `users.idp_admin_lost_at` (`INTEGER`, nullable) | Set when a `source='forward-jit'` user signs in without an admin group (`authz.groups`, or `auth.forward.adminGroups` in mode `both`), cleared when the group is back. While set, `is_admin` does not count for the user's personal access tokens. Down drops the column |
 | `00119_server_identity.sql` | `server_identity` (`id` PK CHECK = 1, `server_id` TEXT non-empty) | One row holding the random UUID the agent handshake returns as `serverId`. `db.Open` inserts it on first open and never updates it, so it survives restarts and upgrades and is part of a database backup. An identifier only: nothing authorises on it. Down drops the table |
 | `00120_asset_fields_pick.sql` | `asset_fields` rebuilt (00108 recipe) so `field` also allows `pick`; `v_asset_fields_effective` and the `asset_fields_fts_*` triggers recreated; backfills `pick` from `node_metadata` `XMP:Rating` = `-1` (source `embedded`) and from the most recently revised `catalog_annotations.pick` (source `catalog`) | Pick/reject as an asset field (see "Asset fields") |
+| `00121_node_origins.sql` | `node_origins` (`node_id` PK -> media_nodes RESTRICT, `kind` `mobile`/`agent`/`browser`/`scan`/`inbox` or NULL, `agent_id` NULL, `created_at`), index on `agent_id`; backfilled from `node_creators` joined with `device_pairing_kind` | Where each file came from (see "Node origins") |
 
 ### Camera names
 
@@ -989,6 +990,28 @@ The OCR worker writes a slate's `Scene`/`Take` pair under the same
 so the file's own `exiftool` rows are listed first and the asset detail's
 production summary keeps them; a later scan that finds no slate deletes the
 proposal.
+
+### Node origins
+
+`node_origins` (migration 00121) records where a node's file came from, one row
+per node, written in the transaction that creates the node. The first writer
+wins: a later scan never changes it.
+
+| Created by | `kind` | `agent_id` |
+|---|---|---|
+| A paired device (upload, tus, event, rebase, virtual node) | `mobile` or `agent`, NULL while the device's kind is unknown | the authenticated device |
+| A browser upload | `browser` | NULL |
+| A scan, watch or sweep | `scan` | NULL |
+
+The kind comes from `device_pairing_kind`. A device has no row there until its
+first telemetry post; that post fills `kind` on the device's rows that are
+still NULL. Identity comes only from the authenticated key, never from a
+payload field. `inbox` is reserved for the inbox intake.
+
+A successor node a scan creates (a file changed in place) copies the origin of
+the node it supersedes. Immich export copies get no row, and neither do nodes
+from before the migration that no device created. Ownership checks keep using
+`node_creators`.
 
 ### Tags and annotations
 

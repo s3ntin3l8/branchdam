@@ -108,6 +108,10 @@ func (s *Server) handleAgentTelemetry(ctx context.Context, in *AgentTelemetryInp
 		if err := q.SetDevicePairingKind(ctx, sqlcgen.SetDevicePairingKindParams{AgentID: in.Body.AgentID, Kind: kind}); err != nil {
 			return err
 		}
+		// Nodes this device created before it first said what it is.
+		if err := q.FillDeviceOriginKind(ctx, sqlcgen.FillDeviceOriginKindParams{AgentID: in.Body.AgentID, PairingKind: kind}); err != nil {
+			return err
+		}
 		// A phone's report goes to its own table, so it never shows up as a
 		// workstation scratch card.
 		if m := in.Body.Mobile; m != nil {

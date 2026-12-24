@@ -102,8 +102,12 @@ type Result struct {
 	ProbeFingerprint string
 
 	// Optional upload-originated fields persisted when inserting a new node.
-	SourcePathHash       string
-	CreatorAgentID       string
+	SourcePathHash string
+	CreatorAgentID string
+	// BrowserUpload marks a file a person uploaded in the web app, so the
+	// node it creates records origin "browser" rather than "scan". A set
+	// CreatorAgentID (a paired device) takes precedence.
+	BrowserUpload        bool
 	IngestOverNonLive    bool
 	UploadCameraModel    string
 	UploadCapturedAtUnix *int64

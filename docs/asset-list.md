@@ -16,6 +16,16 @@ older node is at most 30 minutes (`latestIngestMaxGap`). When no assets exist,
 it returns `{count: 0}` rather than an error. The **Latest ingest** button in
 the asset list's filter bar applies that window as `addedFrom` / `addedTo`.
 
+## Filtering by where a file came from
+
+`origin` keeps assets whose file came from a kind of source: `mobile`, `agent`
+(the desktop agent), `browser`, `scan` or `inbox`. `device` keeps assets a
+paired device created, by agent id. Repeat either for any-of; both together
+must match. Saved collections store them like any other filter. In the web app
+they are under **+ Filter** as Origin and Device, with each device shown by its
+pairing label. `GET /api/v1/assets/facets` returns the `origin` and `device`
+counts. See [`schema.md`](schema.md) "Node origins".
+
 ## Fields per asset
 
 Besides the asset's own record, each entry of `GET /api/v1/assets` (and of

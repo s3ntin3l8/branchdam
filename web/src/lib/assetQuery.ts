@@ -8,6 +8,7 @@ import {
   hdrFromParams,
   mediaTypeFromParams,
   minQualityFromParams,
+  originValuesFromParams,
   pickValuesFromParams,
   positiveInt,
 } from "./collectionParams";
@@ -65,6 +66,8 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.hasMetadataConflicts) qs.set("hasMetadataConflicts", "true");
   if (params.editedNotExported) qs.set("editedNotExported", "true");
   appendStringParam(qs, "pick", params.pick);
+  appendStringParam(qs, "origin", params.origin);
+  appendStringParam(qs, "device", params.device, true);
   if (params.minQuality) qs.set("minQuality", String(params.minQuality));
   if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
     qs.set("minAltitude", String(params.minAltitude));
@@ -110,6 +113,8 @@ const ASSET_FILTER_KEYS = [
   "hasMetadataConflicts",
   "editedNotExported",
   "pick",
+  "origin",
+  "device",
   "minQuality",
   "minAltitude",
   "maxAltitude",
@@ -191,6 +196,11 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   const pick = pickValuesFromParams(searchParams);
   if (pick.length === 1) filters.pick = pick[0];
   else if (pick.length > 1) filters.pick = pick;
+  const origin = originValuesFromParams(searchParams);
+  if (origin.length === 1) filters.origin = origin[0];
+  else if (origin.length > 1) filters.origin = origin;
+  const device = parseStringListParam(searchParams, "device");
+  if (device !== undefined) filters.device = device;
   const minQuality = minQualityFromParams(searchParams);
   if (minQuality !== undefined) filters.minQuality = minQuality;
   const minAltitude = altitudeFromParams(searchParams, "minAltitude");
@@ -265,6 +275,8 @@ export function countAssetFilters(filters: LocationPointFilters): number {
   if (filters.hasMetadataConflicts) count++;
   if (filters.editedNotExported) count++;
   if (filters.pick) count++;
+  if (filters.origin) count++;
+  if (filters.device) count++;
   if (filters.minQuality !== undefined) count++;
   if (filters.minAltitude !== undefined) count++;
   if (filters.maxAltitude !== undefined) count++;

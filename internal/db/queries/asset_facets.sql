@@ -224,3 +224,25 @@ SELECT CAST(COALESCE(SUM(CASE
 FROM json_each(sqlc.arg('ids')) AS j
 JOIN media_nodes n ON n.id = CAST(j.value AS INTEGER)
 CROSS JOIN params p;
+
+-- name: CountAssetOriginFacets :many
+SELECT CAST(o.kind AS TEXT) AS value,
+       COUNT(*) AS count
+FROM json_each(sqlc.arg('ids')) AS j
+CROSS JOIN node_origins o ON o.node_id = CAST(j.value AS INTEGER)
+WHERE o.kind IS NOT NULL
+GROUP BY o.kind
+ORDER BY o.kind ASC;
+
+-- name: CountAssetDeviceFacets :many
+-- The label is the newest pairing's, so a revoked device keeps its name.
+SELECT CAST(o.agent_id AS TEXT) AS value,
+       CAST(COALESCE((SELECT p.friendly_label FROM device_pairings p
+                      WHERE p.agent_id = o.agent_id
+                      ORDER BY p.id DESC LIMIT 1), '') AS TEXT) AS label,
+       COUNT(*) AS count
+FROM json_each(sqlc.arg('ids')) AS j
+CROSS JOIN node_origins o ON o.node_id = CAST(j.value AS INTEGER)
+WHERE o.agent_id IS NOT NULL
+GROUP BY o.agent_id
+ORDER BY label ASC, value ASC;

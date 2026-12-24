@@ -4,6 +4,9 @@ import type { Asset } from "./assets";
 export type AssetMediaType = "photo" | "video" | "audio" | "timelapse" | "panorama";
 export type AssetPick = "pick" | "reject";
 
+// Where an asset's file came from (node_origins.kind).
+export type AssetOrigin = "mobile" | "agent" | "browser" | "scan" | "inbox";
+
 export interface AssetQueryParams {
   // false lists every version as its own row; the server's default folds
   // them under their original. A view setting, like sort.
@@ -69,6 +72,10 @@ export interface AssetQueryParams {
   // pick keeps assets whose effective pick field (user > catalog > assistant >
   // embedded) matches any value.
   pick?: AssetPick | AssetPick[];
+  // origin keeps assets whose file came from any of these kinds of source;
+  // device keeps assets created by any of these paired devices (agent ids).
+  origin?: AssetOrigin | AssetOrigin[];
+  device?: string | string[];
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
   minQuality?: number;
@@ -232,6 +239,8 @@ export interface AssetFacets {
   label: FacetOption[];
   rating: FacetOption[];
   flag: FacetOption[];
+  origin: FacetOption[];
+  device: FacetOption[];
   fps: FacetOption[];
   hdr: FacetOption[];
   colorProfile: FacetOption[];

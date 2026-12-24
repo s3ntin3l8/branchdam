@@ -116,6 +116,8 @@ type Querier interface {
 	// confidence, tier, resolver, evidence_json, review_state, reviewed_at,
 	// reviewed_by, is_active, and review_source.
 	CopyMediaEdgeToSource(ctx context.Context, arg CopyMediaEdgeToSourceParams) error
+	// Gives a successor node the origin of the node it supersedes.
+	CopyNodeOrigin(ctx context.Context, arg CopyNodeOriginParams) error
 	// Carries a superseded node's items to its successor, in every collection.
 	// A row the successor already has is kept.
 	CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error
@@ -130,6 +132,8 @@ type Querier interface {
 	CountAssetCameraMakeFacets(ctx context.Context, ids interface{}) ([]CountAssetCameraMakeFacetsRow, error)
 	CountAssetCameraModelFacets(ctx context.Context, ids interface{}) ([]CountAssetCameraModelFacetsRow, error)
 	CountAssetColorProfileFacets(ctx context.Context, ids interface{}) ([]CountAssetColorProfileFacetsRow, error)
+	// The label is the newest pairing's, so a revoked device keeps its name.
+	CountAssetDeviceFacets(ctx context.Context, ids interface{}) ([]CountAssetDeviceFacetsRow, error)
 	CountAssetFPSFacets(ctx context.Context, ids interface{}) ([]CountAssetFPSFacetsRow, error)
 	// Counts the effective pick field, matching the ?pick= filter. A stored
 	// 'none' is not a facet value.
@@ -153,6 +157,7 @@ type Querier interface {
 	CountAssetLifecycleStateFacets(ctx context.Context, ids interface{}) ([]CountAssetLifecycleStateFacetsRow, error)
 	CountAssetLocationFacets(ctx context.Context, ids interface{}) ([]CountAssetLocationFacetsRow, error)
 	CountAssetMediaTypeFacets(ctx context.Context, arg CountAssetMediaTypeFacetsParams) (CountAssetMediaTypeFacetsRow, error)
+	CountAssetOriginFacets(ctx context.Context, ids interface{}) ([]CountAssetOriginFacetsRow, error)
 	CountAssetPersonFacets(ctx context.Context, ids interface{}) ([]CountAssetPersonFacetsRow, error)
 	// Backs groupBy=person on GET /api/v1/assets/groups: one row per named,
 	// visible person (a face cluster) with at least one of the filtered
@@ -712,6 +717,9 @@ type Querier interface {
 	ExpirePendingSuggestionForNode(ctx context.Context, nodeID int64) error
 	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
+	// A device's telemetry says what it is: fill in the kind on the nodes it
+	// created before that was known. Rows with a kind are never changed.
+	FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) error
 	// One-time startup fill (#1260): rows still NULL take the value derived from
 	// the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
 	// load-bearing: it never overwrites a value an admin set.
@@ -861,6 +869,7 @@ type Querier interface {
 	// Reads a single internal metadata value (e.g. internal:phash_source) for
 	// scan settlement checks and graph Tier-3 video pHash handling.
 	GetNodeMetadataValue(ctx context.Context, arg GetNodeMetadataValueParams) (string, error)
+	GetNodeOrigin(ctx context.Context, nodeID int64) (NodeOrigin, error)
 	// Read-back for tests and diagnostics.
 	GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error)
 	GetNodeUUIDAlias(ctx context.Context, aliasUuid string) (NodeUuidAlias, error)
@@ -2938,6 +2947,11 @@ type Querier interface {
 	// hash or saw new bytes, the node was trashed), and the newer state
 	// stands. The caller records SERVER provenance in the same transaction.
 	SetBackfilledFullHash(ctx context.Context, arg SetBackfilledFullHashParams) (int64, error)
+	// Records that a paired device created a node. agent_id must be the
+	// authenticated principal, never a payload field. The kind comes from the
+	// device's last telemetry and stays NULL until it has posted one. First
+	// writer wins.
+	SetDeviceNodeOrigin(ctx context.Context, arg SetDeviceNodeOriginParams) error
 	// Admin edit of a pairing's device-delete default (PATCH /companion/pairings/{id}).
 	SetDevicePairingDeleteDefault(ctx context.Context, arg SetDevicePairingDeleteDefaultParams) error
 	// Records what kind of device a pairing is, from its latest telemetry: PHONE
@@ -2959,6 +2973,8 @@ type Querier interface {
 	// Records the paired device that created a node through the agent API.
 	// First writer wins: a node's creator never changes.
 	SetNodeCreator(ctx context.Context, arg SetNodeCreatorParams) error
+	// Records a source that is no device (browser or scan). First writer wins.
+	SetNodeOrigin(ctx context.Context, arg SetNodeOriginParams) error
 	// The agent drainer calls this right after trashing a node for a device
 	// EVENT_NODE_DELETED, in the same transaction.
 	SetNodeTrashedByAgent(ctx context.Context, arg SetNodeTrashedByAgentParams) error

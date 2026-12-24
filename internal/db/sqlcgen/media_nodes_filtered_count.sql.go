@@ -50,22 +50,24 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?25 AS BOOLEAN) AS edited_not_exported,
                    CAST(?26 AS TEXT) AS pick_query,
-                   CAST(?27 AS INTEGER) AS undescribed,
+                   CAST(?27 AS TEXT) AS origin_query,
+                   CAST(?28 AS TEXT) AS device_query,
+                   CAST(?29 AS INTEGER) AS undescribed,
                    CAST(?2 AS TEXT) AS smart_query,
                    CAST(?3 AS TEXT) AS transcript_matches,
-                   CAST(?28 AS INTEGER) AS collection_id,
-                   CAST(?29 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?30 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?31 AS TEXT) AS camera_make_filter,
-                   CAST(?32 AS TEXT) AS camera_model_filter,
-                   CAST(?33 AS TEXT) AS graph_status_filter,
-                   CAST(?34 AS TEXT) AS storage_location_id_filter,
-                   CAST(?35 AS TEXT) AS media_extensions,
-                   CAST(?36 AS TEXT) AS photo_extensions,
-                   CAST(?37 AS TEXT) AS frame_kind,
-                   CAST(?38 AS INTEGER) AS min_duration,
-                   CAST(?39 AS INTEGER) AS max_duration,
-                   CAST(?40 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?30 AS INTEGER) AS collection_id,
+                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?32 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?33 AS TEXT) AS camera_make_filter,
+                   CAST(?34 AS TEXT) AS camera_model_filter,
+                   CAST(?35 AS TEXT) AS graph_status_filter,
+                   CAST(?36 AS TEXT) AS storage_location_id_filter,
+                   CAST(?37 AS TEXT) AS media_extensions,
+                   CAST(?38 AS TEXT) AS photo_extensions,
+                   CAST(?39 AS TEXT) AS frame_kind,
+                   CAST(?40 AS INTEGER) AS min_duration,
+                   CAST(?41 AS INTEGER) AS max_duration,
+                   CAST(?42 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -102,7 +104,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?41 OR ?41 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?43 OR ?43 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -215,6 +217,15 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
          AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
+  -- origin and device: where the node's file came from (node_origins).
+  AND (p.origin_query IS NULL OR json_array_length(p.origin_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins o
+       WHERE o.node_id = media_nodes.id
+         AND o.kind IN (SELECT value FROM json_each(p.origin_query))))
+  AND (p.device_query IS NULL OR json_array_length(p.device_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins od
+       WHERE od.node_id = media_nodes.id
+         AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -302,6 +313,8 @@ type CountMediaNodesFilteredParams struct {
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
 	Pick                       sql.NullString
+	Origin                     sql.NullString
+	Device                     sql.NullString
 	Undescribed                sql.NullInt64
 	Collection                 sql.NullInt64
 	HandPickedOnly             bool
@@ -368,6 +381,8 @@ func (q *Queries) CountMediaNodesFiltered(ctx context.Context, arg CountMediaNod
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
 		arg.Pick,
+		arg.Origin,
+		arg.Device,
 		arg.Undescribed,
 		arg.Collection,
 		arg.HandPickedOnly,
@@ -394,13 +409,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?25, '[]')) AS j
+    FROM json_each(coalesce(?27, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?26, '[]')) AS j
+    FROM json_each(coalesce(?28, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -428,22 +443,24 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?22 AS BOOLEAN) AS edited_not_exported,
                    CAST(?23 AS TEXT) AS pick_query,
-                   CAST(?24 AS INTEGER) AS undescribed,
-                   CAST(?25 AS TEXT) AS smart_query,
-                   CAST(?26 AS TEXT) AS transcript_matches,
-                   CAST(?27 AS INTEGER) AS collection_id,
-                   CAST(?28 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?29 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?30 AS TEXT) AS camera_make_filter,
-                   CAST(?31 AS TEXT) AS camera_model_filter,
-                   CAST(?32 AS TEXT) AS graph_status_filter,
-                   CAST(?33 AS TEXT) AS storage_location_id_filter,
-                   CAST(?34 AS TEXT) AS media_extensions,
-                   CAST(?35 AS TEXT) AS photo_extensions,
-                   CAST(?36 AS TEXT) AS frame_kind,
-                   CAST(?37 AS INTEGER) AS min_duration,
-                   CAST(?38 AS INTEGER) AS max_duration,
-                   CAST(?39 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?24 AS TEXT) AS origin_query,
+                   CAST(?25 AS TEXT) AS device_query,
+                   CAST(?26 AS INTEGER) AS undescribed,
+                   CAST(?27 AS TEXT) AS smart_query,
+                   CAST(?28 AS TEXT) AS transcript_matches,
+                   CAST(?29 AS INTEGER) AS collection_id,
+                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?31 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?32 AS TEXT) AS camera_make_filter,
+                   CAST(?33 AS TEXT) AS camera_model_filter,
+                   CAST(?34 AS TEXT) AS graph_status_filter,
+                   CAST(?35 AS TEXT) AS storage_location_id_filter,
+                   CAST(?36 AS TEXT) AS media_extensions,
+                   CAST(?37 AS TEXT) AS photo_extensions,
+                   CAST(?38 AS TEXT) AS frame_kind,
+                   CAST(?39 AS INTEGER) AS min_duration,
+                   CAST(?40 AS INTEGER) AS max_duration,
+                   CAST(?41 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -480,7 +497,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?40 OR ?40 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?42 OR ?42 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -593,6 +610,15 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
          AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
+  -- origin and device: where the node's file came from (node_origins).
+  AND (p.origin_query IS NULL OR json_array_length(p.origin_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins o
+       WHERE o.node_id = media_nodes.id
+         AND o.kind IN (SELECT value FROM json_each(p.origin_query))))
+  AND (p.device_query IS NULL OR json_array_length(p.device_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins od
+       WHERE od.node_id = media_nodes.id
+         AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -670,6 +696,8 @@ type CountMediaNodesFilteredUnstackedParams struct {
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
 	Pick                       sql.NullString
+	Origin                     sql.NullString
+	Device                     sql.NullString
 	Undescribed                sql.NullInt64
 	Smart                      sql.NullString
 	Transcript                 sql.NullString
@@ -732,6 +760,8 @@ func (q *Queries) CountMediaNodesFilteredUnstacked(ctx context.Context, arg Coun
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
 		arg.Pick,
+		arg.Origin,
+		arg.Device,
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,

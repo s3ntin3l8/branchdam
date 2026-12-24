@@ -73,6 +73,8 @@ export function buildFilterMenuGroups(filters: Filters): MenuGroup[] {
       label: "Library",
       items: [
         { key: "storageLocationId", label: "Storage location" },
+        { key: "origin", label: "Origin" },
+        { key: "device", label: "Device" },
         { key: "lifecycleState", label: "Lifecycle state" },
         { key: "graphStatus", label: "Graph status" },
         {

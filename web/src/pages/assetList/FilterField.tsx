@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { FacetPicker } from "../../components/FacetPicker";
+import { ORIGIN_OPTIONS } from "../../lib/collectionParams";
 import {
   MEDIA_TYPE_OPTIONS,
   QUALITY_THRESHOLDS,
@@ -44,7 +45,7 @@ export function FilterField({
   const fieldId = (suffix: string) => `${idPrefix}chip-${editorKey}-${suffix}`;
   const {
     cameraMakeValues, cameraModelValues, graphStatusValues, unlinkedOnly,
-    lifecycleStateValues, storageLocationIdValues, mediaType, pickValues, minRating, labelValues,
+    lifecycleStateValues, storageLocationIdValues, mediaType, pickValues, originValues, deviceValues, minRating, labelValues,
     fpsValues, hdrValues, colorProfileValues, minQuality, minAltitude, maxAltitude, tag, tagCounts,
     locationValues, personValues, minLength, maxLength, invalidMin, invalidMax, invalidRange,
     facetsData, updateFilters,
@@ -72,6 +73,11 @@ export function FilterField({
       count: counts.get(o.value),
     }));
   }, [flagFacetOptions]);
+  const originFacetOptions = facetsData?.origin;
+  const originOptions = useMemo(() => {
+    const counts = new Map((originFacetOptions ?? []).map((o) => [o.value, o.count]));
+    return ORIGIN_OPTIONS.map((o) => ({ value: o.value, label: o.label, count: counts.get(o.value) }));
+  }, [originFacetOptions]);
   const closeOnEmpty = (value: string) => {
     if (!value) onClose?.(false);
   };
@@ -88,6 +94,35 @@ export function FilterField({
         onClose={onClose}
         autoFocus={Boolean(onClose)}
         showZeroCounts
+        inline
+      />
+    );
+  } else if (editorKey === "origin") {
+    return (
+      <FacetPicker
+        id={fieldId("origin")}
+        label="Origin"
+        searchPlaceholder="Search origins…"
+        options={originOptions}
+        selected={originValues}
+        onChange={(next) => updateFilters({ origin: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
+        showZeroCounts
+        inline
+      />
+    );
+  } else if (editorKey === "device") {
+    return (
+      <FacetPicker
+        id={fieldId("device")}
+        label="Device"
+        searchPlaceholder="Search devices…"
+        options={facetsData?.device ?? []}
+        selected={deviceValues}
+        onChange={(next) => updateFilters({ device: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
         inline
       />
     );

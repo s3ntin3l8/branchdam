@@ -58,6 +58,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
+                   CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
+                   CAST(sqlc.narg('device') AS TEXT) AS device_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -203,6 +205,15 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
          AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
+  -- origin and device: where the node's file came from (node_origins).
+  AND (p.origin_query IS NULL OR json_array_length(p.origin_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins o
+       WHERE o.node_id = media_nodes.id
+         AND o.kind IN (SELECT value FROM json_each(p.origin_query))))
+  AND (p.device_query IS NULL OR json_array_length(p.device_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins od
+       WHERE od.node_id = media_nodes.id
+         AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -318,6 +329,8 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
+                   CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
+                   CAST(sqlc.narg('device') AS TEXT) AS device_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -463,6 +476,15 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM v_asset_fields_effective ef
        WHERE ef.node_id = media_nodes.id AND ef.field = 'pick'
          AND ef.value IN (SELECT value FROM json_each(p.pick_query))))
+  -- origin and device: where the node's file came from (node_origins).
+  AND (p.origin_query IS NULL OR json_array_length(p.origin_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins o
+       WHERE o.node_id = media_nodes.id
+         AND o.kind IN (SELECT value FROM json_each(p.origin_query))))
+  AND (p.device_query IS NULL OR json_array_length(p.device_query) = 0 OR EXISTS (
+       SELECT 1 FROM node_origins od
+       WHERE od.node_id = media_nodes.id
+         AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.

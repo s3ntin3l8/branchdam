@@ -334,7 +334,7 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	if err := q.ArchiveMediaNode(ctx, existing.ID); err != nil {
 		return fmt.Errorf("archive superseded node: %w", err)
 	}
-	newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
+	newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, existing.ID, log)
 	if err != nil {
 		return fmt.Errorf("insert successor node: %w", err)
 	}
@@ -449,7 +449,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
 				return err
 			}
-			newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
+			newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, latest.ID, log)
 			if err != nil {
 				return fmt.Errorf("insert successor node: %w", err)
 			}
@@ -548,6 +548,12 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 				}); err != nil {
 					return fmt.Errorf("record node creator: %w", err)
 				}
+				if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{
+					NodeID:  missing.ID,
+					AgentID: r.CreatorAgentID,
+				}); err != nil {
+					return fmt.Errorf("record node origin: %w", err)
+				}
 			}
 			// A rebased node backfills metadata the same way a touched one
 			// does -- see the touched branch above, #86, and #105.
@@ -559,7 +565,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 		return err
 	}
 	stats.Inserted++
-	_, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, log)
+	_, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, 0, log)
 	return err
 }
 
@@ -690,7 +696,9 @@ func IndexingStatusFor(fullHash *string) string {
 	return "INDEXED_SHALLOW"
 }
 
-func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, uploadedByUserID int64, log *slog.Logger) (sqlcgen.MediaNode, error) {
+// insertNewNode inserts r as a new node. predecessorID names the node the new
+// one supersedes, or 0.
+func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, uploadedByUserID, predecessorID int64, log *slog.Logger) (sqlcgen.MediaNode, error) {
 	id, err := clock.NewV7()
 	if err != nil {
 		return sqlcgen.MediaNode{}, fmt.Errorf("mint node_uuid: %w", err)
@@ -757,6 +765,9 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 		}); err != nil {
 			return sqlcgen.MediaNode{}, fmt.Errorf("record node creator: %w", err)
 		}
+	}
+	if err := recordNodeOrigin(ctx, q, node.ID, r, predecessorID); err != nil {
+		return sqlcgen.MediaNode{}, fmt.Errorf("record node origin: %w", err)
 	}
 	if err := persistAllMetadata(ctx, q, node.ID, r, log); err != nil {
 		return sqlcgen.MediaNode{}, err
