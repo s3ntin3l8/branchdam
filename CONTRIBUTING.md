@@ -40,9 +40,11 @@ make check-web   # frontend: cd web && lint + typecheck + test + build
   (`.github/ci-probe-tools.sh`), and visual checks (`.github/visual-setup.sh`). To bump it, update both values in
   `scripts/exiftool-version.env` (and bump `probe.Version` in `internal/probe/probe.go` if extracted tags change).
 - `sqlc-diff` is a no-op without the `sqlc` binary. After changing a migration or query, run `sqlc generate` and
-  commit `internal/db/sqlcgen/` in the same PR: CI has no codegen step, so a stale `sqlcgen/` breaks
-  `go build -tags sqlite_fts5 ./...` on `main`. See [`docs/schema.md`](docs/schema.md) for
-  the sqlc traps (ASCII-only query files, aliased recursive-CTE anchors).
+  commit `internal/db/sqlcgen/` in the same PR. CI's `sqlc diff` job (in `.github/workflows/ci.yml`) runs on
+  every pull request and push to `main` with sqlc v1.31.1, and fails if the committed code differs from what
+  the queries and migrations generate. To upgrade sqlc, change the job's `sqlc-version` and regenerate in the
+  same PR. See [`docs/schema.md`](docs/schema.md) for the sqlc traps (ASCII-only query files, aliased
+  recursive-CTE anchors).
 - A browser DTO change in `internal/httpapi/*.go` needs a hand update of the matching
   `web/src/api/types/<domain>.ts` module (re-exported by the `web/src/api/types.ts` barrel) and
   `web/src/api/client.ts`; there's no generated client. Put new DTO types in the matching module and
