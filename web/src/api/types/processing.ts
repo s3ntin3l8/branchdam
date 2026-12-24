@@ -134,6 +134,7 @@ export type ProcessingWorker =
   | "faces"
   | "summaries"
   | "thumbnails"
+  | "previewClips"
   | "hashBackfill"
   | "rehash"
   | "reprobe";

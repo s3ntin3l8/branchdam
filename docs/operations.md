@@ -585,6 +585,16 @@ refuses to disable the last enabled storage location (`422`), and refuses a posi
 `cacheTtlHours` override on a non-prunable location (`422`, mirroring `validatePruneConfig`'s
 startup check).
 
+## Processing
+
+The **Processing** page (admin only) shows each background worker's figures and the files it
+failed on: transcription, OCR, smart search, faces, summaries, thumbnails, preview clips, hash
+backfill and rehash. Retry one file, or all of a worker's failed files.
+
+A preview clip is listed once it is `FAILED`, meaning all five attempts were used. No error text is
+stored for it; the server log line `thumbs: preview clip failed` has the cause. `UNSUPPORTED` clips
+are counted as skipped and are not listed.
+
 ## Restarting from the UI
 
 Most settings changes (`GET`/`PUT /api/v1/settings`, and every storage-location safe-field

@@ -25,6 +25,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
 	"github.com/s3ntin3l8/branchdam/internal/quality"
 	"github.com/s3ntin3l8/branchdam/internal/rehash"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
 
@@ -150,6 +151,11 @@ func (f *procFixture) seed(worker, state string) sqlcgen.MediaNode {
 			return q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{
 				ID: n.ID, ThumbState: state, ThumbAttempts: 5, ThumbCapability: "current",
 			})
+		case db.WorkerPreviewClips:
+			_, err := q.SetPreviewClipState(ctx, sqlcgen.SetPreviewClipStateParams{
+				ID: n.ID, FromState: "NONE", State: state, Attempts: 5, Version: "current",
+			})
+			return err
 		case db.WorkerHashBackfill:
 			return q.RecordHashBackfillAttempt(ctx, sqlcgen.RecordHashBackfillAttemptParams{
 				NodeID: n.ID, State: state, SizeBytes: n.SizeBytes, MtimeUnix: n.MtimeUnix, RetryAt: procFarFuture,
@@ -229,6 +235,12 @@ func (f *procFixture) claimed(worker string, id int64) bool {
 		err = e
 	case db.WorkerThumbnails:
 		rows, e := q.ListPendingThumbnails(ctx, sqlcgen.ListPendingThumbnailsParams{ThumbAttempts: 5, NowUnix: now, BatchSize: 100})
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		err = e
+	case db.WorkerPreviewClips:
+		rows, e := q.ListPendingPreviewClips(ctx, sqlcgen.ListPendingPreviewClipsParams{MaxAttempts: thumbs.DefaultMaxAttempts, NowUnix: now, BatchSize: 100})
 		for _, r := range rows {
 			ids = append(ids, r.ID)
 		}
@@ -323,6 +335,7 @@ func TestProcessingRetryEveryWorker(t *testing.T) {
 		{db.WorkerFaces, "FAILED", "boom"},
 		{db.WorkerSummaries, "FAILED", "boom"},
 		{db.WorkerThumbnails, "FAILED", "FAILED"},
+		{db.WorkerPreviewClips, "FAILED", "failed after 5 attempts"},
 		{db.WorkerHashBackfill, "ERROR", "ERROR"},
 		{db.WorkerHashBackfill, "CHANGED", "CHANGED"},
 		{db.WorkerRehash, "ERROR", "ERROR"},
@@ -337,14 +350,14 @@ func TestProcessingRetryEveryWorker(t *testing.T) {
 				t.Fatal("capped row is claimable before the retry")
 			}
 			got := f.list("")
-			if got.Total != 1 || len(got.Items) != 1 || got.Counts[c.worker] != 1 || len(got.Counts) != 9 {
+			if got.Total != 1 || len(got.Items) != 1 || got.Counts[c.worker] != 1 || len(got.Counts) != len(db.ProcessingWorkers()) {
 				t.Fatalf("list = %+v, want the one seeded failure", got)
 			}
 			item := got.Items[0]
 			if item.Worker != c.worker || item.AssetID != n.ID || item.Path != n.FilePath || item.Error != c.wantError {
 				t.Fatalf("item = %+v", item)
 			}
-			if (item.LastAttemptAt == nil) != (c.worker == db.WorkerThumbnails) {
+			if (item.LastAttemptAt == nil) != (c.worker == db.WorkerThumbnails || c.worker == db.WorkerPreviewClips) {
 				t.Fatalf("lastAttemptAt = %v", item.LastAttemptAt)
 			}
 			if requeued := f.retry(`{"worker":"` + c.worker + `"}`); requeued != 1 {
@@ -520,6 +533,37 @@ func TestProcessingFailuresExclusions(t *testing.T) {
 	}
 	if audits := f.retryAudits(); audits != len(db.ProcessingWorkers()) {
 		t.Fatalf("audit rows = %d, want one per call", audits)
+	}
+}
+
+func TestProcessingPreviewClipExclusions(t *testing.T) {
+	t.Parallel()
+	f := newProcFixture(t, nil)
+	f.seed(db.WorkerPreviewClips, "UNSUPPORTED")
+	trashed := f.seed(db.WorkerPreviewClips, "FAILED")
+	if _, err := f.srv.db.ExecInTx(context.Background(), `UPDATE media_nodes SET lifecycle_state = 'TRASHED' WHERE id = ?`, trashed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.list("?worker=previewClips"); got.Total != 0 || len(got.Items) != 0 || got.Counts[db.WorkerPreviewClips] != 0 {
+		t.Fatalf("list = %+v, want nothing", got)
+	}
+	if n := f.retry(`{"worker":"previewClips"}`); n != 0 {
+		t.Fatalf("requeued = %d, want 0", n)
+	}
+}
+
+// Rows that failed before the worker recorded the attempt count hold 0.
+func TestProcessingPreviewClipWithoutAttempts(t *testing.T) {
+	t.Parallel()
+	f := newProcFixture(t, nil)
+	n := f.seed(db.WorkerPreviewClips, "FAILED")
+	if _, err := f.srv.db.ExecInTx(context.Background(), `UPDATE media_nodes SET preview_clip_attempts = 0 WHERE id = ?`, n.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := f.list("?worker=previewClips")
+	want := fmt.Sprintf("failed after %d attempts", thumbs.DefaultMaxAttempts)
+	if len(got.Items) != 1 || got.Items[0].Attempts != thumbs.DefaultMaxAttempts || got.Items[0].Error != want {
+		t.Fatalf("list = %+v, want %q", got, want)
 	}
 }
 
