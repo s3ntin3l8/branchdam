@@ -72,7 +72,11 @@ func RepairNonCanonicalPaths(ctx context.Context, database *db.DB, guard *storag
 	// transaction.
 	check := func(path string) (string, bool) {
 		clean := filepath.Clean(path)
-		if clean == path || !filepath.IsAbs(path) {
+		if clean == path {
+			return "", false
+		}
+		if !filepath.IsAbs(path) {
+			stats.Skipped++
 			return "", false
 		}
 		loc, _, err := guard.ResolveUntrusted(path)

@@ -91,8 +91,9 @@ Paths stored before device paths were cleaned can be spelled like `/archive/a/./
 rewrites them (`media_nodes.file_path` and `node_path_history.file_path`) and logs one line,
 `path repair: canonicalised stored paths`, with `rewritten`, `collisions` and `skipped` counts.
 Nothing is merged or deleted, and later starts neither rescan nor log. `skipped` counts values left
-as they were: outside every location, in a virtual one, reserved (`.trash`, `.part`, inbox),
-with a `..` after anything but an existing real directory, or a history row whose clean spelling the node already has.
+as they were: not an absolute path, outside every location, in a virtual one, reserved (`.trash`,
+`.part`, inbox), ending in a segment that cleaning would change (a trailing `/.`), with a `..` after
+anything but an existing real directory, or a history row whose clean spelling the node already has.
 While a location cannot be loaded or a path cannot be read (`retryNextStart=true`), or a re-path
 move is still being recovered, the repair runs again on the next start.
 

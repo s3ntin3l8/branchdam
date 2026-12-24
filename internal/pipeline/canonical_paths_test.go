@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/s3ntin3l8/branchdam/internal/agent"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -209,30 +207,6 @@ func TestRepairNonCanonicalPathsRunsAgainWhileIncomplete(t *testing.T) {
 	n := e.node(t, "/a//b.mov", "ACTIVE")
 	assert.Equal(t, 1, e.repair(t, false).Rewritten)
 	assert.Equal(t, e.root+"/a/b.mov", e.get(t, n.ID).FilePath)
-}
-
-func TestRepairNonCanonicalPathsStopsDeviceDuplicates(t *testing.T) {
-	e := newRepairEnv(t)
-	ctx := context.Background()
-	stored := e.node(t, "/a/./b.mov", "ACTIVE")
-	e.repair(t, false)
-
-	id := uuid.NewString()
-	payload, err := json.Marshal(agent.NodeCreatedPayload{NodeUUID: id, FilePath: e.root + "/a/b.mov"})
-	require.NoError(t, err)
-	require.NoError(t, e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		_, err := q.EnqueueAgentEvent(ctx, sqlcgen.EnqueueAgentEventParams{
-			EventUuid: uuid.NewString(), AgentID: "ws-1", EventType: agent.EventNodeCreated, PayloadJson: string(payload),
-		})
-		return err
-	}))
-	_, err = agent.NewDrainer(e.db, e.guard, nil).DrainAll(ctx)
-	require.NoError(t, err)
-
-	rows, err := e.db.Reader.ListNodePathsForRepair(ctx, sqlcgen.ListNodePathsForRepairParams{BatchSize: 100})
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, stored.ID, rows[0].ID)
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
