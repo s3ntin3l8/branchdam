@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -381,5 +381,85 @@ describe("Layout page width cap", () => {
     renderWithHandle("/assets", { fullWidth: true });
     expect(screen.queryByTestId("page-width-cap")).not.toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+});
+
+describe("Layout page error boundary", () => {
+  let broken = true;
+  function Flaky() {
+    if (broken) throw new Error("chunk failed to load");
+    return <div>recovered content</div>;
+  }
+
+  function renderBroken() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    (useMe as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { kind: "user", authenticated: true, isAdmin: true },
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/",
+          element: <Layout />,
+          children: [
+            { index: true, element: <Flaky /> },
+            { path: "assets", element: <Flaky /> },
+            { path: "audit", element: <div>audit content</div> },
+          ],
+        },
+      ],
+      { initialEntries: ["/"] },
+    );
+    render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    broken = true;
+    // React and the boundary both log the caught error.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("clears the error card when a sidebar link changes the route", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderBroken();
+    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    expect(screen.getByText("chunk failed to load")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Audit Queue" }));
+
+    expect(await screen.findByText("audit content")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+  });
+
+  it("keeps the error card when the route navigated to throws", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    broken = false;
+    renderBroken();
+    await user.click(screen.getByRole("link", { name: "Audit Queue" }));
+    expect(await screen.findByText("audit content")).toBeInTheDocument();
+
+    broken = true;
+    await user.click(screen.getByRole("link", { name: /^Assets/ }));
+
+    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+  });
+
+  it("still clears the error with Try Again on the same route", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderBroken();
+    broken = false;
+
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
+
+    expect(screen.getByText("recovered content")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
   });
 });
