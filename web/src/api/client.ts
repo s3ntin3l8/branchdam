@@ -1,6 +1,9 @@
 import type {
   InboxItem,
   ListInboxResponse,
+  AssetPublish,
+  PublishOverridesRequest,
+  PublishOverridesResponse,
   DisplayLut,
   AssetField,
   AssetFieldName,
@@ -704,6 +707,14 @@ export const api = {
   listInbox: () => request<ListInboxResponse>("/api/v1/inbox"),
   dismissInboxItem: (id: number) => request<InboxItem>(`/api/v1/inbox/${id}/dismiss`, { method: "POST" }),
   retryInboxItem: (id: number) => request<InboxItem>(`/api/v1/inbox/${id}/retry`, { method: "POST" }),
+
+  // Publishing (docs/curation.md 7.1), admin only.
+  setPublishOverrides: (body: PublishOverridesRequest) =>
+    request<PublishOverridesResponse>("/api/v1/publish/overrides", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getAssetPublish: (id: number) => request<AssetPublish>(`/api/v1/assets/${id}/publish`),
 
   // Companion pairing API. /qr.svg is registered directly on the mux
   // (Huma is JSON-only), so it lives outside request<T> -- the SPA
