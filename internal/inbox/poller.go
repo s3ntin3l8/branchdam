@@ -36,6 +36,9 @@ type Poller struct {
 	// touches it.
 	root fs.FileInfo
 
+	// rename is a test seam; nil means the Guard's RenameNoReplace.
+	rename func(oldpath, newpath string) error
+
 	wg        sync.WaitGroup
 	startOnce sync.Once
 }
@@ -426,18 +429,48 @@ func (p *Poller) stillProven(archivePath string, proof fs.FileInfo) error {
 	return nil
 }
 
-// putBack moves aside back to the item's name. An editor may have written a new
-// file there meanwhile; a rename would replace it, so the old one then gets a
-// visible name of its own and is taken in like any other file.
+// putBack moves aside back to the item's name, never replacing a file. An
+// editor may have written a new one there meanwhile; the old one then gets a
+// visible name of its own and is taken in like any other file. With both names
+// taken it stays at aside.
 func (p *Poller) putBack(box storage.Location, item sqlcgen.InboxItem, aside string) error {
-	target := item.Path
-	if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
-		target = filepath.Join(box.RootPath, "recovered-"+strconv.FormatInt(item.ID, 10)+"-"+item.FileName)
-		if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%s is in the way: %w", target, fs.ErrExist)
-		}
+	err := p.renameNoReplace(aside, item.Path)
+	if !errors.Is(err, fs.ErrExist) {
+		return err
 	}
-	return p.guard.Rename(aside, target)
+	return p.renameNoReplace(aside, filepath.Join(box.RootPath,
+		"recovered-"+strconv.FormatInt(item.ID, 10)+"-"+item.FileName))
+}
+
+// renameNoReplace renames from to to unless to exists, failing with
+// fs.ErrExist then. Without renameat2 support (some network mounts) it
+// reserves the name exclusively first, so the plain (overwriting) rename can
+// only replace our own empty file.
+func (p *Poller) renameNoReplace(from, to string) error {
+	rename := p.rename
+	if rename == nil {
+		rename = p.guard.RenameNoReplace
+	}
+	err := rename(from, to)
+	if !storage.IsRenameNoReplaceUnsupported(err) {
+		return err
+	}
+	reserved, err := p.guard.CreateExcl(to, 0o644)
+	if err != nil {
+		return err
+	}
+	mine, statErr := reserved.Stat()
+	if err := errors.Join(statErr, reserved.Close()); err != nil {
+		return err
+	}
+	if err := p.guard.Rename(from, to); err != nil {
+		// Remove the reservation only while it is still our empty file.
+		if now, lerr := os.Lstat(to); lerr == nil && now.Size() == 0 && os.SameFile(mine, now) {
+			err = errors.Join(err, p.guard.Remove(to))
+		}
+		return err
+	}
+	return nil
 }
 
 func (p *Poller) removeFailed(ctx context.Context, id int64) error {

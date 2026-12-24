@@ -3,8 +3,11 @@ package inbox
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -449,20 +452,48 @@ func TestRemoveFiledKeepsAFileWhenEitherSideChanged(t *testing.T) {
 }
 
 func TestPutBackDoesNotReplaceANewFile(t *testing.T) {
-	e := newEnv(t)
-	path := filepath.Join(e.box, "a.mov")
-	aside := filepath.Join(e.box, ".filing-1")
-	write(t, aside, "old")
-	write(t, path, "new")
-	box, _ := location(e.guard)
-	item := sqlcgen.InboxItem{ID: 1, Path: path, FileName: "a.mov"}
-	if err := e.p.putBack(box, item, aside); err != nil {
-		t.Fatal(err)
-	}
-	for p, want := range map[string]string{path: "new", filepath.Join(e.box, "recovered-1-a.mov"): "old"} {
-		if got, err := os.ReadFile(p); err != nil || string(got) != want {
-			t.Fatalf("%s = %q, %v; want %q", p, got, err, want)
-		}
+	for name, rename := range map[string]func(string, string) error{
+		"renameat2": nil,
+		"fallback":  func(string, string) error { return syscall.EINVAL },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.p.rename = rename
+			path := filepath.Join(e.box, "a.mov")
+			aside := filepath.Join(e.box, ".filing-1")
+			recovered := filepath.Join(e.box, "recovered-1-a.mov")
+			box, _ := location(e.guard)
+			item := sqlcgen.InboxItem{ID: 1, Path: path, FileName: "a.mov"}
+			check := func(want map[string]string) {
+				t.Helper()
+				for p, w := range want {
+					if got, err := os.ReadFile(p); err != nil || string(got) != w {
+						t.Fatalf("%s = %q, %v; want %q", p, got, err, w)
+					}
+				}
+			}
+
+			write(t, aside, "old")
+			write(t, path, "new")
+			if err := e.p.putBack(box, item, aside); err != nil {
+				t.Fatal(err)
+			}
+			check(map[string]string{path: "new", recovered: "old"})
+
+			write(t, aside, "older")
+			if err := e.p.putBack(box, item, aside); !errors.Is(err, fs.ErrExist) {
+				t.Fatalf("err = %v, want fs.ErrExist", err)
+			}
+			check(map[string]string{path: "new", recovered: "old", aside: "older"})
+
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.p.putBack(box, item, aside); err != nil {
+				t.Fatal(err)
+			}
+			check(map[string]string{path: "older", recovered: "old"})
+		})
 	}
 }
 
