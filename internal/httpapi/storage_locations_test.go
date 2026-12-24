@@ -508,13 +508,13 @@ func TestStorageHealthReflectsStorageLocationOverrides(t *testing.T) {
 	seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 	seedTestStorageLocation(t, srv, "Tier 2", "/data/tier2", "TIER1_LOCAL_SCRATCH", false)
 
-	if err := settings.ApplyStorageLocationOverride(context.Background(), database, "/data/tier1",
+	if err := applyStorageLocationOverride(context.Background(), database, "/data/tier1",
 		map[string]any{"sweep": true, "name": "Renamed Tier 1"}, nil, "tester"); err != nil {
-		t.Fatalf("ApplyStorageLocationOverride (tier1): %v", err)
+		t.Fatalf("applyStorageLocationOverride (tier1): %v", err)
 	}
-	if err := settings.ApplyStorageLocationOverride(context.Background(), database, "/data/tier2",
+	if err := applyStorageLocationOverride(context.Background(), database, "/data/tier2",
 		map[string]any{"enabled": false}, nil, "tester"); err != nil {
-		t.Fatalf("ApplyStorageLocationOverride (tier2): %v", err)
+		t.Fatalf("applyStorageLocationOverride (tier2): %v", err)
 	}
 
 	rr := httptest.NewRequest(http.MethodGet, "/api/v1/storage-health", nil)
@@ -650,9 +650,9 @@ func TestReloadGuardLocationsPicksUpOverrides(t *testing.T) {
 	// PUT an override that renames the location. The storage_locations
 	// table is NOT touched (only app_settings is), so a reload that reads
 	// from the table would see the old name.
-	if err := settings.ApplyStorageLocationOverride(context.Background(), database, root,
+	if err := applyStorageLocationOverride(context.Background(), database, root,
 		map[string]any{"name": "renamed"}, nil, "tester"); err != nil {
-		t.Fatalf("ApplyStorageLocationOverride: %v", err)
+		t.Fatalf("applyStorageLocationOverride: %v", err)
 	}
 
 	if err := srv.reloadGuardLocations(context.Background()); err != nil {
@@ -694,9 +694,9 @@ func TestStorageHealthCacheTtlHoursFallsBackWhenOverrideBecomesInvalid(t *testin
 	srv := New(Deps{Settings: store, DB: database, Hub: sse.New(), Version: "test", agentKeyLookup: DefaultTestAgentKeyLookup(routeTestAgentKey)})
 	seedTestStorageLocation(t, srv, "Tier 1", "/data/tier1", "TIER1_LOCAL_SCRATCH", false)
 
-	if err := settings.ApplyStorageLocationOverride(context.Background(), database, "/data/tier1",
+	if err := applyStorageLocationOverride(context.Background(), database, "/data/tier1",
 		map[string]any{"cacheTtlHours": 24}, nil, "tester"); err != nil {
-		t.Fatalf("ApplyStorageLocationOverride: %v", err)
+		t.Fatalf("applyStorageLocationOverride: %v", err)
 	}
 
 	rr := httptest.NewRequest(http.MethodGet, "/api/v1/storage-health", nil)

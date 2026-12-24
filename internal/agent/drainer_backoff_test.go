@@ -39,9 +39,9 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-func eventRow(t *testing.T, database *db.DB, eventUUID string) sqlcgen.GetAgentEventByUUIDRow {
+func eventRow(t *testing.T, database *db.DB, queued sqlcgen.EnqueueAgentEventRow) sqlcgen.GetAgentEventByUUIDAndAgentRow {
 	t.Helper()
-	ev, err := database.Reader.GetAgentEventByUUID(context.Background(), eventUUID)
+	ev, err := database.Reader.GetAgentEventByUUIDAndAgent(context.Background(), sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: queued.EventUuid, AgentID: queued.AgentID})
 	require.NoError(t, err)
 	return ev
 }
@@ -91,11 +91,11 @@ func TestDrainer_ArchiveFileNotYetPresent_SurvivesFiveMinuteCopy(t *testing.T) {
 		stats, err := drainer.DrainAll(ctx)
 		require.NoError(t, err)
 		require.Zero(t, stats.Failed, "transient Tier-3 rebase failed permanently at %s into the copy", clock.Now().Sub(copyDone.Add(-5*time.Minute)))
-		require.Equal(t, "PENDING", eventRow(t, env.db, rebase.EventUuid).Status)
+		require.Equal(t, "PENDING", eventRow(t, env.db, rebase).Status)
 		clock.Advance(agent.DefaultDrainInterval)
 	}
 
-	ev := eventRow(t, env.db, rebase.EventUuid)
+	ev := eventRow(t, env.db, rebase)
 	require.Equal(t, "PENDING", ev.Status)
 	require.Less(t, ev.RetryCount, int64(agent.DefaultMaxRetries))
 	require.Contains(t, ev.ErrorLog.String, "does not exist there yet")
@@ -104,13 +104,13 @@ func TestDrainer_ArchiveFileNotYetPresent_SurvivesFiveMinuteCopy(t *testing.T) {
 	// picks the row up again and the rebase succeeds.
 	require.NoError(t, os.WriteFile(tier3Path, []byte("all the bytes"), 0o644))
 	deadline := clock.Now().Add(agent.RetryDelay(int(ev.RetryCount)) + agent.DefaultDrainInterval)
-	for eventRow(t, env.db, rebase.EventUuid).Status == "PENDING" {
+	for eventRow(t, env.db, rebase).Status == "PENDING" {
 		require.True(t, clock.Now().Before(deadline), "rebase never retried after the copy finished")
 		_, err := drainer.DrainAll(ctx)
 		require.NoError(t, err)
 		clock.Advance(agent.DefaultDrainInterval)
 	}
-	require.Equal(t, "PROCESSED", eventRow(t, env.db, rebase.EventUuid).Status)
+	require.Equal(t, "PROCESSED", eventRow(t, env.db, rebase).Status)
 
 	node, err := env.db.Reader.GetMediaNodeByUUID(ctx, nodeUUID)
 	require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestDrainer_TransientFailureIsDeferredNotRetriedImmediately(t *testing.T) {
 	stats, err := drainer.DrainAll(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 0, stats.Processed)
-	ev := eventRow(t, env.db, stuck.EventUuid)
+	ev := eventRow(t, env.db, stuck)
 	require.Equal(t, int64(1), ev.RetryCount)
 	require.Equal(t, clock.Now().Add(agent.RetryDelay(1)).Unix(), ev.NextAttemptAt)
 
@@ -144,7 +144,7 @@ func TestDrainer_TransientFailureIsDeferredNotRetriedImmediately(t *testing.T) {
 	stats, err = drainer.DrainAll(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, stats.Processed)
-	require.Equal(t, "PROCESSED", eventRow(t, env.db, good.EventUuid).Status)
+	require.Equal(t, "PROCESSED", eventRow(t, env.db, good).Status)
 
 	// Not yet due: repeated passes leave the deferred row alone.
 	clock.Advance(agent.RetryDelay(1) - time.Second)
@@ -152,13 +152,13 @@ func TestDrainer_TransientFailureIsDeferredNotRetriedImmediately(t *testing.T) {
 		_, err = drainer.DrainAll(ctx)
 		require.NoError(t, err)
 	}
-	require.Equal(t, int64(1), eventRow(t, env.db, stuck.EventUuid).RetryCount)
+	require.Equal(t, int64(1), eventRow(t, env.db, stuck).RetryCount)
 
 	// Due: exactly one more attempt, deferred twice as long.
 	clock.Advance(time.Second)
 	_, err = drainer.DrainAll(ctx)
 	require.NoError(t, err)
-	ev = eventRow(t, env.db, stuck.EventUuid)
+	ev = eventRow(t, env.db, stuck)
 	require.Equal(t, int64(2), ev.RetryCount)
 	require.Equal(t, clock.Now().Add(agent.RetryDelay(2)).Unix(), ev.NextAttemptAt)
 }
@@ -179,7 +179,7 @@ func TestDrainer_TransientFailureFailsAfterMaxAttempts(t *testing.T) {
 		stats, err := drainer.ProcessPending(ctx, 10)
 		require.NoError(t, err)
 		require.Zero(t, stats.Failed, "attempt %d", attempt)
-		ev := eventRow(t, env.db, stuck.EventUuid)
+		ev := eventRow(t, env.db, stuck)
 		require.Equal(t, int64(attempt), ev.RetryCount)
 		delay := time.Unix(ev.NextAttemptAt, 0).Sub(clock.Now())
 		require.Equal(t, agent.RetryDelay(attempt), delay)
@@ -189,6 +189,6 @@ func TestDrainer_TransientFailureFailsAfterMaxAttempts(t *testing.T) {
 	stats, err := drainer.ProcessPending(ctx, 10)
 	require.NoError(t, err)
 	require.Equal(t, 1, stats.Failed)
-	require.Equal(t, "FAILED", eventRow(t, env.db, stuck.EventUuid).Status)
+	require.Equal(t, "FAILED", eventRow(t, env.db, stuck).Status)
 	require.Greater(t, clock.Now().Sub(start), 8*time.Hour, "a retryable event should be retried for hours, not seconds")
 }

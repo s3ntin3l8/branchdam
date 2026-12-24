@@ -154,7 +154,7 @@ func TestDrainer_NodeDeletedMalformedScope(t *testing.T) {
 	stats, err := drainer.DrainAll(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, stats.Failed)
-	ev, err := env.db.Reader.GetAgentEventByUUID(ctx, eventUUID)
+	ev, err := env.db.Reader.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: eventUUID, AgentID: "phone-1"})
 	require.NoError(t, err)
 	require.Equal(t, "FAILED", ev.Status)
 	require.Contains(t, ev.ErrorLog.String, agent.ErrMalformedPayload.Error())
@@ -300,7 +300,7 @@ func TestDrainer_NodeRestoredAfterWebTrashIgnored(t *testing.T) {
 
 	nodeUUID := createDeviceNode(t, env, drainer, "phone-1", "web.jpg")
 	node := nodeState(t, env.db, nodeUUID)
-	_, err := pipeline.TrashAsset(ctx, env.db, env.guard, nil, node.ID, false)
+	_, err := pipeline.TrashAssetQueueRemovals(ctx, env.db, env.guard, nil, node.ID, false, false)
 	require.NoError(t, err)
 
 	deviceRestore(t, env, drainer, "phone-1", nodeUUID)

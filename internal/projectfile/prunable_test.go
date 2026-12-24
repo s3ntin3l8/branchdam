@@ -1,4 +1,4 @@
-package db_test
+package projectfile
 
 import (
 	"os"
@@ -6,13 +6,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
 
 // TestListPrunableNodesExcludesEveryProjectFileExtension keeps the
 // hard-coded `NOT LIKE` list in ListPrunableNodes (queries/media_nodes.sql)
-// in step with internal/projectfile's registry. A project file or sidecar
+// in step with this package's registry. A project file or sidecar
 // holds unique content that cannot be rebuilt from its Tier-3 master, so a
 // parser registered for a new extension without a matching exclusion would
 // silently make those files prune-eligible.
@@ -21,7 +19,7 @@ func TestListPrunableNodesExcludesEveryProjectFileExtension(t *testing.T) {
 	if !ok {
 		t.Fatal("could not determine this test file's own path via runtime.Caller")
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "queries", "media_nodes.sql"))
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "..", "db", "queries", "media_nodes.sql"))
 	if err != nil {
 		t.Fatalf("read media_nodes.sql: %v", err)
 	}
@@ -35,7 +33,7 @@ func TestListPrunableNodesExcludesEveryProjectFileExtension(t *testing.T) {
 		query = query[:next+1]
 	}
 
-	exts := projectfile.SupportedExtensions()
+	exts := SupportedExtensions()
 	if len(exts) == 0 {
 		t.Fatal("projectfile registry is empty; the parsers' init() registrations did not run")
 	}

@@ -2956,7 +2956,7 @@ const markNodeTrashed = `-- name: MarkNodeTrashed :exec
 UPDATE media_nodes SET lifecycle_state = 'TRASHED', updated_at = unixepoch() WHERE id = ?1
 `
 
-// pipeline.TrashAsset calls this on the master node and on every linked
+// pipeline.TrashAssetQueueRemovals calls this on the master node and on every linked
 // FINAL_EXPORT/immich_export edge target whose edge is AUTO_ACCEPTED or
 // CONFIRMED (when keepExports=false), never a frame_set_result edge. The
 // pipeline function has already moved the bytes to <root>/.trash/<rel>

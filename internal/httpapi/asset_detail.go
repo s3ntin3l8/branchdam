@@ -182,7 +182,7 @@ type DeleteAssetOutput struct {
 // handleDeleteAsset trashes the asset's master file and its linked Tier-2
 // exports (keepExports=false; reviewed FINAL_EXPORT/immich_export edges
 // only, never a frame set's camera-rendered result unless created with
-// resolver "manual", see pipeline.TrashAsset): the bytes
+// resolver "manual", see pipeline.TrashAssetQueueRemovals): the bytes
 // are moved to <root>/.trash/<rel> and the row's lifecycle_state becomes
 // TRASHED. Media node rows are never removed from SQLite (Invariant 1: No
 // CASCADE, rows are never deleted) -- the row remains, restorable via
@@ -229,7 +229,7 @@ func (s *Server) doTrashAsset(ctx context.Context, assetID int64, keepExports bo
 	// Pre-flight load: needed only to (a) translate ErrNoRows into 404 before
 	// opening a tx, and (b) populate the audit-event details with file
 	// metadata. Idempotency for already-TRASHED nodes is handled inside
-	// pipeline.TrashAsset (the tx returns the existing row unchanged).
+	// pipeline.TrashAssetQueueRemovals (the tx returns the existing row unchanged).
 	prior, err := s.db.Reader.GetMediaNodeByID(ctx, assetID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("asset not found")

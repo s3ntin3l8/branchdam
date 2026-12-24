@@ -333,14 +333,14 @@ func TestDrainer_PoisonPill_And_MalformedPayload(t *testing.T) {
 
 	// Verify bad event is marked FAILED with error_log
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, badEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: badEvent.EventUuid, AgentID: badEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		require.True(t, ev.ErrorLog.Valid)
 		require.Contains(t, ev.ErrorLog.String, "malformed")
 
 		// Verify good event was processed
-		evGood, err := q.GetAgentEventByUUID(ctx, goodEvent.EventUuid)
+		evGood, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: goodEvent.EventUuid, AgentID: goodEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "PROCESSED", evGood.Status)
 		return nil
@@ -378,7 +378,7 @@ func TestDrainer_RefuseTier3Rebase(t *testing.T) {
 	require.Equal(t, 1, stats.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, tier3Event.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: tier3Event.EventUuid, AgentID: tier3Event.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		require.True(t, ev.ErrorLog.Valid)
@@ -414,7 +414,7 @@ func TestDrainer_RefuseTier3NodeMoved(t *testing.T) {
 	require.Equal(t, 1, stats.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, moveEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: moveEvent.EventUuid, AgentID: moveEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		require.True(t, ev.ErrorLog.Valid)
@@ -455,7 +455,7 @@ func TestDrainer_PathRebased_Tier3WhenFileAlreadyArchived(t *testing.T) {
 	require.Equal(t, 0, stats.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, rebaseEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: rebaseEvent.EventUuid, AgentID: rebaseEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "PROCESSED", ev.Status)
 
@@ -495,7 +495,7 @@ func TestDrainer_NodeMoved_Tier3WhenFileAlreadyArchived(t *testing.T) {
 	require.Equal(t, 0, stats.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, moveEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: moveEvent.EventUuid, AgentID: moveEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "PROCESSED", ev.Status)
 
@@ -565,7 +565,7 @@ func TestDrainer_NonTier3ReadOnlyStaysRefusedEvenWithFile(t *testing.T) {
 	require.Equal(t, 1, stats.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, rebaseEvent.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: rebaseEvent.EventUuid, AgentID: rebaseEvent.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		require.True(t, ev.ErrorLog.Valid)
@@ -600,7 +600,7 @@ func TestDrainer_RetryPersistenceAcrossInvocations(t *testing.T) {
 	require.Equal(t, 0, stats1.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, event.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: event.EventUuid, AgentID: event.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "PENDING", ev.Status)
 		require.Equal(t, int64(1), ev.RetryCount)
@@ -624,7 +624,7 @@ func TestDrainer_RetryPersistenceAcrossInvocations(t *testing.T) {
 	require.Equal(t, 0, stats2.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, event.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: event.EventUuid, AgentID: event.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "PENDING", ev.Status)
 		require.Equal(t, int64(2), ev.RetryCount)
@@ -641,7 +641,7 @@ func TestDrainer_RetryPersistenceAcrossInvocations(t *testing.T) {
 	require.Equal(t, 1, stats3.Failed)
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		ev, err := q.GetAgentEventByUUID(ctx, event.EventUuid)
+		ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: event.EventUuid, AgentID: event.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "FAILED", ev.Status)
 		return nil
@@ -695,7 +695,7 @@ func TestDrainer_RefuseArchivedNodeRebase(t *testing.T) {
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, evUUID := range []string{moveEvent.EventUuid, rebaseEvent.EventUuid} {
-			ev, err := q.GetAgentEventByUUID(ctx, evUUID)
+			ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: evUUID, AgentID: "agent-test"})
 			require.NoError(t, err)
 			require.Equal(t, "FAILED", ev.Status)
 			require.True(t, ev.ErrorLog.Valid)
@@ -743,7 +743,7 @@ func TestDrainer_UnresolvableStorageLocationRefused(t *testing.T) {
 
 	err = env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, evUUID := range []string{noIDEvent.EventUuid, withIDEvent.EventUuid} {
-			ev, err := q.GetAgentEventByUUID(ctx, evUUID)
+			ev, err := q.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: evUUID, AgentID: "agent-test"})
 			require.NoError(t, err)
 			require.Equal(t, "FAILED", ev.Status)
 		}
@@ -796,7 +796,7 @@ func TestDrainer_StartWaitProcessesInBackground(t *testing.T) {
 	}
 
 	err := env.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		got, err := q.GetAgentEventByUUID(context.Background(), ev.EventUuid)
+		got, err := q.GetAgentEventByUUIDAndAgent(context.Background(), sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: ev.EventUuid, AgentID: ev.AgentID})
 		require.NoError(t, err)
 		require.Equal(t, "PROCESSED", got.Status)
 		return nil

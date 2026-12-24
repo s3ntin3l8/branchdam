@@ -218,7 +218,7 @@ func TestSidecarWriteBackUsesLiveStorageLocationOverride(t *testing.T) {
 	// Config says off; the operator opts in from the Storage Health page
 	// after boot. The next write-back must honour it without a restart.
 	fx := newSidecarFixture(t, config.WriteSidecarsOff, false, "IMG_live.CR2")
-	require.NoError(t, settings.ApplyStorageLocationOverride(context.Background(), fx.db, fx.dir,
+	require.NoError(t, applyStorageLocationOverride(context.Background(), fx.db, fx.dir,
 		map[string]any{"writeSidecars": config.WriteSidecarsCreate}, nil, "tester"))
 
 	fx.tag(t, "IMG_live.CR2", "river")
@@ -257,7 +257,7 @@ func TestSidecarWriteBackReadOnlyLocationRefusesLiveOverride(t *testing.T) {
 	// overridden to create: storage.Guard is the backstop and refuses
 	// before any syscall.
 	fx := newSidecarFixture(t, config.WriteSidecarsOff, true, "IMG_ro.CR2")
-	require.NoError(t, settings.ApplyStorageLocationOverride(context.Background(), fx.db, fx.dir,
+	require.NoError(t, applyStorageLocationOverride(context.Background(), fx.db, fx.dir,
 		map[string]any{"writeSidecars": config.WriteSidecarsCreate}, nil, "tester"))
 
 	// Prove the override actually resolves to create first: the fixture's

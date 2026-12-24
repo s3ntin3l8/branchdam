@@ -1245,7 +1245,7 @@ func clearStaleConflictMetadata(ctx context.Context, q *sqlcgen.Queries, nodeID 
 //     function of the pair -- so this Tier-3 candidate always lands in the
 //     same (parent, child, rel) group mergeCandidates already collapses via
 //     MAX(confidence), never a second edge alongside the stronger Tier-2 one
-//     pickWinningParent selected.
+//     PickWinningParent selected.
 //
 // No data-correction migration (contrast #132's 00006) is needed for
 // existing rows: a stale or NULL captured_at_unix here is repaired by the
@@ -1515,7 +1515,7 @@ func internalMetadata(r Result) map[string]string {
 // EXIF:DateTimeOriginal (via ExifRaw/exifRawAllowlist, not through this
 // Result literal -- CapturedAt/CameraModel are intentionally left unset
 // here) while captured_at_unix and the other promoted columns stay at their
-// prior values until the next scan promotes them. loadTagSet is unaffected
+// prior values until the next scan promotes them. LoadTagSet is unaffected
 // in the meantime (it prefers node_metadata), so this is a temporary
 // divergence between the two metadata stores, not a live bug in the
 // inheritance endpoint itself.

@@ -35,13 +35,8 @@ UPDATE event_queue
 SET retry_count = retry_count + 1, error_log = ?2, next_attempt_at = ?3
 WHERE id = ?1;
 
--- name: GetAgentEventByUUID :one
-SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at, next_attempt_at
-FROM event_queue
-WHERE event_uuid = ?1;
-
 -- name: GetAgentEventByUUIDAndAgent :one
-SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at
+SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at, next_attempt_at
 FROM event_queue
 WHERE event_uuid = ?1 AND agent_id = ?2;
 

@@ -142,9 +142,9 @@ func TestAgentEventIdempotentWithClientUUID(t *testing.T) {
 	}
 
 	// 3. Verify exactly one row was created in event_queue.
-	event, err := database.Reader.GetAgentEventByUUID(context.Background(), eventUUID)
+	event, err := database.Reader.GetAgentEventByUUIDAndAgent(context.Background(), sqlcgen.GetAgentEventByUUIDAndAgentParams{EventUuid: eventUUID, AgentID: "test-device"})
 	if err != nil {
-		t.Fatalf("GetAgentEventByUUID: %v", err)
+		t.Fatalf("GetAgentEventByUUIDAndAgent: %v", err)
 	}
 	if event.EventUuid != eventUUID {
 		t.Errorf("event.EventUuid = %q, want %q", event.EventUuid, eventUUID)

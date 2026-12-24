@@ -420,15 +420,6 @@ func unlinkTier3Original(ctx context.Context, q *sqlcgen.Queries, guard *storage
 	return true, nil
 }
 
-// TrashCopyGone reports whether a TRASHED node's bytes are verifiably gone:
-// no .trash/ copy under either name and nothing at the original path, on a
-// writable, non-virtual location whose root is present (an unmounted
-// location reads as empty and must not count). The retention purge's
-// reconcile pass (prune.TrashWorker) marks such nodes purged.
-func TrashCopyGone(guard *storage.Guard, filePath, nodeUUID string) bool {
-	return trashCopyGone(guard, filePath, nodeUUID, rootPresent)
-}
-
 // rootPresent reports whether a location root exists and holds something:
 // an unmounted location is often an empty mountpoint.
 func rootPresent(root string) bool {
@@ -436,6 +427,10 @@ func rootPresent(root string) bool {
 	return err == nil && len(entries) > 0
 }
 
+// trashCopyGone reports whether a TRASHED node's bytes are verifiably gone:
+// no .trash/ copy under either name and nothing at the original path, on a
+// writable, non-virtual location whose root is present (an unmounted
+// location reads as empty and must not count).
 func trashCopyGone(guard *storage.Guard, filePath, nodeUUID string, present func(root string) bool) bool {
 	if guard == nil || filePath == "" || nodeUUID == "" {
 		return false
@@ -464,7 +459,7 @@ type ReconciledPurge struct {
 }
 
 // ReconcilePurgedTrash marks purged every TRASHED, not yet purged node
-// trashed before cutoff whose bytes are verifiably gone (TrashCopyGone):
+// trashed before cutoff whose bytes are verifiably gone (trashCopyGone):
 // the retention purge unlinked its .trash/ copy, or the file was removed
 // by hand. Each node is re-checked on the writer (still TRASHED at the same
 // path, not purged, trash time still before cutoff) before it is recorded,

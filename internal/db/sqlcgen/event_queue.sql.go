@@ -91,13 +91,18 @@ func (q *Queries) EnqueueAgentEvent(ctx context.Context, arg EnqueueAgentEventPa
 	return i, err
 }
 
-const getAgentEventByUUID = `-- name: GetAgentEventByUUID :one
+const getAgentEventByUUIDAndAgent = `-- name: GetAgentEventByUUIDAndAgent :one
 SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at, next_attempt_at
 FROM event_queue
-WHERE event_uuid = ?1
+WHERE event_uuid = ?1 AND agent_id = ?2
 `
 
-type GetAgentEventByUUIDRow struct {
+type GetAgentEventByUUIDAndAgentParams struct {
+	EventUuid string
+	AgentID   string
+}
+
+type GetAgentEventByUUIDAndAgentRow struct {
 	ID            int64
 	EventUuid     string
 	AgentID       string
@@ -109,49 +114,6 @@ type GetAgentEventByUUIDRow struct {
 	CreatedAt     int64
 	ProcessedAt   sql.NullInt64
 	NextAttemptAt int64
-}
-
-func (q *Queries) GetAgentEventByUUID(ctx context.Context, eventUuid string) (GetAgentEventByUUIDRow, error) {
-	row := q.db.QueryRowContext(ctx, getAgentEventByUUID, eventUuid)
-	var i GetAgentEventByUUIDRow
-	err := row.Scan(
-		&i.ID,
-		&i.EventUuid,
-		&i.AgentID,
-		&i.EventType,
-		&i.PayloadJson,
-		&i.Status,
-		&i.RetryCount,
-		&i.ErrorLog,
-		&i.CreatedAt,
-		&i.ProcessedAt,
-		&i.NextAttemptAt,
-	)
-	return i, err
-}
-
-const getAgentEventByUUIDAndAgent = `-- name: GetAgentEventByUUIDAndAgent :one
-SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at
-FROM event_queue
-WHERE event_uuid = ?1 AND agent_id = ?2
-`
-
-type GetAgentEventByUUIDAndAgentParams struct {
-	EventUuid string
-	AgentID   string
-}
-
-type GetAgentEventByUUIDAndAgentRow struct {
-	ID          int64
-	EventUuid   string
-	AgentID     string
-	EventType   string
-	PayloadJson string
-	Status      string
-	RetryCount  int64
-	ErrorLog    sql.NullString
-	CreatedAt   int64
-	ProcessedAt sql.NullInt64
 }
 
 func (q *Queries) GetAgentEventByUUIDAndAgent(ctx context.Context, arg GetAgentEventByUUIDAndAgentParams) (GetAgentEventByUUIDAndAgentRow, error) {
@@ -168,6 +130,7 @@ func (q *Queries) GetAgentEventByUUIDAndAgent(ctx context.Context, arg GetAgentE
 		&i.ErrorLog,
 		&i.CreatedAt,
 		&i.ProcessedAt,
+		&i.NextAttemptAt,
 	)
 	return i, err
 }

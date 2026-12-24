@@ -15,7 +15,7 @@ var (
 //
 // A newly registered extension must also be excluded from prune in
 // ListPrunableNodes (internal/db/queries/media_nodes.sql): project files
-// and sidecars hold unique content. internal/db's
+// and sidecars hold unique content.
 // TestListPrunableNodesExcludesEveryProjectFileExtension enforces this.
 func Register(p Parser) {
 	mu.Lock()
@@ -42,25 +42,6 @@ func GetParser(filenameOrExt string) (Parser, bool) {
 	norm := normalizeFilenameOrExt(filenameOrExt)
 	p, ok := registry[norm]
 	return p, ok
-}
-
-// SupportedExtensions returns a slice of all registered file extensions.
-func SupportedExtensions() []string {
-	mu.RLock()
-	defer mu.RUnlock()
-
-	exts := make([]string, 0, len(registry))
-	for ext := range registry {
-		exts = append(exts, ext)
-	}
-	return exts
-}
-
-// ClearRegistry resets the global registry. Used primarily in unit tests.
-func ClearRegistry() {
-	mu.Lock()
-	defer mu.Unlock()
-	registry = make(map[string]Parser)
 }
 
 func normalizeExt(ext string) string {

@@ -444,7 +444,7 @@ func TestRepathApply_RollsBackWholeGroup(t *testing.T) {
 		master, xmp := seedTrio(t, srv, loc.ID, dir, "ACTIVE")
 		srv.repath.Link = func(from, to string) error {
 			if filepath.Ext(to) == ".SRT" {
-				_, err := pipeline.TrashAsset(context.Background(), srv.db, srv.guard, srv.log, master.ID, true)
+				_, err := pipeline.TrashAssetQueueRemovals(context.Background(), srv.db, srv.guard, srv.log, master.ID, true, false)
 				require.NoError(t, err)
 			}
 			return srv.guard.Link(from, to)

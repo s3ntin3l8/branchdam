@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
-	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -282,21 +281,13 @@ func ResolveStorageLocations(base []config.StorageLocation, overrides map[string
 	return out
 }
 
-// ApplyStorageLocationOverride writes a validated patch of safe-field
-// overrides for one location's rootPath in a single transaction: every
-// unset key is deleted first, then every set key is upserted. set's values
-// must already be normalized to their Go-typed form and unset's/set's keys
-// already validated against IsStorageLocationField by the caller
+// ApplyStorageLocationOverrideTx writes a validated patch of safe-field
+// overrides for one location's rootPath against an already-open transaction:
+// every unset key is deleted first, then every set key is upserted. set's
+// values must already be normalized to their Go-typed form and unset's/set's
+// keys already validated against IsStorageLocationField by the caller
 // (internal/httpapi) -- this function only encodes and writes, the same
-// division of responsibility as Store.Apply/handlePutSettings.
-func ApplyStorageLocationOverride(ctx context.Context, database *db.DB, rootPath string, set map[string]any, unset []string, actor string) error {
-	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return ApplyStorageLocationOverrideTx(ctx, q, rootPath, set, unset, actor)
-	})
-}
-
-// ApplyStorageLocationOverrideTx is ApplyStorageLocationOverride's write
-// logic against an already-open transaction, exposed so a caller that must
+// division of responsibility as Store.Apply/handlePutSettings. A caller that must
 // read-then-write atomically (internal/httpapi's handlePutStorageLocation,
 // whose last-enabled-location guard would otherwise TOCTOU-race a second
 // concurrent disable request -- see that function's doc comment) can run

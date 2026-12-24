@@ -30,7 +30,7 @@ type PutStorageLocationOutput struct {
 
 // normalizeStorageLocationValue converts a JSON-decoded value (numbers
 // always arrive as float64, regardless of the field's declared shape) into
-// the Go type settings.ApplyStorageLocationOverride expects to encode --
+// the Go type settings.ApplyStorageLocationOverrideTx expects to encode --
 // the same wire-format boundary normalizeSettingValue (settings.go) keeps
 // out of internal/settings itself.
 func normalizeStorageLocationValue(field string, v any) (any, error) {

@@ -49,12 +49,7 @@ func (m AuthMode) Valid() bool {
 // satisfy this; tests use it to inject fakes.
 type ChainBuilder func(next http.Handler) http.Handler
 
-// RouteWithConfig is the only place that decides which auth chain
-// applies to a request: AgentChain for AgentPathPrefix, then
-// forward-auth and/or local-cookie on the browser path. next is the
-// shared handler both chains eventually call.
-
-// JITProvisioner is the function-shape hook RouteWithConfig calls
+// JITProvisioner is the function-shape hook RouteWithConfigAndJIT calls
 // after merging the forward + local Principals but before the real
 // next runs. The hook is the integration point for forward-JIT
 // provisioning (a forward-auth admin user who has no local row yet
@@ -67,23 +62,15 @@ type ChainBuilder func(next http.Handler) http.Handler
 // attach to ctx if a user was created (or already exists).
 type JITProvisioner func(ctx context.Context, merged *Principal, adminGroups []string, requireEmail bool) (LocalUserView, error)
 
-// RouteWithConfig routes requests using the provided AgentConfig.
+// RouteWithConfigAndJIT is the only place that decides which auth chain
+// applies to a request: AgentChain for AgentPathPrefix, then forward-auth
+// and/or local-cookie on the browser path. next is the shared handler both
+// chains eventually call.
 //
 //   - mode governs which browser-side chains run.
 //   - localBuilder may be nil in forward-only mode. When set and
 //     mode != AuthModeForward, it runs alongside the forward chain
 //     and the two outputs are merged.
-//
-// No-JIT variant. For JIT-enabled construction (auth.mode == "both"
-// with config.forward.adminGroups), use RouteWithConfigAndJIT -- the
-// no-JIT default keeps the common path's signature short and its
-// semantics obvious.
-func RouteWithConfig(cfg AgentConfig, mode AuthMode, localBuilder ChainBuilder, log *slog.Logger, next http.Handler) http.Handler {
-	return RouteWithConfigAndJIT(cfg, mode, localBuilder, nil, nil, false, log, next)
-}
-
-// RouteWithConfigAndJIT is the full constructor with JIT support.
-//
 //   - jit, when non-nil, runs after the merge to provision a local
 //     user row for a forward-auth admin who has no local account
 //     yet. Nil = no JIT.

@@ -68,7 +68,7 @@ type RecordTrashCascadeParams struct {
 	ExportNodeID int64
 }
 
-// pipeline.TrashAsset records each export or companion it cascade-trashes
+// pipeline.TrashAssetQueueRemovals records each export or companion it cascade-trashes
 // with its parent (for exports, keepExports=false; for companions, always),
 // in the same transaction as the cascaded node's MarkNodeTrashed.
 func (q *Queries) RecordTrashCascade(ctx context.Context, arg RecordTrashCascadeParams) error {

@@ -21,7 +21,7 @@ import (
 )
 
 // TestLoadTagSetReadsNodeMetadataRows covers finding F's "loadTagSet remains
-// untested" gap for its primary path: every tag loadTagSet reads out of
+// untested" gap for its primary path: every tag pipeline.LoadTagSet reads out of
 // node_metadata (not just the captured_at_unix fallback below), including
 // the GPS float-parse branches, and that a non-exiftool-sourced row for the
 // same key is ignored rather than silently overriding the exiftool value.
@@ -77,9 +77,9 @@ func TestLoadTagSetReadsNodeMetadataRows(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	ts, err := loadTagSet(context.Background(), database.Reader, node)
+	ts, err := pipeline.LoadTagSet(context.Background(), database.Reader, node)
 	if err != nil {
-		t.Fatalf("loadTagSet: %v", err)
+		t.Fatalf("pipeline.LoadTagSet: %v", err)
 	}
 	if ts.Make != "SONY" {
 		t.Errorf("Make = %q, want SONY (the exiftool-sourced row, not the heuristic one)", ts.Make)
@@ -111,7 +111,7 @@ func TestLoadTagSetReadsNodeMetadataRows(t *testing.T) {
 }
 
 // TestLoadTagSetCapturedAtUnixFallbackEmitsExplicitUTCOffset covers finding
-// G directly against loadTagSet: a node with no node_metadata rows for
+// G directly against pipeline.LoadTagSet: a node with no node_metadata rows for
 // EXIF:DateTimeOriginal (a catalog indexed before #54 allowlisted the tag)
 // must fall back to the promoted captured_at_unix column, and that fallback
 // must pair the UTC-formatted wall clock with an explicit +00:00 offset --
@@ -154,9 +154,9 @@ func TestLoadTagSetCapturedAtUnixFallbackEmitsExplicitUTCOffset(t *testing.T) {
 	// Deliberately no node_metadata rows for this node -- exercises the
 	// captured_at_unix fallback path, not the node_metadata lookup above it.
 
-	ts, err := loadTagSet(context.Background(), database.Reader, node)
+	ts, err := pipeline.LoadTagSet(context.Background(), database.Reader, node)
 	if err != nil {
-		t.Fatalf("loadTagSet: %v", err)
+		t.Fatalf("pipeline.LoadTagSet: %v", err)
 	}
 	if ts.DateTimeOriginal != "2024:01:01 10:34:56" {
 		t.Errorf("DateTimeOriginal = %q, want 2024:01:01 10:34:56 (captured_at_unix formatted as UTC wall clock)", ts.DateTimeOriginal)
@@ -1170,9 +1170,9 @@ func TestPickWinningParentTieBreaksByID(t *testing.T) {
 		{ID: 2, Confidence: 0.99, ReviewState: "REJECTED", RelationshipType: "DERIVED_FROM"},
 	}
 
-	got := pickWinningParent(edges)
+	got := pipeline.PickWinningParent(edges)
 	if got == nil {
-		t.Fatal("pickWinningParent = nil, want the lowest-ID eligible edge")
+		t.Fatal("pipeline.PickWinningParent = nil, want the lowest-ID eligible edge")
 	}
 	if got.ID != 3 {
 		t.Errorf("winning edge id = %d, want 3 (id 2's 0.99 REJECTED edge must be excluded by the review_state filter, not the tie-break)", got.ID)
@@ -1182,9 +1182,9 @@ func TestPickWinningParentTieBreaksByID(t *testing.T) {
 	}
 
 	edges = append(edges, sqlcgen.MediaEdge{ID: 1, Confidence: 0.95, ReviewState: "AUTO_ACCEPTED", RelationshipType: "DERIVED_FROM"})
-	got = pickWinningParent(edges)
+	got = pipeline.PickWinningParent(edges)
 	if got == nil {
-		t.Fatal("pickWinningParent = nil, want the higher-confidence edge")
+		t.Fatal("pipeline.PickWinningParent = nil, want the higher-confidence edge")
 	}
 	if got.ID != 1 {
 		t.Errorf("winning edge id = %d, want 1 (higher confidence beats the tie-break)", got.ID)
@@ -1202,11 +1202,11 @@ func TestPickWinningParentExcludesIneligibleCandidates(t *testing.T) {
 		edges := []sqlcgen.MediaEdge{
 			{ID: 1, Confidence: 0.99, ReviewState: "AUTO_ACCEPTED", RelationshipType: "DERIVED_FROM", Tier: 3},
 		}
-		if got := pickWinningParent(edges); got != nil {
-			t.Errorf("pickWinningParent = %+v, want nil (Tier-3 is never an identity source)", got)
+		if got := pipeline.PickWinningParent(edges); got != nil {
+			t.Errorf("pipeline.PickWinningParent = %+v, want nil (Tier-3 is never an identity source)", got)
 		}
-		if !hasResolvedButIneligibleParent(edges) {
-			t.Error("hasResolvedButIneligibleParent = false, want true")
+		if !pipeline.HasResolvedButIneligibleParent(edges) {
+			t.Error("pipeline.HasResolvedButIneligibleParent = false, want true")
 		}
 	})
 
@@ -1214,11 +1214,11 @@ func TestPickWinningParentExcludesIneligibleCandidates(t *testing.T) {
 		edges := []sqlcgen.MediaEdge{
 			{ID: 1, Confidence: 1.0, ReviewState: "CONFIRMED", RelationshipType: "DUPLICATE_OF", Tier: 1},
 		}
-		if got := pickWinningParent(edges); got != nil {
-			t.Errorf("pickWinningParent = %+v, want nil (a duplicate is not ancestry)", got)
+		if got := pipeline.PickWinningParent(edges); got != nil {
+			t.Errorf("pipeline.PickWinningParent = %+v, want nil (a duplicate is not ancestry)", got)
 		}
-		if !hasResolvedButIneligibleParent(edges) {
-			t.Error("hasResolvedButIneligibleParent = false, want true")
+		if !pipeline.HasResolvedButIneligibleParent(edges) {
+			t.Error("pipeline.HasResolvedButIneligibleParent = false, want true")
 		}
 	})
 
@@ -1226,8 +1226,8 @@ func TestPickWinningParentExcludesIneligibleCandidates(t *testing.T) {
 		edges := []sqlcgen.MediaEdge{
 			{ID: 1, Confidence: 1.0, ReviewState: "AUTO_ACCEPTED", RelationshipType: "PROJECT_SIDECAR", Tier: 1},
 		}
-		if got := pickWinningParent(edges); got != nil {
-			t.Errorf("pickWinningParent = %+v, want nil", got)
+		if got := pipeline.PickWinningParent(edges); got != nil {
+			t.Errorf("pipeline.PickWinningParent = %+v, want nil", got)
 		}
 	})
 
@@ -1236,9 +1236,9 @@ func TestPickWinningParentExcludesIneligibleCandidates(t *testing.T) {
 			{ID: 1, Confidence: 0.99, ReviewState: "AUTO_ACCEPTED", RelationshipType: "DERIVED_FROM", Tier: 3},
 			{ID: 2, Confidence: 0.70, ReviewState: "AUTO_ACCEPTED", RelationshipType: "DERIVED_FROM", Tier: 2},
 		}
-		got := pickWinningParent(edges)
+		got := pipeline.PickWinningParent(edges)
 		if got == nil {
-			t.Fatal("pickWinningParent = nil, want edge 2 (the Tier-3 edge must not shadow the valid one)")
+			t.Fatal("pipeline.PickWinningParent = nil, want edge 2 (the Tier-3 edge must not shadow the valid one)")
 		}
 		if got.ID != 2 {
 			t.Errorf("winning edge id = %d, want 2", got.ID)
@@ -1246,8 +1246,8 @@ func TestPickWinningParentExcludesIneligibleCandidates(t *testing.T) {
 	})
 
 	t.Run("no edges at all is distinct from a resolved-but-ineligible edge", func(t *testing.T) {
-		if hasResolvedButIneligibleParent(nil) {
-			t.Error("hasResolvedButIneligibleParent(nil) = true, want false")
+		if pipeline.HasResolvedButIneligibleParent(nil) {
+			t.Error("pipeline.HasResolvedButIneligibleParent(nil) = true, want false")
 		}
 	})
 }

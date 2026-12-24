@@ -111,7 +111,7 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 | `internal/inbox` | Poller for the `inbox: true` location (`docs/curation.md` 5.1): polled, never watched; removes an inbox file only after reading the archived copy that proves it; holds the rest |
 | `internal/indexer` | `Walk` (directory scan) and `Watch` (fsnotify), both `Lstat`-only |
 | `internal/workers` | Bounded worker pool, per-path dedup, non-blocking `Submit` |
-| `internal/pipeline` | Ingestion, collision handling, move detection (`MISSING`/rebase), `TrashAsset`/`Commit` tx |
+| `internal/pipeline` | Ingestion, collision handling, move detection (`MISSING`/rebase), `TrashAssetQueueRemovals`/`TrashAssetTx`/`Commit` tx |
 | `internal/graph` | Edge resolvers (Tier 1 sidecars, Tier 2 stems/XMP, Tier 3 heuristics), cycle checks |
 | `internal/auth` | `Principal` + `BrowserChain`/`AgentChain` (sole reader of `X-Authentik-*`) |
 | `internal/sync` | `remote_sync_state` machine, Immich library scan trigger worker |

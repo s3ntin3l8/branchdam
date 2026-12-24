@@ -80,7 +80,7 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 // node's node_metadata must be backfilled from the file's current EXIF --
 // otherwise the DB store stays stale (empty) until the next scan and a second
 // inherit call re-plans from stale values. The rows must be keyed source=
-// 'exiftool' with the same grouped tag names loadTagSet reads
+// 'exiftool' with the same grouped tag names LoadTagSet reads
 // (EXIF:Make, EXIF:LensModel, EXIF:SerialNumber, EXIF:ISO,
 // Composite:GPSLatitude, ...), and the raw-tag allowlist must still apply.
 func TestPersistExifMetadataWritesExiftoolRows(t *testing.T) {

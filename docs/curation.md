@@ -173,7 +173,7 @@ reconciler wrote: the same inode as the source for a hardlink, else the recorded
 hash. Otherwise the row becomes `CONFLICT`, the file stays, and the UI shows it.
 
 - The copy's node becomes `ARCHIVED`. It cannot be restored by hand; only the reconciler re-activates it.
-- Trashing a source marks its group dirty, and the reconciler removes the copy. `TrashAsset` no longer
+- Trashing a source marks its group dirty, and the reconciler removes the copy. `TrashAssetQueueRemovals` no longer
   moves reconciler copies into `.trash/`. Restoring the source publishes it again at the same path.
 - Unmanaged exports keep today's trash cascade.
 
