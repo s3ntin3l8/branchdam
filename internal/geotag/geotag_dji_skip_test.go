@@ -55,6 +55,18 @@ func TestDJITelemetryTooLargeIsNotReRead(t *testing.T) {
 	if v, ok := e.internalMeta(vid, djiTrackStampKey); ok {
 		t.Fatalf("%s = %q, want unset", djiTrackStampKey, v)
 	}
+	// The query itself drops the node, not only the worker's guard.
+	rows, err := e.db.Reader.ListDJITrackCandidates(context.Background(), sqlcgen.ListDJITrackCandidatesParams{
+		IncludeUnpaired: 1, ProbeVersion: probe.Version, Lim: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.ID == vid {
+			t.Fatalf("node %d still a candidate: %+v", vid, r)
+		}
+	}
 
 	// A newer prober reads it again, once.
 	newer := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader), WithProbeVersion(probe.Version+"-next"))
@@ -75,6 +87,20 @@ func TestDJITelemetryTooLargeIsNotReRead(t *testing.T) {
 	e.run1(newer)
 	if reader.calls != 3 {
 		t.Fatalf("calls after file change = %d, want 3", reader.calls)
+	}
+
+	// A read that succeeds drops the marker and stamps the track.
+	delete(reader.errByPath, filepath.Join(e.root, "DJI_0100.mp4"))
+	fixed := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader), WithProbeVersion(probe.Version+"-fixed"))
+	e.run1(fixed)
+	if reader.calls != 4 {
+		t.Fatalf("calls after the cap is lifted = %d, want 4", reader.calls)
+	}
+	if v, ok := e.internalMeta(vid, djiTrackSkippedKey); ok {
+		t.Fatalf("%s = %q, want removed", djiTrackSkippedKey, v)
+	}
+	if _, ok := e.internalMeta(vid, djiTrackStampKey); !ok {
+		t.Fatalf("%s not set", djiTrackStampKey)
 	}
 }
 

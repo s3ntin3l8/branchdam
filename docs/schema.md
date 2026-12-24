@@ -1190,11 +1190,11 @@ first). MCP `get_asset` carries the same list as `fields`.
    rebuilds the track. An embedded stream whose output exceeds
    `probe.MaxTelemetryOutputBytes` is recorded as `DJI:TrackSkipped`
    (the track stamp and `probe.Version`) and not read again until either
-   changes; a paired `.srt` still produces its track. Edge evidence is never used for coordinates, because
-   a paired device can write it. The `.srt` edge must be an active
-   `PROXY_OF` from an mp4/mov to an `.srt` in the same directory with the
-   same stem (the resolver's rule). Any review state but `REJECTED` counts:
-   a location authorises nothing.
+   changes; a paired `.srt` still produces its track. Edge evidence is
+   never used for coordinates, because a paired device can write it. The
+   `.srt` edge must be an active `PROXY_OF` from an mp4/mov to an `.srt` in
+   the same directory with the same stem (the resolver's rule). Any review
+   state but `REJECTED` counts: a location authorises nothing.
 3. `lineage`: the winning parent's location (`source_node_id`). The
    winner ranks exactly as `pipeline.PickWinningParent` (the rule
    metadata inheritance uses), except that a `FRAME_OF` edge is a location
