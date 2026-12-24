@@ -216,3 +216,45 @@ func SyncWorkerFingerprint(ctx context.Context, database *DB, worker, fingerprin
 	})
 	return requeued, err
 }
+
+// SyncStillDecoder rescans the HEIC/HEIF files worker skipped as undecodable
+// when its still-decoder fingerprint differs from the stored one, so a new
+// decoder (or a newly installed tool) reaches them. Unlike
+// SyncWorkerFingerprint, a worker with no stored fingerprint is requeued too:
+// its skips may predate the fingerprint. It returns how many were requeued.
+func SyncStillDecoder(ctx context.Context, database *DB, worker, fingerprint string) (int64, error) {
+	if database == nil {
+		return 0, nil
+	}
+	key := worker + ":stillDecoder"
+	stored, err := database.Reader.GetWorkerFingerprint(ctx, key)
+	if err == nil && stored == fingerprint {
+		return 0, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read still decoder fingerprint %s: %w", worker, err)
+	}
+
+	var requeued int64
+	err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+		switch worker {
+		case WorkerFaces:
+			requeued, err = q.RequeueSkippedHEICFaceScans(ctx)
+		case WorkerSmartSearch:
+			requeued, err = q.RequeueSkippedHEICClipScans(ctx)
+		case WorkerOCR:
+			requeued, err = q.RequeueSkippedHEICOcrScans(ctx)
+		default:
+			return fmt.Errorf("worker %s decodes no stills", worker)
+		}
+		if err != nil {
+			return fmt.Errorf("requeue skipped HEIC %s: %w", worker, err)
+		}
+		return q.UpsertWorkerFingerprint(ctx, sqlcgen.UpsertWorkerFingerprintParams{
+			Worker:      key,
+			Fingerprint: fingerprint,
+		})
+	})
+	return requeued, err
+}

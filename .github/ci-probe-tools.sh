@@ -55,30 +55,29 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=../scripts/exiftool-version.env
 source "${REPO_ROOT}/scripts/exiftool-version.env"
 
-# Package names, not binaries: on Debian/Ubuntu the `ffmpeg` package ships
-# ffmpeg, ffprobe and ffplay, so either binary's absence means the same install.
-packages=()
-if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
-
 need_exiftool=0
 if ! command -v exiftool >/dev/null || [ "$(exiftool -ver 2>/dev/null || true)" != "$EXIFTOOL_VERSION" ]; then
   need_exiftool=1
 fi
 
-if [ ${#packages[@]} -eq 0 ] && [ "$need_exiftool" -eq 0 ]; then
-  echo "probe tools already installed: exiftool $(exiftool -ver), ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')"
-  exit 0
+# ffmpeg/ffprobe come from the image the Dockerfile copies them from, not from
+# apt: Ubuntu's 6.1 cannot stitch HEIC tile grids (7.1 or newer can), and CI
+# should test the binaries that ship. Reading the digest from the Dockerfile
+# keeps one pin. /usr/local/bin precedes a distro ffmpeg on PATH.
+ffmpeg_image="$(awk '$1 == "FROM" && $2 ~ /^mwader\/static-ffmpeg@sha256:/ { print $2 }' "${REPO_ROOT}/Dockerfile")"
+if [ -z "$ffmpeg_image" ]; then
+  echo "::error::no pinned mwader/static-ffmpeg image found in the Dockerfile"
+  exit 1
 fi
-
-if [ ${#packages[@]} -gt 0 ]; then
-  echo "::group::apt-get install ${packages[*]}"
-  # Acquire::Retries covers a flaky mirror. A dpkg lock held by the runner's own
-  # setup is not waited out on purpose: that fails loudly instead of ending the
-  # job green with the probe tests skipped.
-  sudo apt-get update -o Acquire::Retries=3
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
-  echo "::endgroup::"
-fi
+echo "::group::install ffmpeg and ffprobe from ${ffmpeg_image}"
+# The image has no default command, so name one; the container is never started.
+container="$(docker create "$ffmpeg_image" /ffmpeg)"
+for tool in ffmpeg ffprobe; do
+  sudo docker cp "${container}:/${tool}" "/usr/local/bin/${tool}"
+done
+docker rm "$container" >/dev/null
+hash -r
+echo "::endgroup::"
 
 if [ "$need_exiftool" -eq 1 ]; then
   echo "::group::install exiftool ${EXIFTOOL_VERSION}"

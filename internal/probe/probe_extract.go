@@ -31,9 +31,11 @@ import (
 // can be present but corrupt or empty for a given camera/format, so a
 // decode failure falls through to the next tag rather than returning bad
 // bytes; so does a preview over MaxDecodePixels or MaxToolOutputBytes).
-// Returns nil, nil -- not an error -- when exiftool is unavailable or none of
-// the three tags yield a decodable image; that is the normal case for a file
-// with no embedded preview, not a failure.
+// A HEIC/HEIF file with none of those is decoded by ffmpeg instead (see
+// extractHEICStill).
+// Returns nil, nil -- not an error -- when the tools are unavailable or
+// yield no decodable image; that is the normal case for a file with no
+// embedded preview, not a failure.
 func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, error) {
 	preview, _, err := p.extractPreview(ctx, path)
 	if errors.Is(err, ErrPreviewOverLimit) {
@@ -52,32 +54,76 @@ func (p *Prober) ExtractPreviewImage(ctx context.Context, path string) (image.Im
 }
 
 func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image.Image, error) {
-	if !p.HasExiftool() {
-		return nil, nil, nil
-	}
 	var overLimit error
-	for _, argsFn := range []func(string) []string{previewImageArgs, jpgFromRawArgs, thumbnailImageArgs} {
-		response, err := p.readExiftool(ctx, argsFn(path))
-		if errors.Is(err, ErrExiftoolOutputTooLarge) {
-			overLimit = ErrPreviewOverLimit
-			continue
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
-		}
-		if response.status != 0 || len(response.stdout) == 0 {
-			continue
-		}
-		img, _, err := DecodeBounded(bytes.NewReader(response.stdout))
-		if err != nil {
-			if errors.Is(err, ErrImageTooLarge) {
+	if p.HasExiftool() {
+		for _, argsFn := range []func(string) []string{previewImageArgs, jpgFromRawArgs, thumbnailImageArgs} {
+			response, err := p.readExiftool(ctx, argsFn(path))
+			if errors.Is(err, ErrExiftoolOutputTooLarge) {
 				overLimit = ErrPreviewOverLimit
+				continue
 			}
-			continue
+			if err != nil {
+				return nil, nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
+			}
+			if response.status != 0 || len(response.stdout) == 0 {
+				continue
+			}
+			img, _, err := DecodeBounded(bytes.NewReader(response.stdout))
+			if err != nil {
+				if errors.Is(err, ErrImageTooLarge) {
+					overLimit = ErrPreviewOverLimit
+				}
+				continue
+			}
+			return response.stdout, img, nil
 		}
-		return response.stdout, img, nil
+	}
+	if p.HasFFmpeg() && mediatype.IsHEIC(filepath.Ext(path)) {
+		still, img, err := p.extractHEICStill(ctx, path)
+		if err != nil || img != nil {
+			return still, img, err
+		}
 	}
 	return nil, nil, overLimit
+}
+
+// extractHEICStill decodes a HEIC/HEIF still through ffmpeg, which stitches
+// the HEVC tile grid an iPhone stores; such a file carries no JPEG preview.
+// The pixels come back unrotated, so the caller applies the EXIF orientation
+// as for any other preview. Returns nil, nil, nil when ffmpeg cannot decode
+// the file.
+func (p *Prober) extractHEICStill(ctx context.Context, path string) ([]byte, image.Image, error) {
+	still, err := p.runFFmpegImage(ctx, path, heicStillArgs(path))
+	if err != nil || len(still) == 0 {
+		return nil, nil, err
+	}
+	img, _, err := DecodeBounded(bytes.NewReader(still))
+	if errors.Is(err, ErrImageTooLarge) {
+		return nil, nil, ErrPreviewOverLimit
+	}
+	if err != nil {
+		return nil, nil, nil
+	}
+	return still, img, nil
+}
+
+// heicStillArgs builds ffmpeg's argv for one full-size JPEG of a HEIC/HEIF
+// still. -noautorotate covers a single-image file only: ffmpeg 9 rotates a
+// tile grid under a separate per-stream-group option, so the first few
+// groups (the picture and any auxiliary grids) are switched off as well. An
+// index with no group is ignored with a warning.
+func heicStillArgs(path string) []string {
+	return []string{
+		"-y", "-nostdin", "-v", "error",
+		"-noautorotate",
+		"-noautorotate:g:0", "-noautorotate:g:1", "-noautorotate:g:2", "-noautorotate:g:3",
+		"-i", path,
+		"-frames:v", "1",
+		"-q:v", "2",
+		"-f", "image2pipe",
+		"-vcodec", "mjpeg",
+		"pipe:1",
+	}
 }
 
 // ExtractVideoFrame extracts the frame at seekSeconds from the video at path
@@ -109,15 +155,20 @@ func (p *Prober) ExtractVideoFrameWithTransform(ctx context.Context, path string
 	return frame, err
 }
 
-// runFrame runs ffmpeg for one JPEG frame and returns its output, or nil when
-// ffmpeg failed. The only errors are a ctx cancellation and
-// ErrPreviewOverLimit for a frame over MaxToolOutputBytes.
+// runFrame runs ffmpeg for one JPEG frame of a video; see runFFmpegImage.
 func (p *Prober) runFrame(ctx context.Context, path, seek string, vfPrefix []string) ([]byte, error) {
+	return p.runFFmpegImage(ctx, path, videoPosterArgs(path, seek, vfPrefix...))
+}
+
+// runFFmpegImage runs ffmpeg with args, which write one JPEG to stdout, and
+// returns it, or nil when ffmpeg failed. The only errors are a ctx
+// cancellation and ErrPreviewOverLimit for output over MaxToolOutputBytes.
+func (p *Prober) runFFmpegImage(ctx context.Context, path string, args []string) ([]byte, error) {
 	stdout := cappedBuffer{limit: p.maxFrameOutput}
 	if stdout.limit <= 0 {
 		stdout.limit = MaxToolOutputBytes
 	}
-	cmd := exec.CommandContext(ctx, p.ffmpegPath, videoPosterArgs(path, seek, vfPrefix...)...)
+	cmd := exec.CommandContext(ctx, p.ffmpegPath, args...)
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {

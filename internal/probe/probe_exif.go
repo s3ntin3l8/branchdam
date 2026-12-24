@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // CaptureTimeSourceMetadataKey is the node_metadata key (under source
@@ -459,11 +462,15 @@ func isPlaceholderSerial(s string) bool {
 }
 
 // ExifOrientation reads only EXIF:Orientation (1-8) from path via exiftool
-// without dumping full metadata or reading an XMP sidecar. Returns 0 when the
-// tag is missing or out of range.
+// without dumping full metadata or reading an XMP sidecar. A HEIC/HEIF file
+// without the tag yields the orientation its container states instead. Returns
+// 0 when there is none, or the tag is out of range.
 func (p *Prober) ExifOrientation(ctx context.Context, path string) (int, error) {
 	if !p.HasExiftool() {
 		return 0, fmt.Errorf("%w: exiftool", ErrToolUnavailable)
+	}
+	if mediatype.IsHEIC(filepath.Ext(path)) {
+		return p.heifOrientation(ctx, path)
 	}
 	response, err := p.readExiftool(ctx, []string{"-n", "-s3", "-EXIF:Orientation", "--", path})
 	if err != nil {

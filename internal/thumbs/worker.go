@@ -29,9 +29,14 @@ const DefaultInterval = 5 * time.Second
 // changes.
 const DefaultMaxAttempts = 5
 
+// StillDecodeVersion identifies what Cache.Frame can decode. Bump it when a
+// still format becomes decodable, so the faces, smart search and OCR workers
+// rescan the files they skipped as undecodable (db.SyncStillDecoder).
+const StillDecodeVersion = "2"
+
 // CapabilityVersion must change whenever thumbnail decoders or generation
 // rules change, so the worker can retry earlier terminal failures.
-const CapabilityVersion = "1"
+const CapabilityVersion = "2"
 
 // GenerationVersion must change whenever a change alters the output of an
 // existing successful thumbnail (orientation, size, colour handling, frame
@@ -40,7 +45,7 @@ const CapabilityVersion = "1"
 // CapabilityVersion keeps its separate meaning: retrying earlier terminal
 // failures after a decoder or tool change. A changed max edge needs no bump:
 // Cache.generationVersion adds it to the stored version.
-const GenerationVersion = "2"
+const GenerationVersion = "3"
 
 const (
 	initialRetryDelay = 30 * time.Second
