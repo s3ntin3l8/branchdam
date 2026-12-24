@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import UsersPage from "./UsersPage";
 import type { AttributionUser, ListUsersResponse, Me } from "../api/types";
@@ -597,5 +597,40 @@ describe("UsersPage role badge", () => {
     const normal = screen.getByText("bob").closest("tr")!;
     expect(within(normal).getByText("Admin")).toBeInTheDocument();
     expect(within(normal).queryByText("Admin (suspended)")).not.toBeInTheDocument();
+  });
+});
+
+describe("UsersPage URL state", () => {
+  function renderAt(url: string) {
+    const router = createMemoryRouter([{ path: "/users", element: <UsersPage /> }], {
+      initialEntries: [url],
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    return router;
+  }
+
+  it("restores the search and page from the URL, and resets the page on a new search", async () => {
+    listUsersMock.mockResolvedValue({ users: [makeUser({ id: 2, username: "ann" })], total: 60 });
+    const router = renderAt("/users?q=ann&page=2");
+
+    await screen.findByText("Page 2 of 3");
+    expect(listUsersMock).toHaveBeenCalledWith({ limit: 25, offset: 25, q: "ann" });
+    const input = screen.getByRole("searchbox", { name: /search users/i });
+    expect(input).toHaveValue("ann");
+
+    // A trailing space is the same search, so the page stays.
+    await userEvent.type(input, " ");
+    await waitFor(() => expect(router.state.location.search).toBe("?q=ann+&page=2"));
+
+    await userEvent.type(input, "{Backspace}a");
+    await waitFor(() => expect(router.state.location.search).toBe("?q=anna"));
+    await waitFor(() =>
+      expect(listUsersMock).toHaveBeenLastCalledWith({ limit: 25, offset: 0, q: "anna" }),
+    );
   });
 });

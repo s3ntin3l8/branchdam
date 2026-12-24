@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useAuditEntries, useMe, useUsers } from "../hooks/queries";
+import { MAX_PAGE, usePageParam } from "../hooks/usePageParam";
+import { useUrlTextParams } from "../hooks/useUrlTextParams";
 import type { AuditEntry } from "../api/types";
 
 const PAGE_SIZE = 50;
@@ -50,29 +53,53 @@ function dayStartUnix(date: string, addDays = 0): number | undefined {
   return Number.isNaN(d.getTime()) ? undefined : Math.floor(d.getTime() / 1000);
 }
 
-interface TextFilters {
-  event: string;
-  resourceType: string;
-  resourceId: string;
+const TEXT_KEYS = ["event", "resourceType", "resourceId"] as const;
+const DATE_KEYS = ["since", "until"] as const;
+const FILTER_KEYS = [...TEXT_KEYS, ...DATE_KEYS, "actor"] as const;
+
+// A hand-edited or stale link must not reach the API or the inputs: a value
+// that is not a user id or a real calendar date counts as unset.
+function parseActor(raw: string | null): string {
+  return raw && /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) > 0 ? raw : "";
 }
 
-const EMPTY_TEXT_FILTERS: TextFilters = { event: "", resourceType: "", resourceId: "" };
+function parseDate(raw: string | null): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw ?? "");
+  if (!m) return "";
+  // setUTCFullYear, not Date.UTC: the latter reads years below 100 as 19xx,
+  // and a date input passes through those while a year is being typed.
+  const d = new Date(0);
+  d.setUTCFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toISOString().startsWith(m[0]) ? m[0] : "";
+}
 
 export default function AuditLogPage() {
-  const [type, setType] = useState<"activity" | "login">("activity");
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const type: "activity" | "login" = searchParams.get("type") === "login" ? "login" : "activity";
+  const [page, setPage] = usePageParam();
   // Text inputs are debounced together so typing doesn't fire a request
   // per keystroke; the selects and dates apply immediately.
-  const [text, setText] = useState<TextFilters>(EMPTY_TEXT_FILTERS);
-  const [debouncedText, setDebouncedText] = useState<TextFilters>(EMPTY_TEXT_FILTERS);
-  const [actorUserId, setActorUserId] = useState("");
-  const [sinceDate, setSinceDate] = useState("");
-  const [untilDate, setUntilDate] = useState("");
+  const { draft: text, values: urlText, setText: setTextFilter, clearDraft } = useUrlTextParams(TEXT_KEYS, 250);
+  const actorUserId = parseActor(searchParams.get("actor"));
+  // Date inputs need a draft too, with no delay: the URL arrives a render
+  // late, and restoring the old value meanwhile resets a half-typed date.
+  const { draft: dates, values: urlDates, setText: setDate, clearDraft: clearDates } = useUrlTextParams(DATE_KEYS, 0);
+  const sinceDate = parseDate(urlDates.since);
+  const untilDate = parseDate(urlDates.until);
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedText(text), 250);
-    return () => clearTimeout(t);
-  }, [text]);
+  // setFilter writes one filter to the URL and goes back to page 1.
+  const setFilter = (key: "type" | "actor", value: string) => {
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        if (value) p.set(key, value);
+        else p.delete(key);
+        p.delete("page");
+        return p;
+      },
+      { replace: true },
+    );
+  };
 
   const { data: me, isLoading: isMeLoading } = useMe();
   const isAdmin = Boolean(me?.isAdmin);
@@ -89,11 +116,11 @@ export default function AuditLogPage() {
       type,
       limit: PAGE_SIZE,
       offset,
-      event: debouncedText.event.trim() || undefined,
+      event: urlText.event.trim() || undefined,
       // Every login entry has the same resource type, so the stream
       // hides that filter; don't let a value typed for activity linger.
-      resourceType: (type === "activity" && debouncedText.resourceType.trim()) || undefined,
-      resourceId: debouncedText.resourceId.trim() || undefined,
+      resourceType: (type === "activity" && urlText.resourceType.trim()) || undefined,
+      resourceId: urlText.resourceId.trim() || undefined,
       actorUserId: actorUserId ? Number(actorUserId) : undefined,
       sinceUnix,
       untilUnix,
@@ -103,25 +130,32 @@ export default function AuditLogPage() {
 
   const entries = data?.entries ?? [];
   const total = data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Capped to what the page param accepts; narrow the dates to reach older rows.
+  const totalPages = Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / PAGE_SIZE)));
 
   const hasActiveFilters = Boolean(
     text.event.trim() || (type === "activity" && text.resourceType.trim()) || text.resourceId.trim() || actorUserId || sinceDate || untilDate,
   );
 
-  const setTextFilter = (key: keyof TextFilters, value: string) => {
-    setText((prev) => ({ ...prev, [key]: value }));
-    setPage(1);
+  const clearFilters = () => {
+    clearDraft();
+    clearDates();
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        for (const key of [...FILTER_KEYS, "page"]) p.delete(key);
+        return p;
+      },
+      { replace: true },
+    );
   };
 
-  const clearFilters = () => {
-    setText(EMPTY_TEXT_FILTERS);
-    setDebouncedText(EMPTY_TEXT_FILTERS);
-    setActorUserId("");
-    setSinceDate("");
-    setUntilDate("");
-    setPage(1);
-  };
+  // A shared or edited link can name a page past the end: step back to the
+  // last page that has rows.
+  const pastEnd = Boolean(data) && !isFetching && !isError && entries.length === 0 && page > 1;
+  useEffect(() => {
+    if (pastEnd) setPage(totalPages, { replace: true });
+  }, [pastEnd, totalPages, setPage]);
 
   if (!isMeLoading && !isAdmin) {
     return (
@@ -157,10 +191,7 @@ export default function AuditLogPage() {
             <select
               id="log-type-select"
               value={type}
-              onChange={(e) => {
-                setType(e.target.value as "activity" | "login");
-                setPage(1);
-              }}
+              onChange={(e) => setFilter("type", e.target.value === "login" ? "login" : "")}
               className={inputClass}
             >
               <option value="activity">Admin & System Activity</option>
@@ -173,13 +204,14 @@ export default function AuditLogPage() {
             <select
               id="log-actor-filter"
               value={actorUserId}
-              onChange={(e) => {
-                setActorUserId(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setFilter("actor", e.target.value)}
               className={`${inputClass} min-w-[160px]`}
             >
               <option value="">Anyone</option>
+              {/* A linked actor who is not in the list (yet) still shows as selected. */}
+              {actorUserId && !users.some((u) => String(u.id) === actorUserId) && (
+                <option value={actorUserId}>User #{actorUserId}</option>
+              )}
               {users.map((u) => (
                 <option key={u.id} value={String(u.id)}>
                   {u.username}
@@ -193,11 +225,8 @@ export default function AuditLogPage() {
             <input
               id="log-since-filter"
               type="date"
-              value={sinceDate}
-              onChange={(e) => {
-                setSinceDate(e.target.value);
-                setPage(1);
-              }}
+              value={dates.since}
+              onChange={(e) => setDate("since", e.target.value)}
               className={inputClass}
             />
           </div>
@@ -207,11 +236,8 @@ export default function AuditLogPage() {
             <input
               id="log-until-filter"
               type="date"
-              value={untilDate}
-              onChange={(e) => {
-                setUntilDate(e.target.value);
-                setPage(1);
-              }}
+              value={dates.until}
+              onChange={(e) => setDate("until", e.target.value)}
               aria-invalid={rangeInvalid}
               className={inputClass}
             />
@@ -376,7 +402,7 @@ export default function AuditLogPage() {
                 type="button"
                 aria-label="Previous page"
                 disabled={page === 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => setPage(page - 1)}
                 className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
               >
                 Previous
@@ -385,7 +411,7 @@ export default function AuditLogPage() {
                 type="button"
                 aria-label="Next page"
                 disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => setPage(page + 1)}
                 className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
               >
                 Next
