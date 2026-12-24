@@ -161,8 +161,21 @@ type Worker struct {
 	pendingInherit []pendingInheritItem
 
 	// zoneCursor is the node id the next default-zone pass resumes after.
+	// zoneSweep is the zoneState the running sweep started from, zoneDirty
+	// whether it saw another or found work, and zoneClean the state of the
+	// last sweep that did neither.
 	zoneMu     sync.Mutex
 	zoneCursor int64
+	zoneSweep  string
+	zoneClean  string
+	zoneDirty  bool
+
+	// zoneLister replaces the neighbour reads in tests that count them.
+	zoneLister func(*sqlcgen.Queries) pipeline.ZoneNeighbourLister
+
+	// proposedNothing is whether the last logged pass examined rows and
+	// proposed nothing. Only the run goroutine touches it.
+	proposedNothing bool
 
 	// suggestCursor is the node id the next suggestion pass resumes
 	// after, so a budgeted pass sweeps the candidate set over several
@@ -379,7 +392,7 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 			if err != nil && ctx.Err() == nil {
 				w.log.Warn("geotag: pass failed", "err", err)
 			} else if err == nil {
-				w.logSuggestionPass(s)
+				w.logSuggestionPass(ctx, s)
 			}
 		} else {
 			// The location pass is off, but a queued file stamp still
@@ -397,12 +410,21 @@ func (w *Worker) run(ctx context.Context, interval time.Duration) {
 // detail is a debug line: the default log level is info. The one case
 // worth seeing there is a pass that examined rows and proposed nothing --
 // the pass ran, and there is nothing in the review queue to show for it.
-func (w *Worker) logSuggestionPass(s Stats) {
+// It is info only when the pass before did not end the same way. The
+// candidate count is not compared: a budgeted sweep alternates it between
+// passes, which would log every one of them.
+func (w *Worker) logSuggestionPass(ctx context.Context, s Stats) {
+	repeat := w.proposedNothing
+	w.proposedNothing = s.Suggested == 0 && s.Expired == 0 && s.Candidates > 0
 	switch {
 	case s.Suggested > 0 || s.Expired > 0:
 		w.log.Debug("geotag: suggestion pass", "suggested", s.Suggested, "expired", s.Expired, "candidates", s.Candidates)
 	case s.Candidates > 0:
-		w.log.Info("geotag: suggestion pass examined rows and proposed nothing", "candidates", s.Candidates)
+		level := slog.LevelInfo
+		if repeat {
+			level = slog.LevelDebug
+		}
+		w.log.Log(ctx, level, "geotag: suggestion pass examined rows and proposed nothing", "candidates", s.Candidates)
 	}
 }
 

@@ -794,6 +794,12 @@ type Querier interface {
 	// TestCaptureOffsetQueriesMatchPositionView keeps them the same. lo joins only
 	// when latitude and longitude make a usable fix, so lo.node_id says "has EXIF".
 	GetCaptureOffsetInputs(ctx context.Context, id int64) (GetCaptureOffsetInputsRow, error)
+	// Everything the default-zone sweep reads, as two strings, so the geotag
+	// worker can tell whether a sweep could now answer differently. neighbours
+	// must keep the same eligibility and columns as ListCaptureZoneNeighbours;
+	// candidates covers every node ListDefaultCaptureTZCandidates can return
+	// (without its neighbour test) and every column the zone choice reads.
+	GetCaptureZoneState(ctx context.Context) (GetCaptureZoneStateRow, error)
 	// One catalog's annotation of one node, edit state included.
 	GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnotationParams) (CatalogAnnotation, error)
 	// CLIP-assisted lineage proposals (internal/graph/clip.go): the child
