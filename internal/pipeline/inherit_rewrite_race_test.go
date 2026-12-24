@@ -185,6 +185,12 @@ func TestScanBetweenInPlaceWriteAndRefreshKeepsNode(t *testing.T) {
 			pool.Run(ctx)
 			deps := r.deps
 			deps.Pool = pool
+			// The MISSING sweep compares last_seen_at at 1s granularity: age it,
+			// so ACTIVE below proves the scan recorded the sighting.
+			if _, err := r.database.ExecInTx(context.Background(),
+				"UPDATE media_nodes SET last_seen_at = last_seen_at - 10"); err != nil {
+				t.Fatalf("backdate last_seen_at: %v", err)
+			}
 
 			r.inherit(t, func() {
 				jobID, err := run(context.Background(), deps, r.loc)
