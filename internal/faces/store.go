@@ -763,9 +763,13 @@ type RematchResult struct {
 	RemovedClusters int `json:"removedClusters"`
 }
 
-// rematchBlock is how many faces RematchTx scores at a time: enough to keep
-// every core busy, few enough that the scores against every person stay small.
-const rematchBlock = 512
+// rematchBlock is how many faces RematchTx scores at a time at most: enough to
+// keep every core busy. With many people a block is smaller, so that it holds
+// at most rematchScores scores (2 MB).
+const (
+	rematchBlock  = 512
+	rematchScores = 1 << 16
+)
 
 // scoreMembers compares every face with every target's members, on all cores:
 // for a person with many faces this is nearly all of a rematch, which holds
@@ -816,7 +820,8 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 	for i := range targets {
 		centroids[i] = targets[i].Sum.Normalize()
 	}
-	for block := range slices.Chunk(candidates, rematchBlock) {
+	blockSize := max(1, min(rematchBlock, rematchScores/len(targets)))
+	for block := range slices.Chunk(candidates, blockSize) {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}

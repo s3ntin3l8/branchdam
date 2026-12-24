@@ -39,7 +39,9 @@ func (v Vec) Normalize() Vec {
 }
 
 // Dot is the dot product; for unit vectors it is the cosine similarity. It
-// is the matcher's hot loop, hence the four independent sums per round.
+// is the matcher's hot loop, hence the four independent sums per round. Their
+// order rounds differently from a plain loop, by far less than any threshold
+// is meaningful to.
 func (v Vec) Dot(w Vec) float64 {
 	n := min(len(v), len(w))
 	v, w = v[:n], w[:n]

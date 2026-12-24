@@ -201,3 +201,19 @@ func TestTopSims(t *testing.T) {
 		}
 	}
 }
+
+func TestDotEqualsPlainLoop(t *testing.T) {
+	vecs := randomVecs(20, 4)
+	for _, n := range []int{0, 1, 3, 4, 5, 511, Dim} {
+		for i := 1; i < len(vecs); i++ {
+			v, w := vecs[i-1][:n], vecs[i] // the shorter one decides
+			var want float64
+			for j := range v {
+				want += float64(v[j]) * float64(w[j])
+			}
+			if a, b := v.Dot(w), w.Dot(v); math.Abs(a-want) > 1e-12 || math.Abs(b-want) > 1e-12 {
+				t.Fatalf("length %d: Dot = %v and %v, want %v", n, a, b, want)
+			}
+		}
+	}
+}
