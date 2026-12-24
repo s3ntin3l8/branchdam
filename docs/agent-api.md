@@ -81,6 +81,7 @@ The constants live in `internal/apierr`.
 | `AUTH_INVALID_KEY` | 401 | `X-API-Key` missing, unknown or revoked. | No -- re-pair the device |
 | `AUTH_INVALID_SIGNATURE` | 401 | Signed requests are on and `X-Timestamp`/`X-Nonce`/`X-Signature` is missing, malformed, outside the replay window, replayed or wrong. | Yes, with a fresh nonce/timestamp (check the clock) |
 | `AUTH_FORBIDDEN` | 403 | Authenticated, but not as a paired agent device. | No |
+| `ACCOUNT_DISABLED` | 403 | The device key (and signature, when required) is valid but the person who paired the device is disabled. Every agent route answers it, uploads and the handshake included. Nothing is revoked. | No -- until an admin re-enables the owner; pause, don't re-pair |
 | `AGENT_ID_MISMATCH` | 403 | Body `agentId` is not the authenticated device's agent id. | No |
 | `NOT_NODE_OWNER` | 403 | The node exists but was not created by the calling device. | No |
 | `VALIDATION_FAILED` | 400, 422 | Malformed body, schema violation or an invalid field (UUID, hash, missing value, bad filename, ...). On catalog-snapshot, a bad envelope: missing `catalog`, `complete` or `items`, a `catalog.app` not on the allow-list, or a `catalog.key` that is not 1 to 128 printable characters. | No |

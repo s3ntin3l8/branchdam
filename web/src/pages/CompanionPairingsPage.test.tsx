@@ -77,6 +77,7 @@ const samplePairing: CompanionPairingListItem = {
   createdBy: "user:admin",
   activeKeyCount: 1,
   deleteDefault: "ask",
+  ownerDisabled: false,
 };
 
 const sampleDetail: CompanionPairingDetail = {
@@ -191,6 +192,17 @@ describe("CompanionPairingsPage", () => {
     await waitFor(() => {
       expect(screen.getByText(/Revoked/i)).toBeInTheDocument();
     });
+  });
+
+  it("marks a device whose owner is disabled", async () => {
+    listPairingsMock.mockResolvedValue({
+      pairings: [{ ...samplePairing, ownerDisabled: true }],
+      total: 1,
+    });
+    renderPage();
+    expect(await screen.findByText("Owner disabled")).toBeInTheDocument();
+    // The pairing is suspended, not revoked: it can still be revoked.
+    expect(screen.getByRole("button", { name: /^Revoke$/ })).toBeEnabled();
   });
 
   it("disables Rotate and Revoke for revoked pairings", async () => {
@@ -414,6 +426,7 @@ describe("CompanionPairingsPage", () => {
       createdBy: "user:admin",
       activeKeyCount: 1,
       deleteDefault: "ask",
+      ownerDisabled: false,
     };
     listPairingsMock.mockResolvedValue({ pairings: [samplePairing, second], total: 2 });
 

@@ -63,6 +63,8 @@ export function useDisableUser() {
     mutationFn: (userId: number) => api.disableUser(userId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
+      // The pairing list shows each device owner's disabled state.
+      queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
     },
   });
 }
@@ -73,6 +75,8 @@ export function useEnableUser() {
     mutationFn: (userId: number) => api.enableUser(userId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
+      // The pairing list shows each device owner's disabled state.
+      queryClient.invalidateQueries({ queryKey: ["companion-pairings"] });
     },
   });
 }

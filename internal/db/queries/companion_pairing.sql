@@ -65,8 +65,10 @@ SELECT
     (
         SELECT MAX(k.created_at) FROM device_pairing_keys k
         WHERE k.pairing_id = p.id
-    ) AS last_key_at
+    ) AS last_key_at,
+    u.disabled_at AS owner_disabled_at
 FROM device_pairings p
+LEFT JOIN users u ON u.id = p.user_id
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT ?1 OFFSET ?2;
 
@@ -94,10 +96,13 @@ RETURNING id, pairing_id, key_lookup_hash, key_preview, created_at,
 -- The hot path: KeyLookup runs this on every authenticated agent request.
 -- UNIQUE index on key_lookup_hash keeps it O(log n). Active means
 -- revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now).
-SELECT k.id, k.pairing_id, k.key_lookup_hash, k.key_preview, k.created_at,
-       k.expires_at, k.revoked_at, k.rotation_sealed_key, k.awaiting_adoption, k.adopted_at
+-- A disabled owner is NOT filtered here: owner_disabled_at is returned
+-- so AgentChain can tell it apart from an unknown key. NULL for an
+-- enabled owner and for a pairing with no owner.
+SELECT sqlc.embed(k), u.disabled_at AS owner_disabled_at
 FROM device_pairing_keys k
 JOIN device_pairings p ON p.id = k.pairing_id
+LEFT JOIN users u ON u.id = p.user_id
 WHERE k.key_lookup_hash = ?1
   AND p.revoked_at IS NULL
   AND k.revoked_at IS NULL

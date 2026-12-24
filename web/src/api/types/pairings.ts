@@ -12,6 +12,9 @@ export interface CompanionPairingListItem {
   revokedAtUnix?: number;
   activeKeyCount: number;
   deleteDefault: DeviceDeleteDefault;
+  // The owner's account is disabled: the server refuses the device's
+  // requests until an admin re-enables it.
+  ownerDisabled: boolean;
 }
 
 // What a device delete without a scope does on the server: "ignore" keeps the

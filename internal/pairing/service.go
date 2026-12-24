@@ -140,6 +140,9 @@ type PairingRow struct {
 	ActiveKeyCount int64
 	NextExpiryUnix any
 	LastKeyAt      any
+	// OwnerDisabled is true when the pairing's owner has disabled_at set:
+	// its keys are refused until the owner is re-enabled.
+	OwnerDisabled bool
 }
 
 // ErrPairingNotFound is returned when a pairing_id / agent_id lookup has
@@ -390,18 +393,22 @@ const adoptKeyTimeout = 2 * time.Second
 // internal/auth cannot import internal/pairing.
 func (s *Service) KeyLookup(ctx context.Context, presented string) (auth.KeyLookupResult, error) {
 	hash := s.hashKey(presented)
-	row, err := s.db.Reader.GetDevicePairingKeyByHash(ctx, hash)
+	found, err := s.db.Reader.GetDevicePairingKeyByHash(ctx, hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auth.KeyLookupResult{}, nil
 	}
 	if err != nil {
 		return auth.KeyLookupResult{}, fmt.Errorf("lookup key: %w", err)
 	}
+	row := found.DevicePairingKey
+	ownerDisabled := found.OwnerDisabledAt.Valid
 	pairing, err := s.db.Reader.GetDevicePairingByID(ctx, row.PairingID)
 	if err != nil {
 		return auth.KeyLookupResult{}, fmt.Errorf("lookup pairing: %w", err)
 	}
-	if row.AwaitingAdoption != 0 {
+	// Not while the owner is disabled: adoption revokes the older keys,
+	// and a suspension must leave every key as it was.
+	if row.AwaitingAdoption != 0 && !ownerDisabled {
 		// First use of a rotation-minted key: the device has proved it
 		// holds the new key, so its older keys stop working now rather
 		// than at the end of the grace window. A failure here never fails
@@ -425,8 +432,9 @@ func (s *Service) KeyLookup(ctx context.Context, presented string) (auth.KeyLook
 	// pepper still protects the stored lookup hash (hashKey); the
 	// signing key is never persisted.
 	return auth.KeyLookupResult{
-		AgentID:    pairing.AgentID,
-		SigningKey: auth.SigningKeyForAPIKey(presented),
+		AgentID:       pairing.AgentID,
+		SigningKey:    auth.SigningKeyForAPIKey(presented),
+		OwnerDisabled: ownerDisabled,
 	}, nil
 }
 
@@ -668,13 +676,15 @@ type PendingRotation struct {
 // defensive only: in production the agent auth chain admits nothing
 // but pairing keys (AgentChain.LookupKey is pairing.KeyLookup).
 func (s *Service) PendingRotationFor(ctx context.Context, agentID, presented string) (*PendingRotation, error) {
-	row, err := s.db.Reader.GetDevicePairingKeyByHash(ctx, s.hashKey(presented))
+	found, err := s.db.Reader.GetDevicePairingKeyByHash(ctx, s.hashKey(presented))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("lookup key: %w", err)
 	}
+	// A disabled owner is refused by AgentChain before any handler runs.
+	row := found.DevicePairingKey
 	pairing, err := s.db.Reader.GetDevicePairingByID(ctx, row.PairingID)
 	if err != nil {
 		return nil, fmt.Errorf("lookup pairing: %w", err)
@@ -884,6 +894,7 @@ func (s *Service) ListPairings(ctx context.Context, limit, offset int64) ([]Pair
 			ActiveKeyCount: toInt64(r.ActiveKeyCount),
 			NextExpiryUnix: r.NextExpiryUnix,
 			LastKeyAt:      r.LastKeyAt,
+			OwnerDisabled:  r.OwnerDisabledAt.Valid,
 		}
 	}
 	return out, nil
