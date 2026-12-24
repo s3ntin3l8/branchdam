@@ -283,6 +283,7 @@ func (w *Worker) Start(ctx context.Context, interval time.Duration) {
 		if ctx.Err() != nil {
 			return
 		}
+		w.removeStaleScratch()
 		w.pool.Run(ctx)
 		w.pooled = true
 		w.wg.Add(1)
