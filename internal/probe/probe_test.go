@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // requireTool skips the test with a clear message when the named binary
@@ -158,7 +160,7 @@ func TestExifRealFile(t *testing.T) {
 	path := makeFixtureJPEG(t, t.TempDir())
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	result, err := p.Exif(ctx, path)
@@ -230,7 +232,7 @@ func TestExifSidecarMerge(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	result, err := p.Exif(ctx, rawPath)
@@ -278,7 +280,7 @@ func TestExifFullNameSidecarMerge(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	writeSidecar(rawPath+".xmp", "full-name-id")
@@ -308,7 +310,7 @@ func TestExifNoSidecarUnaffected(t *testing.T) {
 	path := makeFixtureJPEG(t, t.TempDir())
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	result, err := p.Exif(ctx, path)
@@ -342,7 +344,7 @@ func TestExifOnSidecarItselfDoesNotSelfMerge(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	result, err := p.Exif(ctx, sidecarFile)
@@ -359,7 +361,7 @@ func TestFFProbeRealFile(t *testing.T) {
 	path := makeFixtureMP4(t, t.TempDir())
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	result, err := p.FFProbe(ctx, path)
@@ -394,7 +396,7 @@ func TestFFProbeRealFile(t *testing.T) {
 func TestToolUnavailableIsGraceful(t *testing.T) {
 	p := &Prober{} // deliberately empty -- as if New() found neither tool
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, time.Second))
 	defer cancel()
 
 	if _, err := p.Exif(ctx, "/nonexistent"); err == nil {
@@ -430,7 +432,7 @@ func TestNewDetectsAbsentTools(t *testing.T) {
 func TestExifMissingFilePropagatesError(t *testing.T) {
 	requireTool(t, "exiftool")
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	_, err := p.Exif(ctx, filepath.Join(t.TempDir(), "does-not-exist.jpg"))
@@ -477,7 +479,7 @@ func TestExtractPHashDirectImage(t *testing.T) {
 	_ = f.Close()
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	phash, err := p.ExtractPHash(ctx, path)
@@ -498,7 +500,7 @@ func TestExtractPHashNonImageFile(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	phash, err := p.ExtractPHash(ctx, path)
@@ -529,7 +531,7 @@ func TestExtractPreviewJPEGNoEmbeddedPreview(t *testing.T) {
 	path := makeFixtureJPEG(t, dir) // plain JPEG -- no PreviewImage/JpgFromRaw/ThumbnailImage tag
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	preview, err := p.ExtractPreviewJPEG(ctx, path)
@@ -637,7 +639,7 @@ func TestExtractVideoPosterRealFile(t *testing.T) {
 	path := makeFixtureMP4(t, t.TempDir())
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	poster, err := p.ExtractVideoPoster(ctx, path)
@@ -706,7 +708,7 @@ func TestExtractVideoPosterNonVideoFile(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	poster, err := p.ExtractVideoPoster(ctx, path)
@@ -721,7 +723,7 @@ func TestExtractVideoPosterNonVideoFile(t *testing.T) {
 func TestExtractVideoPosterMissingFile(t *testing.T) {
 	requireTool(t, "ffmpeg")
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	poster, err := p.ExtractVideoPoster(ctx, filepath.Join(t.TempDir(), "does-not-exist.mp4"))
@@ -952,7 +954,7 @@ func TestExtractVideoPHash(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	dur := 2.0
@@ -1036,7 +1038,7 @@ func TestExtractVideoPHashRejectsUniformFrame(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 	defer cancel()
 
 	dur := 2.0

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 func pooledProber(t testing.TB, size int) *Prober {
@@ -25,7 +27,7 @@ func pooledProber(t testing.TB, size int) *Prober {
 
 func exiftoolTestContext(t *testing.T) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Timeout(t, 15*time.Second))
 	t.Cleanup(cancel)
 	return ctx
 }

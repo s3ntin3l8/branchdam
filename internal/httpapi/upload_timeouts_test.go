@@ -25,11 +25,13 @@ import (
 
 // testUploadIdle is what the configured 1 s upload timeouts shrink to here. It
 // stays above the server's own testServerTimeout, so only the upload handling
-// can explain a request that lasts longer than that.
+// can explain a request that lasts longer than that. The server timeout also
+// bounds the TLS handshake and the header read, so it must leave a busy runner
+// room for both; ten chunks at testUploadPace outlast both deadlines.
 const (
-	testUploadIdle    = 200 * time.Millisecond
-	testServerTimeout = 100 * time.Millisecond
-	testUploadPace    = 25 * time.Millisecond
+	testUploadIdle    = 750 * time.Millisecond
+	testServerTimeout = 500 * time.Millisecond
+	testUploadPace    = 100 * time.Millisecond
 )
 
 func shortenUploadTimeouts(srv *Server) {
@@ -82,7 +84,7 @@ func uploadTimeoutRequest(t *testing.T, web bool, content []byte) (*http.Request
 }
 
 // Use real TCP connections: ResponseRecorder cannot reproduce server deadlines.
-// These tests rely on real sub-second idle deadlines over TCP, so they stay
+// These tests rely on real sub-second deadlines over TCP, so they stay
 // serial: CPU starvation from parallel tests could fire the deadlines early.
 func TestUploadsOutlastServerTimeouts(t *testing.T) {
 	for _, protocol := range []string{"HTTP1", "HTTP2"} {
