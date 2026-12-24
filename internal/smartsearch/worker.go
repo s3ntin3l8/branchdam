@@ -35,6 +35,10 @@ const DefaultInterval = 5 * time.Minute
 // DefaultBatchSize is how many candidates one pass claims at a time.
 const DefaultBatchSize = 32
 
+// loadPageNodes is how many nodes' vectors LoadIndex reads at a time, so
+// the float32 BLOBs held at once stay small next to the int8 index.
+const loadPageNodes = 64
+
 // FrameMaxPx is the longest edge frames are scaled to before encoding.
 // CLIP ViT-B-32 looks at 224 px; 448 keeps detail for its own resize.
 const FrameMaxPx = 448
@@ -94,6 +98,8 @@ type Worker struct {
 	encoder   func(Config) Encoder
 	log       *slog.Logger
 	batchSize int
+	loadNodes int
+	loadedPg  func(frames []sqlcgen.ListClipFramesPageRow)
 	pool      *workers.Pool[int64]
 	pooled    bool
 	notify    func()
@@ -148,6 +154,19 @@ func WithBatchSize(n int) Option {
 	}
 }
 
+// WithLoadPages sets how many nodes LoadIndex reads per page and a callback
+// run after each page is read (tests).
+func WithLoadPages(nodes int, onPage func([]sqlcgen.ListClipFramesPageRow)) Option {
+	return func(w *Worker) {
+		if nodes > 0 {
+			w.loadNodes = nodes
+		}
+		if onPage != nil {
+			w.loadedPg = onPage
+		}
+	}
+}
+
 // NewWorker creates the worker. concurrency is how many assets are sampled
 // and encoded at once (smartSearch.concurrency, applied at restart).
 func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober, cache *thumbs.Cache, idx *Index,
@@ -168,6 +187,8 @@ func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober, cach
 		encoder:   NewEncoder,
 		log:       log,
 		batchSize: DefaultBatchSize,
+		loadNodes: loadPageNodes,
+		loadedPg:  func([]sqlcgen.ListClipFramesPageRow) {},
 		pool:      workers.New[int64](concurrency, 2*concurrency),
 		kick:      make(chan struct{}, 1),
 		notify:    func() {},
@@ -250,41 +271,53 @@ func (w *Worker) loop(ctx context.Context, interval time.Duration) {
 }
 
 // LoadIndex makes the index hold exactly model's stored vectors. A no-op
-// when it already does; a model change drops the old vectors first.
+// when it already does. A model change drops the old vectors first, and the
+// vectors are read and quantised a page of nodes at a time. Index().Model()
+// stays "" until every page is in, so no query is answered from a partial
+// index (and a failed load is retried by the next call).
 func (w *Worker) LoadIndex(ctx context.Context, model string) error {
 	if w.idx == nil || w.idx.Model() == model {
 		return nil
 	}
-	rows, err := w.db.Reader.ListClipFrames(ctx, model)
-	if err != nil {
-		return fmt.Errorf("load smart search index: %w", err)
+	w.idx.Reset("")
+	staged := NewIndex()
+	staged.Reset(model)
+	var after int64
+	for {
+		rows, err := w.db.Reader.ListClipFramesPage(ctx, sqlcgen.ListClipFramesPageParams{
+			Model: model, AfterNodeID: after, Lim: int64(w.loadNodes),
+		})
+		if err != nil {
+			return fmt.Errorf("load smart search index: %w", err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		w.loadedPg(rows)
+		w.stage(staged, model, rows)
+		after = rows[len(rows)-1].NodeID
 	}
-	w.idx.Reset(model)
-	var (
-		cur    int64
-		frames []Frame
-	)
-	flush := func() {
+	w.idx.adopt(staged)
+	return nil
+}
+
+// stage quantises one page of whole nodes into idx.
+func (w *Worker) stage(idx *Index, model string, rows []sqlcgen.ListClipFramesPageRow) {
+	var frames []Frame
+	for i, r := range rows {
+		if v, err := DecodeVec(r.Embedding); err == nil {
+			frames = append(frames, Frame{Ms: r.FrameMs, Vec: v})
+		}
+		if i+1 < len(rows) && rows[i+1].NodeID == r.NodeID {
+			continue
+		}
 		if len(frames) > 0 {
-			if err := w.idx.Set(model, cur, frames); err != nil {
-				w.log.Warn("smartsearch: skip stored vectors", "node", cur, "err", err)
+			if err := idx.Set(model, r.NodeID, frames); err != nil {
+				w.log.Warn("smartsearch: skip stored vectors", "node", r.NodeID, "err", err)
 			}
 		}
 		frames = nil
 	}
-	for _, r := range rows {
-		if r.NodeID != cur {
-			flush()
-			cur = r.NodeID
-		}
-		v, err := DecodeVec(r.Embedding)
-		if err != nil {
-			continue
-		}
-		frames = append(frames, Frame{Ms: r.FrameMs, Vec: v})
-	}
-	flush()
-	return nil
 }
 
 // Stats summarises a Run.

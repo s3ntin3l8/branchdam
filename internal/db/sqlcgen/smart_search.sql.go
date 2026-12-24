@@ -185,27 +185,38 @@ func (q *Queries) ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFra
 	return items, nil
 }
 
-const listClipFrames = `-- name: ListClipFrames :many
-SELECT node_id, frame_ms, embedding FROM node_clip_frames
-WHERE model = ?1 ORDER BY node_id, frame_ms
+const listClipFramesPage = `-- name: ListClipFramesPage :many
+SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
+WHERE f.model = ?1 AND f.node_id IN (
+    SELECT DISTINCT p.node_id FROM node_clip_frames p
+    WHERE p.model = ?1 AND p.node_id > ?2
+    ORDER BY p.node_id LIMIT ?3)
+ORDER BY f.node_id, f.frame_ms
 `
 
-type ListClipFramesRow struct {
+type ListClipFramesPageParams struct {
+	Model       string
+	AfterNodeID int64
+	Lim         int64
+}
+
+type ListClipFramesPageRow struct {
 	NodeID    int64
 	FrameMs   int64
 	Embedding []byte
 }
 
-// Every stored frame vector of one model, for loading the in-memory index.
-func (q *Queries) ListClipFrames(ctx context.Context, model string) ([]ListClipFramesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listClipFrames, model)
+// One keyset page of the frame vectors of one model, for loading the
+// in-memory index: every frame of the first lim nodes after after_node_id.
+func (q *Queries) ListClipFramesPage(ctx context.Context, arg ListClipFramesPageParams) ([]ListClipFramesPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClipFramesPage, arg.Model, arg.AfterNodeID, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListClipFramesRow{}
+	items := []ListClipFramesPageRow{}
 	for rows.Next() {
-		var i ListClipFramesRow
+		var i ListClipFramesPageRow
 		if err := rows.Scan(&i.NodeID, &i.FrameMs, &i.Embedding); err != nil {
 			return nil, err
 		}

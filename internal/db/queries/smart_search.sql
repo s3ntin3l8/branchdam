@@ -1111,10 +1111,15 @@ DELETE FROM node_clip_frames WHERE node_id = ?1;
 -- name: InsertClipFrame :exec
 INSERT INTO node_clip_frames (node_id, frame_ms, embedding, model) VALUES (?1, ?2, ?3, ?4);
 
--- name: ListClipFrames :many
--- Every stored frame vector of one model, for loading the in-memory index.
-SELECT node_id, frame_ms, embedding FROM node_clip_frames
-WHERE model = sqlc.arg('model') ORDER BY node_id, frame_ms;
+-- name: ListClipFramesPage :many
+-- One keyset page of the frame vectors of one model, for loading the
+-- in-memory index: every frame of the first lim nodes after after_node_id.
+SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
+WHERE f.model = sqlc.arg('model') AND f.node_id IN (
+    SELECT DISTINCT p.node_id FROM node_clip_frames p
+    WHERE p.model = sqlc.arg('model') AND p.node_id > sqlc.arg('after_node_id')
+    ORDER BY p.node_id LIMIT sqlc.arg('lim'))
+ORDER BY f.node_id, f.frame_ms;
 
 -- name: ListProxyMasters :many
 -- (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy
