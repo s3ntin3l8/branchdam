@@ -178,6 +178,7 @@ func TestRematchEqualsOneAtATime(t *testing.T) {
 		}
 		return nil
 	})
+	e.checkSums()
 }
 
 func TestTopSims(t *testing.T) {
