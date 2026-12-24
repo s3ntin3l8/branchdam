@@ -579,6 +579,7 @@ func TestRebaseIfMovedFullHashMatchRebases(t *testing.T) {
 	if _, err := database.Reader.GetLiveNodeByPath(ctx, oldPath); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("old path still resolves after rebase (err=%v)", err)
 	}
+	assertPathHistory(t, database, original.ID, db.PathOriginWatcher, 1)
 }
 
 func TestWatchJobFailedOnDeath(t *testing.T) {

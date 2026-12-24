@@ -140,7 +140,7 @@ func TestMigrateReportsIngestHashBackfillCount(t *testing.T) {
 	node(4, "b_2.jpg", strings.Repeat("b", 64), 300, 300)
 	node(5, "c.jpg", "", 100, 100) // not rewritten: stays unrecovered
 
-	got, err := migrate(context.Background(), database, "", 0)
+	got, _, err := migrate(context.Background(), database, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestMigrateReportsIngestHashBackfillCount(t *testing.T) {
 		t.Errorf("active nodes = %d (%v), want 5", active, err)
 	}
 	// A second start applies nothing and reports nothing.
-	if got, err := migrate(context.Background(), database, "", 0); err != nil || got != -1 {
+	if got, _, err := migrate(context.Background(), database, "", 0); err != nil || got != -1 {
 		t.Errorf("second migrate = %d, %v; want -1, nil", got, err)
 	}
 }

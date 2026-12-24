@@ -19,9 +19,12 @@ import (
 func TestMoveDetectionKeepsVerificationOnlyWithAFullHash(t *testing.T) {
 	t.Parallel()
 	hash := strings.Repeat("a", 64)
-	for _, tc := range []struct{ name, moved, want string }{
-		{"full hash computed", hash, db.HashSourceServer},
-		{"fast hash only", "", db.HashSourceAgent},
+	for _, tc := range []struct {
+		name, moved, want string
+		verified          int
+	}{
+		{"full hash computed", hash, db.HashSourceServer, 1},
+		{"fast hash only", "", db.HashSourceAgent, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := openTestDB(t)
@@ -48,6 +51,7 @@ func TestMoveDetectionKeepsVerificationOnlyWithAFullHash(t *testing.T) {
 			if src, fh := provenanceSource(t, database, node.ID); src != tc.want || fh != hash {
 				t.Errorf("provenance = %s/%s, want %s/%s", src, fh, tc.want, hash)
 			}
+			assertPathHistory(t, database, node.ID, db.PathOriginScan, tc.verified)
 		})
 	}
 }
@@ -96,6 +100,7 @@ func TestWatcherMoveWithoutFullHashWithdrawsVerification(t *testing.T) {
 	if src, _ := provenanceSource(t, database, node.ID); src != db.HashSourceAgent {
 		t.Errorf("provenance = %s, want AGENT", src)
 	}
+	assertPathHistory(t, database, node.ID, db.PathOriginWatcher, 0)
 }
 
 // TestContradictedHashAfterAnUnverifiedMoveIsAContentChange: the server had

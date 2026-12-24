@@ -515,6 +515,8 @@ type NodePathHistory struct {
 	NodeID     int64
 	FilePath   string
 	ReplacedAt int64
+	Origin     sql.NullString
+	Verified   sql.NullInt64
 }
 
 type NodePeopleHidden struct {

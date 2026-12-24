@@ -59,7 +59,7 @@ func RebaseNodeTx(ctx context.Context, q *sqlcgen.Queries, existing sqlcgen.Medi
 	}); err != nil {
 		return fmt.Errorf("rebase node path: %w", err)
 	}
-	if err := db.RecordNodePathHistory(ctx, q, existing.ID, existing.FilePath, to.FilePath); err != nil {
+	if err := db.RecordNodePathHistory(ctx, q, existing.ID, existing.FilePath, to.FilePath, db.PathOriginAgent, false); err != nil {
 		return fmt.Errorf("record node path history: %w", err)
 	}
 	unchanged := existing.FilePath == to.FilePath &&

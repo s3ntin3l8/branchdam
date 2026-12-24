@@ -602,7 +602,7 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 				if n != 1 {
 					return fmt.Errorf("%s changed meanwhile", m.From)
 				}
-				if err := db.RecordNodePathHistory(ctx, q, m.NodeID, oldAbs, newAbs); err != nil {
+				if err := db.RecordNodePathHistory(ctx, q, m.NodeID, oldAbs, newAbs, db.PathOriginRefile, true); err != nil {
 					return err
 				}
 			}

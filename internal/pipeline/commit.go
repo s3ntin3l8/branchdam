@@ -542,7 +542,7 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 				continue // refused: not a move
 			}
 			stats.Moved++
-			if err := db.RecordNodePathHistory(ctx, q, missing.ID, missing.FilePath, r.Path); err != nil {
+			if err := db.RecordNodePathHistory(ctx, q, missing.ID, missing.FilePath, r.Path, db.PathOriginScan, fullHashMatched(missing.FullHash, r.FullHash)); err != nil {
 				return fmt.Errorf("record node path history: %w", err)
 			}
 			if r.FullHash != "" {
@@ -615,6 +615,12 @@ func movePlausible(nodeLocID int64, nodeFull *string, locID int64, newFull strin
 		return *nodeFull == newFull
 	}
 	return nodeLocID == locID
+}
+
+// fullHashMatched reports whether a move was matched by full hash, not by the
+// sampled fast hash alone: both sides carry one and they are equal.
+func fullHashMatched(nodeFull *string, newFull string) bool {
+	return newFull != "" && nodeFull != nil && *nodeFull == newFull
 }
 
 // skipDuplicateContent reports whether r's content (full_hash) is already

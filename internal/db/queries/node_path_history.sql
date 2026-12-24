@@ -1,7 +1,10 @@
 -- name: RecordNodePathHistory :exec
-INSERT INTO node_path_history (node_id, file_path, replaced_at)
-VALUES (sqlc.arg(node_id), sqlc.arg(file_path), sqlc.arg(replaced_at))
-ON CONFLICT(file_path, node_id) DO NOTHING;
+INSERT INTO node_path_history (node_id, file_path, replaced_at, origin, verified)
+VALUES (sqlc.arg(node_id), sqlc.arg(file_path), sqlc.arg(replaced_at), sqlc.arg(origin), sqlc.arg(verified))
+ON CONFLICT(file_path, node_id) DO UPDATE SET
+    replaced_at = excluded.replaced_at,
+    origin = excluded.origin,
+    verified = excluded.verified;
 
 -- name: ListLiveNodesByPreviousPath :many
 -- Look up live media nodes that previously lived at file_path, for

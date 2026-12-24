@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const listLiveNodesByPreviousPath = `-- name: ListLiveNodesByPreviousPath :many
@@ -108,18 +109,29 @@ func (q *Queries) ListLiveNodesByPreviousPath(ctx context.Context, arg ListLiveN
 }
 
 const recordNodePathHistory = `-- name: RecordNodePathHistory :exec
-INSERT INTO node_path_history (node_id, file_path, replaced_at)
-VALUES (?1, ?2, ?3)
-ON CONFLICT(file_path, node_id) DO NOTHING
+INSERT INTO node_path_history (node_id, file_path, replaced_at, origin, verified)
+VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT(file_path, node_id) DO UPDATE SET
+    replaced_at = excluded.replaced_at,
+    origin = excluded.origin,
+    verified = excluded.verified
 `
 
 type RecordNodePathHistoryParams struct {
 	NodeID     int64
 	FilePath   string
 	ReplacedAt int64
+	Origin     sql.NullString
+	Verified   sql.NullInt64
 }
 
 func (q *Queries) RecordNodePathHistory(ctx context.Context, arg RecordNodePathHistoryParams) error {
-	_, err := q.db.ExecContext(ctx, recordNodePathHistory, arg.NodeID, arg.FilePath, arg.ReplacedAt)
+	_, err := q.db.ExecContext(ctx, recordNodePathHistory,
+		arg.NodeID,
+		arg.FilePath,
+		arg.ReplacedAt,
+		arg.Origin,
+		arg.Verified,
+	)
 	return err
 }

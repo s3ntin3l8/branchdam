@@ -194,7 +194,7 @@ func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 	}
 
 	removePartialBackups(backupDir)
-	recovered, err := migrate(ctx, writer, backupDir, o.preMigrationBackups)
+	recovered, downgraded, err := migrate(ctx, writer, backupDir, o.preMigrationBackups)
 	if err != nil {
 		_ = writer.Close()
 		_ = reader.Close()
@@ -202,6 +202,9 @@ func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 	}
 	if recovered >= 0 {
 		slog.Info("ingest hash backfill (migration 00097) finished", "nodes_recovered", recovered)
+	}
+	if downgraded >= 0 {
+		slog.Info("unproven legacy moves downgraded for re-hashing (migration 00123)", "rows_downgraded", downgraded)
 	}
 
 	return &DB{
@@ -321,6 +324,10 @@ func (d *DB) ExecInTx(ctx context.Context, query string, args ...any) (sql.Resul
 // collision-renamed copies in plain SQL, which cannot log (#1269).
 const ingestHashBackfillVersion = 97
 
+// pathOriginVersion is the migration that downgrades the hash provenance of
+// unproven legacy moves in plain SQL, which cannot log (#1578).
+const pathOriginVersion = 123
+
 // gooseMu guards goose's package-level dialect and base filesystem.
 var gooseMu sync.Mutex
 
@@ -342,45 +349,67 @@ var gooseMu sync.Mutex
 // install stays quiet), so the count is reported once, on the startup that
 // ran it on an existing database, with no done-flag. A database already at
 // 00097 or later has no recoverable "before" and reports nothing.
-func migrate(ctx context.Context, writerDB *sql.DB, backupDir string, keep int) (recovered int64, err error) {
+//
+// downgraded is the same kind of count for 00123: how many provenance rows it
+// turned from SERVER back to AGENT, or -1 under the same conditions.
+func migrate(ctx context.Context, writerDB *sql.DB, backupDir string, keep int) (recovered, downgraded int64, err error) {
 	gooseMu.Lock()
 	defer gooseMu.Unlock()
 	goose.SetBaseFS(migrationsFS)
 	defer goose.SetBaseFS(nil)
 
 	if err := goose.SetDialect("sqlite3"); err != nil {
-		return -1, fmt.Errorf("set goose dialect: %w", err)
+		return -1, -1, fmt.Errorf("set goose dialect: %w", err)
 	}
 
 	current, err := goose.GetDBVersion(writerDB)
 	if err != nil {
-		return -1, fmt.Errorf("read goose version: %w", err)
+		return -1, -1, fmt.Errorf("read goose version: %w", err)
 	}
 	snapshot, err := snapshotBeforeMigration(ctx, writerDB, backupDir, current, keep)
 	if err != nil {
-		return -1, err
+		return -1, -1, err
 	}
 	recovered = -1
 	if current > 0 && current < ingestHashBackfillVersion {
 		if err := goose.UpTo(writerDB, migrationsDir, ingestHashBackfillVersion-1); err != nil {
-			return -1, fmt.Errorf("goose up: %w", err)
+			return -1, -1, fmt.Errorf("goose up: %w", err)
 		}
 		before, err := countIngestHashes(writerDB)
 		if err != nil {
-			return -1, err
+			return -1, -1, err
 		}
 		if err := goose.UpTo(writerDB, migrationsDir, ingestHashBackfillVersion); err != nil {
-			return -1, fmt.Errorf("goose up: %w", err)
+			return -1, -1, fmt.Errorf("goose up: %w", err)
 		}
 		after, err := countIngestHashes(writerDB)
 		if err != nil {
-			return -1, err
+			return -1, -1, err
 		}
 		recovered = after - before
 	}
 
+	downgraded = -1
+	if current > 0 && current < pathOriginVersion {
+		if err := goose.UpTo(writerDB, migrationsDir, pathOriginVersion-1); err != nil {
+			return -1, -1, fmt.Errorf("goose up: %w", err)
+		}
+		before, err := countUnverifiedServerHashes(ctx, writerDB)
+		if err != nil {
+			return -1, -1, err
+		}
+		if err := goose.UpTo(writerDB, migrationsDir, pathOriginVersion); err != nil {
+			return -1, -1, fmt.Errorf("goose up: %w", err)
+		}
+		after, err := countUnverifiedServerHashes(ctx, writerDB)
+		if err != nil {
+			return -1, -1, err
+		}
+		downgraded = after - before
+	}
+
 	if err := goose.Up(writerDB, migrationsDir); err != nil {
-		return -1, fmt.Errorf("goose up: %w", err)
+		return -1, -1, fmt.Errorf("goose up: %w", err)
 	}
 	if backupDir != "" {
 		finishUpgrade(backupDir)
@@ -388,13 +417,23 @@ func migrate(ctx context.Context, writerDB *sql.DB, backupDir string, keep int) 
 	if snapshot != "" {
 		pruneSnapshots(backupDir, snapshot, keep)
 	}
-	return recovered, nil
+	return recovered, downgraded, nil
 }
 
 func countIngestHashes(writerDB *sql.DB) (int64, error) {
 	var n int64
 	if err := writerDB.QueryRow(`SELECT count(*) FROM media_nodes WHERE ingest_full_hash IS NOT NULL`).Scan(&n); err != nil { //nolint:noctx // migration path, like the goose calls around it: no context
 		return 0, fmt.Errorf("count ingest hashes: %w", err)
+	}
+	return n, nil
+}
+
+// countUnverifiedServerHashes counts the provenance rows that are AGENT only
+// because the server has not read the file they now point at (was_server).
+func countUnverifiedServerHashes(ctx context.Context, writerDB *sql.DB) (int64, error) {
+	var n int64
+	if err := writerDB.QueryRowContext(ctx, `SELECT count(*) FROM full_hash_provenance WHERE source = 'AGENT' AND was_server = 1`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count unverified server hashes: %w", err)
 	}
 	return n, nil
 }
