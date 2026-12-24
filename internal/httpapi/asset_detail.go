@@ -92,7 +92,7 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 				Sidecar:  conflict.SidecarValue,
 			})
 		}
-		out.Body.AssetDTO = toAssetDTO(node)
+		out.Body.AssetDTO = s.assetDTOFor(node)
 		edits, err := q.ListCatalogEditsForNode(ctx, node.ID)
 		if err != nil {
 			return huma.Error500InternalServerError("list catalog edits", err)
@@ -598,7 +598,7 @@ func (s *Server) handleAssetLineage(ctx context.Context, in *AssetLineageInput) 
 			continue
 		}
 		validNodes[n.ID] = true
-		dto := toAssetDTO(n)
+		dto := s.assetDTOFor(n)
 		dto.DisplayLut = s.displayLutFor(lineageProfiles[n.ID], n.CameraModel.String)
 		outNodes = append(outNodes, dto)
 	}

@@ -219,6 +219,9 @@ func (s *Server) handleAuditQueue(ctx context.Context, in *AuditQueueInput) (*Au
 			phashDist = &dist
 		}
 
+		sn.ThumbState, sn.ThumbUpdatedAt = s.listedThumb(sn.FilePath, sn.ThumbState, sn.ThumbUpdatedAt)
+		tn.ThumbState, tn.ThumbUpdatedAt = s.listedThumb(tn.FilePath, tn.ThumbState, tn.ThumbUpdatedAt)
+
 		out.Body.Entries[i] = auditEntryDTO{
 			ID:                  r.ID,
 			SourceNodeID:        r.SourceNodeID,

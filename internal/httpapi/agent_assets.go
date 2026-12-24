@@ -207,6 +207,11 @@ func (s *Server) handleAgentGetAsset(ctx context.Context, in *AgentGetAssetInput
 		ThumbState:  r.ThumbState,
 		Tags:        []string{},
 	}
+	node, err := s.db.Reader.GetMediaNodeByID(ctx, r.ID)
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "asset query failed", err)
+	}
+	d.ThumbState, _ = s.listedThumb(node.FilePath, d.ThumbState, 0)
 	if r.FullHash != nil {
 		d.FullHash = *r.FullHash
 	}

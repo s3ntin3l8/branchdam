@@ -727,7 +727,7 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 		FullHash:     &computedBlake3,
 		Blake3Hash:   computedBlake3,
 		RelativePath: cleanRel,
-		Asset:        toAssetDTO(insertedNode),
+		Asset:        s.assetDTOFor(insertedNode),
 	}, nil
 }
 

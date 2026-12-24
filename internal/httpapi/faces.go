@@ -447,14 +447,15 @@ func (s *Server) handleFaceCrop(w http.ResponseWriter, r *http.Request) {
 	}
 	// A forgotten face's crop is never served, even if a file outlived it;
 	// nor one whose asset is trashed, archived or superseded (a restored
-	// asset shows its faces again).
+	// asset shows its faces again) or has a reserved path.
 	a, err := s.db.Reader.GetFaceAppearance(r.Context(), id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	if node, err := s.db.Reader.GetMediaNodeByID(r.Context(), a.NodeID); err != nil ||
-		node.LifecycleState == "ARCHIVED" || node.LifecycleState == "TRASHED" || node.SupersededBy.Valid {
+		node.LifecycleState == "ARCHIVED" || node.LifecycleState == "TRASHED" || node.SupersededBy.Valid ||
+		s.reservedCache(node.FilePath) {
 		http.NotFound(w, r)
 		return
 	}

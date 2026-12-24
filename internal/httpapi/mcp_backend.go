@@ -474,7 +474,7 @@ func (b mcpBackend) ViewAsset(ctx context.Context, id int64) ([]byte, bool, erro
 	if err != nil {
 		return nil, false, err
 	}
-	if b.s.thumbs == nil || asset.Body.NodeUUID == "" {
+	if b.s.thumbs == nil || asset.Body.NodeUUID == "" || b.s.reservedCache(asset.Body.FilePath) {
 		return nil, false, nil
 	}
 	data, err := os.ReadFile(b.s.thumbs.Path(asset.Body.NodeUUID))

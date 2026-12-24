@@ -82,12 +82,12 @@ func (s *Server) handleAgentThumbnail(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveThumbnail writes node's cached thumbnail, or a 404 when it is not
-// READY or its cache file is gone (self-healing the latter). Callers have
+// READY, its path is reserved, or its cache file is gone (self-healing the latter). Callers have
 // already decided the principal may see the node; notFound writes the
 // caller's own 404 (plain for the browser route, the agent problem+json
 // envelope for the device route).
 func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode, notFound func()) {
-	if node.ThumbState != "READY" {
+	if node.ThumbState != "READY" || s.reservedCache(node.FilePath) {
 		notFound()
 		return
 	}
