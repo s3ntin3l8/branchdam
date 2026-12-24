@@ -328,13 +328,12 @@ func RefreshNodeAfterInPlaceWrite(ctx context.Context, database *db.DB, guard *s
 // across concurrent mutation triggers (e.g. concurrent HTTP handlers or scan workers
 // invoking InheritMetadata for the same asset).
 //
-// File-level read/write atomicity against concurrent scan worker hashing is guaranteed
-// by exiftool: exiftool writes tag modifications to a temporary file (<path>_exiftool_tmp)
-// and updates the target path via an atomic rename(2) syscall. Thus, any concurrent reader
-// or scanner hashing the file will observe either the complete original file or the
-// complete post-write file, never a partial or corrupted state. If a concurrent scanner
-// hashes the pre-write file right before the rename, the post-write RefreshNodeAfterInPlaceWrite
-// subsequently runs to update SQLite with the post-rename fast_hash and mtime.
+// Scans and the watcher do not take this lock. Two things keep them apart from a
+// write. A reader never sees a partial file: exiftool writes tag modifications to a temporary file (<path>_exiftool_tmp)
+// and updates the target path via an atomic rename(2) syscall. And a Commit does not version
+// the node for the server's own write: the path is registered in inPlaceRewrites
+// around the write and the refresh, and commitOne discards a Result whose hashing
+// overlapped that (see rewriteTracker), whether it lands before or after the refresh.
 type nodeLocker struct {
 	mu    sync.Mutex
 	locks map[int64]*refCountedLock
@@ -624,6 +623,29 @@ func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[
 	return res.Tags, nil
 }
 
+// writeTagsAndRefresh writes tags into the child's file and brings its row up
+// to date. The path is registered as being rewritten for both steps, so a
+// scan or watcher Commit landing in between does not version the node. writeCtx
+// bounds the exiftool run only; the refresh runs under refreshCtx.
+func writeTagsAndRefresh(writeCtx, refreshCtx context.Context, deps InheritDeps, child sqlcgen.MediaNode, tags map[string]string) error {
+	defer inPlaceRewrites.begin(child.FilePath)()
+
+	if err := deps.Prober.WriteTags(writeCtx, child.FilePath, tags); err != nil {
+		return err
+	}
+	if afterInPlaceWrite != nil {
+		afterInPlaceWrite(child)
+	}
+	if err := RefreshNodeAfterInPlaceWrite(refreshCtx, deps.DB, deps.Guard, child); err != nil {
+		return &ErrPostWriteRefreshFailed{Err: err}
+	}
+	return nil
+}
+
+// afterInPlaceWrite is a test seam between the in-place file write and the
+// node's refresh. It is nil outside tests.
+var afterInPlaceWrite func(child sqlcgen.MediaNode)
+
 // InheritMetadataResult runs InheritMetadata and also reports whether the
 // child's resolved place is settled on the file (written or already carried).
 func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64) (InheritResult, error) {
@@ -656,12 +678,8 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 	writeCtx := context.WithoutCancel(ctx)
 	wctx, cancel := context.WithTimeout(writeCtx, inheritWriteTimeout(child.SizeBytes))
 	defer cancel()
-	if err := deps.Prober.WriteTags(wctx, child.FilePath, tags); err != nil {
+	if err := writeTagsAndRefresh(wctx, writeCtx, deps, child, tags); err != nil {
 		return InheritResult{}, err
-	}
-
-	if err := RefreshNodeAfterInPlaceWrite(writeCtx, deps.DB, deps.Guard, child); err != nil {
-		return InheritResult{}, &ErrPostWriteRefreshFailed{Err: err}
 	}
 
 	bctx, bcancel := context.WithTimeout(context.WithoutCancel(ctx), InheritWriteTimeout)

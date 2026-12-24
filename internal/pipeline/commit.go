@@ -104,6 +104,14 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 	existing, err := q.GetLiveNodeByPath(ctx, r.Path)
 	switch {
 	case err == nil:
+		// The server rewrote this file around the time r was read: r may
+		// describe either side of that write, so only record the sighting.
+		// The node's own mtime is kept, so a sweep still re-reads a file
+		// that something else changed meanwhile.
+		if inPlaceRewrites.overlaps(r.Path, r.rewriteMark) {
+			stats.Touched++
+			return q.TouchMediaNode(ctx, sqlcgen.TouchMediaNodeParams{ID: existing.ID, MtimeUnix: existing.MtimeUnix})
+		}
 		if existing.FastHash != nil && *existing.FastHash == r.FastHash {
 			// The full hash is the authority on whether the bytes changed.
 			// fast_hash samples only three 2 MiB windows, so a same-size

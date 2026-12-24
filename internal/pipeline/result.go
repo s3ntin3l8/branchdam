@@ -18,6 +18,10 @@ import (
 // writes rows given an already-resolved Result, so the single writer
 // connection is never held during file I/O or subprocess execution.
 type Result struct {
+	// rewriteMark is inPlaceRewrites' mark from before the file was read; 0
+	// for a Result the hash stage did not produce.
+	rewriteMark uint64
+
 	Path     string
 	FileName string
 	FileExt  string

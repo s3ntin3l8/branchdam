@@ -1337,6 +1337,8 @@ func hashFile(ctx context.Context, deps ScanDeps, location storage.Location, rec
 }
 
 func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Location, rec indexer.Record, opt processOptions) (*Result, error) {
+	// Taken before the open: see rewriteTracker.
+	rewriteMark := inPlaceRewrites.mark()
 	f, err := deps.Guard.OpenRead(rec.Path)
 	if err != nil {
 		return nil, fmt.Errorf("open: %w", err)
@@ -1357,6 +1359,7 @@ func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Lo
 		ModTime:          rec.ModTime,
 		FastHash:         fastHash,
 		FullHashDisabled: deps.FullHashPolicy == "never",
+		rewriteMark:      rewriteMark,
 	}
 
 	hasCollision := false
