@@ -43,6 +43,45 @@ func watchTestDeps(t *testing.T, database *db.DB, rootPath string, locationID in
 	return d
 }
 
+// startWatching starts super on loc and returns once the watch has installed
+// its watches, so every change the caller makes afterwards is reported. It
+// observes onReady by wrapping the supervisor's watchFn.
+func startWatching(t *testing.T, ctx context.Context, super *WatcherSupervisor, loc storage.Location, debounce time.Duration) {
+	t.Helper()
+	ready := make(chan struct{})
+	var once sync.Once
+	watch := super.watchFn
+	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
+		return watch(ctx, root, debounce, log, onEvent, onRemove, onOverflow, func() {
+			onReady()
+			once.Do(func() { close(ready) })
+		})
+	}
+	super.Start(ctx, []storage.Location{loc}, debounce)
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch never became ready")
+	}
+}
+
+// waitForWatchedDir writes a probe file into dir, a directory created after
+// the watch started, and waits until it is indexed. That proves dir is
+// watched: the probe is found by the walk that follows the watch add, or
+// reported by the watch itself.
+func waitForWatchedDir(t *testing.T, database *db.DB, dir string) {
+	t.Helper()
+	probe := filepath.Join(dir, "probe.txt")
+	if err := writeFileToDisk(probe, "watch probe for "+dir); err != nil {
+		t.Fatalf("write probe: %v", err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		n, err := database.Reader.GetLiveNodeByPath(context.Background(), probe)
+		return err == nil && n.LifecycleState == "ACTIVE"
+	})
+}
+
 func TestWatchSupervisorCreateThenMissingThenRebase(t *testing.T) {
 	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
@@ -59,13 +98,10 @@ func TestWatchSupervisorCreateThenMissingThenRebase(t *testing.T) {
 
 	sctx, scancel := context.WithCancel(context.Background())
 	super := NewWatcherSupervisor(deps, nil)
-	super.Start(sctx, []storage.Location{loc}, 50*time.Millisecond)
+	// Deferred LIFO: the cancel runs before the wait.
 	defer super.Wait()
 	defer scancel()
-
-	// Give the watcher a moment to install its fsnotify watch before the
-	// first write, or the CREATE event could be missed entirely.
-	time.Sleep(100 * time.Millisecond)
+	startWatching(t, sctx, super, loc, 50*time.Millisecond)
 
 	first := filepath.Join(resolvedRoot, "made.txt")
 	if err := writeFileToDisk(first, "watched content"); err != nil {
@@ -87,10 +123,7 @@ func TestWatchSupervisorCreateThenMissingThenRebase(t *testing.T) {
 	if err := os.MkdirAll(moved, 0o755); err != nil {
 		t.Fatalf("mkdir moved: %v", err)
 	}
-	// Give addRecursive time to pick up and watch the new directory before a
-	// file is created inside it, or that CREATE is lost (same race the
-	// indexer package's TestWatchTracksNewSubdirectory documents).
-	time.Sleep(100 * time.Millisecond)
+	waitForWatchedDir(t, database, moved)
 	if err := os.WriteFile(filepath.Join(moved, "made.txt"), []byte("watched content"), 0o644); err != nil {
 		t.Fatalf("recreate: %v", err)
 	}
@@ -125,13 +158,10 @@ func TestWatchSupervisorRenamePreservesNodeUUID(t *testing.T) {
 
 	sctx, scancel := context.WithCancel(context.Background())
 	super := NewWatcherSupervisor(deps, nil)
-	super.Start(sctx, []storage.Location{loc}, 50*time.Millisecond)
+	// Deferred LIFO: the cancel runs before the wait.
 	defer super.Wait()
 	defer scancel()
-
-	// Give the watcher a moment to install its fsnotify watch before the
-	// first write, or the CREATE event could be missed entirely.
-	time.Sleep(100 * time.Millisecond)
+	startWatching(t, sctx, super, loc, 50*time.Millisecond)
 
 	before := filepath.Join(resolvedRoot, "before.txt")
 	if err := writeFileToDisk(before, "renamed content"); err != nil {
@@ -1067,16 +1097,16 @@ func TestWatchSupervisorDirectoryMovedOutMarksChildrenMissing(t *testing.T) {
 
 	sctx, scancel := context.WithCancel(context.Background())
 	super := NewWatcherSupervisor(deps, nil)
-	super.Start(sctx, []storage.Location{loc}, 50*time.Millisecond)
+	// Deferred LIFO: the cancel runs before the wait.
 	defer super.Wait()
 	defer scancel()
-	time.Sleep(100 * time.Millisecond)
+	startWatching(t, sctx, super, loc, 50*time.Millisecond)
 
 	dir := filepath.Join(resolvedRoot, "album")
 	if err := os.MkdirAll(filepath.Join(dir, "day1"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(150 * time.Millisecond) // let the new directories get their watches
+	waitForWatchedDir(t, database, filepath.Join(dir, "day1"))
 	files := []string{filepath.Join(dir, "a.txt"), filepath.Join(dir, "day1", "b.txt")}
 	for i, f := range files {
 		if err := os.WriteFile(f, []byte(fmt.Sprintf("content %d", i)), 0o644); err != nil {
@@ -1313,6 +1343,7 @@ func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
 	scancel()
 	super.Wait()
 
+	// A window in which a wrongly scheduled restart would show up.
 	time.Sleep(100 * time.Millisecond)
 	if got := calls.Load(); got != 2 {
 		t.Errorf("watch calls after the shutdown = %d, want 2 (no restart once the shutdown began)", got)
