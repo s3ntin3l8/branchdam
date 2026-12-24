@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 const (
@@ -545,7 +546,7 @@ func TestStartWaitAndKick(t *testing.T) {
 	w.Start(ctx, time.Hour)
 	select {
 	case <-notified:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Timeout(t, 5*time.Second)):
 		t.Fatal("first pass never notified")
 	}
 	b := e.node(".jpg")
@@ -553,7 +554,7 @@ func TestStartWaitAndKick(t *testing.T) {
 	kicks <- struct{}{}
 	select {
 	case <-notified:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Timeout(t, 5*time.Second)):
 		t.Fatal("kicked pass never notified")
 	}
 	e.mustLoc(b, "exif", "Berlin")
@@ -562,7 +563,7 @@ func TestStartWaitAndKick(t *testing.T) {
 	go func() { w.Wait(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Timeout(t, 5*time.Second)):
 		t.Fatal("Wait did not return after cancel")
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
 
@@ -366,7 +367,7 @@ const jobHangGuard = 2 * time.Minute
 
 func waitJobDone(t *testing.T, database *db.DB, jobID int64) sqlcgen.ScanJob {
 	t.Helper()
-	return waitJobDoneWithin(t, database, jobID, jobHangGuard)
+	return waitJobDoneWithin(t, database, jobID, testutil.Timeout(t, jobHangGuard))
 }
 
 func waitJobDoneWithin(t *testing.T, database *db.DB, jobID int64, timeout time.Duration) sqlcgen.ScanJob {

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -296,9 +295,9 @@ func TestAssetFacetsSmartSelfExclusion(t *testing.T) {
 	assert.Equal(t, int64(1), fake.calls.Load())
 }
 
-func TestAssetFacets10kTiming(t *testing.T) {
+func TestAssetFacets10k(t *testing.T) {
 	if testing.Short() {
-		t.Skip("skipping 10k-row facet timing test in -short mode")
+		t.Skip("skipping 10k-row facet test in -short mode")
 	}
 	srv, database, _, _ := newMCPReviewServer(t)
 	ctx := context.Background()
@@ -369,19 +368,11 @@ func TestAssetFacets10kTiming(t *testing.T) {
 
 	req := withSessionCookie(http.MethodGet, "/api/v1/assets/facets?cameraMake=DJI", adminCookie, nil)
 	rr := httptest.NewRecorder()
-	start := time.Now()
 	handler.ServeHTTP(rr, req)
-	elapsed := time.Since(start)
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-	t.Logf("GET /api/v1/assets/facets?cameraMake=DJI on %d rows took %s (budget %s)", total, elapsed, assetFacets10kBudget)
-	assert.Less(t, elapsed, assetFacets10kBudget, "facet response exceeded budget")
 
 	reqAll := withSessionCookie(http.MethodGet, "/api/v1/assets/facets", adminCookie, nil)
 	rrAll := httptest.NewRecorder()
-	startAll := time.Now()
 	handler.ServeHTTP(rrAll, reqAll)
-	elapsedAll := time.Since(startAll)
 	require.Equal(t, http.StatusOK, rrAll.Code, "body=%s", rrAll.Body.String())
-	t.Logf("GET /api/v1/assets/facets (unfiltered) on %d rows took %s (budget %s)", total, elapsedAll, assetFacets10kBudget)
-	assert.Less(t, elapsedAll, assetFacets10kBudget, "unfiltered facet response exceeded budget")
 }

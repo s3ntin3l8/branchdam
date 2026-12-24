@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 func TestMeReflectsBrowserPrincipal(t *testing.T) {
@@ -440,26 +442,33 @@ func TestStatfsWithTimeoutReturnsErrorWhenExceeded(t *testing.T) {
 // technique TestStatfsWithTimeoutReturnsErrorWhenExceeded uses) -- with a real
 // syscall the probe would resolve instantly and the test would pass trivially
 // regardless of whether the probes run sequentially or in parallel.
-// Asserts a wall-clock bound, so it stays serial (see the 400-node batch test).
+// Concurrency is shown by a barrier, not by timing the call: no probe goes on
+// until all of them have started.
 func TestProbeStorageLocationHealthBoundedByTimeout(t *testing.T) {
 	blockForever := func(_ string, _ *unix.Statfs_t) error {
 		select {}
 	}
 	const timeout = 100 * time.Millisecond
+	locations := make([]sqlcgen.StorageLocation, 4)
+	var pending sync.WaitGroup
+	pending.Add(len(locations))
+	allStarted := make(chan struct{})
+	go func() { pending.Wait(); close(allStarted) }()
+	barrierTimeout := testutil.Timeout(t, 5*time.Second)
 	probe := func(path string) (unix.Statfs_t, error) {
+		pending.Done()
+		select {
+		case <-allStarted:
+		case <-time.After(barrierTimeout):
+			t.Error("probes ran sequentially, want concurrently")
+		}
 		return statfsWithTimeoutFn(blockForever, path, timeout)
 	}
-	locations := make([]sqlcgen.StorageLocation, 4)
 	for i := range locations {
 		locations[i] = sqlcgen.StorageLocation{RootPath: "/irrelevant"}
 	}
 	dtos := make([]storageLocationHealthDTO, len(locations))
-	start := time.Now()
 	probeStorageLocationHealth(dtos, locations, probe)
-	elapsed := time.Since(start)
-	if elapsed >= 2*timeout {
-		t.Errorf("probed %d hung locations in %v, want < 2*%v (concurrent, not sequential)", len(locations), elapsed, timeout)
-	}
 	for i := range dtos {
 		if !dtos[i].IsDegraded || dtos[i].DegradedMessage == nil || !strings.Contains(*dtos[i].DegradedMessage, "timed out") {
 			t.Errorf("dtos[%d]: IsDegraded=%v, DegradedMessage=%v, want degraded with the statfsWithTimeoutFn timeout message", i, dtos[i].IsDegraded, dtos[i].DegradedMessage)

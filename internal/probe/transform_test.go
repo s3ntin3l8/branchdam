@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 func TestDisplayTransform(t *testing.T) {
@@ -92,7 +94,7 @@ func TestTransformArgsPlacement(t *testing.T) {
 func TestDisplayTransformFFmpegRoundTrip(t *testing.T) {
 	ffmpeg := requireTool(t, "ffmpeg")
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 30*time.Second))
 	defer cancel()
 
 	t.Run("HLG clip tone-mapped poster and preview clip", func(t *testing.T) {

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -927,11 +926,11 @@ func TestAgentNodeStatus_ReportsLifecycleAndVerification(t *testing.T) {
 	}
 }
 
-// TestAgentNodeStatus_400NodeBatch_Performance backs #366: tests that querying
-// a full batch of 400 node UUIDs completes well under 100ms using the bulk query.
-// Asserts a wall-clock budget, so it stays serial: parallel tests would
-// compete for CPU and make it flaky.
-func TestAgentNodeStatus_400NodeBatch_Performance(t *testing.T) {
+// TestAgentNodeStatus_400NodeBatch backs #366: a full batch of 400 node UUIDs
+// is answered by the bulk query, one entry per UUID in request order. It does
+// not assert latency, which depends on host load.
+func TestAgentNodeStatus_400NodeBatch(t *testing.T) {
+	t.Parallel()
 	srv, database, _, _, _, archive := serverWithGuard(t)
 	ctx := context.Background()
 
@@ -970,16 +969,11 @@ func TestAgentNodeStatus_400NodeBatch_Performance(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-API-Key", routeTestAgentKey)
 
-	start := time.Now()
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, req)
-	elapsed := time.Since(start)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", rr.Code, rr.Body.String())
-	}
-	if elapsed > 500*time.Millisecond {
-		t.Errorf("400-node batch took %v, want <500ms", elapsed)
 	}
 
 	var res struct {

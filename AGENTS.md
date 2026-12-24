@@ -143,6 +143,7 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 | `internal/transcribe` | Opt-in spoken-word transcription: an OpenAI-compatible `/v1/audio/transcriptions` client (`verbose_json`, no redirects, `ErrUnavailable`) and the background worker over videos with audio and standalone audio files; segments are FTS-indexed and proxies resolve to their master's transcript (`docs/transcription.md`) |
 | `internal/llm` | Opt-in server-side LLM: OpenAI-compatible `/v1/chat/completions` client (per-call timeout, no redirects, `ErrUnavailable`, optional bearer key), health check, private-endpoint check (`docs/llm.md`) |
 | `internal/summarize` | Opt-in background worker writing LLM summaries and chapters of `DONE` transcripts; runs only with `llm.enabled` and `llm.summaries.enabled`, sends only segment text, start times and the file name, and validates chapter times against stored segments (`docs/llm.md`) |
+| `internal/testutil` | Test-only helpers: `Timeout` scales a test deadline by `BRANCHDAM_TEST_TIMEOUT_SCALE`; use it instead of a fixed deadline |
 | `internal/thumbs` | JPEG thumbnail cache and background generation worker (outside `storage.Guard`, on the `/data` volume) |
 | `internal/users` | Multi-user attribution: lazy `users` provisioning keyed on `(auth_provider, external_uid)` and the system user; PAT principals resolve to the token owner by id and never provision a row |
 | `web/` | React 19 + Vite SPA (`@xyflow/react` graph, TanStack Query, Tailwind) |

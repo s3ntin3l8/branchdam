@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
@@ -315,7 +317,7 @@ func dialMCPWithWriteTimeout(t *testing.T, handler http.Handler, token string, w
 		}
 		return base.RoundTrip(r)
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 20*time.Second))
 	t.Cleanup(cancel)
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "branchdam-test", Version: "0"}, nil)
 	session, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{
@@ -343,7 +345,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 func callMCP(t *testing.T, session *sdkmcp.ClientSession, name string, args map[string]any) *sdkmcp.CallToolResult {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 20*time.Second))
 	defer cancel()
 	res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
 	require.NoError(t, err)
@@ -868,9 +870,9 @@ func TestMCPSlowViewFrames(t *testing.T) {
 	script := `#!/bin/sh
 printf '%s\n' "$@" > "$MCP_TEST_ARGS"
 if [ "$MCP_TEST_BLOCK_FRAME" = 1 ]; then
-    exec sleep 30
+    exec sleep 600
 fi
-sleep 1.5
+sleep "$MCP_TEST_SLEEP"
 "$MCP_TEST_FFMPEG" "$@" > "$MCP_TEST_FRAME" || exit $?
 exec cat "$MCP_TEST_FRAME"
 `
@@ -893,7 +895,10 @@ exec cat "$MCP_TEST_FRAME"
 		argsPath := filepath.Join(t.TempDir(), "args")
 		t.Setenv("MCP_TEST_ARGS", argsPath)
 		t.Setenv("MCP_TEST_BLOCK_FRAME", "0")
-		session := dialMCPWithWriteTimeout(t, srv.Handler(), token, time.Second)
+		// The fake ffmpeg outlasts the write timeout at every scale.
+		writeTimeout := testutil.Timeout(t, time.Second)
+		t.Setenv("MCP_TEST_SLEEP", fmt.Sprintf("%.3f", (writeTimeout*3/2).Seconds()))
+		session := dialMCPWithWriteTimeout(t, srv.Handler(), token, writeTimeout)
 		res := callMCP(t, session, "view_frames", input)
 		require.False(t, res.IsError, "%s", mcpText(res))
 		require.NotNil(t, mcpImage(res))
@@ -912,10 +917,10 @@ exec cat "$MCP_TEST_FRAME"
 	})
 	t.Run("tool budget returns a tool error", func(t *testing.T) {
 		argsPath := filepath.Join(t.TempDir(), "args")
-		srv.viewFramesBudget = 1500 * time.Millisecond
+		srv.viewFramesBudget = testutil.Timeout(t, 1500*time.Millisecond)
 		t.Setenv("MCP_TEST_ARGS", argsPath)
 		t.Setenv("MCP_TEST_BLOCK_FRAME", "1")
-		session := dialMCPWithWriteTimeout(t, srv.Handler(), token, time.Second)
+		session := dialMCPWithWriteTimeout(t, srv.Handler(), token, testutil.Timeout(t, time.Second))
 		res := callMCP(t, session, "view_frames", input)
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "view_frames timed out")

@@ -15,6 +15,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // newBootstrapTestDB opens a migrated SQLite database in a temp dir,
@@ -390,7 +391,7 @@ func TestRunBootstrapPAT_LockTimeoutBoundsStartup(t *testing.T) {
 	if err == nil {
 		t.Fatal("RunBootstrapPAT must fail when the lock cannot be acquired in time")
 	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
+	if elapsed := time.Since(start); elapsed > testutil.Timeout(t, 5*time.Second) {
 		t.Fatalf("lock wait was not bounded: %v", elapsed)
 	}
 	if !strings.Contains(err.Error(), "timed out") {
