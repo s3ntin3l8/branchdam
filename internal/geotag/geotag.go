@@ -65,15 +65,18 @@ const (
 	djiLatKey        = "DJISRT:GPSLatitude"
 	djiLonKey        = "DJISRT:GPSLongitude"
 	djiTrackStampKey = "DJI:TrackStamp"
-	djiEmbLatKey     = "DJI:GPSLatitude"
-	djiEmbLonKey     = "DJI:GPSLongitude"
-	djiMaxAltRelKey  = "DJISRT:MaxAltRel"
-	djiMaxAltAbsKey  = "DJISRT:MaxAltAbs"
-	djiDistanceMKey  = "DJISRT:DistanceM"
-	djiBBoxKey       = "DJISRT:BBox"
-	djiISOKey        = "DJISRT:ISO"
-	djiShutterKey    = "DJISRT:Shutter"
-	djiFNumKey       = "DJISRT:FNum"
+	// djiTrackSkippedKey marks an embedded stream over the telemetry size cap:
+	// <track stamp>|<probe.Version>, so a changed file or parser reads it again.
+	djiTrackSkippedKey = "DJI:TrackSkipped"
+	djiEmbLatKey       = "DJI:GPSLatitude"
+	djiEmbLonKey       = "DJI:GPSLongitude"
+	djiMaxAltRelKey    = "DJISRT:MaxAltRel"
+	djiMaxAltAbsKey    = "DJISRT:MaxAltAbs"
+	djiDistanceMKey    = "DJISRT:DistanceM"
+	djiBBoxKey         = "DJISRT:BBox"
+	djiISOKey          = "DJISRT:ISO"
+	djiShutterKey      = "DJISRT:Shutter"
+	djiFNumKey         = "DJISRT:FNum"
 )
 
 // placeRefreshChunk bounds the nodes RefreshPlace writes per transaction.
@@ -141,6 +144,7 @@ type Worker struct {
 
 	prober          *probe.Prober
 	telemetry       TelemetryReader
+	probeVersion    string
 	notify          func()
 	batchSize       int
 	inheritBudget   int
@@ -231,6 +235,9 @@ func WithTelemetryReader(r TelemetryReader) Option {
 	return func(w *Worker) { w.telemetry = r }
 }
 
+// WithProbeVersion overrides probe.Version (tests).
+func WithProbeVersion(v string) Option { return func(w *Worker) { w.probeVersion = v } }
+
 // WithNotify sets the callback run after a pass changed anything, normally
 // sse.Hub.Broadcast so open pages re-fetch.
 func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
@@ -291,6 +298,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...
 		log:             log,
 		enabled:         func() bool { return true },
 		notify:          func() {},
+		probeVersion:    probe.Version,
 		batchSize:       DefaultBatchSize,
 		inheritBudget:   DefaultInheritBudget,
 		zoneBudget:      DefaultZoneBudget,
@@ -529,9 +537,11 @@ func (w *Worker) setTelemetryResumePoint(nodeID int64) {
 // and embedded djmd stream (through TelemetryReader) outside any transaction
 // (an NFS read can block for minutes), merges them per frame, downsamples, and
 // records the track, summary keys, source stamps, and embedded DJI:GPS* first
-// fix in one writer transaction per video. The corresponding node_locations
-// and node_places rows are resolved afterwards by pass() in the same Run so
-// own-EXIF precedence and lineage propagation stay in one place.
+// fix in one writer transaction per video. An embedded stream over the size
+// cap is recorded as DJI:TrackSkipped instead and not read again. The
+// corresponding node_locations and node_places rows are resolved afterwards
+// by pass() in the same Run so own-EXIF precedence and lineage propagation
+// stay in one place.
 //
 // When TelemetryReader is configured, each Run is bounded by telemetryBudget
 // so a large initial video library does not stall SSE notifications or
@@ -563,6 +573,7 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 		rows, err := w.db.Reader.ListDJITrackCandidates(ctx, sqlcgen.ListDJITrackCandidatesParams{
 			AfterID:         after,
 			IncludeUnpaired: includeUnpaired,
+			ProbeVersion:    w.probeVersion,
 			Lim:             int64(lim),
 		})
 		if err != nil {
@@ -586,6 +597,10 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 			embFrames  []probe.DJITelemetryFrame
 			embReadOK  bool
 			track      []djisrt.Frame
+			// embTooLarge records this read's permanent failure; size is
+			// for its log line.
+			embTooLarge bool
+			size        int64
 		}
 		var results []result
 		for _, row := range rows {
@@ -610,8 +625,10 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 				}
 			}
 			var embFrames []probe.DJITelemetryFrame
-			var embReadOK bool
-			if w.telemetry != nil && !embUnavailable {
+			var embReadOK, embTooLarge bool
+			if row.EmbSkipped != 0 {
+				w.log.Debug("geotag: embedded telemetry over size limit, not read", "node", row.ID)
+			} else if w.telemetry != nil && !embUnavailable {
 				frames, err := w.telemetry.ReadDJITelemetry(ctx, row.FilePath)
 				if err != nil {
 					if ctx.Err() != nil {
@@ -620,30 +637,37 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 					if errors.Is(err, probe.ErrToolUnavailable) {
 						embUnavailable = true
 					}
-					w.log.Debug("geotag: read embedded telemetry failed", "node", row.ID, "err", err)
+					// Too large is deterministic: it is recorded below and
+					// logged once that record commits.
+					embTooLarge = errors.Is(err, probe.ErrExiftoolOutputTooLarge)
+					if !embTooLarge {
+						w.log.Debug("geotag: read embedded telemetry failed", "node", row.ID, "err", err)
+					}
 				} else {
 					embFrames = frames
 					embReadOK = true
 				}
 			}
-			if !srtReadOK && !embReadOK {
+			if !srtReadOK && !embReadOK && !embTooLarge {
 				continue
 			}
 			merged := MergeTelemetry(srtFrames, embFrames)
 			downsampled := djisrt.Downsample(merged, djisrt.TrackIntervalMs)
 			stampTrack := (srtID == 0 || srtReadOK) && (w.telemetry == nil || embReadOK)
 			results = append(results, result{
-				videoID:    row.ID,
-				trackStamp: row.TrackStamp,
-				stampTrack: stampTrack,
-				srtID:      srtID,
-				srtStamp:   row.SrtStamp,
-				srtFrames:  srtFrames,
-				srtOK:      srtOK,
-				srtReadOK:  srtReadOK,
-				embFrames:  embFrames,
-				embReadOK:  embReadOK,
-				track:      downsampled,
+				videoID:     row.ID,
+				trackStamp:  row.TrackStamp,
+				stampTrack:  stampTrack,
+				srtID:       srtID,
+				srtStamp:    row.SrtStamp,
+				srtFrames:   srtFrames,
+				srtOK:       srtOK,
+				srtReadOK:   srtReadOK,
+				embFrames:   embFrames,
+				embReadOK:   embReadOK,
+				track:       downsampled,
+				embTooLarge: embTooLarge,
+				size:        row.SizeBytes,
 			})
 		}
 		for _, r := range results {
@@ -653,13 +677,23 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 			var trackChanged bool
 			if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 				var err error
-				if len(r.track) > 0 {
+				// With no source read, the stored track is left alone.
+				switch {
+				case len(r.track) > 0:
 					trackChanged, err = writeVideoTrackTx(ctx, q, r.videoID, r.track)
-				} else {
+				case r.srtReadOK || r.embReadOK:
 					trackChanged, err = clearVideoTrackTx(ctx, q, r.videoID)
 				}
 				if err != nil {
 					return err
+				}
+				if r.embTooLarge {
+					if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+						NodeID: r.videoID, Source: "internal", Key: djiTrackSkippedKey,
+						Value: r.trackStamp + "|" + w.probeVersion,
+					}); err != nil {
+						return err
+					}
 				}
 				if r.srtID > 0 && r.srtReadOK {
 					status := "none"
@@ -689,6 +723,9 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 					}
 				}
 				if r.embReadOK {
+					if err := writeOptionalMetaTx(ctx, q, r.videoID, djiTrackSkippedKey, nil); err != nil {
+						return err
+					}
 					var embLatStr, embLonStr *string
 					for _, f := range r.embFrames {
 						if geo.Valid(f.Latitude, f.Longitude) {
@@ -716,6 +753,10 @@ func (w *Worker) readTelemetry(ctx context.Context) (bool, error) {
 				return nil
 			}); err != nil {
 				return changed, fmt.Errorf("record dji telemetry: %w", err)
+			}
+			if r.embTooLarge {
+				w.log.Warn("geotag: embedded telemetry over size limit, skipping until the file or prober changes",
+					"node", r.videoID, "sizeBytes", r.size)
 			}
 			changed = changed || trackChanged
 		}

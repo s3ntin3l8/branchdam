@@ -1187,7 +1187,10 @@ first). MCP `get_asset` carries the same list as `fields`.
    `.srt` node; `DJI:GPSLatitude`, `DJI:GPSLongitude`, `DJI:TrackStamp`
    on the video node). `DJI:TrackStamp` combines the video's and any paired
    `.srt`'s identity so an idle pass writes nothing and a changed file
-   rebuilds the track. Edge evidence is never used for coordinates, because
+   rebuilds the track. An embedded stream whose output exceeds
+   `probe.MaxTelemetryOutputBytes` is recorded as `DJI:TrackSkipped`
+   (the track stamp and `probe.Version`) and not read again until either
+   changes; a paired `.srt` still produces its track. Edge evidence is never used for coordinates, because
    a paired device can write it. The `.srt` edge must be an active
    `PROXY_OF` from an mp4/mov to an `.srt` in the same directory with the
    same stem (the resolver's rule). Any review state but `REJECTED` counts:
