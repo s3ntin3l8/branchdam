@@ -2,10 +2,9 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { CameraName, CameraSummary, SettingsField } from "../../api/types";
+import { CAMERAS_QUERY_KEY } from "../../hooks/queries";
 import { DirtyFormContext } from "../../hooks/useDirtyFormGuard";
 import { ACTION_BUTTON_SIZE_CLASS } from "../form/inputStyles";
-
-const CAMERAS_QUERY_KEY = ["cameras"] as const;
 
 interface SaveCallbacks {
   onSuccess: () => void;

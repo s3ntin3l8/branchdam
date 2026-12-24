@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { SSE_RECONNECT_MAX_MS, sseReconnectDelay, useEventStream } from "./useEventStream";
+import { SSE_DEBOUNCE_MAX_WAIT_MS, SSE_RECONNECT_MAX_MS, sseReconnectDelay, useEventStream } from "./useEventStream";
 
 // jsdom doesn't implement EventSource -- a minimal fake is enough to drive
 // the "progress", "error", and "open" listeners this hook registers.
@@ -154,6 +154,10 @@ describe("useEventStream", () => {
       ["asset-ocr"],
       ["processing-failures"],
       ["repath-status"],
+      ["companion-pairing"],
+      ["companion-pairing-audit"],
+      ["cameras"],
+      ["storage-locations"],
     ]);
   });
 
@@ -187,10 +191,49 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges.
-    expect(spy).toHaveBeenCalledTimes(58);
+    expect(spy).toHaveBeenCalledTimes(62);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));
+  });
+
+  it("refreshes at least once per max wait while nudges keep arriving", () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    renderHook(() => useEventStream({ enabled: true }), { wrapper: wrapper(queryClient) });
+    const es = FakeEventSource.instances[0];
+    const refreshes = () => spy.mock.calls.filter(([f]) => f?.queryKey?.[0] === "progress").length;
+
+    // A nudge every 100ms never leaves a 200ms quiet gap.
+    const nudgeForOneSecond = () => {
+      for (let i = 0; i < 10; i++) {
+        act(() => {
+          es.emit("progress");
+          vi.advanceTimersByTime(100);
+        });
+      }
+    };
+
+    nudgeForOneSecond();
+    expect(refreshes()).toBe(1);
+    nudgeForOneSecond();
+    expect(refreshes()).toBe(2);
+
+    // Each burst already flushed, so the trailing debounce adds nothing.
+    act(() => vi.advanceTimersByTime(SSE_DEBOUNCE_MAX_WAIT_MS));
+    expect(refreshes()).toBe(2);
+  });
+
+  it("drops a pending refresh when unmounted mid-burst", () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    const { unmount } = renderHook(() => useEventStream({ enabled: true }), { wrapper: wrapper(queryClient) });
+
+    act(() => FakeEventSource.instances[0].emit("progress"));
+    act(() => vi.advanceTimersByTime(100));
+    unmount();
+    act(() => vi.advanceTimersByTime(SSE_DEBOUNCE_MAX_WAIT_MS * 2));
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("tracks disconnected state on error and clears it on open or progress (#349)", () => {
