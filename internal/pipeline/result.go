@@ -24,10 +24,13 @@ type Result struct {
 	Size     int64
 	ModTime  time.Time
 
-	FastHash    string // always populated -- xxHash64, 16 hex chars
-	FullHash    string // empty means "not computed for this pass" (see docs/schema.md fix #8's policy)
-	PHash       *int64
-	PHashSource string // non-empty for video pHash (e.g. "video_frame@1000"), stored as internal:phash_source
+	FastHash string // always populated -- xxHash64, 16 hex chars
+	FullHash string // empty means "not computed for this pass" (see docs/schema.md fix #8's policy)
+	// FullHashDisabled is true when workers.fullHashPolicy is "never", so an
+	// empty FullHash means no pass will ever compare the file's bytes.
+	FullHashDisabled bool
+	PHash            *int64
+	PHashSource      string // non-empty for video pHash (e.g. "video_frame@1000"), stored as internal:phash_source
 
 	// Promoted EXIF fields -- exactly the set the schema has columns for
 	// (docs/schema.md's media_nodes). CameraMake is deliberately absent:
