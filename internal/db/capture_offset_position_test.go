@@ -140,14 +140,31 @@ func TestPerNodeQueriesDoNotScan(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	for _, tc := range []struct{ file, query, index string }{
-		{"queries/capture_offset.sql", "GetCaptureOffsetInputs", ""},
-		{"queries/capture_offset.sql", "ListCaptureOffsetNeighbours", ""},
-		{"queries/capture_offset.sql", "QueueCaptureOffsetNeighbours", ""},
-		{"queries/asset_groups.sql", "CountAssetPersonGroups", "ux_face_clusters_name"},
-		{"queries/asset_groups.sql", "CountAssetsWithoutNamedPerson", "ux_face_clusters_name"},
-		{"queries/media_nodes_list.sql", "ListMediaNodes", "ux_face_clusters_name"},
-		{"queries/media_nodes_filtered_count.sql", "CountMediaNodesFiltered", "ux_face_clusters_name"},
+	for _, tc := range []struct {
+		file, query string
+		want        []string
+	}{
+		{"queries/capture_offset.sql", "GetCaptureOffsetInputs", []string{"SEARCH n USING INTEGER PRIMARY KEY", "SEARCH la USING INDEX", "SEARCH lo USING INDEX", "SEARCH dl USING INTEGER PRIMARY KEY"}},
+		{"queries/capture_offset.sql", "ListCaptureOffsetNeighbours", []string{"SEARCH n USING INDEX ix_media_nodes_corrected_time", "SEARCH la USING INDEX", "SEARCH lo USING INDEX", "SEARCH dl USING INTEGER PRIMARY KEY"}},
+		{"queries/capture_offset.sql", "QueueCaptureOffsetNeighbours", []string{"SEARCH n USING INDEX ix_media_nodes_corrected_time", "SEARCH la USING INDEX", "SEARCH lo USING INDEX", "SEARCH dl USING INTEGER PRIMARY KEY"}},
+		{"queries/asset_groups.sql", "CountAssetPersonGroups", []string{"ux_face_clusters_name"}},
+		{"queries/asset_groups.sql", "CountAssetsWithoutNamedPerson", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_filtered.sql", "ListMediaNodesFiltered", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_filtered.sql", "ListMediaNodesFilteredUnstacked", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_filtered.sql", "ListMediaNodesFilteredUnstackedDefault", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_filtered_count.sql", "CountMediaNodesFiltered", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_filtered_count.sql", "CountMediaNodesFilteredUnstacked", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_list.sql", "ListMediaNodes", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_list.sql", "ListMediaNodesUnstacked", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_list.sql", "ListMediaNodesUnstackedDefault", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_list_count.sql", "CountMediaNodesSearch", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_list_count.sql", "CountMediaNodesSearchUnstacked", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_stacks.sql", "ListStackPairsSearch", []string{"ux_face_clusters_name"}},
+		{"queries/media_nodes_stacks.sql", "ListStackPairsFiltered", []string{"ux_face_clusters_name"}},
+		{"queries/smart_search.sql", "ListMediaNodeIDsSearch", []string{"ux_face_clusters_name"}},
+		{"queries/smart_search.sql", "ListMediaNodeIDsSearchUnstacked", []string{"ux_face_clusters_name"}},
+		{"queries/smart_search.sql", "ListMediaNodeIDsFiltered", []string{"ux_face_clusters_name"}},
+		{"queries/smart_search.sql", "ListMediaNodeIDsFilteredUnstacked", []string{"ux_face_clusters_name"}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			query := extractNamedQuery(t, tc.file, tc.query)
@@ -187,8 +204,10 @@ func TestPerNodeQueriesDoNotScan(t *testing.T) {
 					t.Errorf("plan has %q:\n%s", bad, got)
 				}
 			}
-			if !strings.Contains(got, tc.index) {
-				t.Errorf("plan does not use %s:\n%s", tc.index, got)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("plan lacks %q:\n%s", want, got)
+				}
 			}
 		})
 	}
