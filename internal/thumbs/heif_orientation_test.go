@@ -20,12 +20,16 @@ import (
 func TestHeifContainerOrientationReachesCallers(t *testing.T) {
 	for _, tc := range []struct {
 		name, tags string
-		redTop     bool
-		redLeft    bool
+		portrait   bool
+		redCorner  bool // top-left pixel is red
+		unturned   bool // same pHash as the preview itself
 	}{
-		{"irot only", `"QuickTime:Rotation":"Rotate 90 CW"`, true, false},
-		{"EXIF and irot", `"EXIF:Orientation":3,"QuickTime:Rotation":"Rotate 90 CW"`, false, false},
-		{"neither", `"SourceFile":"x"`, false, true},
+		{"irot only", `"QuickTime:Rotation":"Rotate 90 CW"`, true, true, false},
+		{"imir only", `"QuickTime:Mirroring":"Horizontal"`, false, false, false},
+		// Without the mirroring this would leave red on top.
+		{"irot and imir", `"QuickTime:Rotation":"Rotate 90 CW","QuickTime:Mirroring":"Vertical"`, true, false, false},
+		{"EXIF and irot", `"EXIF:Orientation":3,"QuickTime:Rotation":"Rotate 90 CW"`, false, false, false},
+		{"neither", `"SourceFile":"x"`, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -65,14 +69,13 @@ func TestHeifContainerOrientationReachesCallers(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := img.Bounds()
-			// A quarter turn makes the frame portrait, red on top.
-			x, y := b.Min.X+2, b.Min.Y+2
-			r, _, _, _ := img.At(x, y).RGBA()
-			if portrait := b.Dy() > b.Dx(); portrait != tc.redTop {
-				t.Errorf("size = %v, portrait want %v", b, tc.redTop)
+			// A quarter turn makes the frame portrait.
+			r, _, _, _ := img.At(b.Min.X+2, b.Min.Y+2).RGBA()
+			if portrait := b.Dy() > b.Dx(); portrait != tc.portrait {
+				t.Errorf("size = %v, portrait want %v", b, tc.portrait)
 			}
-			if wantRed := tc.redTop || tc.redLeft; (r > 0x8000) != wantRed {
-				t.Errorf("top-left red = %v, want %v", r > 0x8000, wantRed)
+			if red := r > 0x8000; red != tc.redCorner {
+				t.Errorf("top-left red = %v, want %v", red, tc.redCorner)
 			}
 
 			want, err := prober.ExtractPHash(context.Background(), previewPath)
@@ -83,8 +86,8 @@ func TestHeifContainerOrientationReachesCallers(t *testing.T) {
 			if err != nil || got == nil {
 				t.Fatalf("ExtractPHash(photo): %v %v", got, err)
 			}
-			if same := *got == *want; same != tc.redLeft {
-				t.Errorf("pHash equals unturned preview = %v, want %v", same, tc.redLeft)
+			if same := *got == *want; same != tc.unturned {
+				t.Errorf("pHash equals unturned preview = %v, want %v", same, tc.unturned)
 			}
 		})
 	}
