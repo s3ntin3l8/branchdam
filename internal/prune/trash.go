@@ -42,7 +42,7 @@ type TrashTimeFunc func(ctx context.Context, locRoot, path string) (trashedAt ti
 //
 // A file's age is its owning node's recorded trash time (trashTimes) when
 // one exists, else its mtime. The mtime alone was not safe: when
-// pipeline.moveToTrash's Chtimes failed, a just-trashed file kept its
+// pipeline.moveToTrashLogged's Chtimes failed, a just-trashed file kept its
 // original, typically old, mtime and was unlinked on the next pass. A nil
 // trashTimes ages every file by mtime.
 //

@@ -2701,7 +2701,7 @@ type Querier interface {
 	RecordNodePurged(ctx context.Context, arg RecordNodePurgedParams) error
 	// node_trash_times: when each node was trashed (migration 00040). The
 	// trash purge worker ages .trash/ copies by this value instead of by file
-	// mtime, which a failed os.Chtimes in pipeline.moveToTrash left at the
+	// mtime, which a failed os.Chtimes in pipeline.moveToTrashLogged left at the
 	// file's original (old) time.
 	// pipeline.trashAssetTx calls this right after MarkNodeTrashed, in the
 	// same transaction, for the master and for every export/companion the trash

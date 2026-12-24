@@ -18,3 +18,8 @@ func TrashAsset(ctx context.Context, database *db.DB, guard *storage.Guard, log 
 func TrashCopyGone(guard *storage.Guard, filePath, nodeUUID string) bool {
 	return trashCopyGone(guard, filePath, nodeUUID, rootPresent)
 }
+
+// moveToTrash is moveToTrashLogged without a move log.
+func moveToTrash(guard *storage.Guard, rootPath, filePath, nodeUUID string, log *slog.Logger) error {
+	return moveToTrashLogged(guard, rootPath, filePath, nodeUUID, log, nil)
+}

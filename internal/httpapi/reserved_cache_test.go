@@ -76,7 +76,7 @@ func TestReservedPathCachesNotServed(t *testing.T) {
 			}); err != nil {
 				return err
 			}
-			_, appearances, err = faces.RescanTx(ctx, q, node.ID, []faces.Track{faceTrack(i + 1)}, "buffalo_l", 0.6)
+			_, appearances, err = new(faces.Worker).RescanTx(ctx, q, node.ID, []faces.Track{faceTrack(i + 1)}, "buffalo_l", 0.6)
 			return err
 		}))
 		require.NoError(t, srv.thumbs.Write(node.NodeUuid, []byte(cached)))
