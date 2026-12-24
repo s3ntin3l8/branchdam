@@ -213,13 +213,39 @@ func (s *Service) SystemUserSafe() (Attribution, error) {
 	return s.systemUser, nil
 }
 
+// localNameSuffix separates a proxy username from the uid in the stored
+// name of a forward-auth row whose username belongs to a local account.
+// ListForwardIdentityRows (account_gate.sql) repeats the literal.
+const localNameSuffix = "@authentik:"
+
+// forwardUsername is the users.username to store for a forward-auth
+// identity. users.username is UNIQUE, so beside a local account of the
+// same name the identity is stored as "<name>@authentik:<uid>" and keeps a
+// row of its own: it can be disabled separately and never shares the local
+// account's admin status. Any other holder of the name is left to the
+// UNIQUE constraint.
+func forwardUsername(ctx context.Context, q *sqlcgen.Queries, p auth.Principal) (string, error) {
+	holder, err := q.GetUserByUsername(ctx, p.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p.Name, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up username holder: %w", err)
+	}
+	if holder.Source != AuthProviderLocal {
+		return p.Name, nil
+	}
+	return p.Name + localNameSuffix + p.ExternalUID, nil
+}
+
 // ResolveOrCreate turns a request Principal into a stable users.id.
 //
 // For a KindUser Principal with a non-empty ExternalUID (the normal
 // browser path through BrowserChain), this:
 //
 //  1. INSERTs ON CONFLICT DO NOTHING on (auth_provider, external_uid),
-//     returning the row id either way.
+//     returning the row id either way. Beside a local account of the same
+//     username the stored name is suffixed (see forwardUsername).
 //  2. UPDATEs the denormalized username/email and bumps last_seen_at so
 //     a username rename or email change shows up on the next request
 //     without a separate background refresh job. is_admin is synced in
@@ -288,10 +314,14 @@ func (s *Service) ResolveOrCreate(ctx context.Context, p auth.Principal) (Attrib
 
 	var out Attribution
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		username, err := forwardUsername(ctx, q, p)
+		if err != nil {
+			return err
+		}
 		id, err := q.CreateAttributionUser(ctx, sqlcgen.CreateAttributionUserParams{
 			AuthProvider: AuthProviderAuthentik,
 			ExternalUid:  p.ExternalUID,
-			Username:     p.Name,
+			Username:     username,
 			Email:        sql.NullString{String: p.Email, Valid: p.Email != ""},
 			IsAdmin:      boolToInt64(isAdmin),
 		})
@@ -300,7 +330,7 @@ func (s *Service) ResolveOrCreate(ctx context.Context, p auth.Principal) (Attrib
 		}
 		if err := q.RefreshAttributionUserSeenWithAdmin(ctx, sqlcgen.RefreshAttributionUserSeenWithAdminParams{
 			ID:       id,
-			Username: p.Name,
+			Username: username,
 			Email:    sql.NullString{String: p.Email, Valid: p.Email != ""},
 			IsAdmin:  boolToInt64(isAdmin),
 		}); err != nil {

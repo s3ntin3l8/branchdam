@@ -233,17 +233,24 @@ The config knobs:
   JIT if the forward-auth asserted email is empty. A homelab Authentik
   deployment that doesn't surface email can set this to `false`; the
   JIT user is then keyed by username and the second forward-auth
-  request for the same username returns the same user row. If a
-  non-JIT (e.g. local) account already has that username, JIT is
-  refused rather than adopting it.
+  request for the same username returns the same user row.
 
-Username-clash behavior: if a forward-JIT request arrives with an email
-that matches an existing `source='local'` user, the local user wins on
-the Name/Email merge and the JIT path becomes a no-op for that user.
-The rationale lives in the `route.go` `mergeIdentity` function: the
-interactive login is the source of truth once someone has a local
-account, and a forward-auth assertion shouldn't be able to silently
-downgrade a local admin.
+Username-clash behavior: JIT never adopts another account's row.
+
+- A forward-auth username that equals a local account's username gets no
+  `forward-jit` row, with or without an email: the username is taken, so
+  provisioning fails or is refused, a warning (`auth: forward-JIT
+  provisioning failed`) is logged and the request continues without the JIT
+  admin override. The user still gets the separate
+  `<username>@authentik:<uid>` row described under "Disabling users", whose
+  admin status follows `authz.groups` only. To give that person the JIT
+  override, use a different username at the identity provider.
+- A matching email alone is not a clash. `forward-jit` rows are looked up
+  by email among `forward-jit` rows only, so a local account with the same
+  email stays a separate account.
+- When a request carries both a local session and a forward-auth identity,
+  the session's name, email and `is_admin` win (`mergePrincipals` in
+  `route.go`) and JIT does not run.
 
 ## 8. Login audit log
 
@@ -340,9 +347,19 @@ pairing's owner counts, and pairings with no owner are unaffected. The
 Companion page marks affected devices. A local account and a
 forward-auth account are separate rows, so disable both if a person has
 both. The disable and enable endpoints exist only in `auth.mode` `local` and
-`both`; the flag is enforced in every mode. Usernames are unique in the
-table, so a forward-auth user who shares a local account's username has no
-row of their own to disable: remove their access at the identity provider.
+`both`; the flag is enforced in every mode.
+
+Usernames are unique in the table. A forward-auth user whose username
+belongs to a local account is stored as `<username>@authentik:<uid>` (the
+uid is the `X-Authentik-Uid` value, or the username again if the proxy sends
+none). The Users page and the "Uploaded by" column show that stored name, so
+there are two rows to tell apart: disabling one leaves the other usable, and
+the forward row gets its admin status from `authz.groups`, never from the
+local account. The row is created on the user's first `GET /api/v1/me` or
+first write; until then there is nothing to disable. Audit log entries keep
+the name the proxy sent. If the proxy stops sending the uid, a disabled
+suffixed row is still matched by username.
+
 Sessions for a disabled
 user are revoked by clearing `revoked_at`; their `login_audit` rows
 are preserved. Recovery from a "deleted everything by accident" is via

@@ -16,7 +16,8 @@ SELECT id, source, username, email, is_admin, disabled_at, idp_admin_lost_at
 FROM users
 WHERE (source = 'forward-jit' AND username = ?2)
    OR (auth_provider = 'authentik' AND source <> 'local' AND external_uid IN (?1, ?2))
-   OR (auth_provider = 'authentik' AND source <> 'local' AND username = ?2 AND ?1 = ?2)
+   OR (auth_provider = 'authentik' AND source <> 'local' AND ?1 = ?2
+       AND (username = ?2 OR username = ?2 || '@authentik:' || external_uid))
    OR (source = 'forward-jit' AND email = ?3 AND ?3 <> '')
 `
 
@@ -44,14 +45,16 @@ type ListForwardIdentityRowsRow struct {
 //   - the attribution row ('authentik', uid);
 //   - the same row under its pre-uid key ('authentik', username);
 //   - when no uid is asserted (?1 = ?2), a row that was keyed on a uid
-//     earlier, found by username;
+//     earlier, found by username, including one stored as
+//     "<name>@authentik:<uid>" beside a local account (the suffix is
+//     rebuilt from the row's own uid, so no other name can match it);
 //   - the forward-jit row, by the two keys JIT provisioning uses.
 //
 // Matching is deliberately wide, for refusing and demoting only: a changed
-// email must not shed a disabled flag. users.username is UNIQUE, so a
-// person given a reused username cannot have a row of their own beside the
-// old one anyway. Giving admin status back needs the exact JIT key; the
-// caller checks it. Local accounts are separate identities, never matched.
+// email must not shed a disabled flag. Without a uid, a person given a
+// reused username cannot be told apart from the earlier holder. Giving
+// admin status back needs the exact JIT key; the caller checks it. Local
+// accounts are separate identities, never matched.
 func (q *Queries) ListForwardIdentityRows(ctx context.Context, arg ListForwardIdentityRowsParams) ([]ListForwardIdentityRowsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listForwardIdentityRows, arg.ExternalUid, arg.Username, arg.Email)
 	if err != nil {
