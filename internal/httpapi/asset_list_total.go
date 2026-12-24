@@ -39,8 +39,10 @@ type listTotal struct {
 	total   int64
 }
 
-// listTotalKey covers every field of the filters, including any added later.
+// listTotalKey covers every field of the filters, including any added later,
+// except the maps that only annotate the page.
 func listTotalKey(f assetFilters) [sha256.Size]byte {
+	f.transcriptSources, f.ocrSources = nil, nil
 	return sha256.Sum256(fmt.Appendf(nil, "%#v", f))
 }
 

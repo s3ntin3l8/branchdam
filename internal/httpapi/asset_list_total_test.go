@@ -133,6 +133,12 @@ func TestListTotals_Bounded(t *testing.T) {
 	}
 }
 
+func TestListTotalKey_IgnoresAnnotationMaps(t *testing.T) {
+	t.Parallel()
+	annotated := assetFilters{transcriptSources: map[int64]int64{1: 2}, ocrSources: map[int64]int64{3: 4}}
+	assert.Equal(t, listTotalKey(assetFilters{}), listTotalKey(annotated))
+}
+
 func TestAssetFiltersUnfiltered(t *testing.T) {
 	t.Parallel()
 	unfiltered := func(in ListAssetsInput) bool {
@@ -196,5 +202,30 @@ func TestStackPairsUnfilteredMatchesSearch(t *testing.T) {
 		for i := range want {
 			assert.Equal(t, sqlcgen.ListStackPairsSearchRow(got[i]), want[i])
 		}
+
+		// Both queries copy the list's base predicate, so also hold the walk
+		// to the nodes the list itself returns.
+		listed := e.rows(t, fmt.Sprintf("/api/v1/assets?stack=false&includeCompanions=%t", includeCompanions)).names
+		var below []string
+		for _, name := range listed {
+			// The root, a node only reachable through a trashed one, and
+			// the companion with its child: a companion edge is never a
+			// version edge, listed or not.
+			switch name {
+			case "clip.mp4", "below_trashed.mp4", "clip.AAC", "below_companion.mp4":
+			default:
+				below = append(below, name)
+			}
+		}
+		var walked []string
+		for _, pair := range got {
+			if pair.RootID != root.ID {
+				continue
+			}
+			n, err := e.db.Reader.GetMediaNodeByID(ctx, pair.NodeID)
+			require.NoError(t, err)
+			walked = append(walked, n.FileName)
+		}
+		assert.ElementsMatch(t, below, walked)
 	}
 }

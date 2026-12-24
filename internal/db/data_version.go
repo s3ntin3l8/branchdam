@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // DataVersion identifies one state of the database. Two equal values mean
@@ -16,6 +17,10 @@ type DataVersion struct {
 	conn    uint64
 	version int64
 }
+
+// versionReadTimeout bounds one DataVersion read. Every caller queues behind
+// it, so a wedged read has to give up.
+const versionReadTimeout = 2 * time.Second
 
 // versionWatch holds the one connection DataVersion reads through.
 type versionWatch struct {
@@ -33,7 +38,8 @@ func (d *DB) DataVersion(ctx context.Context) (DataVersion, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	// A cancelled request must not interrupt the shared connection.
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionReadTimeout)
+	defer cancel()
 	if w.conn == nil {
 		conn, err := w.pool.Conn(ctx)
 		if err != nil {
