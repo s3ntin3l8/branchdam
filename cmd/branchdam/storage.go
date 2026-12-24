@@ -32,6 +32,8 @@ type storageDeps struct {
 	guard          *storage.Guard
 	tusStore       *tusupload.Store
 	changedStemIDs []int64
+	// skippedLocations is true when a storage location could not be loaded.
+	skippedLocations bool
 }
 
 // openStorage fixes a demo clock, opens and normalises the database, resolves
@@ -252,6 +254,6 @@ func openStorage(ctx context.Context, log *slog.Logger, cfg *config.Config) (*st
 		database: database, secretBox: secretBox,
 		pairingPepper: pairingPepper, patPepper: patPepper,
 		settingsStore: settingsStore, guard: guard, tusStore: tusStore,
-		changedStemIDs: changedStemIDs,
+		changedStemIDs: changedStemIDs, skippedLocations: len(skippedLocationIDs) > 0,
 	}, true
 }
