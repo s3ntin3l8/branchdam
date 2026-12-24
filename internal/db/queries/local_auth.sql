@@ -88,7 +88,7 @@ RETURNING id, username, email, password_hash, is_admin, source, created_at, crea
 --   ids_json: a JSON array of user ids -- the asset list resolves the
 --     uploader names on whatever page it shows, not just the first page
 --     of users.
-SELECT u.id, u.username, u.email, u.password_hash, u.is_admin, u.source, u.created_at, u.created_by, u.disabled_at, u.auth_provider, u.external_uid, u.last_seen_at,
+SELECT u.id, u.username, u.email, u.password_hash, u.is_admin, u.source, u.created_at, u.created_by, u.disabled_at, u.auth_provider, u.external_uid, u.last_seen_at, u.idp_admin_lost_at,
        CASE WHEN mc.user_id IS NOT NULL THEN 1 ELSE 0 END AS mfa_enabled
 FROM users u
 LEFT JOIN mfa_credentials mc ON mc.user_id = u.id

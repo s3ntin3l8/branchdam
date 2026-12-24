@@ -355,7 +355,16 @@ export default function UsersPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
-                        {user.isAdmin ? (
+                        {user.isAdmin && user.idpAdminLost ? (
+                          <div title="This account's last sign-in through the identity provider had no admin group. Its access tokens act as non-admin until the group returns.">
+                            <span className="whitespace-nowrap rounded border border-amber-800/60 bg-amber-950/60 px-2 py-0.5 text-xs font-medium text-amber-300">
+                              Admin (suspended)
+                            </span>
+                            <div className="mt-1 text-[10px] text-neutral-500">
+                              group removed at identity provider
+                            </div>
+                          </div>
+                        ) : user.isAdmin ? (
                           <span className="rounded bg-brand/20 px-2 py-0.5 text-xs font-medium text-indigo-400">
                             Admin
                           </span>

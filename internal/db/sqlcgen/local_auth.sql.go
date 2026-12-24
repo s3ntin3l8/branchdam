@@ -479,7 +479,7 @@ func (q *Queries) InsertLoginAudit(ctx context.Context, arg InsertLoginAuditPara
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.username, u.email, u.password_hash, u.is_admin, u.source, u.created_at, u.created_by, u.disabled_at, u.auth_provider, u.external_uid, u.last_seen_at,
+SELECT u.id, u.username, u.email, u.password_hash, u.is_admin, u.source, u.created_at, u.created_by, u.disabled_at, u.auth_provider, u.external_uid, u.last_seen_at, u.idp_admin_lost_at,
        CASE WHEN mc.user_id IS NOT NULL THEN 1 ELSE 0 END AS mfa_enabled
 FROM users u
 LEFT JOIN mfa_credentials mc ON mc.user_id = u.id
@@ -501,19 +501,20 @@ type ListUsersParams struct {
 }
 
 type ListUsersRow struct {
-	ID           int64
-	Username     string
-	Email        sql.NullString
-	PasswordHash sql.NullString
-	IsAdmin      int64
-	Source       string
-	CreatedAt    int64
-	CreatedBy    string
-	DisabledAt   sql.NullInt64
-	AuthProvider string
-	ExternalUid  string
-	LastSeenAt   int64
-	MfaEnabled   int64
+	ID             int64
+	Username       string
+	Email          sql.NullString
+	PasswordHash   sql.NullString
+	IsAdmin        int64
+	Source         string
+	CreatedAt      int64
+	CreatedBy      string
+	DisabledAt     sql.NullInt64
+	AuthProvider   string
+	ExternalUid    string
+	LastSeenAt     int64
+	IdpAdminLostAt sql.NullInt64
+	MfaEnabled     int64
 }
 
 // Paginated user list for the admin UI. Order by id ASC so paging is
@@ -554,6 +555,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.AuthProvider,
 			&i.ExternalUid,
 			&i.LastSeenAt,
+			&i.IdpAdminLostAt,
 			&i.MfaEnabled,
 		); err != nil {
 			return nil, err
