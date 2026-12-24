@@ -1380,8 +1380,13 @@ type Querier interface {
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
 	ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFrameSetLeftoversParams) ([]int64, error)
+	// One node's stored frame vectors of one model, to put a restored node
+	// back into the index.
+	ListClipFramesForNode(ctx context.Context, arg ListClipFramesForNodeParams) ([]ListClipFramesForNodeRow, error)
 	// One keyset page of the frame vectors of one model, for loading the
-	// in-memory index: every frame of the first lim nodes after after_node_id.
+	// in-memory index: every frame of the first lim live nodes after
+	// after_node_id. Rows of nodes that are not live stay stored, so a restored
+	// node needs no re-embedding.
 	ListClipFramesPage(ctx context.Context, arg ListClipFramesPageParams) ([]ListClipFramesPageRow, error)
 	// Live masters (a still or camera RAW, or anything on a Tier-3 master
 	// archive) that could be child_id's source: captured no later than
@@ -1715,6 +1720,12 @@ type Querier interface {
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
 	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
+	// Live nodes with stored vectors of one model: the ones the index should
+	// hold.
+	ListLiveClipFrameNodeIDs(ctx context.Context, model string) ([]int64, error)
+	// Every live node: the only ones the index may hold and a tag rule preview
+	// may count.
+	ListLiveClipNodeIDs(ctx context.Context) ([]int64, error)
 	// Live companion files folded under a parent, with how many parents each has.
 	ListLiveCompanionsForRefile(ctx context.Context, parentID int64) ([]ListLiveCompanionsForRefileRow, error)
 	ListLiveExtStatsByLocation(ctx context.Context, storageLocationID int64) ([]ListLiveExtStatsByLocationRow, error)

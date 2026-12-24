@@ -148,6 +148,17 @@ func TestTagRulesCRUDAndPreview(t *testing.T) {
 	require.Equal(t, tagsBefore, tagRowCount())
 	require.Equal(t, auditBefore, auditCount())
 	require.Equal(t, 1, sweeps.n)
+
+	// A trashed asset leaves count and matches, even while the index still
+	// holds its vectors.
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, ids["clip24"]) }))
+	require.True(t, idx.Has(ids["clip24"]))
+	rr = send(http.MethodPost, "/api/v1/tag-rules/preview", adminCookie, map[string]any{"prompt": "anything", "threshold": 0.2})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var trashed preview
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &trashed))
+	require.Equal(t, 24, trashed.Count)
+	require.Equal(t, "clip23.mp4", trashed.Matches[0].FileName)
 	rules, err := database.Reader.ListTagRules(ctx)
 	require.NoError(t, err)
 	require.Len(t, rules, 1)
