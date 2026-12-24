@@ -220,7 +220,7 @@ func TestSnapshotRetriesDoNotAccumulate(t *testing.T) {
 	defer goose.SetBaseFS(nil)
 	var taken []string
 	for range 4 {
-		name, err := snapshotBeforeMigration(writer, dir, old, 3)
+		name, err := snapshotBeforeMigration(context.Background(), writer, dir, old, 3)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -50,7 +50,7 @@ type openOptions struct {
 }
 
 // WithPreMigrationBackups sets how many pre-migration snapshots to keep
-// (database.preMigrationBackups). 0 takes no snapshot and deletes none.
+// (database.preMigrationBackups). 0 takes no snapshot and prunes none.
 func WithPreMigrationBackups(n int) Option {
 	return func(o *openOptions) { o.preMigrationBackups = n }
 }
@@ -227,7 +227,7 @@ func pendingMigrations(current int64) (int64, bool, error) {
 // besides the new one only the oldest snapshot of the same version pair is
 // kept: the oldest is the state before the first attempt, and the disk does
 // not fill with copies.
-func snapshotBeforeMigration(writerDB *sql.DB, dir string, current int64, keep int) (string, error) {
+func snapshotBeforeMigration(ctx context.Context, writerDB *sql.DB, dir string, current int64, keep int) (string, error) {
 	if current <= 0 || keep <= 0 {
 		return "", nil
 	}
@@ -236,7 +236,7 @@ func snapshotBeforeMigration(writerDB *sql.DB, dir string, current int64, keep i
 		return "", err
 	}
 
-	file, err := vacuumInto(context.Background(), writerDB, dir, func(unix int64) string {
+	file, err := vacuumInto(ctx, writerDB, dir, func(unix int64) string {
 		return fmt.Sprintf("branchdam-pre-v%d-to-v%d-%d.db", current, to, unix)
 	})
 	if err != nil {

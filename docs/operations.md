@@ -115,9 +115,13 @@ including password hashes and encrypted settings.
 docker compose stop branchdam
 docker run --rm -v branchdam_branchdam-data:/data alpine sh -c '
   cp /data/backups/<file>.db /data/branchdam.db &&
+  chown 65532:65532 /data/branchdam.db &&
   rm -f /data/branchdam.db-wal /data/branchdam.db-shm'
 docker compose start branchdam
 ```
+
+The `chown` matters: the helper container runs as root and the server as uid 65532, so a
+`branchdam.db` that did not exist before would otherwise be one the server cannot open.
 
 Removing `-wal` and `-shm` is required: they belong to the replaced database. Everything written
 after the copy was taken is lost. To undo an upgrade, also pin the previous image before starting,
@@ -140,6 +144,7 @@ docker compose start branchdam
 ```
 
 To restore it, stop the container, extract the archive back into the volume, and start it again.
+The files must end up owned by uid 65532, as above (`chown -R 65532:65532 /data` if they are not).
 
 There is no automated backup scheduler — this is a manual, deliberate step, not a background job.
 

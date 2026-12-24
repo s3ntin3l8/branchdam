@@ -194,7 +194,7 @@ func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 	}
 
 	removePartialBackups(backupDir)
-	recovered, err := migrate(writer, backupDir, o.preMigrationBackups)
+	recovered, err := migrate(ctx, writer, backupDir, o.preMigrationBackups)
 	if err != nil {
 		_ = writer.Close()
 		_ = reader.Close()
@@ -342,7 +342,7 @@ var gooseMu sync.Mutex
 // install stays quiet), so the count is reported once, on the startup that
 // ran it on an existing database, with no done-flag. A database already at
 // 00097 or later has no recoverable "before" and reports nothing.
-func migrate(writerDB *sql.DB, backupDir string, keep int) (recovered int64, err error) {
+func migrate(ctx context.Context, writerDB *sql.DB, backupDir string, keep int) (recovered int64, err error) {
 	gooseMu.Lock()
 	defer gooseMu.Unlock()
 	goose.SetBaseFS(migrationsFS)
@@ -356,7 +356,7 @@ func migrate(writerDB *sql.DB, backupDir string, keep int) (recovered int64, err
 	if err != nil {
 		return -1, fmt.Errorf("read goose version: %w", err)
 	}
-	snapshot, err := snapshotBeforeMigration(writerDB, backupDir, current, keep)
+	snapshot, err := snapshotBeforeMigration(ctx, writerDB, backupDir, current, keep)
 	if err != nil {
 		return -1, err
 	}
