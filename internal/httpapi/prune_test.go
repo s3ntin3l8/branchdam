@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 )
 
 const pruneOldMtime = 1000 // any TTL cutoff derived from "now" is far past this
@@ -399,5 +401,55 @@ func TestHandlePrune_DisabledByConfig(t *testing.T) {
 	})
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409 Conflict, body = %s", rr.Code, rr.Body.String())
+	}
+}
+
+// TestHandlePruneExecuteFileAlreadyGone: a candidate whose file vanished on
+// its own comes back gone, not purged, and the audit row counts no purge.
+func TestHandlePruneExecuteFileAlreadyGone(t *testing.T) {
+	t.Parallel()
+	srv, database, tier1ID, candidate := pruneTestServer(t, 1)
+	usersSvc := attributionusers.NewService(database)
+	if _, err := usersSvc.EnsureSystemUser(context.Background()); err != nil {
+		t.Fatalf("EnsureSystemUser: %v", err)
+	}
+	srv.audit = audit.NewService(database, usersSvc)
+	if err := os.Remove(candidate.FilePath); err != nil {
+		t.Fatalf("remove candidate file: %v", err)
+	}
+
+	rr := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/prune", map[string]any{
+		"storageLocationId": tier1ID,
+		"execute":           true,
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var out struct {
+		Candidates []pruneCandidateDTO `json:"candidates"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(out.Candidates) != 1 || !out.Candidates[0].Gone || out.Candidates[0].Purged || out.Candidates[0].Error != "" {
+		t.Fatalf("candidates = %+v, want a single gone, not purged, result without error", out.Candidates)
+	}
+
+	rows, err := database.Reader.ListActorAudit(context.Background(), sqlcgen.ListActorAuditParams{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListActorAudit: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Event != audit.EventPruneExecuted {
+		t.Fatalf("audit rows = %+v, want one prune.executed", rows)
+	}
+	var details struct {
+		Planned int `json:"planned"`
+		Purged  int `json:"purged"`
+	}
+	if err := json.Unmarshal([]byte(rows[0].DetailsJson), &details); err != nil {
+		t.Fatalf("unmarshal details: %v", err)
+	}
+	if details.Planned != 1 || details.Purged != 0 {
+		t.Errorf("audit details = %+v, want planned=1 purged=0", details)
 	}
 }
