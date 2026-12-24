@@ -20,6 +20,7 @@ const (
 	// The signals publish the file, but what a group shows leaves it out.
 	ReasonReplacedByEdit Reason = "replaced_by_edit"
 	ReasonRaw            Reason = "raw"
+	ReasonOlderVersion   Reason = "older_edit_version"
 	// The file takes no part in publishing at all.
 	ReasonNotActive     Reason = "not_active"
 	ReasonCompanion     Reason = "companion"
@@ -45,6 +46,13 @@ type Member struct {
 	MotionOf int64
 	// Active is false for any lifecycle state but ACTIVE.
 	Active bool
+	// Live is true for ACTIVE and HIDDEN.
+	Live bool
+	// EditOf, EditName and Sequence identify one version of an edit
+	// (edit_versions); EditOf is 0 for any other file.
+	EditOf   int64
+	EditName string
+	Sequence int64
 	// Companion and Copy mark a file that is no member of any group; it is
 	// loaded alone so it still gets a reason.
 	Companion bool
@@ -101,6 +109,12 @@ type groupSignals struct {
 	unpublished, published, rejected, pinned bool
 }
 
+// editKey identifies an edit across its versions.
+type editKey struct {
+	original int64
+	name     string
+}
+
 // Decide returns, for every member of one group, whether it is published.
 func Decide(members []Member, matches []Match) Result {
 	var g groupSignals
@@ -132,6 +146,15 @@ func Decide(members []Member, matches []Match) Result {
 		res.Rules = append(res.Rules, Rule{ID: match.RuleID, Name: match.RuleName})
 	}
 
+	// Only the latest live version of each edit shows. A hidden one still
+	// replaces the older ones; a trashed one does not.
+	latest := map[editKey]int64{}
+	for _, m := range members {
+		if k := (editKey{m.EditOf, m.EditName}); m.EditOf != 0 && m.Live && m.Sequence > latest[k] {
+			latest[k] = m.Sequence
+		}
+	}
+
 	res.Files = make([]Decision, len(members))
 	index := make(map[int64]int, len(members))
 	editShown := false
@@ -140,6 +163,9 @@ func Decide(members []Member, matches []Match) Result {
 		// A RAW is never published itself; its camera JPEG is a member.
 		if d.Published && m.Raw {
 			d.Published, d.Reason = false, ReasonRaw
+		}
+		if d.Published && m.EditOf != 0 && m.Sequence < latest[editKey{m.EditOf, m.EditName}] {
+			d.Published, d.Reason = false, ReasonOlderVersion
 		}
 		if d.Published && !m.Original && m.MotionOf == 0 {
 			editShown = true

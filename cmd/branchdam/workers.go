@@ -108,7 +108,12 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 	// Takes in finished exports from the inbox location, if one is
 	// configured (docs/curation.md 5.1). An idle pass is one directory
 	// listing.
-	inboxPoller := inbox.NewPoller(database, guard, log, inbox.WithNotify(hub.Broadcast))
+	inboxPoller := inbox.NewPoller(database, guard, log, inbox.WithNotify(hub.Broadcast),
+		inbox.WithFiling(pipeline.ScanDeps{
+			Prober: prober, FullHashPolicy: cfg.Workers.FullHashPolicy,
+			DisablePerceptualHash: !cfg.Workers.PerceptualHash,
+			CaptureZones:          captureZones, CameraNames: cameraNames,
+		}, attributionSvc.SystemUserID()))
 	inboxPoller.Start(ctx, 0)
 
 	// Re-hashes files whose full_hash a paired device only asserted, so

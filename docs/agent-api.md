@@ -1064,7 +1064,8 @@ files. It is a signed request when `agent.signedRequests` is on.
 ```
 
 `state` is `WAITING`, `HELD`, `FILED`, `DISMISSED` or `FAILED`; `reason` is `no_match`,
-`duplicate_unverified`, `duplicate`, `read_error` or `remove_failed`, and may gain values. A
+`duplicate_unverified`, `several_matches`, `missing_capture_data`, `final_manifest`, `duplicate`, `edit`,
+`read_error`, `filing_failed` or `remove_failed`, and may gain values. A
 `FILED` item has the `nodeUuid` it was filed against. An item whose file is removed from the inbox
 without being filed disappears from the list, unless it is `DISMISSED`. A file that is
 overwritten in the folder is no longer the device's, and leaves its list too.

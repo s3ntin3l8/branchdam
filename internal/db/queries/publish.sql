@@ -8,6 +8,9 @@ SELECT n.id, n.file_ext,
        CAST(n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AS INTEGER) AS is_live,
        CAST(n.lifecycle_state = 'ACTIVE' AS INTEGER) AS is_active,
        CAST(COALESCE(n.superseded_by, 0) AS INTEGER) AS successor_id,
+       CAST(COALESCE(v.original_node_id, 0) AS INTEGER) AS edit_of,
+       CAST(COALESCE(v.export_name, '') AS TEXT) AS edit_name,
+       CAST(COALESCE(v.sequence, 0) AS INTEGER) AS edit_sequence,
        CAST(COALESCE(o.action, '') AS TEXT) AS choice,
        CAST(COALESCE(o.pinned, 0) AS INTEGER) AS pinned,
        CAST(EXISTS (SELECT 1 FROM v_asset_fields_effective f
@@ -25,6 +28,7 @@ SELECT n.id, n.file_ext,
                     WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
+LEFT JOIN edit_versions v ON v.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
 ORDER BY n.id;
 

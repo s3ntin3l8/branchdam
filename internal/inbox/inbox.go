@@ -1,8 +1,9 @@
 // Package inbox takes in finished exports from the one storage location marked
 // inbox: true (docs/curation.md 5.1). Poller notices files there, waits until
 // they stop changing and records one inbox_items row per file. A file whose
-// content the archive provably holds is filed against that node and removed;
-// every other ready file is held for a person.
+// content the archive provably holds is filed against that node and removed. A
+// photo or video with exactly one possible original is filed beside it as an
+// edit (docs/curation.md 5.3); every other ready file is held for a person.
 //
 // The folder is polled, never watched: file events are unreliable on network
 // mounts. Listing uses Lstat only, reads go through storage.Guard.OpenRead and
@@ -30,7 +31,7 @@ const (
 
 // Reasons recorded with a state.
 const (
-	// ReasonNoMatch: held, nothing in the archive has these bytes.
+	// ReasonNoMatch: held, no original was found for this file.
 	ReasonNoMatch = "no_match"
 	// ReasonDuplicateUnverified: held, a node records these bytes but its
 	// file did not prove it, so the inbox copy is kept.
@@ -39,6 +40,18 @@ const (
 	ReasonDuplicate = "duplicate"
 	// ReasonReadError: failed, the file could not be read.
 	ReasonReadError = "read_error"
+	// ReasonEdit: filed beside its original as an edit.
+	ReasonEdit = "edit"
+	// ReasonSeveralMatches: held, more than one file could be the original.
+	ReasonSeveralMatches = "several_matches"
+	// ReasonMissingCapture: held, the file names no original and lacks the
+	// capture time or camera model a name match needs.
+	ReasonMissingCapture = "missing_capture_data"
+	// ReasonFinalManifest: held, a video with a render manifest is a
+	// finished film, not an edit.
+	ReasonFinalManifest = "final_manifest"
+	// ReasonFilingFailed: failed, filing did not finish; nothing was filed.
+	ReasonFilingFailed = "filing_failed"
 	// ReasonRemoveFailed: failed, the file is archived but still in the inbox.
 	ReasonRemoveFailed = "remove_failed"
 )

@@ -48,6 +48,42 @@ func (q *Queries) DismissInboxItem(ctx context.Context, id int64) (int64, error)
 	return result.RowsAffected()
 }
 
+const fileInboxItem = `-- name: FileInboxItem :execrows
+UPDATE inbox_items
+SET state = 'FILED', reason = ?1, full_hash = ?2,
+    filed_node_id = ?3, candidates_json = NULL, updated_at = unixepoch()
+WHERE id = ?4 AND state = ?5
+  AND size_bytes = ?6 AND mtime_ns = ?7
+`
+
+type FileInboxItemParams struct {
+	Reason      sql.NullString
+	FullHash    sql.NullString
+	FiledNodeID sql.NullInt64
+	ID          int64
+	FromState   string
+	SizeBytes   int64
+	MtimeNs     int64
+}
+
+// Marks an item filed as an edit, only while it is still in the state and
+// describes the bytes that were filed.
+func (q *Queries) FileInboxItem(ctx context.Context, arg FileInboxItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, fileInboxItem,
+		arg.Reason,
+		arg.FullHash,
+		arg.FiledNodeID,
+		arg.ID,
+		arg.FromState,
+		arg.SizeBytes,
+		arg.MtimeNs,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getInboxItem = `-- name: GetInboxItem :one
 SELECT id, file_name, path, origin_kind, agent_id, size_bytes, mtime_ns, full_hash, state, reason, candidates_json, filed_node_id, created_at, updated_at
 FROM inbox_items
@@ -400,7 +436,7 @@ func (q *Queries) ResetChangedInboxItem(ctx context.Context, arg ResetChangedInb
 
 const retryInboxItem = `-- name: RetryInboxItem :execrows
 UPDATE inbox_items
-SET state = 'WAITING', reason = NULL, filed_node_id = NULL, updated_at = unixepoch()
+SET state = 'WAITING', reason = NULL, filed_node_id = NULL, candidates_json = NULL, updated_at = unixepoch()
 WHERE id = ?1 AND state <> 'FILED'
 `
 
@@ -415,19 +451,20 @@ func (q *Queries) RetryInboxItem(ctx context.Context, id int64) (int64, error) {
 const settleInboxItem = `-- name: SettleInboxItem :execrows
 UPDATE inbox_items
 SET state = ?1, reason = ?2, full_hash = ?3,
-    filed_node_id = ?4, updated_at = unixepoch()
-WHERE id = ?5 AND state = 'WAITING'
-  AND size_bytes = ?6 AND mtime_ns = ?7
+    filed_node_id = ?4, candidates_json = ?5, updated_at = unixepoch()
+WHERE id = ?6 AND state = 'WAITING'
+  AND size_bytes = ?7 AND mtime_ns = ?8
 `
 
 type SettleInboxItemParams struct {
-	State       string
-	Reason      sql.NullString
-	FullHash    sql.NullString
-	FiledNodeID sql.NullInt64
-	ID          int64
-	SizeBytes   int64
-	MtimeNs     int64
+	State          string
+	Reason         sql.NullString
+	FullHash       sql.NullString
+	FiledNodeID    sql.NullInt64
+	CandidatesJson sql.NullString
+	ID             int64
+	SizeBytes      int64
+	MtimeNs        int64
 }
 
 // Records the outcome of processing a WAITING item. The size and mtime guard
@@ -439,6 +476,7 @@ func (q *Queries) SettleInboxItem(ctx context.Context, arg SettleInboxItemParams
 		arg.Reason,
 		arg.FullHash,
 		arg.FiledNodeID,
+		arg.CandidatesJson,
 		arg.ID,
 		arg.SizeBytes,
 		arg.MtimeNs,

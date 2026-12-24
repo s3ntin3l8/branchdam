@@ -81,6 +81,7 @@ const (
 	EventAssetPurged         = "asset.purged"
 	EventInboxDismissed      = "inbox.dismissed"
 	EventInboxRetried        = "inbox.retried"
+	EventInboxFiled          = "inbox.filed"
 	EventAgentDeleteIgnored  = "agent.deletion_ignored"
 	EventAgentDeleteApplied  = "agent.deletion_applied"
 	EventAgentRestoreApplied = "agent.restore_applied"

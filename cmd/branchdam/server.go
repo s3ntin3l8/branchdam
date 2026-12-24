@@ -28,6 +28,7 @@ func newHTTPServer(ctx context.Context, log *slog.Logger, cfg *config.Config, st
 		Engine: in.engine, Hub: in.hub, SPA: spa, Version: version,
 		Tracker: in.scanTracker, Shutdown: ctx.Done(), ThumbCache: bg.thumbCache,
 		HashBackfillPolicy: cfg.Workers.FullHashPolicy,
+		Inbox:              bg.inboxPoller,
 		RequestRestart:     requestRestart,
 		Pairing:            pairingService,
 		PAT:                auth.NewPATService(database, patPepper).WithAdminConfirmMaxAge(time.Duration(cfg.Authz.AdminConfirmMaxAge)),

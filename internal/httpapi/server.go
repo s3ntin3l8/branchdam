@@ -39,6 +39,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/inbox"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -135,6 +136,10 @@ type Deps struct {
 	// existing test, and any Server built without it) makes the route
 	// return 503 rather than silently doing nothing -- see restart.go.
 	RequestRestart func()
+
+	// Inbox, if set, files held inbox items by hand. Nil makes that route
+	// return 503.
+	Inbox *inbox.Poller
 
 	// Pairing, if set, is the companion pairing service. The pairing
 	// routes (and the /qr.svg endpoint) return 503 when this is nil --
@@ -367,6 +372,7 @@ type Server struct {
 	hashPolicy     string
 	requestRestart func()
 	pairingService *pairing.Service
+	inbox          *inbox.Poller
 	// agentKeyLookup, when non-nil, overrides Pairing.KeyLookup for
 	// the agent auth chain. Test-only escape hatch (see Deps.agentKeyLookup).
 	agentKeyLookup func(ctx context.Context, presented string) (auth.KeyLookupResult, error)
@@ -528,6 +534,7 @@ func New(d Deps) *Server {
 		hashPolicy:     d.HashBackfillPolicy,
 		requestRestart: d.RequestRestart,
 		pairingService: d.Pairing,
+		inbox:          d.Inbox,
 		agentKeyLookup: d.agentKeyLookup,
 		patService:     d.PAT,
 		spaBuildId:     readSPABuildID(d.SPA),

@@ -715,6 +715,11 @@ export const api = {
   listInbox: () => request<ListInboxResponse>("/api/v1/inbox"),
   dismissInboxItem: (id: number) => request<InboxItem>(`/api/v1/inbox/${id}/dismiss`, { method: "POST" }),
   retryInboxItem: (id: number) => request<InboxItem>(`/api/v1/inbox/${id}/retry`, { method: "POST" }),
+  fileInboxItemAsEdit: (id: number, originalId: number) =>
+    request<InboxItem>(`/api/v1/inbox/${id}/file`, {
+      method: "POST",
+      body: JSON.stringify({ as: "edit", originalId }),
+    }),
 
   // Publishing (docs/curation.md 7.1), admin only.
   setPublishOverrides: (body: PublishOverridesRequest) =>
