@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { useId, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useModalFocus } from "../hooks/useModalFocus";
 
 // Dialog is the SPA's one modal primitive. Every modal -- ConfirmDialog,
 // NodePickerModal, the users/pairing/audit modals, the unsaved-changes
@@ -45,16 +46,6 @@ export interface DialogProps {
   portal?: boolean;
 }
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-// Module-level stack of open dialogs, newest last.
-const openDialogs: symbol[] = [];
-
-function focusableIn(el: HTMLElement): HTMLElement[] {
-  return Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
-}
-
 const dialogPanelClass =
   "w-full max-w-md rounded-lg border border-neutral-800 bg-neutral-900 p-6 shadow-xl max-h-[90vh] overflow-y-auto";
 const sheetPanelClass =
@@ -86,69 +77,10 @@ export default function Dialog({
   // press that both starts and ends on the backdrop closes the dialog.
   const pressStartedOnOverlay = useRef(false);
 
-  // Latest props for the document listener, without re-subscribing (and so
-  // without re-running the focus-on-open effect) on every render.
-  const onCloseRef = useRef(onClose);
-  const dismissibleRef = useRef(dismissible);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-    dismissibleRef.current = dismissible;
+  useModalFocus(panelRef, {
+    onEscape: dismissible ? onClose : undefined,
+    initialFocusRef,
   });
-
-  useEffect(() => {
-    const token = Symbol("dialog");
-    openDialogs.push(token);
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const panel = panelRef.current;
-
-    if (panel) {
-      const target = initialFocusRef?.current ?? focusableIn(panel)[0] ?? panel;
-      target.focus();
-    }
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (openDialogs[openDialogs.length - 1] !== token || !panel) return;
-      if (e.key === "Escape") {
-        if (dismissibleRef.current && onCloseRef.current) {
-          e.preventDefault();
-          onCloseRef.current();
-        }
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const items = focusableIn(panel);
-      if (items.length === 0) {
-        e.preventDefault();
-        panel.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (!panel.contains(active)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (e.shiftKey && (active === first || active === panel)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      const i = openDialogs.indexOf(token);
-      if (i !== -1) openDialogs.splice(i, 1);
-      if (previouslyFocused && previouslyFocused.isConnected && typeof previouslyFocused.focus === "function") {
-        previouslyFocused.focus();
-      }
-    };
-    // initialFocusRef is read once, on open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const onSheetTouchStart = (e: React.TouchEvent) => {
     if (variant !== "bottom") return;
@@ -163,7 +95,7 @@ export default function Dialog({
     if (!touch) return;
     const dy = touch.clientY - start.y;
     const dx = Math.abs(touch.clientX - start.x);
-    if (dy > 60 && dy > dx && dismissibleRef.current && onCloseRef.current) onCloseRef.current();
+    if (dy > 60 && dy > dx && dismissible && onClose) onClose();
   };
 
   const overlay = (
