@@ -473,6 +473,10 @@ func TestFrameSetAssetDTOAndFramesEndpoint(t *testing.T) {
 	)
 	f.scan()
 	first := f.node("001_0189/TIMELAPSE_0001.DNG")
+	// A thumbnail gives the frame URL its ?v=.
+	require.NoError(t, f.database.InTx(t.Context(), func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(t.Context(), sqlcgen.SetThumbStateParams{ID: first.ID, ThumbState: "READY", ThumbVersion: "1"})
+	}))
 	pano := f.node("001_0023/PANO_0001.JPG")
 
 	var list struct {
@@ -505,7 +509,7 @@ func TestFrameSetAssetDTOAndFramesEndpoint(t *testing.T) {
 	assert.Equal(t, 5, page.Total)
 	assert.Equal(t, want, page.names())
 	assert.Equal(t, first.ID, page.Frames[0].ID)
-	assert.Regexp(t, fmt.Sprintf(`^/api/v1/assets/%d/thumbnail\?v=`, first.ID), page.Frames[0].ThumbnailURL)
+	assert.Regexp(t, fmt.Sprintf(`^/api/v1/assets/%d/thumbnail\?v=\d+$`, first.ID), page.Frames[0].ThumbnailURL)
 	for offset, names := range map[int][]string{0: want[0:2], 2: want[2:4], 4: want[4:], 9: {}} {
 		page = framesBody{}
 		f.get(fmt.Sprintf("/api/v1/assets/%d/frames?limit=2&offset=%d", first.ID, offset), &page)

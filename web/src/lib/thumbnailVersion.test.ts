@@ -1,24 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { Asset } from "../api/types";
+import cases from "./thumbnailVersion.cases.json";
 import { thumbnailVersion } from "./thumbnailVersion";
 
-const asset = (fields: Partial<Asset>) => fields as Asset;
-
 describe("thumbnailVersion", () => {
-  it("changes when the thumbnail is regenerated", () => {
-    expect(thumbnailVersion(asset({ fullHash: "abc", thumbVersion: "1" }))).toBe("abc-1");
-    expect(thumbnailVersion(asset({ fullHash: "abc", thumbVersion: "1;edge=1024" }))).toBe("abc-1;edge=1024");
+  // internal/httpapi/thumbnail_cache_test.go runs the same cases against the server's match.
+  it.each(cases)("builds the server's version for stamp $thumbUpdatedAt", ({ thumbUpdatedAt, version }) => {
+    expect(thumbnailVersion({ thumbUpdatedAt })).toBe(version || undefined);
   });
 
-  it("changes when only the regeneration stamp changes", () => {
-    const before = thumbnailVersion(asset({ fullHash: "abc", thumbVersion: "1", thumbUpdatedAt: 100 }));
-    const after = thumbnailVersion(asset({ fullHash: "abc", thumbVersion: "1", thumbUpdatedAt: 101 }));
-    expect(before).toBe("abc-1-100");
-    expect(after).toBe("abc-1-101");
-  });
-
-  it("falls back to the fast hash and omits what is missing", () => {
-    expect(thumbnailVersion(asset({ fastHash: "f00" }))).toBe("f00");
-    expect(thumbnailVersion(asset({}))).toBeUndefined();
+  it("is undefined without a thumbnail", () => {
+    expect(thumbnailVersion({})).toBeUndefined();
+    expect(thumbnailVersion(undefined)).toBeUndefined();
   });
 });

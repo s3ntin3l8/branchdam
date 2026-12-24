@@ -110,10 +110,10 @@ describe("AssetMediaPreview", () => {
   });
 
   it("plays video from the stream with the thumbnail as poster", () => {
-    renderPreview({ asset: asset({ fileName: "clip.mp4", fileExt: "mp4", fastHash: "f00", thumbVersion: "1" }) });
+    renderPreview({ asset: asset({ fileName: "clip.mp4", fileExt: "mp4", fastHash: "f00", thumbVersion: "1", thumbUpdatedAt: 100 }) });
     const video = screen.getByTestId("asset-video-player");
     expect(video).toHaveAttribute("poster", "/api/v1/assets/7/thumbnail");
-    expect(api.thumbnailUrl).toHaveBeenCalledWith(7, "f00-1");
+    expect(api.thumbnailUrl).toHaveBeenCalledWith(7, "100");
     expect(video.querySelector("source")).toHaveAttribute("src", "/api/v1/assets/7/stream");
     expect(video.querySelector("source")).toHaveAttribute("type", "video/mp4");
   });

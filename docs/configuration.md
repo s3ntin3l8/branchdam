@@ -731,8 +731,9 @@ list per profile with the cameras that have live footage in it (`camera`, `count
 
 After a restart with a different `maxEdgePx`, the worker regenerates the existing `READY`
 thumbnails in the background, after any `PENDING` ones. Each old JPEG is served until its
-replacement is written. Thumbnail URLs include the generation version and browsers revalidate
-thumbnails on each use, so they pick up the new one. A thumbnail whose regeneration fails (for example, its source is unreachable) keeps the old
+replacement is written. Thumbnail URLs include the regeneration stamp, so they pick up the
+new one; the browser keeps a response only while that stamp names the current thumbnail, and
+revalidates every other request. A thumbnail whose regeneration fails (for example, its source is unreachable) keeps the old
 JPEG and is retried after 30 seconds, 1, 2 and 4 minutes. After the fifth failure it is left as
 it is until the size or the generation rules change again. A file with nothing decodable in it is
 not retried.

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -556,6 +557,22 @@ func (s *Server) captureZones() pipeline.ZoneSettings {
 // updated_at once a thumbnail exists, else 0 (omitted).
 func thumbUpdatedAt(n sqlcgen.MediaNode) int64 {
 	return thumbStamp(n.ThumbVersion, n.UpdatedAt)
+}
+
+// thumbnailURLVersion is the ?v= value of a thumbnail URL: thumbUpdatedAt in
+// decimal, "" when there is no stamp. The SPA builds the same string
+// (web/src/lib/thumbnailVersion.ts); both are tested against
+// web/src/lib/thumbnailVersion.cases.json.
+func thumbnailURLVersion(thumbUpdatedAt int64) string {
+	if thumbUpdatedAt == 0 {
+		return ""
+	}
+	return strconv.FormatInt(thumbUpdatedAt, 10)
+}
+
+// thumbnailVersionMatches reports whether v names the thumbnail n has now.
+func thumbnailVersionMatches(n sqlcgen.MediaNode, v string) bool {
+	return v != "" && v == thumbnailURLVersion(thumbUpdatedAt(n))
 }
 
 // thumbStamp is thumbUpdatedAt for rows that carry only the two columns.
