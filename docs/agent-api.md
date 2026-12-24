@@ -142,12 +142,13 @@ The tus protocol library raises these itself, in the same plain-text shape:
 | `ERR_INVALID_CONTENT_TYPE` | 400 | `PATCH` without `Content-Type: application/offset+octet-stream`. | No |
 | `ERR_INVALID_UPLOAD_LENGTH`, `ERR_INVALID_OFFSET` | 400 | `Upload-Length` or `Upload-Offset` is missing or invalid. | No |
 | `ERR_NOT_IMPLEMENTED` | 501 | A deferred upload length, which is not supported. | No |
+| `ERR_INVALID_UPLOAD_LENGTH_DEFER` | 400 | Create: `Upload-Defer-Length` is not `1`. | No |
+| `ERR_AMBIGUOUS_UPLOAD_LENGTH` | 400 | Create: both `Upload-Length` and `Upload-Defer-Length` are sent. | No |
 | `ERR_MAX_SIZE_EXCEEDED` | 413 | `Upload-Length` is over the upload limit. | No |
 | `ERR_UPLOAD_NOT_FOUND` | 404 | Unknown, expired or another principal's upload. | No -- create a new upload |
 | `ERR_MISMATCHED_OFFSET` | 409 | `Upload-Offset` is not the server's offset. | Yes, after `HEAD` |
 | `ERR_UPLOAD_INTERRUPTED`, `ERR_UNEXPECTED_EOF` | 400 | The chunk was cut off, or another request took over the upload. | Yes, after `HEAD` |
 | `ERR_LOCK_TIMEOUT`, `ERR_READ_TIMEOUT`, `ERR_CONNECTION_RESET` | 500 | The upload was busy, or reading the body failed. | Yes, after `HEAD` |
-| `ERR_SERVER_SHUTDOWN` | 503 | The server is shutting down. | Yes, later |
 
 Server-side paths a device sends (`targetPath`, and `filePath`, `newFilePath` and `targetFilePath` in
 events and Resolve timelines) are stored in canonical form: `a/./b`, `a//b` and `a/x/../b` all become
