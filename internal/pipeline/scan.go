@@ -1350,12 +1350,13 @@ func hashFileWithOptions(ctx context.Context, deps ScanDeps, location storage.Lo
 
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(rec.Path)), ".")
 	result := &Result{
-		Path:     rec.Path,
-		FileName: filepath.Base(rec.Path),
-		FileExt:  ext,
-		Size:     rec.Size,
-		ModTime:  rec.ModTime,
-		FastHash: fastHash,
+		Path:             rec.Path,
+		FileName:         filepath.Base(rec.Path),
+		FileExt:          ext,
+		Size:             rec.Size,
+		ModTime:          rec.ModTime,
+		FastHash:         fastHash,
+		FullHashDisabled: deps.FullHashPolicy == "never",
 	}
 
 	hasCollision := false

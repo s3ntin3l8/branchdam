@@ -172,8 +172,11 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 			// another live node already owns that content.
 			switch {
 			case r.FullHash == "":
-				// Nothing computed this pass: nothing to compare, nothing
-				// to store.
+				// Nothing to compare or store, but the SERVER vouch may
+				// have to go: only the sampled fast hash matched.
+				if err := withdrawUnreadVouch(ctx, q, existing, r); err != nil {
+					return err
+				}
 			case existing.FullHash != nil && *existing.FullHash == r.FullHash:
 				if err := db.RecordFullHashSource(ctx, q, existing.ID, &r.FullHash, db.HashSourceServer); err != nil {
 					return fmt.Errorf("record full_hash provenance: %w", err)

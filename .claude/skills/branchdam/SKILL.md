@@ -70,7 +70,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
   - `HashSourceServer` for a scan, an upload stream or a rehash match;
   - `HashSourceAgent` for anything a device asserted, including `/agent/rebase`.
 
-  When a node is re-pointed at a file the server has not read (a device move or rebase, or a move detected without a full hash), call `MarkFullHashUnverified` in the same transaction. Device paths change only through `agent.RebaseNodeTx`, which does it. `RecordFullHashSource` with `HashSourceAgent` never downgrades a `SERVER` row for the same hash.
+  When a node is re-pointed at a file the server has not read (a device move or rebase, or a move detected without a full hash), call `MarkFullHashUnverified` in the same transaction. Device paths change only through `agent.RebaseNodeTx`, which does it. The same holds at an unchanged path: a fast-hash match with no full hash does not show the bytes are the ones the server hashed, so `commitOne` withdraws the vouch when the node was `MISSING`, its size or mtime changed, or `fullHashPolicy` is `never` (`withdrawUnreadVouch`). An unchanged live node under any other policy keeps `SERVER`. `RecordFullHashSource` with `HashSourceAgent` never downgrades a `SERVER` row for the same hash.
 
   A missing or wrong provenance row either blocks pruning silently or lets a device authorize deleting the last copy.
 - `prune.Execute` re-runs `Lstat` and checks mtime/size for candidates and Tier-3 ancestors, then re-reads the verified ancestor set on the writer immediately before `Guard.Remove`. If the set changed, it abandons the purge. Never cache the ancestor set across that boundary.
