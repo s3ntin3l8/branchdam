@@ -103,6 +103,52 @@ The constants live in `internal/apierr`.
 | `ERR_SKIPPED_FILE` | 422 | An upload was rejected because the filename is a camera housekeeping/index file (`.THM`, `.SCR`, camera `.db`, `Thumbs.db`, `desktop.ini`). | No |
 | `SERVICE_UNAVAILABLE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `ERROR` | 503, 403, 404, 409, other | Fallbacks for an error raised without a specific code (e.g. by the HTTP framework itself). | By status |
 
+### Resumable (tus) upload error codes
+
+The tus routes (§4.1) do not use the envelope above. They answer `text/plain` with the body
+`<code>: <message>`, so read the code from the text before the first `:`. A `HEAD` response has no
+body: classify it by status alone. The one exception is the agent mount's authentication layer, which
+runs first and answers the `AUTH_*` and `ACCOUNT_DISABLED` envelopes from the table above.
+
+"Completion" means the ingest that runs on the final `PATCH` (and again on a later `HEAD`/`PATCH` if it
+failed). A completion failure keeps the bytes staged: where "Retry?" says to create a new upload,
+`DELETE` the old one first.
+
+| Code | Status | Same as | Raised when | Retry? |
+|---|---|---|---|---|
+| `ERR_TUS_UNAVAILABLE` | 503 | -- | Resumable uploads are not configured on this server. | Yes, later (server-side fix), or use the single-request upload |
+| `ERR_UNAUTHORIZED` | 401 | `AUTH_INVALID_KEY` | No usable identity. On the agent mount a bad key is normally answered with `AUTH_*` first. | No -- re-authenticate |
+| `ERR_FORBIDDEN` | 403 | -- | Browser mount only: `POST`, `PATCH` or `DELETE` by a non-admin. | No |
+| `ERR_INVALID_METADATA` | 400 | `VALIDATION_FAILED` | Create: `Upload-Metadata` is missing `filename` or has an invalid value, or `blake3` is not 64 hex characters. | No |
+| `ERR_INVALID_FILENAME` | 400 | `VALIDATION_FAILED` | Create or completion: the filename is invalid. | No |
+| `ERR_INVALID_CAMERA_MODEL` | 400 | `VALIDATION_FAILED` | Create or completion: `cameraModel` is invalid. | No |
+| `ERR_INVALID_PATH` | 400 | `VALIDATION_FAILED`, `PATH_OUTSIDE_STORAGE` | Create or completion: `relativePath` is invalid or escapes the storage location. | No |
+| `ERR_INVALID_STORAGE_LOCATION` | 400 | `VALIDATION_FAILED` | Create or completion: `storageLocationId` is unknown, inactive or not a valid upload target. | No |
+| `ERR_SKIPPED_FILE` | 422 | `ERR_SKIPPED_FILE` | Create or completion: a camera housekeeping or index file. | No |
+| `ERR_CHECKSUM_MISMATCH` | 400 | `CHECKSUM_MISMATCH` | Completion: the bytes don't match the `blake3` metadata. | Yes, re-send the bytes in a new upload |
+| `ERR_READ_ONLY_TARGET` | 403 | `READ_ONLY_TARGET` | Create or completion: the target location is read-only. | No |
+| `ERR_UPLOAD_SIZE_EXCEEDED` | 413 | `PAYLOAD_TOO_LARGE` | A `PATCH` sends more than the upload can take, or completion finds the file over the upload limit. | No |
+| `ERR_STORAGE_NOT_CONFIGURED` | 503 | `STORAGE_NOT_CONFIGURED` | Create or completion: no writable storage location, or the database is unavailable. | Yes, later; after a completion failure, `HEAD` the same upload |
+| `STORAGE_FULL` | 507 | `STORAGE_FULL` | See the table above. | No, until space is freed |
+| `ERR_TOO_MANY_UPLOADS` | 429 | -- | Create: this principal already has 8 partial uploads open. | Yes, once one finishes, is deleted or expires |
+| `ERR_UPLOAD_COMPLETE` | 409 | -- | A chunk write reached an upload that was already ingested. | No -- `HEAD` it; the file is committed |
+| `ERR_INTERNAL_SERVER_ERROR` | 500 | `INTERNAL_ERROR` | Unexpected server-side failure. | Yes; after a completion failure, `HEAD` the same upload |
+
+The tus protocol library raises these itself, in the same plain-text shape:
+
+| Code | Status | Raised when | Retry? |
+|---|---|---|---|
+| `ERR_UNSUPPORTED_VERSION` | 412 | `Tus-Resumable` is missing or not `1.0.0`. | No |
+| `ERR_INVALID_CONTENT_TYPE` | 400 | `PATCH` without `Content-Type: application/offset+octet-stream`. | No |
+| `ERR_INVALID_UPLOAD_LENGTH`, `ERR_INVALID_OFFSET` | 400 | `Upload-Length` or `Upload-Offset` is missing or invalid. | No |
+| `ERR_NOT_IMPLEMENTED` | 501 | A deferred upload length, which is not supported. | No |
+| `ERR_MAX_SIZE_EXCEEDED` | 413 | `Upload-Length` is over the upload limit. | No |
+| `ERR_UPLOAD_NOT_FOUND` | 404 | Unknown, expired or another principal's upload. | No -- create a new upload |
+| `ERR_MISMATCHED_OFFSET` | 409 | `Upload-Offset` is not the server's offset. | Yes, after `HEAD` |
+| `ERR_UPLOAD_INTERRUPTED`, `ERR_UNEXPECTED_EOF` | 400 | The chunk was cut off, or another request took over the upload. | Yes, after `HEAD` |
+| `ERR_LOCK_TIMEOUT`, `ERR_READ_TIMEOUT`, `ERR_CONNECTION_RESET` | 500 | The upload was busy, or reading the body failed. | Yes, after `HEAD` |
+| `ERR_SERVER_SHUTDOWN` | 503 | The server is shutting down. | Yes, later |
+
 Server-side paths a device sends (`targetPath`, and `filePath`, `newFilePath` and `targetFilePath` in
 events and Resolve timelines) are stored in canonical form: `a/./b`, `a//b` and `a/x/../b` all become
 `a/b`, and responses carry that form. An event naming a reserved path (`PATH_RESERVED` above) is
@@ -877,19 +923,22 @@ offset mismatch or already-complete upload, `413` the declared or sent length ex
 `422` (`ERR_SKIPPED_FILE`) camera preview or index file rejected before transfer,
 `429` too many partial uploads open for this principal, `503` no writable location configured or
 resumable uploads disabled.
+Each error body names a code: see [tus error codes](#resumable-tus-upload-error-codes).
 
 The ingest runs before the final `PATCH` responds, so a `204` always means the asset is committed.
-When it fails, that response carries the status above (`400`, `403` or `503`) and a stable `ERR_*`
-code, and nothing is committed: the bytes stay staged. A later `HEAD` on such an upload re-runs the
-ingest before it answers (so it never reports a finished upload that was not ingested), and a
-`PATCH` retried at the full upload length completes it; a retry like that counts as activity, so an
-upload the client keeps retrying does not expire. Treat the `400`/`403` codes as permanent and
-`503` as retryable, exactly as for the single-request upload.
+When it fails, that response carries an error status and a code from
+[tus error codes](#resumable-tus-upload-error-codes), and nothing is committed: the bytes stay staged.
+A later `HEAD` on such an upload re-runs the ingest before it answers (so it never reports a finished
+upload that was not ingested), and a `PATCH` retried at the full upload length completes it; a retry
+like that counts as activity, so an upload the client keeps retrying does not expire. Classify the
+failure by that table, not by the bare status: `ERR_CHECKSUM_MISMATCH` is a `400` that is worth
+retrying with a fresh upload.
 
-A `400` or `403` at completion is terminal for that upload: every retry runs the same failing ingest,
-and `HEAD` answers with the error instead of an offset, so there is nothing to resume from. `DELETE`
-it and create a new one. A recovered upload -- a `HEAD` or `PATCH` that ingests after a failed final
-`PATCH` -- does not repeat the `X-Node-Uuid`/`X-Upload-Status`/`X-Lifecycle-State`/`X-Blake3-Hash`/`X-Relative-Path` headers,
+A `400`, `403`, `413` or `422` at completion is terminal for that upload: every retry runs the same
+failing ingest, and `HEAD` answers with the error instead of an offset, so there is nothing to resume
+from. `DELETE` it (and create a new one if the table says to retry). A recovered upload -- a `HEAD` or
+`PATCH` that ingests after a failed final `PATCH` -- does not repeat the
+`X-Node-Uuid`/`X-Upload-Status`/`X-Lifecycle-State`/`X-Blake3-Hash`/`X-Relative-Path` headers,
 because tusd emits them only from the request that actually finishes the upload; a client that lost
 the original `204` should query the node instead (`GET /api/v1/agent/check-content?fullHash=`, whose
 `relativePath` is the same value).
@@ -900,7 +949,7 @@ asset: it is never listed, indexed or pruned until its final `PATCH` ingests it.
 
 **In-flight cap:** one principal (paired device or browser user) may hold at most 8 partial uploads at
 a time, so a client stuck in a create/retry loop cannot fill the volume. A further `POST` while 8 are
-open is `429 ERR_TOO_MANY_UPLOADS`; finishing (`PATCH` to the full length), `DELETE` or expiry frees
+open is `429 ERR_TOO_MANY_UPLOADS` (see [tus error codes](#resumable-tus-upload-error-codes)); finishing (`PATCH` to the full length), `DELETE` or expiry frees
 the slot, and a retry after any of those succeeds.
 
 ---
