@@ -45,7 +45,7 @@ func TestPersonMatchOnAssetList(t *testing.T) {
 		}
 		clipA, clipB = ids[0], ids[1]
 		for _, id := range ids {
-			if _, _, err := faces.RescanTx(ctx, q, id, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
+			if _, _, err := new(faces.Worker).RescanTx(ctx, q, id, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
 				return err
 			}
 		}

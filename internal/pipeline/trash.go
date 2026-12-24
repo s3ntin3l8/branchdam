@@ -396,7 +396,7 @@ func markUntrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error 
 // TrashTimeLookup returns the purge worker's view of the DB
 // (prune.TrashTimeFunc): when the .trash/ copy at path, inside the
 // storage location rooted at locRoot, was trashed. The owning node is
-// found by the full node_uuid moveToTrash embeds in the copy's name and
+// found by the full node_uuid moveToTrashLogged embeds in the copy's name and
 // must be TRASHED now, have a recorded trash time, and map back to exactly
 // this path via trashPathFor. Anything else -- legacy 8-char names, a
 // restored or rebased node, a file nobody owns -- reports known=false and
@@ -550,7 +550,7 @@ func (m *moveLog) undo(guard *storage.Guard, log *slog.Logger) {
 	m.moves = nil
 }
 
-// moveToTrash moves filePath to <rootPath>/.trash/<rel_path>.<nodeUUID>.<ext>,
+// moveToTrashLogged moves filePath to <rootPath>/.trash/<rel_path>.<nodeUUID>.<ext>,
 // creating the .trash/ directory tree as needed. The nodeUUID is embedded in
 // the filename so each trashed node's bytes are uniquely identifiable on disk
 // without consulting the DB -- critical for the collision case where the same
@@ -561,19 +561,16 @@ func (m *moveLog) undo(guard *storage.Guard, log *slog.Logger) {
 // the DB row's TRASHED state is still the durable record of intent; the user
 // (or an upstream sync) may have already moved the file. Refusing the trash
 // in that case would leave the row in an ACTIVE/MISSING limbo forever.
-func moveToTrash(guard *storage.Guard, rootPath, filePath, nodeUUID string, log *slog.Logger) error {
-	return moveToTrashLogged(guard, rootPath, filePath, nodeUUID, log, nil)
-}
-
-// moveToTrashLogged is moveToTrash that also records the move in ml (may be
-// nil) so a failed transaction can put the file back.
+//
+// A move is recorded in ml (may be nil) so a failed transaction can put the
+// file back.
 func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string, log *slog.Logger, ml *moveLog) error {
 	relPath, err := filepath.Rel(rootPath, filePath)
 	if err != nil || strings.HasPrefix(relPath, "..") {
 		return fmt.Errorf("compute rel path for %s under %s: %w", filePath, rootPath, err)
 	}
 	if nodeUUID == "" {
-		return fmt.Errorf("moveToTrash requires a non-empty nodeUUID for filename-uniqueness")
+		return fmt.Errorf("moveToTrashLogged requires a non-empty nodeUUID for filename-uniqueness")
 	}
 	// Embed the node_uuid in the trash filename so the same rel_path can
 	// be trashed by N nodes with N distinct, recoverable copies.
@@ -604,7 +601,7 @@ func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string
 }
 
 // restoreFromTrash moves a trashed file back to its original path. The trash
-// filename is deterministic given (rel_path, node_uuid) (see moveToTrash), so
+// filename is deterministic given (rel_path, node_uuid) (see moveToTrashLogged), so
 // we can compute the exact .trash path without scanning. Returns
 // ErrAssetTrashFileMissing if no .trash copy can be found (TTL expired and
 // the pruner already removed it).
