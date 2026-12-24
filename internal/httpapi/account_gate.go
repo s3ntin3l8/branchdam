@@ -17,6 +17,10 @@ import (
 // accountGateTimeout bounds the gate's indexed lookups and its rare write.
 const accountGateTimeout = 5 * time.Second
 
+// idpConfirmInterval is how often at most a row's admin confirmation is
+// written.
+const idpConfirmInterval = time.Hour
+
 // accountGate refuses a request whose user has users.disabled_at set,
 // whichever auth source produced the Principal. It runs after principal
 // resolution and reads only the Principal, never identity headers.
@@ -115,7 +119,8 @@ func (s *Server) forwardIdentityRows(ctx context.Context, p auth.Principal) ([]s
 
 // syncIdPAdmin records on rows whether the forward-auth groups of p still
 // make its user an admin, so tokens minted as an admin stop carrying that
-// once the browser would not get it either. It writes only on a change.
+// once the browser would not get it either. It writes only on a change,
+// plus the periodic confirmation.
 //
 //   - forward-link rows: only the demotion is written here;
 //     internal/users.ResolveOrCreate does the promotion.
@@ -123,6 +128,8 @@ func (s *Server) forwardIdentityRows(ctx context.Context, p auth.Principal) ([]s
 //     group clears, so is_admin keeps a branchDAM admin's own choice. It
 //     is cleared only for the identity JIT provisioning would map to the
 //     row, not for somebody who merely has the same username.
+//   - both: asserting an admin group stamps idp_admin_confirmed_at, under
+//     the same identity rule.
 func (s *Server) syncIdPAdmin(ctx context.Context, p auth.Principal, rows []sqlcgen.ListForwardIdentityRowsRow) error {
 	cfg := s.cfg()
 	if cfg == nil {
@@ -134,28 +141,65 @@ func (s *Server) syncIdPAdmin(ctx context.Context, p auth.Principal, rows []sqlc
 		slices.ContainsFunc(p.Groups, func(g string) bool {
 			return slices.Contains(cfg.Auth.Forward.AdminGroups, g)
 		}))
+	now := clock.Unix()
+	due := now - int64(idpConfirmInterval/time.Second)
 	for _, row := range rows {
-		var write func(q *sqlcgen.Queries) error
-		nowAdmin := false
-		switch {
-		case row.Source == "forward-link" && row.IsAdmin != 0 && !linkAdmin:
-			write = func(q *sqlcgen.Queries) error { return q.DemoteUserFromAdmin(ctx, row.ID) }
-		case row.Source == "forward-jit" && !jitAdmin && !row.IdpAdminLostAt.Valid,
-			row.Source == "forward-jit" && jitAdmin && row.IdpAdminLostAt.Valid && isJITIdentity(p, row):
-			nowAdmin = jitAdmin
-			lost := sql.NullInt64{Int64: clock.Now().Unix(), Valid: !jitAdmin}
-			write = func(q *sqlcgen.Queries) error {
-				return q.SetIdPAdminLost(ctx, sqlcgen.SetIdPAdminLostParams{ID: row.ID, IdpAdminLostAt: lost})
+		var writes []func(q *sqlcgen.Queries) error
+		changed, nowAdmin, confirm := false, false, false
+		switch row.Source {
+		case "forward-link":
+			confirm = linkAdmin && isLinkIdentity(p, row)
+			if row.IsAdmin != 0 && !linkAdmin {
+				changed = true
+				writes = append(writes, func(q *sqlcgen.Queries) error { return q.DemoteUserFromAdmin(ctx, row.ID) })
 			}
-		default:
+		case "forward-jit":
+			confirm = jitAdmin && isJITIdentity(p, row)
+			if (!jitAdmin && !row.IdpAdminLostAt.Valid) || (confirm && row.IdpAdminLostAt.Valid) {
+				changed, nowAdmin = true, jitAdmin
+				lost := sql.NullInt64{Int64: now, Valid: !jitAdmin}
+				writes = append(writes, func(q *sqlcgen.Queries) error {
+					return q.SetIdPAdminLost(ctx, sqlcgen.SetIdPAdminLostParams{ID: row.ID, IdpAdminLostAt: lost})
+				})
+			}
+		}
+		// Checked here too, so a fresh row costs no writer transaction.
+		if confirm && (!row.IdpAdminConfirmedAt.Valid || row.IdpAdminConfirmedAt.Int64 <= due) {
+			writes = append(writes, func(q *sqlcgen.Queries) error {
+				return q.SetIdPAdminConfirmed(ctx, sqlcgen.SetIdPAdminConfirmedParams{
+					ID:                    row.ID,
+					IdpAdminConfirmedAt:   sql.NullInt64{Int64: now, Valid: true},
+					IdpAdminConfirmedAt_2: sql.NullInt64{Int64: due, Valid: true},
+				})
+			})
+		}
+		if len(writes) == 0 {
 			continue
 		}
-		if err := s.db.InTx(ctx, write); err != nil {
+		if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			for _, write := range writes {
+				if err := write(q); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			return fmt.Errorf("sync identity-provider admin status: %w", err)
 		}
-		s.log.Info("auth: admin status changed at the identity provider", "user_id", row.ID, "admin", nowAdmin)
+		if changed {
+			s.log.Info("auth: admin status changed at the identity provider", "user_id", row.ID, "admin", nowAdmin)
+		}
 	}
 	return nil
+}
+
+// isLinkIdentity reports whether p is the holder of a forward-link row and
+// not merely somebody with the same username: the row's uid, or, for a row
+// keyed before the proxy started or stopped sending a uid, its email and
+// username together.
+func isLinkIdentity(p auth.Principal, row sqlcgen.ListForwardIdentityRowsRow) bool {
+	return row.ExternalUid == p.ExternalUID ||
+		(p.Email != "" && row.Email.String == p.Email && row.Username == p.Name)
 }
 
 // isJITIdentity applies the key JIT provisioning uses

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeConfig(t *testing.T, contents string) string {
@@ -711,5 +712,25 @@ func TestLoadRefusesSecretMapboxToken(t *testing.T) {
 	cfg, err := Load(writeConfig(t, "map:\n  mapboxToken: pk.abc\n"))
 	if err != nil || cfg.Map.MapboxToken != "pk.abc" {
 		t.Fatalf("public token: %v / %q", err, cfg.Map.MapboxToken)
+	}
+}
+
+func TestLoadAdminConfirmMaxAge(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want time.Duration
+	}{
+		{yaml: "logLevel: info", want: 720 * time.Hour},
+		{yaml: "authz: {adminConfirmMaxAge: 48h}", want: 48 * time.Hour},
+		{yaml: "authz: {adminConfirmMaxAge: 0}", want: 0},
+		{yaml: "authz: {adminConfirmMaxAge: 0s}", want: 0},
+	} {
+		cfg, err := Load(writeConfig(t, tc.yaml))
+		if err != nil || time.Duration(cfg.Authz.AdminConfirmMaxAge) != tc.want {
+			t.Errorf("Load(%q): AdminConfirmMaxAge = %v, %v; want %v", tc.yaml, cfg.Authz.AdminConfirmMaxAge, err, tc.want)
+		}
+	}
+	if _, err := Load(writeConfig(t, "authz: {adminConfirmMaxAge: -1h}")); err == nil {
+		t.Error("Load accepted a negative authz.adminConfirmMaxAge")
 	}
 }

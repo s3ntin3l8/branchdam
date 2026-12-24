@@ -135,6 +135,7 @@ Agent authentication is per-device pairing only — no shared `apiKey` field exi
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `groups` | list of string | empty | Groups permitted write (mutating-method) access on browser-routed endpoints, matched against `X-Authentik-Groups`. **Empty means every authenticated forward-auth user has write access** — the solo-homelab default — and logs a startup WARN naming `authz.groups` so the choice isn't silent. Local-session users (`auth.mode` `local`/`both`) are never covered by this list or its empty default: their admin status is the `users.is_admin` column alone, and a non-admin local user is read-only apart from their own MFA enrolment. Must match the Authentik group name exactly; there's no validation against Authentik's own group list. |
+| `adminConfirmMaxAge` | duration | `720h` | How long a forward-auth user (forward-link or forward-JIT) stays an admin for their personal access tokens after the last browser request that asserted an admin group (see [admin-pats.md](admin-pats.md)). `0` disables the check; a negative value fails startup. The confirmation is recorded at most once an hour, so a window of about an hour or less expires while the user is still browsing. Local accounts are unaffected. Set only in `config.yaml`; restart to change. |
 
 ## `auth`
 

@@ -684,6 +684,23 @@ func ValidateCameraNames(list []CameraName) error {
 // Authz configures group-based authorization (internal/auth, PR 2 / issue 37).
 type Authz struct {
 	Groups []string `yaml:"groups"`
+	// AdminConfirmMaxAge is how long a forward-auth user stays an admin for
+	// their personal access tokens after the last browser request that
+	// asserted an admin group. 0 disables the check.
+	AdminConfirmMaxAge MaxAge `yaml:"adminConfirmMaxAge"`
+}
+
+// MaxAge is a duration such as "720h" that also accepts a bare 0, which
+// yaml refuses for a time.Duration.
+type MaxAge time.Duration
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (a *MaxAge) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag == "!!int" && n.Value == "0" {
+		*a = 0
+		return nil
+	}
+	return n.Decode((*time.Duration)(a))
 }
 
 // Auth configures the authentication chain selection and the local-auth
@@ -1044,7 +1061,8 @@ func defaultConfig() Config {
 			ReplayWindowSecs: 300,
 		},
 		Authz: Authz{
-			Groups: nil,
+			Groups:             nil,
+			AdminConfirmMaxAge: MaxAge(30 * 24 * time.Hour),
 		},
 		Auth: Auth{
 			Mode: "forward",
@@ -1180,6 +1198,10 @@ func Load(path string) (Config, error) {
 
 	if err := validateLogFormat(cfg); err != nil {
 		return cfg, fmt.Errorf("config validation: %w", err)
+	}
+
+	if cfg.Authz.AdminConfirmMaxAge < 0 {
+		return cfg, fmt.Errorf("config validation: authz.adminConfirmMaxAge must not be negative")
 	}
 
 	if err := validateAuthMode(cfg); err != nil {

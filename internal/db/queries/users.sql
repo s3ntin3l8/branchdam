@@ -37,8 +37,10 @@ WHERE id = ?1;
 -- column with a no-op value so the row is "updated" (still returned) but
 -- nothing actually changes. is_admin sync for an EXISTING row happens
 -- via RefreshAttributionUserSeenWithAdmin below, not here.
-INSERT INTO users (auth_provider, external_uid, username, email, is_admin, source, password_hash, last_seen_at, created_at, created_by)
-VALUES (?1, ?2, ?3, ?4, ?5, 'forward-link', NULL, unixepoch(), unixepoch(), 'attribution-bootstrap')
+INSERT INTO users (auth_provider, external_uid, username, email, is_admin, source, password_hash, last_seen_at, created_at, created_by,
+                   idp_admin_confirmed_at)
+VALUES (?1, ?2, ?3, ?4, ?5, 'forward-link', NULL, unixepoch(), unixepoch(), 'attribution-bootstrap',
+        CASE WHEN ?5 = 1 THEN unixepoch() END)
 ON CONFLICT (auth_provider, external_uid) DO UPDATE SET external_uid = excluded.external_uid
 RETURNING id;
 
@@ -196,7 +198,8 @@ UPDATE users SET is_admin = 0 WHERE id = ?1;
 -- caller decides (is_admin is 0/1 per 00018's CHECK; disabled_at
 -- NULL means the account can authenticate; a non-NULL idp_admin_lost_at
 -- means is_admin no longer counts, see 00118).
-SELECT is_admin, disabled_at, idp_admin_lost_at FROM users WHERE id = ?1;
+SELECT is_admin, disabled_at, idp_admin_lost_at, source, auth_provider, idp_admin_confirmed_at
+FROM users WHERE id = ?1;
 
 -- name: ListAttributionUsers :many
 -- Backs GET /api/v1/users (admin-only). Used by the pairing UI's

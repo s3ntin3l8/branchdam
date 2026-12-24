@@ -65,7 +65,7 @@ func newGateEnv(t *testing.T, mode auth.AuthMode, mutate ...func(*config.Config)
 	_, err = attr.EnsureSystemUser(ctx)
 	require.NoError(t, err)
 	userSvc := users.NewService(database, usersCookieTestBase64, users.ServiceOptions{CookieKey: usersCookieTestKey})
-	patSvc := auth.NewPATService(database, patTestPepper)
+	patSvc := auth.NewPATService(database, patTestPepper).WithAdminConfirmMaxAge(time.Duration(cfg.Authz.AdminConfirmMaxAge))
 	deps := Deps{
 		Config: cfg, DB: database, Hub: sse.New(), Version: "test",
 		PAT: patSvc, Attribution: attr,

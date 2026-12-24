@@ -12,7 +12,8 @@ import (
 
 const listForwardIdentityRows = `-- name: ListForwardIdentityRows :many
 
-SELECT id, source, username, email, is_admin, disabled_at, idp_admin_lost_at
+SELECT id, source, external_uid, username, email, is_admin, disabled_at, idp_admin_lost_at,
+       idp_admin_confirmed_at
 FROM users
 WHERE (source = 'forward-jit' AND username = ?2)
    OR (auth_provider = 'authentik' AND source <> 'local' AND external_uid IN (?1, ?2))
@@ -28,13 +29,15 @@ type ListForwardIdentityRowsParams struct {
 }
 
 type ListForwardIdentityRowsRow struct {
-	ID             int64
-	Source         string
-	Username       string
-	Email          sql.NullString
-	IsAdmin        int64
-	DisabledAt     sql.NullInt64
-	IdpAdminLostAt sql.NullInt64
+	ID                  int64
+	Source              string
+	ExternalUid         string
+	Username            string
+	Email               sql.NullString
+	IsAdmin             int64
+	DisabledAt          sql.NullInt64
+	IdpAdminLostAt      sql.NullInt64
+	IdpAdminConfirmedAt sql.NullInt64
 }
 
 // Account gate (internal/httpapi/account_gate.go): is the person behind a
@@ -67,11 +70,13 @@ func (q *Queries) ListForwardIdentityRows(ctx context.Context, arg ListForwardId
 		if err := rows.Scan(
 			&i.ID,
 			&i.Source,
+			&i.ExternalUid,
 			&i.Username,
 			&i.Email,
 			&i.IsAdmin,
 			&i.DisabledAt,
 			&i.IdpAdminLostAt,
+			&i.IdpAdminConfirmedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -84,6 +89,25 @@ func (q *Queries) ListForwardIdentityRows(ctx context.Context, arg ListForwardId
 		return nil, err
 	}
 	return items, nil
+}
+
+const setIdPAdminConfirmed = `-- name: SetIdPAdminConfirmed :exec
+UPDATE users SET idp_admin_confirmed_at = ?2
+WHERE id = ?1 AND source IN ('forward-link', 'forward-jit')
+  AND (idp_admin_confirmed_at IS NULL OR idp_admin_confirmed_at <= ?3)
+`
+
+type SetIdPAdminConfirmedParams struct {
+	ID                    int64
+	IdpAdminConfirmedAt   sql.NullInt64
+	IdpAdminConfirmedAt_2 sql.NullInt64
+}
+
+// Stamps a browser request that asserted an admin group on a forward-auth
+// row. See 00127. At most one write per row and hour: ?3 is now - 3600.
+func (q *Queries) SetIdPAdminConfirmed(ctx context.Context, arg SetIdPAdminConfirmedParams) error {
+	_, err := q.db.ExecContext(ctx, setIdPAdminConfirmed, arg.ID, arg.IdpAdminConfirmedAt, arg.IdpAdminConfirmedAt_2)
+	return err
 }
 
 const setIdPAdminLost = `-- name: SetIdPAdminLost :exec
