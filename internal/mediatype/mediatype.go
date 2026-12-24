@@ -64,6 +64,12 @@ func IsImage(ext string) bool {
 	return imageExts[ext] || rawExts[ext]
 }
 
+// IsHEIC reports whether ext names a HEIF still (HEVC-coded).
+func IsHEIC(ext string) bool {
+	norm := normalize(ext)
+	return norm == "heic" || norm == "heif"
+}
+
 // IsAudio reports whether ext is a recognized standalone audio extension.
 func IsAudio(ext string) bool {
 	return audioExts[normalize(ext)]

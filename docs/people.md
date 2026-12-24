@@ -61,7 +61,7 @@ builds, and can be the one an existing Immich already runs.
      setting (and once after upgrading from a version that recorded none). Until then its faces
      stay as they are. Still images are not rescanned for a sampling change. The scan version
      (`faces.ScanVersion`) is bumped when a change to what a scan stores should rescan videos.
-   - **Stills:** decoded like thumbnails, including RAW and HEIC embedded previews.
+   - **Stills:** decoded like thumbnails, including RAW embedded previews; HEIC/HEIF through ffmpeg.
    - Frames are scaled to `faces.frameMaxPx` and sent to `POST /predict` (faces at or above
      `faces.minScorePercent`).
 3. **Tracks.** Within one clip, faces that look alike (cosine ≥ 0.5) across frames become one
@@ -214,7 +214,8 @@ faces:
   proxies' masters, or transcode.
 - **Missing tools.** If ffmpeg is not installed, videos fail with that reason and are retried
   (up to 3 times). After installing it later, `POST /api/v1/faces/rescan` starts over. RAW
-  and HEIC stills need exiftool for their embedded preview.
+  stills need exiftool for their embedded preview, HEIC/HEIF stills need ffmpeg 7.1 or newer (and exiftool to
+  read their orientation).
 - **Faces between sampled frames** can be missed. Lower `faces.frameIntervalSec` for short
   appearances.
 - **Rejections and rescans.** A rescan (file changed, admin rescan) replaces an asset's
