@@ -326,6 +326,12 @@ func MapOAuthScopes(claims map[string]any, mapping map[string]map[string][]strin
 	return out
 }
 
+// ClaimStrings returns a claim as strings: a string, or the strings of
+// an array. Anything else, or a missing claim, is nil.
+func (i OAuthIdentity) ClaimStrings(name string) []string {
+	return oauthClaimStrings(i.Claims[name])
+}
+
 func oauthClaimStrings(raw any) []string {
 	switch v := raw.(type) {
 	case string:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -22,11 +23,9 @@ type oauthUser struct {
 }
 
 // oauthAccount picks the users row of a verified access token, or
-// sql.ErrNoRows. The forward-auth row keyed on sub wins. Without one,
-// a forward-jit row is matched by the key forward-JIT itself uses: the
-// email claim, or, only when the token has none and requireEmailForJIT
-// is off, the preferred_username of a row that has no email either.
-// A token with an email never falls back to the username.
+// sql.ErrNoRows. The forward-auth row keyed on sub wins. Without one, a
+// forward-jit row is matched on everything forward-JIT itself trusts:
+// see forwardJITAccount.
 func (s *Server) oauthAccount(ctx context.Context, ident auth.OAuthIdentity) (oauthUser, error) {
 	row, err := s.db.Reader.GetAttributionUserByExternalUID(ctx, sqlcgen.GetAttributionUserByExternalUIDParams{
 		AuthProvider: attributionusers.AuthProviderAuthentik,
@@ -38,8 +37,28 @@ func (s *Server) oauthAccount(ctx context.Context, ident auth.OAuthIdentity) (oa
 	if !errors.Is(err, sql.ErrNoRows) {
 		return oauthUser{}, err
 	}
+	return s.forwardJITAccount(ctx, ident)
+}
 
-	if email, _ := ident.Claims["email"].(string); email != "" {
+// forwardJITAccount matches a token to a forward-jit row. All of these
+// must hold, else sql.ErrNoRows:
+//   - the groups claim meets auth.forward.adminGroups, the gate JIT
+//     applies before it looks up any row;
+//   - preferred_username is the row's username, because an identity
+//     provider need not keep email addresses unique or immutable;
+//   - the email claim is the row's email. A token without one matches
+//     only a row without one, and only when requireEmailForJIT is off.
+func (s *Server) forwardJITAccount(ctx context.Context, ident auth.OAuthIdentity) (oauthUser, error) {
+	cfg := s.cfg()
+	name, _ := ident.Claims["preferred_username"].(string)
+	email, _ := ident.Claims["email"].(string)
+	if cfg == nil || name == "" || !slices.ContainsFunc(ident.ClaimStrings("groups"), func(g string) bool {
+		return slices.Contains(cfg.Auth.Forward.AdminGroups, g)
+	}) {
+		return oauthUser{}, sql.ErrNoRows
+	}
+
+	if email != "" {
 		jit, err := s.db.Reader.GetUserByEmailSource(ctx, sqlcgen.GetUserByEmailSourceParams{
 			Email:  sql.NullString{String: email, Valid: true},
 			Source: sourceForwardJIT,
@@ -47,12 +66,13 @@ func (s *Server) oauthAccount(ctx context.Context, ident auth.OAuthIdentity) (oa
 		if err != nil {
 			return oauthUser{}, err
 		}
+		if jit.Username != name {
+			return oauthUser{}, sql.ErrNoRows
+		}
 		return oauthUser{jit.ID, jit.Username, jit.Email.String, jit.ExternalUid}, nil
 	}
 
-	cfg := s.cfg()
-	name, _ := ident.Claims["preferred_username"].(string)
-	if cfg == nil || cfg.Auth.Forward.RequireEmailForJIT || name == "" {
+	if cfg.Auth.Forward.RequireEmailForJIT {
 		return oauthUser{}, sql.ErrNoRows
 	}
 	jit, err := s.db.Reader.GetUserByUsername(ctx, name)

@@ -253,19 +253,25 @@ Username-clash behavior: JIT never adopts another account's row.
   `route.go`) and JIT does not run.
 - An MCP OAuth token (`mcp.oauth`) acts as the forward-auth row whose
   `external_uid` is the token's `sub`. Without such a row it can act as a
-  `forward-jit` row, matched by the key JIT itself uses:
-  - a token with an `email` claim selects the `forward-jit` row with exactly
-    that email, and never falls back to the username;
-  - a token without one selects the `forward-jit` row named by
-    `preferred_username`, only if that row has no email and
-    `requireEmailForJIT` is `false`;
-  - otherwise it is refused with 403.
+  `forward-jit` row, only if all of these hold (otherwise it is refused with
+  403):
+  - its `groups` claim contains one of `auth.forward.adminGroups`;
+  - its `preferred_username` claim equals the row's username;
+  - its `email` claim equals the row's email. A token without `email`
+    matches only a row without one, and only when `requireEmailForJIT` is
+    `false`.
 
-  The identity provider must put those claims in the access token (in
-  Authentik, the `email` and `profile` scopes). `email_verified` is not
-  read: forward-auth headers carry no such flag either. A disabled row is
-  refused, and `mcp:review` needs the row to be an admin that has not lost
-  the identity-provider admin group. OAuth never creates a row.
+  The email alone is not enough, because an identity provider need not keep
+  addresses unique or stop users changing them. The access token must carry
+  `groups`, `preferred_username` and (for a row with an email) `email`.
+  Authentik adds a scope mapping's claims only when the client requests that
+  scope, and `/mcp` advertises only `mcp:read`, `mcp:review` and
+  `mcp:enrich`. So either add a scope mapping that returns these claims under
+  the `mcp:*` scope name the client requests, or have the client also request
+  `email` and `profile`. `email_verified` is not read: forward-auth headers
+  carry no such flag either. A disabled row is refused, and `mcp:review`
+  needs the row to be an admin that has not lost the identity-provider admin
+  group. OAuth never creates a row.
 
 ## 8. Login audit log
 

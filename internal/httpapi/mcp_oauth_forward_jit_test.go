@@ -18,7 +18,8 @@ import (
 
 // jitOAuthEnv is a server in auth.mode both with MCP OAuth on, and a
 // function that signs an access token carrying the given extra claims and
-// the mcp:read and mcp:review grants.
+// the mcp:read and mcp:review grants. Its groups include the forward-JIT
+// admin group unless extra replaces them.
 func jitOAuthEnv(t *testing.T, requireEmail bool) (gateEnv, func(sub string, extra map[string]any) string) {
 	t.Helper()
 	key := oauthTestKey(t)
@@ -35,7 +36,7 @@ func jitOAuthEnv(t *testing.T, requireEmail bool) (gateEnv, func(sub string, ext
 	return e, func(sub string, extra map[string]any) string {
 		claims := map[string]any{
 			"iss": issuer, "sub": sub, "aud": audience,
-			"exp": time.Now().Add(time.Hour).Unix(), "groups": []string{"team"},
+			"exp": time.Now().Add(time.Hour).Unix(), "groups": []string{"team", gateJITGroup},
 		}
 		for k, v := range extra {
 			claims[k] = v
@@ -98,6 +99,13 @@ func TestMCPOAuthForwardJITByEmail(t *testing.T) {
 	// Same username, another person.
 	assertNotProvisioned(t, e, sign("sub-2", map[string]any{"email": "other@example.com", "preferred_username": "bob"}))
 	assertNotProvisioned(t, e, sign("sub-2", map[string]any{"preferred_username": "bob"}))
+	// Same email, another account at the identity provider.
+	assertNotProvisioned(t, e, sign("sub-2", map[string]any{"email": "bob@example.com", "preferred_username": "mallory"}))
+	assertNotProvisioned(t, e, sign("sub-2", map[string]any{"email": "bob@example.com"}))
+	// Outside the forward-JIT admin groups.
+	assertNotProvisioned(t, e, sign("sub-bob", map[string]any{
+		"email": "bob@example.com", "preferred_username": "bob", "groups": []string{"team"},
+	}))
 
 	_, err := e.db.ExecInTx(context.Background(), "UPDATE users SET idp_admin_lost_at = ?1 WHERE id = ?2", time.Now().Unix(), jit)
 	require.NoError(t, err)
@@ -117,8 +125,17 @@ func TestMCPOAuthForwardJITSkipsLocalAccount(t *testing.T) {
 		"INSERT INTO users (username, email, password_hash, is_admin, source, created_at, created_by, auth_provider, external_uid) VALUES ('bob', 'bob@example.com', 'x', 1, 'local', ?1, 'test', 'local', 'bob')",
 		time.Now().Unix())
 	require.NoError(t, err)
-	assertNotProvisioned(t, e, sign("sub-bob", map[string]any{"email": "bob@example.com"}))
+	assertNotProvisioned(t, e, sign("sub-bob", map[string]any{"email": "bob@example.com", "preferred_username": "bob"}))
 	assertNotProvisioned(t, e, sign("sub-bob", map[string]any{"preferred_username": "bob"}))
+}
+
+// A username alone never selects a row that has an email, even where
+// forward-JIT does not require one.
+func TestMCPOAuthForwardJITUsernameSkipsRowWithEmail(t *testing.T) {
+	t.Parallel()
+	e, sign := jitOAuthEnv(t, false)
+	e.addJITUser(t, "bob", "bob@example.com")
+	assertNotProvisioned(t, e, sign("sub-2", map[string]any{"preferred_username": "bob"}))
 }
 
 func TestMCPOAuthForwardJITByUsername(t *testing.T) {
@@ -132,6 +149,7 @@ func TestMCPOAuthForwardJITByUsername(t *testing.T) {
 
 			// A token with an email never falls back to the username.
 			assertNotProvisioned(t, e, sign("sub-2", map[string]any{"email": "kim@example.com", "preferred_username": "kim"}))
+			assertNotProvisioned(t, e, sign("sub-kim", map[string]any{"preferred_username": "kim", "groups": []string{"team"}}))
 			if requireEmail {
 				assertNotProvisioned(t, e, kim)
 				return
