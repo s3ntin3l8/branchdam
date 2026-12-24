@@ -4,6 +4,7 @@ name: Visual report deploy
 # `refs/visual-reports/site`). A run of its own, so it is not a check of the pull request: only one deploy runs at a time
 # and GitHub cancels a waiting one when a newer one arrives. That loses nothing, since each deploy carries every report,
 # and a run shown as cancelled needs no re-run. The steps live in s3ntin3l8/.github (visual-report-deploy.yml).
+# Needs the Pages source "GitHub Actions" (Settings, Pages); with a source branch, Pages builds the site itself.
 on:
   workflow_run:
     workflows: ["Visual check"]

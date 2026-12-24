@@ -56,6 +56,7 @@ jobs:
       pages: true
       # visual-report-deploy.yml deploys them: a deploy dropped for a newer one would otherwise be a `cancelled` check
       # here, which leaves the pull request `unstable` and holds automatic merges.
+      # The Pages and OIDC permissions above stay: GitHub checks them for the skipped deploy job too.
       pages-deploy: false
       node-version: "26"
       timeout-minutes: 45
