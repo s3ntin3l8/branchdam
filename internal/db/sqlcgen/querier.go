@@ -1430,8 +1430,11 @@ type Querier interface {
 	// Backs the camera-clock match of a frame set's rendered video.
 	ListDJIResultCandidatesByName(ctx context.Context, arg ListDJIResultCandidatesByNameParams) ([]MediaNode, error)
 	// Live mp4/mov videos whose DJI:TrackStamp (or paired .srt DJISRT:Stamp)
-	// is missing or stale. When include_unpaired is 0, only videos with a paired
-	// .srt are returned.
+	// is missing or stale. A DJI:TrackSkipped value of the current track stamp
+	// joined with probe_version stands in for DJI:TrackStamp: the embedded stream
+	// is permanently unreadable, and emb_skipped tells the worker not to read it
+	// when a stale .srt stamp still nominates the video. When include_unpaired is
+	// 0, only videos with a paired .srt are returned.
 	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
 	// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
 	// the default, when a trustworthy first-hand geotagged neighbour sits within
