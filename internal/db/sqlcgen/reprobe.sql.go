@@ -21,11 +21,63 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 `
 
 // Nodes ListReprobeCandidates would ever return: the pass log's "remaining".
+// Includes the ones waiting out a retry.
 func (q *Queries) CountReprobeBacklog(ctx context.Context, fingerprint string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countReprobeBacklog, fingerprint)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deleteReprobeAttempt = `-- name: DeleteReprobeAttempt :exec
+DELETE FROM reprobe_attempts WHERE node_id = ?1
+`
+
+func (q *Queries) DeleteReprobeAttempt(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteReprobeAttempt, nodeID)
+	return err
+}
+
+const deleteStaleReprobeAttempts = `-- name: DeleteStaleReprobeAttempts :exec
+DELETE FROM reprobe_attempts
+WHERE node_id IN (
+    SELECT a.node_id
+    FROM reprobe_attempts a
+    JOIN media_nodes n ON n.id = a.node_id
+    WHERE a.size_bytes <> n.size_bytes
+       OR a.mtime_unix <> n.mtime_unix
+       OR a.fingerprint <> ?1
+       OR n.probe_fingerprint = ?1)
+`
+
+// Rows that describe nothing any more: the node's size or mtime moved, the
+// prober's fingerprint changed, or something else (a scan) has re-read the
+// node since.
+func (q *Queries) DeleteStaleReprobeAttempts(ctx context.Context, fingerprint string) error {
+	_, err := q.db.ExecContext(ctx, deleteStaleReprobeAttempts, fingerprint)
+	return err
+}
+
+const getReprobeAttempt = `-- name: GetReprobeAttempt :one
+SELECT node_id, size_bytes, mtime_unix, fingerprint, attempts, retry_at, last_error, checked_at
+FROM reprobe_attempts
+WHERE node_id = ?1
+`
+
+func (q *Queries) GetReprobeAttempt(ctx context.Context, nodeID int64) (ReprobeAttempt, error) {
+	row := q.db.QueryRowContext(ctx, getReprobeAttempt, nodeID)
+	var i ReprobeAttempt
+	err := row.Scan(
+		&i.NodeID,
+		&i.SizeBytes,
+		&i.MtimeUnix,
+		&i.Fingerprint,
+		&i.Attempts,
+		&i.RetryAt,
+		&i.LastError,
+		&i.CheckedAt,
+	)
+	return i, err
 }
 
 const listReprobeCandidates = `-- name: ListReprobeCandidates :many
@@ -38,6 +90,14 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND s.is_virtual = 0
   AND s.is_active = 1
   AND n.probe_fingerprint <> ?2
+  AND NOT EXISTS (
+      SELECT 1 FROM reprobe_attempts a
+      WHERE a.node_id = n.id
+        AND a.size_bytes = n.size_bytes
+        AND a.mtime_unix = n.mtime_unix
+        AND a.fingerprint = ?2
+        AND a.retry_at > unixepoch()
+  )
 ORDER BY n.id
 LIMIT ?3
 `
@@ -63,7 +123,9 @@ type ListReprobeCandidatesRow struct {
 // availability. Live means ACTIVE or HIDDEN and not superseded, on an
 // active, non-virtual storage location. The location's sweep and watch
 // settings are deliberately not consulted: a location nobody ever scans
-// again is exactly the one that needs this.
+// again is exactly the one that needs this. A node that failed to re-read
+// waits for its reprobe_attempts row's retry_at; a row recorded for another
+// size, mtime or fingerprint is ignored.
 func (q *Queries) ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReprobeCandidates, arg.AfterID, arg.Fingerprint, arg.BatchLimit)
 	if err != nil {
@@ -92,4 +154,41 @@ func (q *Queries) ListReprobeCandidates(ctx context.Context, arg ListReprobeCand
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertReprobeAttempt = `-- name: UpsertReprobeAttempt :exec
+INSERT INTO reprobe_attempts (node_id, size_bytes, mtime_unix, fingerprint, attempts, retry_at, last_error, checked_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())
+ON CONFLICT (node_id) DO UPDATE SET
+    size_bytes = excluded.size_bytes,
+    mtime_unix = excluded.mtime_unix,
+    fingerprint = excluded.fingerprint,
+    attempts = excluded.attempts,
+    retry_at = excluded.retry_at,
+    last_error = excluded.last_error,
+    checked_at = excluded.checked_at
+`
+
+type UpsertReprobeAttemptParams struct {
+	NodeID      int64
+	SizeBytes   int64
+	MtimeUnix   int64
+	Fingerprint string
+	Attempts    int64
+	RetryAt     int64
+	LastError   string
+}
+
+// Records a failed re-read. The caller computes attempts and retry_at.
+func (q *Queries) UpsertReprobeAttempt(ctx context.Context, arg UpsertReprobeAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, upsertReprobeAttempt,
+		arg.NodeID,
+		arg.SizeBytes,
+		arg.MtimeUnix,
+		arg.Fingerprint,
+		arg.Attempts,
+		arg.RetryAt,
+		arg.LastError,
+	)
+	return err
 }

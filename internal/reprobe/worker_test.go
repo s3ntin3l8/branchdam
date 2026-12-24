@@ -218,11 +218,6 @@ func TestProcessBatchFailedFileIsLeftBehindForThePass(t *testing.T) {
 	if e.node(t, ok.FilePath).ProbeFingerprint == "" {
 		t.Fatal("the readable file was not refreshed behind the failing one")
 	}
-	// The next pass tries the failure again.
-	stats, err = e.worker.ProcessBatch(context.Background())
-	if err != nil || stats.Failed != 1 {
-		t.Fatalf("next pass = %+v, %v; want the failure retried", stats, err)
-	}
 }
 
 func TestProcessBatchPausesWhileAScanRuns(t *testing.T) {

@@ -17,9 +17,18 @@ is no separate scheduler or sidecar to operate.
 | Sidecar write-back (`httpapi` `sidecarWriter`) | debounced, about 5s after a curated-metadata edit | `storageLocations[].writeSidecars: create` or `merge` (or the Storage Health per-location override, applied live) | `sidecar write-back failed ...` on errors; every write is a `sidecar.written` audit row |
 | Immich sync worker (`internal/sync.Worker`) | polls `remote_sync_state` every 10s, batches of 16 | `immich.apiUrl` + `immich.libraryId` both set and resolved | `sync: immich worker started libraryID=... exportPath=...`; absent entirely if not configured |
 | Agent `event_queue` drainer (`internal/agent.Drainer`) | always on, one query per tick even when idle | none — one global queue, no per-location toggle | — |
-| Probe re-read worker (`internal/reprobe.Worker`) | one file at a time; a pass that refreshed nothing sleeps 10 min, one that made progress continues after a short pause; paused while a scan runs | always on, on every active non-virtual location whatever its `sweep`/`watch` settings; idle when no node has a stale `probe_fingerprint` | `reprobe: pass finished refreshed=... skippedChanged=... failed=... remaining=...` (only for a pass that did work) |
+| Probe re-read worker (`internal/reprobe.Worker`) | one file at a time; a pass that refreshed nothing sleeps 10 min, one that made progress continues after a short pause; paused while a scan runs; a file that fails is not read again for 1 h, doubling with each further failure up to 7 days | always on, on every active non-virtual location whatever its `sweep`/`watch` settings; idle when no node has a stale `probe_fingerprint` | `reprobe: pass finished refreshed=... skippedChanged=... failed=... remaining=...` (only for a pass that did work) |
 | Camera-name worker (`internal/cameranames.Worker`) | once at startup, then after every `cameraNames` save; keyset batches of 200, one short writer transaction per batch, resumable through `pending_camera_name_reapply` | always on | `camera names: re-apply failed ...` on errors; idle when the queue is empty |
 | Thumbnail worker (`internal/thumbs.Worker`) | polls `media_nodes` for `PENDING` every `thumbnails.intervalSecs` (default 5s), batched | `thumbnails.enabled` (default `true`) | `thumbs: worker started cacheDir=...`; absent entirely if disabled or the cache dir couldn't be created |
+
+**Probe re-read failures.** A file the probe re-read worker cannot open, stat, resolve or commit (deleted
+since it was indexed, an offline share whose mountpoint still exists) is recorded in `reprobe_attempts` and
+left alone until its backoff expires: 1 h after the first failure, doubling each time up to 7 days. A change
+to the node's size or mtime, or to the probe fingerprint (a probe change, or `exiftool`/`ffprobe` appearing),
+makes it a candidate again at once. Only the first failure of a file is logged at `WARN`; later ones are
+`DEBUG`. The failed files are listed on the Processing page under "Probe re-read", where Retry clears the
+wait; the worker takes them up on its next pass (up to 10 minutes later when it is idle). A file whose size
+or mtime on disk no longer match its node is not a failure: it is left to the next scan.
 
 A manual scan (`POST /api/v1/scan`) runs as its own tracked goroutine (`pipeline.ScanTracker`)
 independent of the above; it's what the Ingest Jobs page shows.

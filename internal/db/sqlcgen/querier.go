@@ -214,6 +214,7 @@ type Querier interface {
 	// ListOcrScanCandidates).
 	CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error)
 	CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	CountFailedReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedSummary(ctx context.Context, arg CountFailedSummaryParams) (int64, error)
 	CountFailedThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	// Failed background-worker items (GET /api/v1/processing/failures and
@@ -349,6 +350,7 @@ type Querier interface {
 	// Non-zero while a re-path run holds the location or has unfinished moves on it.
 	CountRepathBlocks(ctx context.Context, storageLocationID int64) (int64, error)
 	// Nodes ListReprobeCandidates would ever return: the pass log's "remaining".
+	// Includes the ones waiting out a retry.
 	CountReprobeBacklog(ctx context.Context, fingerprint string) (int64, error)
 	// Called in the same transaction as CreateScanJob for a job kind that runs
 	// one at a time (TAG_SUGGESTIONS).
@@ -630,6 +632,7 @@ type Querier interface {
 	DeleteRemoteSyncStateForNode(ctx context.Context, nodeID int64) error
 	DeleteRepathMove(ctx context.Context, id int64) error
 	DeleteRepathRun(ctx context.Context, storageLocationID int64) error
+	DeleteReprobeAttempt(ctx context.Context, nodeID int64) error
 	DeleteSavedAssetFilter(ctx context.Context, arg DeleteSavedAssetFilterParams) (int64, error)
 	// Repeats the visibility rule (owner ?2, or shared) so a collection made
 	// private after the handler's check is never deleted by someone else.
@@ -646,6 +649,10 @@ type Querier interface {
 	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
 	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
+	// Rows that describe nothing any more: the node's size or mtime moved, the
+	// prober's fingerprint changed, or something else (a scan) has re-read the
+	// node since.
+	DeleteStaleReprobeAttempts(ctx context.Context, fingerprint string) error
 	DeleteTagRule(ctx context.Context, id int64) (int64, error)
 	DeleteTagRuleSuggestion(ctx context.Context, prompt string) error
 	// A skipped scan replaces an earlier transcript without an index row.
@@ -914,6 +921,7 @@ type Querier interface {
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
 	GetRepathMove(ctx context.Context, id int64) (RepathMove, error)
+	GetReprobeAttempt(ctx context.Context, nodeID int64) (ReprobeAttempt, error)
 	GetSavedAssetFilterName(ctx context.Context, arg GetSavedAssetFilterNameParams) (string, error)
 	GetScanJob(ctx context.Context, id int64) (ScanJob, error)
 	GetServerID(ctx context.Context) (string, error)
@@ -1592,6 +1600,7 @@ type Querier interface {
 	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
 	ListFailedOcr(ctx context.Context, arg ListFailedOcrParams) ([]ListFailedOcrRow, error)
 	ListFailedRehash(ctx context.Context, arg ListFailedRehashParams) ([]ListFailedRehashRow, error)
+	ListFailedReprobe(ctx context.Context, arg ListFailedReprobeParams) ([]ListFailedReprobeRow, error)
 	ListFailedSummary(ctx context.Context, arg ListFailedSummaryParams) ([]ListFailedSummaryRow, error)
 	ListFailedThumbnail(ctx context.Context, arg ListFailedThumbnailParams) ([]ListFailedThumbnailRow, error)
 	ListFailedTranscript(ctx context.Context, arg ListFailedTranscriptParams) ([]ListFailedTranscriptRow, error)
@@ -2274,7 +2283,9 @@ type Querier interface {
 	// availability. Live means ACTIVE or HIDDEN and not superseded, on an
 	// active, non-virtual storage location. The location's sweep and watch
 	// settings are deliberately not consulted: a location nobody ever scans
-	// again is exactly the one that needs this.
+	// again is exactly the one that needs this. A node that failed to re-read
+	// waits for its reprobe_attempts row's retry_at; a row recorded for another
+	// size, mtime or fingerprint is ignored.
 	ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
@@ -2934,6 +2945,7 @@ type Querier interface {
 	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 	// that one timestamp moves. Never source, full_hash, state or counters.
 	RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	RetryReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	RetrySummary(ctx context.Context, arg RetrySummaryParams) (int64, error)
 	RetryThumbnail(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	RetryTranscript(ctx context.Context, arg RetryTranscriptParams) (int64, error)
@@ -3298,6 +3310,8 @@ type Querier interface {
 	// kept. Every transition sets updated_at explicitly -- no triggers, per this
 	// repo's invariant. This is the ONLY way a (node_id, remote) row is created.
 	UpsertRemoteSyncState(ctx context.Context, arg UpsertRemoteSyncStateParams) (RemoteSyncState, error)
+	// Records a failed re-read. The caller computes attempts and retry_at.
+	UpsertReprobeAttempt(ctx context.Context, arg UpsertReprobeAttemptParams) error
 	// One hand-picked node (00085). Setting the other mode flips the row.
 	UpsertSavedSearchItem(ctx context.Context, arg UpsertSavedSearchItemParams) (int64, error)
 	// Backs config-driven seeding at startup (cmd/branchdam): config.yaml's

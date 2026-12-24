@@ -135,7 +135,8 @@ export type ProcessingWorker =
   | "summaries"
   | "thumbnails"
   | "hashBackfill"
-  | "rehash";
+  | "rehash"
+  | "reprobe";
 
 export interface ProcessingFailure {
   worker: ProcessingWorker;
