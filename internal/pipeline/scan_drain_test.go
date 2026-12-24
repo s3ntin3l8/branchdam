@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
 
@@ -83,6 +84,8 @@ func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
 	// inside runScan's background goroutine) -- so by the time the gate
 	// below needs jobID, it's already been sent.
 	jobIDCh := make(chan int64, 1)
+	// Taken here: Timeout may call t.Fatal, which the walk goroutine must not.
+	gateTimeout := testutil.Timeout(t, 15*time.Second)
 	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error) error {
 		for i, p := range paths {
 			info, err := os.Lstat(p)
@@ -100,7 +103,7 @@ func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
 			// walkFn has therefore NOT returned -- and poll for proof
 			// that a batch was already committed.
 			jobID := <-jobIDCh
-			deadline := time.Now().Add(15 * time.Second)
+			deadline := time.Now().Add(gateTimeout)
 			committed := false
 			for time.Now().Before(deadline) {
 				if job, err := database.Reader.GetScanJob(context.Background(), jobID); err == nil && job.FilesHashed > 0 {
@@ -110,7 +113,7 @@ func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			if !committed {
-				return fmt.Errorf("no batch was committed within 15s while the walk was still in progress -- drainAndCommit is not running concurrently with the walk")
+				return fmt.Errorf("no batch was committed within %s while the walk was still in progress -- drainAndCommit is not running concurrently with the walk", gateTimeout)
 			}
 		}
 		return nil
@@ -123,7 +126,7 @@ func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
 	}
 	jobIDCh <- jobID
 
-	job := waitJobDoneWithin(t, database, jobID, 30*time.Second)
+	job := waitJobDoneWithin(t, database, jobID, testutil.Timeout(t, 30*time.Second))
 	if job.State != "COMPLETED" {
 		t.Fatalf("scan job state = %q, want COMPLETED (last_error=%v) -- a FAILED state here with the gate's own message means drainAndCommit did not run concurrently with the walk", job.State, job.LastError)
 	}

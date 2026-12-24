@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // TestAudioExtractArgs pins the shape the transcription worker depends on:
@@ -33,7 +35,7 @@ func TestExtractAudioRealFile(t *testing.T) {
 	dir := t.TempDir()
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 30*time.Second))
 	defer cancel()
 
 	out, err := p.ExtractAudio(ctx, path, dir)

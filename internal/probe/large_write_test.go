@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // TestWriteTagsLargeMP4 proves an allowlisted tag can be written to an MP4
@@ -84,7 +86,7 @@ func TestWriteTagsLargeMP4(t *testing.T) {
 	}
 
 	prober := &Prober{exiftoolPath: exiftool}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Minute))
 	defer cancel()
 	start := time.Now()
 	if err := prober.WriteTags(ctx, path, map[string]string{"XMP-dc:Identifier": "uuid-large"}); err != nil {

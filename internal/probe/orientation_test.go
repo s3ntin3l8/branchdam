@@ -16,6 +16,8 @@ import (
 
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // minimalWebP is a valid 4x4 lossless VP8L WebP image (36 bytes).
@@ -219,7 +221,7 @@ func TestDecodeWebPTIFFBMP(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	for _, fx := range fixtures {
@@ -340,7 +342,7 @@ func TestExtractPHashOrientationMatchesRotated(t *testing.T) {
 	}
 
 	p := New()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	hOrient6, err := p.ExtractPHash(ctx, orient6Path)
@@ -455,7 +457,7 @@ func TestExtractPHashSkipsNativeDecodeForDNG(t *testing.T) {
 		t.Fatalf("write fake exiftool: %v", err)
 	}
 	p := &Prober{exiftoolPath: fakeExiftool}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
 	ori, err := p.ExifOrientation(ctx, dngPath)

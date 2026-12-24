@@ -41,3 +41,23 @@ func TestCapped(t *testing.T) {
 		}
 	}
 }
+
+// Not parallel: t.Setenv forbids it.
+func TestTimeoutAppliesScale(t *testing.T) {
+	t.Setenv(TimeoutScaleEnv, "3")
+	if got := Timeout(t, time.Second); got != 3*time.Second {
+		t.Errorf("Timeout(1s) at scale 3 = %v, want 3s", got)
+	}
+}
+
+func TestTimeoutCapsAtTestDeadline(t *testing.T) {
+	t.Setenv(TimeoutScaleEnv, "")
+	deadline, ok := t.Deadline()
+	if !ok {
+		t.Skip("no test deadline (-timeout 0)")
+	}
+	before := time.Until(deadline)
+	if got := Timeout(t, before+time.Hour); got >= before {
+		t.Errorf("Timeout = %v, want under the %v left before the test deadline", got, before)
+	}
+}
