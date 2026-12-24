@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.43.0](https://github.com/s3ntin3l8/branchdam/compare/v0.42.0...v0.43.0) (2026-12-24)
+
+
+### Features
+
+* **agent:** add a stable serverId to the handshake ([a0b02ed](https://github.com/s3ntin3l8/branchdam/commit/a0b02ed79c7b33a93ba1655956757f2b3249d48e))
+* **api:** record where a file came from; filter by origin and device ([2b4a895](https://github.com/s3ntin3l8/branchdam/commit/2b4a8954eade8ddfa36b4bb3f4e01034710eef4d))
+* **db:** pick/reject as an asset field, read from lc:flag and Rating -1 ([f8f23b9](https://github.com/s3ntin3l8/branchdam/commit/f8f23b986eaddb9405ab235321fad15ceac218d2))
+* **upload:** inbox location that takes in finished exports ([cc26f88](https://github.com/s3ntin3l8/branchdam/commit/cc26f881f833e151e2584c27368ea678d2107fe2))
+
+
+### Bug Fixes
+
+* **agent:** canonicalise and validate device-supplied paths ([#1559](https://github.com/s3ntin3l8/branchdam/issues/1559)) ([7082372](https://github.com/s3ntin3l8/branchdam/commit/7082372e8b5c6753ae7591404a8aaa57a7b2b751))
+* **auth:** apply the disabled flag to every auth source ([#1561](https://github.com/s3ntin3l8/branchdam/issues/1561)) ([affb6c9](https://github.com/s3ntin3l8/branchdam/commit/affb6c9cd82ca609e4a5525a612a7e7d7291f575))
+* **mcp:** require an admin user for mcp:review ([#1564](https://github.com/s3ntin3l8/branchdam/issues/1564)) ([6be7587](https://github.com/s3ntin3l8/branchdam/commit/6be7587bf2df4b5ac35f72db5d931bc60fd6f409))
+* **probe:** apply the HEIF container rotation when a HEIC has no EXIF orientation ([c21ed63](https://github.com/s3ntin3l8/branchdam/commit/c21ed637b665a37a25fdd3aa6e967ed83c5d0329))
+* **probe:** bound preview decodes and exiftool output ([#1560](https://github.com/s3ntin3l8/branchdam/issues/1560)) ([1321da0](https://github.com/s3ntin3l8/branchdam/commit/1321da0da0e2bb795d9b0cfe185e6b1f12b972ea))
+* **prune:** re-verify a master's hash after its file changes path ([#1562](https://github.com/s3ntin3l8/branchdam/issues/1562)) ([ca1876e](https://github.com/s3ntin3l8/branchdam/commit/ca1876e52d474b15c63b113af96e29b4b8d54be6))
+* **thumbs:** stop serving cached thumbnails and preview clips for reserved paths ([b655722](https://github.com/s3ntin3l8/branchdam/commit/b655722bb092f3727b4be9130e1096a7500cf680))
+* **web:** keep the + Filter menu inside the viewport ([0e4ae83](https://github.com/s3ntin3l8/branchdam/commit/0e4ae83c7cc0b8f73934431130703461db2bc67e)), refs [#1576](https://github.com/s3ntin3l8/branchdam/issues/1576)
+
+
+### Performance Improvements
+
+* **faces:** make confirming a face fast for people with many faces ([#1602](https://github.com/s3ntin3l8/branchdam/issues/1602)) ([662ba64](https://github.com/s3ntin3l8/branchdam/commit/662ba64d0b956c2ad8718676d3123c8cead2c2a8))
+
 ## [0.42.0](https://github.com/s3ntin3l8/branchdam/compare/v0.41.0...v0.42.0) (2026-12-22)
 
 
