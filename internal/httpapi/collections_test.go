@@ -393,21 +393,23 @@ func TestValidateListParams(t *testing.T) {
 	// filter. When the list grows a filter, this checks that it can be stored.
 	// Filters whose rules reject an arbitrary "x" get a valid sample.
 	samples := map[string]any{
-		"capturedFrom": "2025-06-01T00:00:00Z",
-		"capturedTo":   "2025-07-01T00:00:00Z",
-		"addedFrom":    "2025-06-01T00:00:00Z",
-		"addedTo":      "2025-07-01T00:00:00Z",
-		"mediaType":    "video",
-		"minDuration":  float64(0),
-		"maxDuration":  float64(30),
-		"minAltitude":  "10",
-		"maxAltitude":  "100",
-		"hdr":          "hlg",
-		"colorProfile": "log",
-		"orientation":  "landscape",
-		"fps":          "29.97",
-		"pick":         "pick",
-		"origin":       "mobile",
+		"capturedFrom":   "2025-06-01T00:00:00Z",
+		"capturedTo":     "2025-07-01T00:00:00Z",
+		"addedFrom":      "2025-06-01T00:00:00Z",
+		"addedTo":        "2025-07-01T00:00:00Z",
+		"mediaType":      "video",
+		"graphStatus":    "LINKED",
+		"lifecycleState": "TRASHED",
+		"minDuration":    float64(0),
+		"maxDuration":    float64(30),
+		"minAltitude":    "10",
+		"maxAltitude":    "100",
+		"hdr":            "hlg",
+		"colorProfile":   "log",
+		"orientation":    "landscape",
+		"fps":            "29.97",
+		"pick":           "pick",
+		"origin":         "mobile",
 	}
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {

@@ -187,8 +187,8 @@ func TestAssetListMultiValueFilters(t *testing.T) {
 
 	// 51 graphStatus values are rejected with 400 even when unlinkedOnly=true.
 	gs51Q := url.Values{"unlinkedOnly": {"true"}}
-	for i := range 51 {
-		gs51Q.Add("graphStatus", fmt.Sprintf("G%d", i))
+	for range 51 {
+		gs51Q.Add("graphStatus", "LINKED")
 	}
 	code, _, body = listNames(gs51Q.Encode())
 	require.Equal(t, http.StatusBadRequest, code, body)
