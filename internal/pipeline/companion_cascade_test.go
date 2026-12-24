@@ -50,6 +50,7 @@ func companionNode(t *testing.T, env *cascadeEnv, rel string) sqlcgen.MediaNode 
 }
 
 func TestTrashCompanionCascade_RollbackUndoesDiskAndDB(t *testing.T) {
+	t.Parallel()
 	env := newCascadeEnvTier(t, "TIER1_LOCAL_SCRATCH")
 	ctx := context.Background()
 	log := testLogger()
@@ -86,6 +87,7 @@ func TestTrashCompanionCascade_RollbackUndoesDiskAndDB(t *testing.T) {
 }
 
 func TestTrashCompanionCascade_RetentionPurgeSameTimestampAndPass(t *testing.T) {
+	// Serial: freezes the process-wide clock, so no t.Parallel.
 	env := newCascadeEnvTier(t, "TIER1_LOCAL_SCRATCH")
 	ctx := context.Background()
 	log := testLogger()
@@ -135,6 +137,7 @@ func TestTrashCompanionCascade_RetentionPurgeSameTimestampAndPass(t *testing.T) 
 }
 
 func TestTrashCompanionCascade_Tier3LogicalTrashRestorePurge(t *testing.T) {
+	t.Parallel()
 	env := newCascadeEnvTier(t, "TIER3_MASTER_ARCHIVE")
 	ctx := context.Background()
 	log := testLogger()
@@ -176,6 +179,7 @@ func TestTrashCompanionCascade_Tier3LogicalTrashRestorePurge(t *testing.T) {
 }
 
 func TestCommitSupersede_CarriesCompanionEdgesAndPreservesRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -275,6 +279,7 @@ func TestCommitSupersede_CarriesCompanionEdgesAndPreservesRejected(t *testing.T)
 }
 
 func TestPurgeCompanionCascade_ReadOnlyAndUnresolvableCompanionDoNotBlockParent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	log := testLogger()
 
@@ -475,6 +480,7 @@ func TestPurgeCompanionCascade_ReadOnlyAndUnresolvableCompanionDoNotBlockParent(
 }
 
 func TestTrashCompanionCascade_UnresolvableCompanionDoesNotBlockParent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	log := testLogger()
 
@@ -560,6 +566,7 @@ func TestTrashCompanionCascade_UnresolvableCompanionDoesNotBlockParent(t *testin
 }
 
 func TestTrashCompanionCascade_UnresolvableMovedCompanionPreservesTrashTime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	log := testLogger()
 

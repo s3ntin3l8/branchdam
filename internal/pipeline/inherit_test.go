@@ -18,6 +18,7 @@ import (
 )
 
 func TestPickWinningParent(t *testing.T) {
+	t.Parallel()
 	t.Run("excludes unconfirmed review states", func(t *testing.T) {
 		edges := []sqlcgen.MediaEdge{
 			{ID: 1, ReviewState: "NEEDS_REVIEW", Tier: 1, RelationshipType: "DERIVED_FROM", Confidence: 0.95},
@@ -95,6 +96,7 @@ func TestPickWinningParent(t *testing.T) {
 }
 
 func TestHasResolvedButIneligibleParent(t *testing.T) {
+	t.Parallel()
 	t.Run("returns true when resolved edge present", func(t *testing.T) {
 		edges := []sqlcgen.MediaEdge{
 			{ID: 1, ReviewState: "AUTO_ACCEPTED", Tier: 3, RelationshipType: "DERIVED_FROM"},
@@ -116,6 +118,7 @@ func TestHasResolvedButIneligibleParent(t *testing.T) {
 }
 
 func TestInheritMetadataPreconditions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 
@@ -268,6 +271,7 @@ func TestInheritMetadataPreconditions(t *testing.T) {
 }
 
 func TestScanDepsShouldAutoInherit(t *testing.T) {
+	t.Parallel()
 	t.Run("uses AutoInheritMetadata when AutoInheritFn is nil", func(t *testing.T) {
 		depsTrue := ScanDeps{AutoInheritMetadata: true}
 		if !depsTrue.shouldAutoInherit() {
@@ -300,6 +304,7 @@ func TestScanDepsShouldAutoInherit(t *testing.T) {
 }
 
 func TestNodeLockerSerializesSameNodeAndCleansUp(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	locker := &nodeLocker{
 		locks: make(map[int64]*refCountedLock),
 	}
@@ -349,6 +354,7 @@ func TestNodeLockerSerializesSameNodeAndCleansUp(t *testing.T) {
 }
 
 func TestInheritMetadataShortCircuitsWhenTagsAlreadyMatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -430,6 +436,7 @@ func TestInheritMetadataShortCircuitsWhenTagsAlreadyMatch(t *testing.T) {
 }
 
 func TestHasEligibleInheritanceParent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		edges    []sqlcgen.MediaEdge
@@ -599,6 +606,7 @@ func writtenTags(t *testing.T, logPath string) []string {
 // as IPTC/XMP location tags, and a child that already names its place keeps
 // that name.
 func TestInheritMetadataWritesResolvedPlace(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -725,6 +733,7 @@ func TestInheritMetadataWritesResolvedPlace(t *testing.T) {
 // rule: a child whose file already names its place keeps that name -- the
 // resolved place of the parent is not written over it.
 func TestInheritMetadataKeepsTheChildOwnCity(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -933,6 +942,7 @@ func seedPlaceFixture(t *testing.T, database *db.DB, locID int64, dir, childPath
 // location tags were allow-listed has no row for them -- so the plan has to
 // read the file itself to see that the city is already there.
 func TestInheritMetadataKeepsTheCityTheFileCarries(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -977,6 +987,7 @@ func TestInheritMetadataKeepsTheCityTheFileCarries(t *testing.T) {
 // coordinates is somewhere else than its parent, so the parent's place --
 // which names where the PARENT was -- must never be written onto it.
 func TestInheritMetadataDoesNotNameTheParentsPlaceOnAChildWithItsOwnCoordinates(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -1019,6 +1030,7 @@ func TestInheritMetadataDoesNotNameTheParentsPlaceOnAChildWithItsOwnCoordinates(
 // the first run wrote is in the file and in node_metadata afterwards, so the
 // second run has nothing left to write.
 func TestInheritMetadataIsIdempotent(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -1065,6 +1077,7 @@ func TestInheritMetadataIsIdempotent(t *testing.T) {
 // parent's resolved region and country over them: the file would end up
 // naming two different places.
 func TestInheritMetadataKeepsTheLocationShownStructTheFileCarries(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	database := openTestDB(t)
 	locID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -1118,6 +1131,7 @@ func TestInheritMetadataKeepsTheLocationShownStructTheFileCarries(t *testing.T) 
 // when the child's current place could not be probed (so location tags were
 // stripped from the plan even though identity tags still wrote cleanly).
 func TestInheritMetadataResultReportsPlaceStamped(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 
 	t.Run("place written and already carried both report PlaceStamped=true", func(t *testing.T) {

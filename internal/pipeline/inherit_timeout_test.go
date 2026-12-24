@@ -6,6 +6,7 @@ import (
 )
 
 func TestInheritWriteTimeoutScalesWithSize(t *testing.T) {
+	t.Parallel()
 	if got := inheritWriteTimeout(0); got != InheritWriteTimeout {
 		t.Fatalf("size 0: got %v", got)
 	}

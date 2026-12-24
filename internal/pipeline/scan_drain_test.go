@@ -53,6 +53,7 @@ import (
 // as a matter of relative speed. The bound is generous (15s) specifically
 // so this is a correctness assertion, not a race.
 func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	const workerCount = 4
 	const queueDepth = 300 // generous: queue capacity isn't what this test exercises
 	const preGateCount = 5 // enough for flush() to have something to commit; batchInterval's ticker doesn't need a full batch
@@ -166,6 +167,7 @@ func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
 // (against an intentionally-reverted Submit) the TOCTOU race that would
 // otherwise make this test's outcome depend on goroutine-scheduling luck.
 func TestScanFinishesWhenPoolShutsDownMidWalk(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	const workerCount = 2
 	const queueDepth = 300 // generous: this test is about shutdown termination, not queue capacity
 	const preGateCount = 5
@@ -295,6 +297,7 @@ func TestScanFinishesWhenPoolShutsDownMidWalk(t *testing.T) {
 // shutdown-vs-backpressure distinction, which still holds.) The pool's Run
 // context is never cancelled and deps.Shutdown is never set.
 func TestQueueFullBackpressureStillCompletes(t *testing.T) {
+	t.Parallel()
 	const fileCount = 40 // real disk I/O per file vs. an in-memory Submit loop: backpressure is all but certain
 
 	root := t.TempDir()
@@ -376,6 +379,7 @@ func TestQueueFullBackpressureStillCompletes(t *testing.T) {
 // signaling AFTER a scan has already finished all its work (files_failed
 // still 0) must not mark it CANCELLED.
 func TestCleanScanCompletesEvenIfShutdownSignalsAtTheEnd(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "clean.txt"), "no failures here")
 	resolvedRoot, err := filepath.EvalSymlinks(root)
@@ -414,6 +418,7 @@ func TestCleanScanCompletesEvenIfShutdownSignalsAtTheEnd(t *testing.T) {
 // around the same time. Only scans that were actually interrupted mid-flight
 // before completion should be CANCELLED.
 func TestScanWithFailedFileCompletesEvenIfShutdownSignalsAtTheEnd(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "good.txt"), "good content")
 	resolvedRoot, err := filepath.EvalSymlinks(root)
@@ -469,6 +474,7 @@ func TestScanWithFailedFileCompletesEvenIfShutdownSignalsAtTheEnd(t *testing.T) 
 // scan encounters a failed file and is THEN interrupted mid-scan by shutdown,
 // the state is CANCELLED (not COMPLETED).
 func TestScanInterruptedMidScanWithPriorFailedFileCancels(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "good1.txt"), "first good")
 	writeFile(t, filepath.Join(root, "good2.txt"), "second good")
@@ -572,6 +578,7 @@ func TestScanInterruptedMidScanWithPriorFailedFileCancels(t *testing.T) {
 // shutdown-caused. This test exercises that fallback in isolation: it is
 // the ONLY signal available here, not a supplement to `interrupted`.
 func TestScanCancelledWhenPoolAlreadyClosedReliesOnShutdownFallback(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.txt"), "alpha")
 	writeFile(t, filepath.Join(root, "b.txt"), "bravo")
@@ -647,6 +654,7 @@ func seedScanJob(t *testing.T, database *db.DB, locationID int64) int64 {
 // ever sent on, so every observed progress write can only have come from an
 // empty-buffer ticker tick, not a commit.
 func TestDrainAndCommitReportsFilesSeenOnEmptyTick(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedPipelineLocation(t, database, t.TempDir())
@@ -707,6 +715,7 @@ func TestDrainAndCommitReportsFilesSeenOnEmptyTick(t *testing.T) {
 // Inserted/Touched/VersionCollisions/Moved/EdgesCreated, not silently drop
 // it -- the aggregate is what runScan's completion log line reports.
 func TestDrainAndCommitAggregatesMetadataWritten(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedPipelineLocation(t, database, t.TempDir())

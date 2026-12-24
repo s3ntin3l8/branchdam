@@ -98,6 +98,7 @@ func writeStageFixture(t *testing.T, root string) []string {
 // what a scan commits: the same fixture scanned with ProbePool set and with
 // ProbePool nil (the single-pool path) must produce identical node rows.
 func TestScanTwoStagePoolsMatchSinglePool(t *testing.T) {
+	t.Parallel()
 	run := func(t *testing.T, twoStage bool) map[string]stageNodeSnapshot {
 		t.Helper()
 		root := t.TempDir()
@@ -174,6 +175,7 @@ func TestScanTwoStagePoolsMatchSinglePool(t *testing.T) {
 // location A, at most one hash for A runs at a time, while unlimited
 // location B keeps running hashes in parallel.
 func TestScanPerLocationReadLimitDoesNotStarveOtherLocations(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -295,6 +297,7 @@ func mustRel(t *testing.T, root, p string) string {
 // the scan starts, so the file's probe job can only show up as a second
 // in-flight probe worker.
 func TestScanHandsHashedFilesToProbePool(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	root := t.TempDir()
 	path := filepath.Join(root, "handoff.txt")
 	writeFile(t, path, "handoff content")

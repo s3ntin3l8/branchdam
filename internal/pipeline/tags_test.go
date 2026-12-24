@@ -10,6 +10,7 @@ import (
 // embedded tags in the commit transaction, and a touched node whose
 // keywords changed is re-projected.
 func TestCommitProjectsEmbeddedKeywords(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

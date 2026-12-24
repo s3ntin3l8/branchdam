@@ -23,6 +23,7 @@ import (
 // internal/probe needs exiftool and ffmpeg, so it depends on the host having
 // them (CI installs both through .github/ci-probe-tools.sh).
 func TestExifRawAllowlistCarriesTheLocationReadKeys(t *testing.T) {
+	t.Parallel()
 	for _, tag := range metadata.LocationTags {
 		readKey, ok := metadata.LocationReadKey(tag)
 		if !ok {

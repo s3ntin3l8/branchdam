@@ -91,6 +91,7 @@ func countExiftoolReads(t *testing.T, readLog, targetPath string) int {
 }
 
 func TestDifferentialSweepReprobesStaleFingerprint(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	readLog := countingExiftoolDouble(t)
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -243,6 +244,7 @@ func TestDifferentialSweepReprobesStaleFingerprint(t *testing.T) {
 }
 
 func TestDifferentialSweepRescoresProxyEdgeAfterReprobe(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	for _, state := range []string{"NEEDS_REVIEW", "CONFIRMED", "REJECTED"} {
 		t.Run(state, func(t *testing.T) {
 			readLog := countingExiftoolDouble(t)
@@ -356,6 +358,7 @@ func TestDifferentialSweepRescoresProxyEdgeAfterReprobe(t *testing.T) {
 }
 
 func TestDifferentialSweepNoReprobeLoopWithoutExiftool(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -432,6 +435,7 @@ func TestDifferentialSweepNoReprobeLoopWithoutExiftool(t *testing.T) {
 }
 
 func TestEmptyProbeFingerprintDoesNotOverwrite(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	root := t.TempDir()
@@ -463,6 +467,7 @@ func TestEmptyProbeFingerprintDoesNotOverwrite(t *testing.T) {
 }
 
 func TestFullScanStampsUnchangedNodeProbeFingerprint(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	countingExiftoolDouble(t)
 	database := openTestDB(t)
 	ctx := context.Background()

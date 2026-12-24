@@ -46,6 +46,7 @@ func seedTrashTimesNode(t *testing.T, database *db.DB, root string) (nodeID int6
 // was unlinked on the next pass. The trash time is now recorded in
 // node_trash_times when the node is trashed and the purge reads it.
 func TestTrashPurge_UsesRecordedTrashTimeNotMtime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root := t.TempDir()
@@ -90,6 +91,7 @@ func TestTrashPurge_UsesRecordedTrashTimeNotMtime(t *testing.T) {
 // TestTrashPurge_FreshMtimeDoesNotOutliveRecordedTime is the converse: the
 // recorded time is authoritative in both directions.
 func TestTrashPurge_FreshMtimeDoesNotOutliveRecordedTime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root := t.TempDir()
@@ -113,6 +115,7 @@ func TestTrashPurge_FreshMtimeDoesNotOutliveRecordedTime(t *testing.T) {
 // the recorded time: restore clears it (so a restored node's stale copy
 // name can't be aged by it) and a later re-trash starts a fresh window.
 func TestTrashTimes_RestoreClearsAndRetrashRestarts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root := t.TempDir()
@@ -141,6 +144,7 @@ func TestTrashTimes_RestoreClearsAndRetrashRestarts(t *testing.T) {
 // TestTrashTimeLookup_UnknownFilesFallBack checks every case the lookup
 // must hand back to the mtime fallback rather than guess at.
 func TestTrashTimeLookup_UnknownFilesFallBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root := t.TempDir()
@@ -175,6 +179,7 @@ func TestTrashTimeLookup_UnknownFilesFallBack(t *testing.T) {
 }
 
 func TestNodeUUIDFromTrashName(t *testing.T) {
+	t.Parallel()
 	const id = trashTimesNodeUUID
 	for in, want := range map[string]string{
 		"/r/.trash/a/clip." + id + ".mov":      id,

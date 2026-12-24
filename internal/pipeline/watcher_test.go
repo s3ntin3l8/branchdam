@@ -44,6 +44,7 @@ func watchTestDeps(t *testing.T, database *db.DB, rootPath string, locationID in
 }
 
 func TestWatchSupervisorCreateThenMissingThenRebase(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -109,6 +110,7 @@ func TestWatchSupervisorCreateThenMissingThenRebase(t *testing.T) {
 // a Create(new) whose processing order must be deterministic, or the moved
 // file gets a brand-new node_uuid instead of a rebase of the old node.
 func TestWatchSupervisorRenamePreservesNodeUUID(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -166,6 +168,7 @@ func TestWatchSupervisorRenamePreservesNodeUUID(t *testing.T) {
 // filesystem (old file gone from disk, same fast_hash) and rebase the old
 // node in place, rather than letting a duplicate node be inserted.
 func TestRebaseIfMovedCreateFirstRebases(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -254,6 +257,7 @@ func TestRebaseIfMovedCreateFirstRebases(t *testing.T) {
 // RebaseMissingNodePath alone (unlike insertNewNode) never called
 // persistMetadata before this fix.
 func TestRebaseIfMovedBackfillsMetadata(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -348,6 +352,7 @@ func TestRebaseIfMovedBackfillsMetadata(t *testing.T) {
 // false), leaving the old node untouched for Commit's normal duplicate /
 // collision handling.
 func TestRebaseIfMovedLeavesDuplicateAlone(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -406,6 +411,7 @@ func TestRebaseIfMovedLeavesDuplicateAlone(t *testing.T) {
 // content can't be verified as identical, so a fast_hash-only rebase could
 // steal a genuinely different file.
 func TestRebaseIfMovedDeclinesFullHashMismatch(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -473,6 +479,7 @@ func TestRebaseIfMovedDeclinesFullHashMismatch(t *testing.T) {
 // beyond the 64-bit fast_hash), the guard must not decline -- the move
 // rebases in place exactly as in the never-policy case.
 func TestRebaseIfMovedFullHashMatchRebases(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -545,6 +552,7 @@ func TestRebaseIfMovedFullHashMatchRebases(t *testing.T) {
 }
 
 func TestWatchJobFailedOnDeath(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -587,6 +595,7 @@ func TestWatchJobFailedOnDeath(t *testing.T) {
 }
 
 func TestWatchJobCancelledOnShutdown(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -642,6 +651,7 @@ func osRemove(t *testing.T, path string) {
 // context, so the absence of a node at that path is a genuine
 // discriminating signal, not just an absence of an error.
 func TestConsumeOneAbandonsWhenContextAlreadyDone(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
@@ -691,6 +701,7 @@ func TestConsumeOneAbandonsWhenContextAlreadyDone(t *testing.T) {
 // counterpart: with a live context, consumeOne must delegate to
 // handleWatchItem exactly as before, not abandon.
 func TestConsumeOneProcessesNormallyWhenContextLive(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
@@ -744,6 +755,7 @@ func TestConsumeOneProcessesNormallyWhenContextLive(t *testing.T) {
 // which creates exactly one edge. The counter must read 1 after both, not
 // reset between calls and not double-count.
 func TestWatchEdgesCreatedAccumulatesAcrossItems(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
@@ -841,6 +853,7 @@ func TestWatchEdgesCreatedAccumulatesAcrossItems(t *testing.T) {
 // property without needing runtime.NumGoroutine(): if enqueue blocked even
 // once, this loop would hang and the test would time out.
 func TestWatchWorkEnqueueNeverBlocks(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	work := newWatchWork(nil, "/test/location", nil)
 	const burst = watchQueueCapacity * 5
 	done := make(chan struct{})
@@ -862,6 +875,7 @@ func TestWatchWorkEnqueueNeverBlocks(t *testing.T) {
 // evicts the OLDEST queued item (not the newest, not an unbounded grow),
 // logs the eviction visibly, and counts it in droppedCount.
 func TestWatchWorkDropsOldestUnderPressure(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	work := newWatchWork(log, "/test/location", nil)
@@ -903,6 +917,7 @@ func TestWatchWorkDropsOldestUnderPressure(t *testing.T) {
 // fully drained -- never while items remain, and never blocking forever
 // after close() with nothing left.
 func TestWatchWorkDequeueDrainsThenCloses(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	work := newWatchWork(nil, "/test/location", nil)
 	for i := 0; i < 5; i++ {
 		work.enqueue(watchItem{rec: indexer.Record{Path: fmt.Sprintf("/item/%d", i)}})
@@ -955,6 +970,7 @@ func TestWatchWorkDequeueDrainsThenCloses(t *testing.T) {
 // before the blocking receive) to guarantee the enqueue below genuinely
 // races a parked receiver, not a coincidentally-fast one.
 func TestWatchWorkDequeueWakesFromBlockedWait(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	work := newWatchWork(nil, "/test/location", nil)
 
 	var waiting atomic.Bool
@@ -1004,6 +1020,7 @@ func TestWatchWorkDequeueWakesFromBlockedWait(t *testing.T) {
 // without the fix), and a clean, race-free run under -race across many
 // iterations is the regression guard against it recurring.
 func TestWatchWorkEnqueueRaceWithClose(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	for iter := 0; iter < 200; iter++ {
 		work := newWatchWork(nil, "/test/location", nil)
 		var wg sync.WaitGroup
@@ -1035,6 +1052,7 @@ func TestWatchWorkEnqueueRaceWithClose(t *testing.T) {
 // directory path (no per-file events); every file under it must still go
 // MISSING, not stay ACTIVE until a manual full scan.
 func TestWatchSupervisorDirectoryMovedOutMarksChildrenMissing(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -1099,6 +1117,7 @@ func TestWatchSupervisorDirectoryMovedOutMarksChildrenMissing(t *testing.T) {
 // the same thing: for the POSIX root "/" the appended form gives "/0",
 // which sorts BELOW "/a" and so would drop every path under the root.
 func TestPrefixRangeEnd(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		prefix string
@@ -1159,6 +1178,7 @@ func locationJobs(t *testing.T, database *db.DB, locationID int64, kind string) 
 // watch below reports the overflow and nothing else), so the only way it
 // can end up indexed is the sweep.
 func TestWatcherOverflowTriggersOneDifferentialSweep(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -1228,6 +1248,7 @@ func TestWatcherOverflowTriggersOneDifferentialSweep(t *testing.T) {
 // The backoff runs on a fake clock, so the schedule is asserted without
 // waiting in real time.
 func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 
 	root := t.TempDir()
@@ -1303,6 +1324,7 @@ func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
 // so a file written while the location had no watcher at all produces no
 // event. The restart must queue a differential sweep that reconciles it.
 func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -1387,6 +1409,7 @@ func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
 // last error and retried on the backoff -- not as a watch that ended
 // cleanly and leaves the location unwatched until the server restarts.
 func TestWatcherRetriesWhenTheWatchJobCannotBeCreated(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 
 	root := t.TempDir()
@@ -1452,6 +1475,7 @@ func TestWatcherRetriesWhenTheWatchJobCannotBeCreated(t *testing.T) {
 // was installed and then stayed up for the delay that preceded it resets
 // the streak; a watch that never got installed always extends it.
 func TestNextRestartAttempt(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		attempt    int

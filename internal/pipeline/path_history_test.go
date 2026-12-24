@@ -12,6 +12,7 @@ import (
 )
 
 func TestScan_MoveDetectionRecordsHistoryAndLinksFCPXML(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 

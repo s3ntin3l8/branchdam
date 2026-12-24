@@ -14,6 +14,7 @@ import (
 // chains intact, but prune their node_metadata rows so storage stays bounded
 // rather than growing monotonically with N.
 func TestPruneArchivedNodeMetadata(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -140,6 +141,7 @@ func TestPruneArchivedNodeMetadata(t *testing.T) {
 // re-derived from disk): its metadata must survive the prune. Only
 // superseded versions (superseded_by set) are pruned.
 func TestPruneArchivedNodeMetadataKeepsSoftDeletedNodes(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

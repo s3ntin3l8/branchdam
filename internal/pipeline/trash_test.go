@@ -41,6 +41,7 @@ func newTrashTestGuard(t *testing.T, root string) *storage.Guard {
 }
 
 func TestMoveToTrash_EmbedsNodeUUIDInFilename(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	guard := newTrashTestGuard(t, root)
 
@@ -66,6 +67,7 @@ func TestMoveToTrash_EmbedsNodeUUIDInFilename(t *testing.T) {
 }
 
 func TestMoveToTrash_TwoNodesSameRelPathDoNotClobberEachOther(t *testing.T) {
+	t.Parallel()
 	// Hermes review (warning, trash.go:333): if file B is re-ingested at
 	// the same rel_path as a still-trashed file A and then B is trashed,
 	// restoring B must not pick up A's bytes. Embed node_uuid in the
@@ -101,6 +103,7 @@ func TestMoveToTrash_TwoNodesSameRelPathDoNotClobberEachOther(t *testing.T) {
 }
 
 func TestRestoreFromTrash_RestoresCorrectNodeFromUUIDSuffix(t *testing.T) {
+	t.Parallel()
 	// Reverse direction of the collision test: restore node B without
 	// touching node A's still-trashed copy.
 	root := t.TempDir()
@@ -138,6 +141,7 @@ func TestRestoreFromTrash_RestoresCorrectNodeFromUUIDSuffix(t *testing.T) {
 }
 
 func TestRestoreFromTrash_MissingFileReturnsErrAssetTrashFileMissing(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	guard := newTrashTestGuard(t, root)
 
@@ -148,6 +152,7 @@ func TestRestoreFromTrash_MissingFileReturnsErrAssetTrashFileMissing(t *testing.
 }
 
 func TestMoveToTrash_MissingSourceFileIsOK(t *testing.T) {
+	t.Parallel()
 	// The DB row's TRASHED state is the durable record of intent. If the
 	// source file is missing (user moved/deleted it manually between
 	// scan and trash), log a warning and return nil -- the tx still
@@ -165,6 +170,7 @@ func TestMoveToTrash_MissingSourceFileIsOK(t *testing.T) {
 }
 
 func TestRestoreFromTrash_LogicalOnlyTrashIsNoop(t *testing.T) {
+	t.Parallel()
 	// Tier 3 / read-only / virtual tiers: the bytes never moved during
 	// trash, so the original path always still has the file. Restore
 	// is a logical-only no-op (the DB row flips to ACTIVE; no disk
@@ -188,6 +194,7 @@ func TestRestoreFromTrash_LogicalOnlyTrashIsNoop(t *testing.T) {
 }
 
 func TestRestoreFromTrash_BothCopiesExistReturnsErrAssetAlreadyExists(t *testing.T) {
+	t.Parallel()
 	// A re-ingest or manual copy may have placed new bytes at the
 	// original path while a trash copy still exists. Refuse to silently
 	// clobber either copy: this is the "ambiguous restore" branch.
@@ -220,6 +227,7 @@ func TestRestoreFromTrash_BothCopiesExistReturnsErrAssetAlreadyExists(t *testing
 // The old 8-char suffix gave both nodes the same trash name, so the second
 // rename silently overwrote the first node's bytes.
 func TestMoveToTrash_UUIDsSharingEightCharPrefixDoNotClobber(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	guard := newTrashTestGuard(t, root)
 	const uuidA = "018d3b2f-7630-7e50-9844-3d96e9592491"
@@ -244,6 +252,7 @@ func TestMoveToTrash_UUIDsSharingEightCharPrefixDoNotClobber(t *testing.T) {
 
 // Restoring a node trashed under the legacy 8-char naming still works.
 func TestRestoreFromTrash_FindsLegacyShortSuffixCopy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	guard := newTrashTestGuard(t, root)
 	const u = "018d3b2f-7630-7e50-9844-3d96e9592491"
@@ -263,6 +272,7 @@ func TestRestoreFromTrash_FindsLegacyShortSuffixCopy(t *testing.T) {
 // changes -- the file move must be undone too, or the node stays ACTIVE in
 // the DB with its bytes stranded in .trash/.
 func TestTrashAsset_FailureAfterMoveRestoresFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root := t.TempDir()
@@ -302,6 +312,7 @@ WHEN NEW.lifecycle_state = 'TRASHED' BEGIN SELECT RAISE(ABORT, 'injected failure
 // A restore whose later DB step fails must put the file back into .trash/:
 // the row is still TRASHED, so its bytes belong there.
 func TestRestoreTrashedAsset_FailureAfterMoveReturnsFileToTrash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	root := t.TempDir()

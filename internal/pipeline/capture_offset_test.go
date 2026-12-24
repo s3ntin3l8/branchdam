@@ -28,6 +28,7 @@ func offsetResult(name string, at time.Time, lat, lon *float64) Result {
 // agreeing neighbours exist, however the files arrive, while two files
 // without a position never lend each other one and the pass does not loop.
 func TestCaptureOffsetThroughIngestAndTheBackgroundPass(t *testing.T) {
+	// Serial: polls a background loop against a wall-clock limit.
 	database := openTestDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -103,6 +104,7 @@ func TestCaptureOffsetThroughIngestAndTheBackgroundPass(t *testing.T) {
 // A file that states its own offset (exif_offset) records it at ingest, and a
 // clock offset configured for its camera makes the server distrust it.
 func TestCaptureOffsetFromTheOffsetTheFileStates(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -142,6 +144,7 @@ func TestCaptureOffsetFromTheOffsetTheFileStates(t *testing.T) {
 // A node with both an EXIF fix and a DJI sidecar fix resolves from the EXIF
 // fix, whichever has the lower latitude.
 func TestCaptureOffsetOwnPositionPrefersExifOverSidecar(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -174,6 +177,7 @@ func TestCaptureOffsetOwnPositionPrefersExifOverSidecar(t *testing.T) {
 // its EXIF fix: it cannot satisfy MinNeighbours alone, and its two positions
 // cannot disagree with each other.
 func TestCaptureOffsetDualSourceNeighbourCountsOnce(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -222,6 +226,7 @@ func runCaptureOffsetWorker(t *testing.T, database *db.DB) {
 // inside the window exceed the old flat row cap (50), yet group into a handful
 // of places so the position-less node resolves to that zone's offset.
 func TestCaptureOffsetBusyDayGroupedNeighbours(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -259,6 +264,7 @@ func TestCaptureOffsetBusyDayGroupedNeighbours(t *testing.T) {
 // One same-uploader neighbour in a different zone among 300 agreeing ones
 // must keep the target offset NULL.
 func TestCaptureOffsetBusyDayOneDisagreeingNeighbour(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -290,6 +296,7 @@ func TestCaptureOffsetBusyDayOneDisagreeingNeighbour(t *testing.T) {
 // Neighbours at the same position straddling a daylight-saving change inside
 // the window must keep the target offset NULL.
 func TestCaptureOffsetNeighboursStraddleDST(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -319,6 +326,7 @@ func TestCaptureOffsetNeighboursStraddleDST(t *testing.T) {
 // file at another position in the same zone resolves, while a single file
 // stays NULL.
 func TestCaptureOffsetTwoGroupsOneFileEach(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -352,6 +360,7 @@ func TestCaptureOffsetTwoGroupsOneFileEach(t *testing.T) {
 // Another uploader's disagreeing files must not block a node whose own
 // uploader has agreeing neighbours.
 func TestCaptureOffsetSameUploaderFirstThroughWorker(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

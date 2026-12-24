@@ -9,6 +9,7 @@ import (
 // TestSameContentTouchesNotDuplicates: re-scanning a file whose content
 // hasn't changed must not create a second node.
 func TestSameContentTouchesNotDuplicates(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -35,6 +36,7 @@ func TestSameContentTouchesNotDuplicates(t *testing.T) {
 }
 
 func TestSameContentTouchDoesNotDuplicateMetadata(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -81,6 +83,7 @@ func TestSameContentTouchDoesNotDuplicateMetadata(t *testing.T) {
 // branch does anything), this starts with none and asserts the second pass
 // adds it.
 func TestTouchBackfillsMetadataForProbelessFirstScan(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -142,6 +145,7 @@ func TestTouchBackfillsMetadataForProbelessFirstScan(t *testing.T) {
 // is real: an unchanged pass through the same reconcileAllMetadata code
 // path is 0, not some nonzero leftover.
 func TestTouchWithUnchangedMetadataWritesNothing(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -193,6 +197,7 @@ func TestTouchWithUnchangedMetadataWritesNothing(t *testing.T) {
 // regression of #86's fix. Only the changed key should count toward
 // MetadataWritten, not the whole set.
 func TestTouchWithChangedMetadataWritesOnlyTheDelta(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -254,6 +259,7 @@ func TestTouchWithChangedMetadataWritesOnlyTheDelta(t *testing.T) {
 // (same fast_hash -- the #188 refresh made the DB and file agree) carrying the
 // inherited identity tags.
 func TestTouchRefreshesPromotedColumnsWhenValueDiffers(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -329,6 +335,7 @@ func TestTouchRefreshesPromotedColumnsWhenValueDiffers(t *testing.T) {
 // Touched pass with a non-nil CapturedAt must promote it, exactly like the
 // six sibling columns.
 func TestTouchPromotedColumnsCapturedAtNullToValue(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -378,6 +385,7 @@ func TestTouchPromotedColumnsCapturedAtNullToValue(t *testing.T) {
 // must leave a previously-promoted captured_at_unix untouched, exactly like
 // an empty string does for the six sibling columns.
 func TestTouchPromotedColumnsCapturedAtNilDoesNotClear(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -417,6 +425,7 @@ func TestTouchPromotedColumnsCapturedAtNilDoesNotClear(t *testing.T) {
 // media_nodes.phash when the freshly computed pHash differs (or was NULL),
 // skips the write when unchanged, and never clears it when PHash is nil.
 func TestTouchPromotedColumnsRefreshesPHash(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -475,6 +484,7 @@ func TestTouchPromotedColumnsRefreshesPHash(t *testing.T) {
 // at all. Stats.PromotedColumnsRefreshed is the oracle -- it must be 0 on the
 // unchanged pass, just as MetadataWritten is for node_metadata.
 func TestTouchPromotedColumnsUnchangedWritesNothing(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -522,6 +532,7 @@ func TestTouchPromotedColumnsUnchangedWritesNothing(t *testing.T) {
 // overwrite, empty ones are ignored -- so a file re-scanned while exiftool is
 // absent from PATH keeps its previously-promoted camera_model etc.
 func TestTouchPromotedColumnsEmptyFreshValueDoesNotClear(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

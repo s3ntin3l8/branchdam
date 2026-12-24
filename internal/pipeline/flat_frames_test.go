@@ -142,6 +142,7 @@ var twoTimelapses = map[string][]string{
 }
 
 func TestScanGroupsFlatTimelapsesAsSuggestions(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	r.timelapse("SN1", "", 4, 0)
 	r.timelapse("SN1", "_1", 4, 3600)
@@ -153,6 +154,7 @@ func TestScanGroupsFlatTimelapsesAsSuggestions(t *testing.T) {
 }
 
 func TestScanSeparatesFlatFramesByCamera(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	r.timelapse("SN1", "", 3, 0)
 	r.timelapse("SN2", "_1", 3, 1)
@@ -165,6 +167,7 @@ func TestScanSeparatesFlatFramesByCamera(t *testing.T) {
 }
 
 func TestScanSeparatesFlatFramesByModelWithoutSerial(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	r.timelapse("model:FC3582", "", 3, 0)
 	r.timelapse("model:FC8482", "_1", 3, 1)
@@ -177,6 +180,7 @@ func TestScanSeparatesFlatFramesByModelWithoutSerial(t *testing.T) {
 }
 
 func TestScanLeavesTwoFlatFramesAlone(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	r.timelapse("SN1", "", 2, 0)
 	r.scan()
@@ -187,6 +191,7 @@ func TestScanLeavesTwoFlatFramesAlone(t *testing.T) {
 }
 
 func TestScanFlatFallbackLeavesFrameSetFolderAlone(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	for i := 1; i <= 3; i++ {
 		r.shot(filepath.Join("001_0189", fmt.Sprintf("TIMELAPSE_%04d.JPG", i)), "SN1", 2*i)
@@ -208,6 +213,7 @@ func TestScanFlatFallbackLeavesFrameSetFolderAlone(t *testing.T) {
 }
 
 func TestRescanGroupsExistingFlatFramesOnce(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	r.timelapse("SN1", "", 4, 0)
 	r.timelapse("SN1", "_1", 4, 3600)
@@ -238,6 +244,7 @@ func TestRescanGroupsExistingFlatFramesOnce(t *testing.T) {
 }
 
 func TestRescanKeepsHumanReviewOfFlatFrames(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	r := newFlatFrameRig(t)
 	for i := 2; i <= 5; i++ {
 		r.shot(fmt.Sprintf("TIMELAPSE_%04d.JPG", i), "SN1", 2*i)

@@ -20,6 +20,7 @@ import (
 )
 
 func TestReverseLineageRescanOnMasterIngest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -100,6 +101,7 @@ func (r *countingResolver) Resolve(_ context.Context, child graph.Node, _ graph.
 // per batch member (S files => S resolutions each). Each sibling must now be
 // revisited at most once per batch: its own resolution plus one revisit.
 func TestReverseLineageRevisitsEachSiblingOncePerBatch(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -136,6 +138,7 @@ func TestReverseLineageRevisitsEachSiblingOncePerBatch(t *testing.T) {
 }
 
 func TestManifestScannedBeforeMasterLinkedAcrossPasses(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -237,6 +240,7 @@ func TestManifestScannedBeforeMasterLinkedAcrossPasses(t *testing.T) {
 }
 
 func TestResolveNodeEdges_AutoInheritParentOnlyNoErrorLog(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rawPath := filepath.Join(root, "IMG_0001.ARW")
 	jpgPath := filepath.Join(root, "IMG_0001.jpg")
@@ -298,6 +302,7 @@ func TestResolveNodeEdges_AutoInheritParentOnlyNoErrorLog(t *testing.T) {
 // editor suffix was recognised is corrected by the startup backfill, and
 // resolving it again links it to its source.
 func TestResolveStemChangedNodes(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedPipelineLocation(t, database, "/archive")

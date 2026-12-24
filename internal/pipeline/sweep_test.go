@@ -22,6 +22,7 @@ import (
 // three unchanged files plus one modified file, swept once after an
 // initial full scan establishes the baseline.
 func TestSweepUnchangedFilesAreTouchedNotHashed(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -108,6 +109,7 @@ func TestSweepUnchangedFilesAreTouchedNotHashed(t *testing.T) {
 // (by construction here) did not must still be re-hashed. Both fields must
 // match for a file to be skipped.
 func TestSweepSizeChangeRehashesEvenWithSameMtime(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -170,6 +172,7 @@ func TestSweepSizeChangeRehashesEvenWithSameMtime(t *testing.T) {
 // files, then asserts the final files_hashed matches the actual number of
 // changed files exactly (not more, not less, and never observed to shrink).
 func TestSweepProgressCounterNeverRegresses(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -245,6 +248,7 @@ func TestSweepProgressCounterNeverRegresses(t *testing.T) {
 // flushing: sql.DB.Close is idempotent, so the test's own
 // t.Cleanup-driven Close afterward is harmless.
 func TestTouchBatcherFlushFailureMarksUncertain(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	uncertain := newUncertainPaths()
 	var filesFailed atomic.Int32
@@ -296,6 +300,7 @@ func TestTouchBatcherFlushFailureMarksUncertain(t *testing.T) {
 // sweepUnchanged check already decided to touch it, but BEFORE that
 // deferred touchBatcher flush actually runs.
 func TestConcurrentFullScanArchiveDoesNotResurrectViaDifferentialTouch(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", true)
@@ -384,6 +389,7 @@ func TestConcurrentFullScanArchiveDoesNotResurrectViaDifferentialTouch(t *testin
 // marked MISSING. Mirrors TestScanSweepMarksDeletedFileMissing but with
 // pass 2 run via RunSweep instead of RunScan.
 func TestSweepMarksDeletedFileMissing(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -443,6 +449,7 @@ func TestSweepMarksDeletedFileMissing(t *testing.T) {
 // fresh one, rather than silently reattaching the old node's identity
 // (full_hash, phash) to unrelated content.
 func TestSweepMissingNodeAlwaysRehashes(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -606,6 +613,7 @@ func tier3ScanTestDeps(t *testing.T, database *db.DB, rootPath string, locationI
 // The changed file, by contrast, must still get a fresh full_hash --
 // existing full-hash-on-collision/change behavior is unaffected.
 func TestDifferentialTier3ScanSkipsFullHashForUnchangedFiles(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 

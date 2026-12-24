@@ -31,6 +31,7 @@ import (
 // resulting nodes -- proving the pieces built across PR 2 through PR 6
 // actually compose, not just that each passes in isolation.
 func TestRunScanEndToEnd(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.txt"), "alpha content")
 	writeFile(t, filepath.Join(root, "sub", "b.txt"), "bravo content")
@@ -87,6 +88,7 @@ func TestRunScanEndToEnd(t *testing.T) {
 }
 
 func TestScanRecordsAndReusesDuplicateCopy(t *testing.T) {
+	// Serial: freezes the process-wide clock, so no t.Parallel.
 	clock.Freeze(time.Unix(1000, 0))
 	t.Cleanup(clock.Unfreeze)
 	ctx := context.Background()
@@ -198,6 +200,7 @@ func TestScanRecordsAndReusesDuplicateCopy(t *testing.T) {
 }
 
 func TestScanReusesDuplicateCopyAtAnExistingShallowNode(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -247,6 +250,7 @@ func TestScanReusesDuplicateCopyAtAnExistingShallowNode(t *testing.T) {
 // rejected outright, not silently create a second job that starves on
 // workers.Pool.Submit's per-path dedup.
 func TestRunScanRejectsDuplicateRunningFullScan(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -355,9 +359,14 @@ func scanTestDepsN(t *testing.T, database *db.DB, rootPath string, locationID in
 	}
 }
 
+// jobHangGuard only stops a hung scan from blocking the run. It is generous
+// because parallel tests share the CPU and disk, and a passing scan never
+// waits for it.
+const jobHangGuard = 2 * time.Minute
+
 func waitJobDone(t *testing.T, database *db.DB, jobID int64) sqlcgen.ScanJob {
 	t.Helper()
-	return waitJobDoneWithin(t, database, jobID, 10*time.Second)
+	return waitJobDoneWithin(t, database, jobID, jobHangGuard)
 }
 
 func waitJobDoneWithin(t *testing.T, database *db.DB, jobID int64, timeout time.Duration) sqlcgen.ScanJob {
@@ -436,6 +445,7 @@ func makeTaggedFixtureJPEG(t *testing.T, dir string) string {
 // -> processFile's probe.Exif -> Commit) must land its EXIF fields in
 // node_metadata under source='exiftool'.
 func TestExifFixtureProducesExpectedNodeMetadata(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -474,6 +484,7 @@ func TestExifFixtureProducesExpectedNodeMetadata(t *testing.T) {
 }
 
 func TestScanPersistsAudioDuration(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	binDir := t.TempDir()
 	t.Setenv("PATH", binDir)
 	writeProbe := []byte(`#!/bin/sh
@@ -515,6 +526,7 @@ printf '%s\n' '{"format":{"format_name":"wav","duration":"90.25"},"streams":[{"c
 }
 
 func TestScanAudioCoverArtSkipsVideoFields(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	binDir := t.TempDir()
 	t.Setenv("PATH", binDir)
 	// The cover is a video stream that ffprobe did not flag as an attached
@@ -587,6 +599,7 @@ func TestScanAudioCoverArtSkipsVideoFields(t *testing.T) {
 }
 
 func TestPerceptualHashExtractionInScan(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -626,6 +639,7 @@ func TestPerceptualHashExtractionInScan(t *testing.T) {
 }
 
 func TestPerceptualHashDisabledInScan(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -696,6 +710,7 @@ func (r testFixedParentResolver) Resolve(ctx context.Context, child graph.Node, 
 // UpsertMediaEdge refreshes the existing row rather than inserting a new
 // one, so edges_created on the second scan must be 0, not another 1.
 func TestScanPersistsEdgesCreated(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	parentPath := filepath.Join(root, "01_parent.jpg")
 	childPath := filepath.Join(root, "02_child.jpg")
@@ -744,6 +759,7 @@ func TestScanPersistsEdgesCreated(t *testing.T) {
 }
 
 func TestScanJobCancellation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.txt"), "alpha")
 	writeFile(t, filepath.Join(root, "b.txt"), "bravo")
@@ -788,6 +804,7 @@ func TestScanJobCancellation(t *testing.T) {
 // unchanged size+mtime the BLAKE3 pass is skipped; a changed mtime still
 // recomputes it.
 func TestProcessFileSkipsFullHashForUnchangedNodeWithStoredHash(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -847,6 +864,7 @@ func TestProcessFileSkipsFullHashForUnchangedNodeWithStoredHash(t *testing.T) {
 // size+mtime is still being written: its hashes would be for stale bytes, so
 // processFile must refuse rather than index them.
 func TestProcessFileRefusesFileChangedSinceRecord(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {

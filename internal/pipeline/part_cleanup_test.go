@@ -12,6 +12,7 @@ import (
 )
 
 func TestCleanupStalePartFiles(t *testing.T) {
+	// Serial: freezes the process-wide clock, so no t.Parallel.
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	clock.Freeze(now)
 	defer clock.Unfreeze()

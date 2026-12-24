@@ -13,6 +13,7 @@ import (
 // fast_hash reappears at a new path is rebased in place -- same id, same
 // node_uuid -- rather than creating a new node.
 func TestMissingNodeRebasesOnMove(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -59,6 +60,7 @@ func TestMissingNodeRebasesOnMove(t *testing.T) {
 // RebaseMissingNodePath (unlike insertNewNode) never called persistMetadata
 // before this fix.
 func TestRebasedNodeBackfillsMetadata(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -114,6 +116,7 @@ func TestRebasedNodeBackfillsMetadata(t *testing.T) {
 // its promoted columns on the rebase pass too -- not just its node_metadata
 // rows (TestRebasedNodeBackfillsMetadata).
 func TestRebasedNodeRefreshesPromotedColumns(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -163,6 +166,7 @@ func TestRebasedNodeRefreshesPromotedColumns(t *testing.T) {
 }
 
 func TestMovePlausible(t *testing.T) {
+	t.Parallel()
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	tests := []struct {
 		name    string
@@ -190,6 +194,7 @@ func TestMovePlausible(t *testing.T) {
 // A copy dropped into one location must not steal a MISSING node (and its
 // edges/lineage) from an unrelated location just because the fast hashes match.
 func TestMissingNodeNotStolenAcrossLocations(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	archiveLoc := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)

@@ -39,6 +39,7 @@ func makeFixtureMP4(t *testing.T, dir string) string {
 // processFile's probe.FFProbe -> Commit) must land its ffprobe stream
 // fields in node_metadata under source='ffprobe'.
 func TestFFProbeVideoFixturePersistsThroughScan(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "ffprobe")
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -78,6 +79,7 @@ func TestFFProbeVideoFixturePersistsThroughScan(t *testing.T) {
 }
 
 func TestScanProbesMXF(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	binDir := t.TempDir()
 	callLog := filepath.Join(binDir, "ffprobe-call")
 	t.Setenv("PATH", binDir)
@@ -128,6 +130,7 @@ printf '%s\n' '{"format":{"format_name":"mxf"}}'
 //     with internal:capture_time_source) on the next scan pass via
 //     overwrite-on-differ.
 func TestScanVideoCaptureTimeAndOverwriteOnDiffer(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	binDir := t.TempDir()
 	jsonPath := filepath.Join(binDir, "exiftool.json")
 	exiftoolScript := filepath.Join(binDir, "exiftool")
@@ -213,6 +216,7 @@ func TestScanVideoCaptureTimeAndOverwriteOnDiffer(t *testing.T) {
 }
 
 func TestVideoPerceptualHashInScan(t *testing.T) {
+	t.Parallel()
 	ffmpeg := requireTool(t, "ffmpeg")
 	requireTool(t, "ffprobe")
 
@@ -286,6 +290,7 @@ func TestVideoPerceptualHashInScan(t *testing.T) {
 }
 
 func TestVideoPerceptualHashSkipsUnchangedOnRescan(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ffmpeg := requireTool(t, "ffmpeg")
 
 	database := openTestDB(t)
@@ -354,6 +359,7 @@ func TestVideoPerceptualHashSkipsUnchangedOnRescan(t *testing.T) {
 }
 
 func TestVideoPerceptualHashUnavailableSkipsRescan(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ffmpeg := requireTool(t, "ffmpeg")
 
 	database := openTestDB(t)
