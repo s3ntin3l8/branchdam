@@ -70,6 +70,8 @@ func listFilters(f mcp.AssetFilterInput) (*ListAssetsInput, error) {
 		HasMetadataConflicts: f.HasMetadataConflicts,
 		EditedNotExported:    f.EditedNotExported,
 		Pick:                 f.Pick,
+		Origin:               f.Origin,
+		Device:               f.Device,
 		MinQuality:           f.MinQuality,
 		HDR:                  singleStringSlice(f.HDR),
 		ColorProfile:         singleStringSlice(f.ColorProfile),
