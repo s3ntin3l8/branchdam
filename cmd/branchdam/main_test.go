@@ -1104,3 +1104,13 @@ func TestClipIndexAdapter(t *testing.T) {
 		t.Fatal("Has")
 	}
 }
+
+func TestLogHandlerFormat(t *testing.T) {
+	for format, prefix := range map[string]string{"json": `{"time":`, "text": "time=", "": "time="} {
+		var buf bytes.Buffer
+		slog.New(logHandler(&buf, format, slog.LevelInfo)).Info("x")
+		if !strings.HasPrefix(buf.String(), prefix) {
+			t.Errorf("logHandler(%q) wrote %q, want prefix %q", format, buf.String(), prefix)
+		}
+	}
+}

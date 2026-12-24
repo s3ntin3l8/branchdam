@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -88,7 +89,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.LogLevel, *debug)}))
+	log := slog.New(logHandler(os.Stdout, cfg.LogFormat, logLevel(cfg.LogLevel, *debug)))
+	// Package-level slog calls and net/http's own errors go to the default
+	// logger, which would leave plain-text lines in a JSON stream. text
+	// keeps the default logger as it was.
+	if cfg.LogFormat == config.LogFormatJSON {
+		slog.SetDefault(log)
+	}
 
 	if *healthcheck {
 		os.Exit(runHealthcheck(cfg.ListenAddr))
@@ -1606,6 +1613,15 @@ func logLevel(cfgLevel string, debug bool) slog.Level {
 		return slog.LevelDebug
 	}
 	return parseLogLevel(cfgLevel)
+}
+
+// logHandler builds the server's log handler for the logFormat setting.
+func logHandler(w io.Writer, format string, level slog.Level) slog.Handler {
+	opts := &slog.HandlerOptions{Level: level}
+	if format == config.LogFormatJSON {
+		return slog.NewJSONHandler(w, opts)
+	}
+	return slog.NewTextHandler(w, opts)
 }
 
 // watchedFromConfig returns the config locations to watch: opt-in via config
