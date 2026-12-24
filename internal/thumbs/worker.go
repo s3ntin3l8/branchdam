@@ -45,7 +45,7 @@ const CapabilityVersion = "2"
 // CapabilityVersion keeps its separate meaning: retrying earlier terminal
 // failures after a decoder or tool change. A changed max edge needs no bump:
 // Cache.generationVersion adds it to the stored version.
-const GenerationVersion = "2"
+const GenerationVersion = "3"
 
 const (
 	initialRetryDelay = 30 * time.Second

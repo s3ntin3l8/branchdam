@@ -70,6 +70,13 @@ const HEICFixtureSize = 1024
 //	sips -s format jpeg -s formatOptions 100 q.png --out s.jpg
 //	exiftool -overwrite_original -n -Orientation=3 s.jpg
 //	sips -s format heic -s formatOptions low s.jpg --out heic_grid.heic
+//
+// heic_grid_irot.heic is the same picture stating its turn only in the
+// container, 90 degrees clockwise with no EXIF orientation, so upright it reads
+// blue, red, white, green. It was made with ExifTool 13.68 (raw irot 3):
+//
+//	exiftool -o heic_grid_irot.heic -n -EXIF:Orientation= \
+//	  -QuickTime:Rotation=3 heic_grid.heic
 
 // RequireHEIC skips t unless exiftool is installed and ffmpeg can stitch a
 // HEIC tile grid (7.1 or newer). With BRANCHDAM_REQUIRE_PROBE_TOOLS set (the
