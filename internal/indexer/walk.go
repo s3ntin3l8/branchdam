@@ -42,10 +42,18 @@ type Record struct {
 // follow it (and what storage.Guard makes of the target) is the caller's
 // decision.
 //
+// An unreadable path below root is skipped, not returned as an error. Every
+// skip is reported to onSkip (which may be nil): isDir true means the whole
+// subtree under path went unobserved, so the caller must not read the absence
+// of anything under it as a deletion.
+//
 // Walk returns as soon as ctx is cancelled or the walk completes; it never
 // blocks on onFile doing slow work -- callers must not hash inline here,
 // only enqueue onto a workers.Pool.
-func Walk(ctx context.Context, root string, onFile func(Record) error) error {
+func Walk(ctx context.Context, root string, onFile func(Record) error, onSkip func(path string, isDir bool, err error)) error {
+	if onSkip == nil {
+		onSkip = func(string, bool, error) {}
+	}
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// A problem with the root itself (missing, unreadable) is the
@@ -58,7 +66,9 @@ func Walk(ctx context.Context, root string, onFile func(Record) error) error {
 				return err
 			}
 			slog.Warn("indexer: skipping unreadable path", "path", path, "err", err)
-			if d != nil && d.IsDir() {
+			isDir := d != nil && d.IsDir()
+			onSkip(path, isDir, err)
+			if isDir {
 				return filepath.SkipDir
 			}
 			return nil
@@ -85,6 +95,7 @@ func Walk(ctx context.Context, root string, onFile func(Record) error) error {
 			// Vanished between the directory read and the stat (or
 			// unreadable): not worth failing the walk over.
 			slog.Warn("indexer: skipping entry that could not be stat'ed", "path", path, "err", err)
+			onSkip(path, false, err)
 			return nil
 		}
 		return onFile(Record{

@@ -175,7 +175,7 @@ func TestScanRecordsAndReusesDuplicateCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	failedDeps := deps
-	failedDeps.WalkFn = func(context.Context, string, func(indexer.Record) error) error {
+	failedDeps.WalkFn = func(context.Context, string, func(indexer.Record) error, func(string, bool, error)) error {
 		return errors.New("walk failed")
 	}
 	if job := run(failedDeps, RunSweep); job.State != "FAILED" || len(presentCopies()) != 1 {
@@ -777,7 +777,7 @@ func TestScanJobCancellation(t *testing.T) {
 	deps.Tracker = tracker
 
 	started := make(chan struct{})
-	deps.WalkFn = func(walkCtx context.Context, _ string, _ func(indexer.Record) error) error {
+	deps.WalkFn = func(walkCtx context.Context, _ string, _ func(indexer.Record) error, _ func(string, bool, error)) error {
 		close(started)
 		<-walkCtx.Done()
 		return walkCtx.Err()

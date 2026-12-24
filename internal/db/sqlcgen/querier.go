@@ -2574,6 +2574,8 @@ type Querier interface {
 	// not proof it's gone. KeepActive paths are passed as a JSON array string
 	// to json_each(sqlc.arg(keep_active_paths)) to remain within SQLite
 	// per-statement parameter bounds.
+	// KeepIds is a JSON array of the ids of unseen nodes at or under a path the walk
+	// could not read. The pipeline matches those in Go, on the stored path bytes.
 	// Scoped by storage_location_id so a scan of one mount never touches another.
 	// unixepoch() is 1s granularity, so a node last seen in a scan that happened
 	// to end in the SAME wall-clock second as this scan's start may survive one

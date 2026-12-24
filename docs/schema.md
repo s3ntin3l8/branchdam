@@ -161,6 +161,13 @@ A clean walk that sees at least one file marks unseen copy rows with `missing = 
 A zero-file walk preserves the copy inventory because a storage mount may be unavailable
 (#225). An observation revision prevents an overlapping scan from marking a copy missing
 after another scan has seen it again.
+
+A walk that could not read a subdirectory (or stat a single entry) still completes and
+sweeps the rest of the location. Nothing at or under a skipped path is marked missing,
+neither nodes nor copies; the match is on whole path components, so a skipped `a/b` does
+not cover `a/bc`. The scan job's `last_error` says how many directories and files
+could not be read (a path that merely vanished mid-walk is not counted), and the server log
+names each one. A later pass that can read it sweeps it as usual.
 Rechecking a file whose content
 changed also clears the old copy from the present inventory. If a copy returns, a new hash
 match can reactivate the same row. The asset detail API returns present copies for the holder's

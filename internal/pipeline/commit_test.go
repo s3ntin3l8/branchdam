@@ -283,7 +283,7 @@ func TestMarkUnseenNodesMissingScopedToLocation(t *testing.T) {
 		// into json_each(sqlc.arg(keep_active_paths)).
 		jsonKeepActive, _ := json.Marshal([]string{""})
 		n, err = q.MarkUnseenNodesMissing(ctx, sqlcgen.MarkUnseenNodesMissingParams{
-			StorageLocationID: locA, LastSeenAt: 9, KeepActivePaths: string(jsonKeepActive),
+			StorageLocationID: locA, LastSeenAt: 9, KeepActivePaths: string(jsonKeepActive), KeepIds: "[]",
 		})
 		return err
 	}); err != nil {

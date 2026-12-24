@@ -32,7 +32,7 @@ func TestSweeperSupervisorNoOverlap(t *testing.T) {
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
 
 	var inFlight, maxInFlight, passes atomic.Int32
-	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		n := inFlight.Add(1)
 		defer inFlight.Add(-1)
 		for {

@@ -80,7 +80,7 @@ type ScanDeps struct {
 	// WalkFn is the directory-walk function RunScan uses, defaulting to
 	// indexer.Walk. Overridable in tests to force a mid-walk error -- the
 	// data-loss failure mode the MISSING sweep must never fire on.
-	WalkFn func(ctx context.Context, root string, onFile func(indexer.Record) error) error
+	WalkFn func(ctx context.Context, root string, onFile func(indexer.Record) error, onSkip func(path string, isDir bool, err error)) error
 
 	// hashFn overrides the hash stage (hashFile) for tests that need to
 	// observe per-location hash concurrency without real file I/O. It runs
