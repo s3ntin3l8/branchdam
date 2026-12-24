@@ -66,7 +66,10 @@ func newFrameSetFixture(t *testing.T) *frameSetFixture {
 	return &frameSetFixture{
 		t: t, database: database, handler: srv.Handler(), cookie: cookie, root: root, loc: loc,
 		deps: pipeline.ScanDeps{
-			DB: database, Guard: storage.NewGuard([]storage.Location{loc}), Prober: probe.New(), Pool: pool,
+			DB: database, Guard: storage.NewGuard([]storage.Location{loc}), Pool: pool,
+			// The frames are not real media, so a Prober with no tools spares
+			// an exiftool process per file.
+			Prober:         &probe.Prober{},
 			FullHashPolicy: "never",
 			Engine: graph.NewEngine(database, nil,
 				graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{},
@@ -815,8 +818,10 @@ func TestMediaTypeFilterAndTokenKinds(t *testing.T) {
 func TestFrameSetLineageAndGraph(t *testing.T) {
 	t.Parallel()
 	f := newFrameSetFixture(t)
-	paths := make([]string, 50)
-	for i := range 50 {
+	// Frame 5 and a sibling after it; more frames only slow the scan.
+	const frames = 6
+	paths := make([]string, frames)
+	for i := range frames {
 		paths[i] = fmt.Sprintf("001_0189/TIMELAPSE_%04d.JPG", i+1)
 	}
 	f.write(paths...)
@@ -841,7 +846,7 @@ func TestFrameSetLineageAndGraph(t *testing.T) {
 		Edges  []edgeDTO  `json:"edges"`
 	}
 
-	// First frame's lineage: no frame nodes or FRAME_OF edges, carries frameSet.frameCount = 50.
+	// First frame's lineage: no frame nodes or FRAME_OF edges, counts the whole set.
 	var firstLineage lineageOut
 	f.get(fmt.Sprintf("/api/v1/assets/%d/lineage?depth=2", first.ID), &firstLineage)
 	assert.Equal(t, first.ID, firstLineage.RootID)
@@ -854,7 +859,7 @@ func TestFrameSetLineageAndGraph(t *testing.T) {
 	require.Contains(t, nodeMap, export.ID)
 	require.NotNil(t, nodeMap[first.ID].FrameSet)
 	assert.Equal(t, "timelapse", nodeMap[first.ID].FrameSet.Kind)
-	assert.Equal(t, 50, nodeMap[first.ID].FrameSet.FrameCount)
+	assert.Equal(t, frames, nodeMap[first.ID].FrameSet.FrameCount)
 	require.Len(t, firstLineage.Edges, 1)
 	assert.Equal(t, "FINAL_EXPORT", firstLineage.Edges[0].RelationshipType)
 
@@ -871,7 +876,7 @@ func TestFrameSetLineageAndGraph(t *testing.T) {
 	require.Contains(t, frameNodeMap, first.ID)
 	require.Contains(t, frameNodeMap, export.ID)
 	require.NotNil(t, frameNodeMap[first.ID].FrameSet)
-	assert.Equal(t, 50, frameNodeMap[first.ID].FrameSet.FrameCount)
+	assert.Equal(t, frames, frameNodeMap[first.ID].FrameSet.FrameCount)
 	require.Len(t, frameLineage.Edges, 2)
 	edgePairs := make([]string, len(frameLineage.Edges))
 	for i, e := range frameLineage.Edges {

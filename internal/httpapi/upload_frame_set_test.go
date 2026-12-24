@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
 type frameUpload struct {
@@ -25,10 +26,20 @@ type frameUpload struct {
 	captured                    time.Time
 }
 
+// setupFrameUploadServer is setupTUSUploadServer with no probe tools. The
+// frames are not real media and every upload states its camera and capture
+// time, so exiftool would only add a process per step.
+func setupFrameUploadServer(t *testing.T) (*Server, *sqlcgen.StorageLocation, string) {
+	t.Helper()
+	srv, loc, archiveDir := setupTUSUploadServer(t)
+	srv.prober = &probe.Prober{}
+	return srv, loc, archiveDir
+}
+
 // frameUploaders sends one frame through each real upload route and returns
 // the location-relative path it was stored at.
-var frameUploaders = map[string]func(t *testing.T, srv *Server, f frameUpload) string{
-	"multipart": func(t *testing.T, srv *Server, f frameUpload) string {
+var frameUploaders = map[string]func(t *testing.T, h http.Handler, f frameUpload) string{
+	"multipart": func(t *testing.T, h http.Handler, f frameUpload) string {
 		t.Helper()
 		fields := map[string]string{
 			"overrideCameraModel": "DJI-Pocket-3",
@@ -39,15 +50,15 @@ var frameUploaders = map[string]func(t *testing.T, srv *Server, f frameUpload) s
 		}
 		req, _ := createMultipartUploadRequest(t, f.name, []byte(f.content), fields)
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 		var resp WebUploadResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 		return resp.RelativePath
 	},
-	"tus": func(t *testing.T, srv *Server, f frameUpload) string {
+	"tus": func(t *testing.T, h http.Handler, f frameUpload) string {
 		t.Helper()
-		ts := httptest.NewServer(srv.Handler())
+		ts := httptest.NewServer(h)
 		defer ts.Close()
 		location := tusCreateUpload(t, ts.URL+tusBrowserBasePath, "alice", int64(len(f.content)), tusMeta(
 			"filename", f.name, "cameraModel", "DJI-Pocket-3",
@@ -58,7 +69,7 @@ var frameUploaders = map[string]func(t *testing.T, srv *Server, f frameUpload) s
 		require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", body)
 		return resp.Header.Get("X-Relative-Path")
 	},
-	"agent": func(t *testing.T, srv *Server, f frameUpload) string {
+	"agent": func(t *testing.T, h http.Handler, f frameUpload) string {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader([]byte(f.content)))
 		req.Header.Set("X-API-Key", routeTestAgentKey)
@@ -67,7 +78,7 @@ var frameUploaders = map[string]func(t *testing.T, srv *Server, f frameUpload) s
 		req.Header.Set("X-Capture-Timestamp", strconv.FormatInt(f.captured.Unix(), 10))
 		req.Header.Set("X-Source-Folder", f.sourceFolder)
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 		var resp AgentUploadResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
@@ -84,29 +95,30 @@ func TestUploadFrameSetFolders(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			var srv *Server
 			var loc *sqlcgen.StorageLocation
-			srv, loc, _ = setupTUSUploadServer(t)
+			srv, loc, _ = setupFrameUploadServer(t)
 			require.NotNil(t, loc)
+			handler := srv.Handler()
 
 			const first = "2026/2026-08-31_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0189"
 			const second = "2026/2026-08-31_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_0190"
 
 			// Two sets with the same frame name stay apart, unrenamed.
 			assert.Equal(t, first+"/TIMELAPSE_0001.JPG",
-				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "a", august}))
+				upload(t, handler, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "a", august}))
 			assert.Equal(t, second+"/TIMELAPSE_0001.JPG",
-				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0190", "b", august}))
+				upload(t, handler, frameUpload{"TIMELAPSE_0001.JPG", "001_0190", "b", august}))
 
 			// A frame past midnight and the month end joins its set.
 			assert.Equal(t, first+"/TIMELAPSE_0002.JPG",
-				upload(t, srv, frameUpload{"TIMELAPSE_0002.JPG", "001_0189", "c", september}))
+				upload(t, handler, frameUpload{"TIMELAPSE_0002.JPG", "001_0189", "c", september}))
 
 			// A set with nothing placed yet is filed by its own date.
 			assert.Equal(t, "2026/2026-09-01_DJI-Pocket-3/panorama_DJI-Pocket-3_001_0023/PANO_0001.JPG",
-				upload(t, srv, frameUpload{"PANO_0001.JPG", "001_0023", "d", september}))
+				upload(t, handler, frameUpload{"PANO_0001.JPG", "001_0023", "d", september}))
 
 			// An invalid source folder is ignored.
 			for i, bad := range []string{"DJI_001", "../001_0189", "001_0189/x"} {
-				got := upload(t, srv, frameUpload{"TIMELAPSE_0009.JPG", bad, "bad" + strconv.Itoa(i), september})
+				got := upload(t, handler, frameUpload{"TIMELAPSE_0009.JPG", bad, "bad" + strconv.Itoa(i), september})
 				assert.Equal(t, "2026/2026-09-01_DJI-Pocket-3", path.Dir(got), bad)
 			}
 		})
@@ -119,16 +131,17 @@ func TestUploadFrameSetMediaTypeToken(t *testing.T) {
 	september := august.Add(4 * time.Second)
 	for route, upload := range frameUploaders {
 		t.Run(route, func(t *testing.T) {
-			srv, _, _ := setupTUSUploadServer(t)
+			srv, _, _ := setupFrameUploadServer(t)
 			srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
 				Ingest: config.Ingest{NamingTemplate: "{media_type}/{yyyy}/{mm}/{original_name}"},
 			}}
+			handler := srv.Handler()
 			assert.Equal(t, "timelapse/2026/08/DJI-Pocket-3_001_0189/TIMELAPSE_0001.JPG",
-				upload(t, srv, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "frame", august}))
+				upload(t, handler, frameUpload{"TIMELAPSE_0001.JPG", "001_0189", "frame", august}))
 			assert.Equal(t, "timelapse/2026/08/DJI-Pocket-3_001_0189/TIMELAPSE_0002.JPG",
-				upload(t, srv, frameUpload{"TIMELAPSE_0002.JPG", "001_0189", "frame2", september}))
+				upload(t, handler, frameUpload{"TIMELAPSE_0002.JPG", "001_0189", "frame2", september}))
 			assert.Equal(t, "photo/2026/08/DJI_0001.JPG",
-				upload(t, srv, frameUpload{"DJI_0001.JPG", "DJI_001", "photo", august}))
+				upload(t, handler, frameUpload{"DJI_0001.JPG", "DJI_001", "photo", august}))
 		})
 	}
 }
@@ -138,7 +151,7 @@ func TestUploadFrameSetMediaTypeToken(t *testing.T) {
 func TestUploadFrameSetConcurrentFirstFrames(t *testing.T) {
 	t.Parallel()
 	august := time.Date(2026, 8, 31, 23, 59, 58, 0, time.UTC)
-	srv, _, _ := setupTUSUploadServer(t)
+	srv, _, _ := setupFrameUploadServer(t)
 	handler := srv.Handler()
 
 	for round := range 5 {
@@ -178,7 +191,8 @@ func TestUploadFrameSetConcurrentFirstFrames(t *testing.T) {
 func TestUploadFrameSetSidecars(t *testing.T) {
 	at := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	upload := frameUploaders["agent"]
-	srv, _, _ := setupTUSUploadServer(t)
+	srv, _, _ := setupFrameUploadServer(t)
+	handler := srv.Handler()
 	const base = "2026/2026-08-31_DJI-Pocket-3/timelapse_DJI-Pocket-3_001_"
 	lockIsFree := func() {
 		t.Helper()
@@ -188,16 +202,16 @@ func TestUploadFrameSetSidecars(t *testing.T) {
 
 	// Before any master: filed as a frame of its set.
 	assert.Equal(t, base+"0189/TIMELAPSE_0001.xmp",
-		upload(t, srv, frameUpload{"TIMELAPSE_0001.xmp", "001_0189", "early", at}))
+		upload(t, handler, frameUpload{"TIMELAPSE_0001.xmp", "001_0189", "early", at}))
 	lockIsFree()
 
 	// After two sets with the same frame name: follows its own set's master,
 	// not the newest one.
-	upload(t, srv, frameUpload{"TIMELAPSE_0002.DNG", "001_0189", "first", at})
-	upload(t, srv, frameUpload{"TIMELAPSE_0002.DNG", "001_0190", "second", at})
+	upload(t, handler, frameUpload{"TIMELAPSE_0002.DNG", "001_0189", "first", at})
+	upload(t, handler, frameUpload{"TIMELAPSE_0002.DNG", "001_0190", "second", at})
 	assert.Equal(t, base+"0189/TIMELAPSE_0002.xmp",
-		upload(t, srv, frameUpload{"TIMELAPSE_0002.xmp", "001_0189", "sidecar", at}))
+		upload(t, handler, frameUpload{"TIMELAPSE_0002.xmp", "001_0189", "sidecar", at}))
 	assert.Equal(t, base+"0189/TIMELAPSE_0002.DNG.xmp",
-		upload(t, srv, frameUpload{"TIMELAPSE_0002.DNG.xmp", "001_0189", "long sidecar", at}))
+		upload(t, handler, frameUpload{"TIMELAPSE_0002.DNG.xmp", "001_0189", "long sidecar", at}))
 	lockIsFree()
 }

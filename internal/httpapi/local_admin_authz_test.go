@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,14 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/auth/users"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 )
+
+// testPasswordHash is shared by every seeded local user: argon2id takes
+// seconds under -race, and the password is always the same.
+var testPasswordHash struct {
+	once sync.Once
+	hash string
+	err  error
+}
 
 // mintSessionForUser inserts a users row with the given is_admin and
 // source and returns a live (MFA-free) session cookie for it.
@@ -30,9 +39,11 @@ func mintSessionForUser(t *testing.T, database *db.DB, svc *users.Service, usern
 	var hash any
 	authProvider := "local"
 	if source == "local" {
-		h, err := svc.HashPassword("password123")
-		require.NoError(t, err)
-		hash = h
+		testPasswordHash.once.Do(func() {
+			testPasswordHash.hash, testPasswordHash.err = svc.HashPassword("password123")
+		})
+		require.NoError(t, testPasswordHash.err)
+		hash = testPasswordHash.hash
 	} else {
 		authProvider = "authentik"
 	}

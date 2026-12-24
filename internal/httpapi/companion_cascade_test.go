@@ -27,6 +27,7 @@ import (
 )
 
 type companionHTTPTestEnv struct {
+	handler  http.Handler // built by the first request
 	srv      *Server
 	db       *db.DB
 	guard    *storage.Guard
@@ -118,6 +119,17 @@ func (e *companionHTTPTestEnv) link(t *testing.T, parentID, childID int64, rel s
 	}))
 }
 
+// serve reuses one handler: building it registers every route, which costs far
+// more than a request does.
+func (e *companionHTTPTestEnv) serve(r *http.Request) *httptest.ResponseRecorder {
+	if e.handler == nil {
+		e.handler = e.srv.Handler()
+	}
+	rr := httptest.NewRecorder()
+	e.handler.ServeHTTP(rr, r)
+	return rr
+}
+
 func (e *companionHTTPTestEnv) post(t *testing.T, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
@@ -129,7 +141,7 @@ func (e *companionHTTPTestEnv) post(t *testing.T, path string, body any) *httpte
 	for k, v := range e.adminHdr {
 		req.Header.Set(k, v)
 	}
-	return serve(e.srv, req)
+	return e.serve(req)
 }
 
 func (e *companionHTTPTestEnv) get(t *testing.T, path string) *httptest.ResponseRecorder {
@@ -138,7 +150,7 @@ func (e *companionHTTPTestEnv) get(t *testing.T, path string) *httptest.Response
 	for k, v := range e.adminHdr {
 		req.Header.Set(k, v)
 	}
-	return serve(e.srv, req)
+	return e.serve(req)
 }
 
 func (e *companionHTTPTestEnv) trashCopyPath(n sqlcgen.MediaNode) string {
