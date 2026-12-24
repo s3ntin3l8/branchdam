@@ -33,6 +33,7 @@ func waitForNextSecond(t *testing.T) {
 // that node MISSING so Pillar 5 move detection (RebaseMissingNodePath) can
 // fire on a later scan.
 func TestScanSweepMarksDeletedFileMissing(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -90,6 +91,7 @@ func TestScanSweepMarksDeletedFileMissing(t *testing.T) {
 // skips housekeeping files, while genuinely deleted non-housekeeping files still
 // become MISSING.
 func TestScanSweepPreservesExistingHousekeepingNodes(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -172,6 +174,7 @@ func TestScanSweepPreservesExistingHousekeepingNodes(t *testing.T) {
 // same content at a new path rebases the original node in place -- same id,
 // same node_uuid, edges untouched.
 func TestScanSweepTriggersMoveDetectionRebase(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -279,6 +282,7 @@ func TestScanSweepTriggersMoveDetectionRebase(t *testing.T) {
 // the location looked genuinely empty" apart from "swept nothing because the
 // walk itself errored."
 func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -383,6 +387,7 @@ func TestScanSkipsSweepWhenWalkSeesZeroFiles(t *testing.T) {
 // there was nothing this pass could have wrongly swept, so the job completes
 // with last_error left unset, same as any other ordinary clean scan.
 func TestScanEmptyFirstScanOfNewLocationHasNoSweepWarning(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -428,6 +433,7 @@ func TestScanEmptyFirstScanOfNewLocationHasNoSweepWarning(t *testing.T) {
 // The table is renamed back before the test ends so database.Close (via
 // t.Cleanup) and any later assertions see a normal schema.
 func TestScanZeroFilesWarningFailsOpenWhenPriorCountErrors(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -473,7 +479,7 @@ func TestScanZeroFilesWarningFailsOpenWhenPriorCountErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunScan (pass 2): %v", err)
 	}
-	job2 := waitJobDoneWithin(t, database, jobID2, 10*time.Second)
+	job2 := waitJobDone(t, database, jobID2)
 	restore() // put the table back before any further DB reads in this test
 
 	if job2.State != "COMPLETED" {
@@ -498,6 +504,7 @@ func TestScanZeroFilesWarningFailsOpenWhenPriorCountErrors(t *testing.T) {
 // job FAILED and must leave every previously-live node ACTIVE -- otherwise a
 // transient read error on one mount would silently sweep an entire location.
 func TestScanAbortedPartwayLeavesAllNodesActive(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -551,6 +558,7 @@ func TestScanAbortedPartwayLeavesAllNodesActive(t *testing.T) {
 // 2's walk. With the exclusion, a.txt survives as ACTIVE while b.txt is swept
 // MISSING; without it, both would be swept.
 func TestScanSweepExcludesFailedPaths(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -616,6 +624,7 @@ func TestScanSweepExcludesFailedPaths(t *testing.T) {
 // #31's TouchMediaNode change must reactivate that node in place rather than
 // leaving a live file marked MISSING forever.
 func TestSamePathRecreationReactivates(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 

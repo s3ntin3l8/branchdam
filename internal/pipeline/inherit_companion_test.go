@@ -37,6 +37,7 @@ func (h levelRecorder) Handle(_ context.Context, r slog.Record) error {
 // The DJI .LRF proxy, .SRT telemetry and .AAC audio beside a clip
 // get lineage edges and keep their original bytes with auto-inherit on.
 func TestAutoInheritSkipsCameraCompanions(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	ctx := context.Background()
 	writeLog := exiftoolDouble(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())

@@ -8,6 +8,7 @@ import (
 )
 
 func TestReadLimiterNilIsUnlimited(t *testing.T) {
+	t.Parallel()
 	var l *ReadLimiter
 	for i := 0; i < 5; i++ {
 		release, ok := l.Acquire(context.Background(), 1)
@@ -22,6 +23,7 @@ func TestReadLimiterNilIsUnlimited(t *testing.T) {
 }
 
 func TestReadLimiterBoundsOneLocationOnly(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	l := NewReadLimiter(map[int64]int{1: 1})
 	if l.Limit(1) != 1 {
 		t.Fatalf("Limit(1) = %d, want 1", l.Limit(1))
@@ -66,6 +68,7 @@ func TestReadLimiterBoundsOneLocationOnly(t *testing.T) {
 }
 
 func TestReadLimiterAcquireHonorsContext(t *testing.T) {
+	t.Parallel()
 	l := NewReadLimiter(map[int64]int{1: 1})
 	release, ok := l.Acquire(context.Background(), 1)
 	if !ok {
@@ -81,6 +84,7 @@ func TestReadLimiterAcquireHonorsContext(t *testing.T) {
 }
 
 func TestReadLimiterReleaseIsIdempotent(t *testing.T) {
+	// Serial: asserts against a wall-clock limit.
 	l := NewReadLimiter(map[int64]int{1: 1})
 	release, ok := l.Acquire(context.Background(), 1)
 	if !ok {

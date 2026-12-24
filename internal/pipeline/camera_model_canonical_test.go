@@ -18,6 +18,7 @@ import (
 // A DJI still and a DJI video of one camera store one camera_model, and the
 // file's own value is kept as internal:camera_model_raw only when it differs.
 func TestScanStoresCanonicalCameraModel(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	exiftoolDouble(t)
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -81,6 +82,7 @@ func TestScanStoresCanonicalCameraModel(t *testing.T) {
 // A configured model matches a node by the name it is stored under or by the
 // model its file reported (internal:camera_model_raw).
 func TestChooseCaptureZoneMatchesStoredAndRawModels(t *testing.T) {
+	t.Parallel()
 	cfg := func(camera string) ZoneSettings {
 		return ZoneSettings{Cameras: []config.CameraTimezone{{Camera: camera, Timezone: "Asia/Tokyo"}}, Default: "Europe/Berlin"}
 	}
@@ -108,6 +110,7 @@ func TestChooseCaptureZoneMatchesStoredAndRawModels(t *testing.T) {
 // When a rescan removes the raw row, the applied clock offset follows the view
 // (it no longer matches the raw-keyed offset) instead of staying stale.
 func TestRefreshRawModelClockOffsetAfterRawRowRemoved(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

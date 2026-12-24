@@ -17,6 +17,7 @@ import (
 // already indexed without one picks camera_model and camera_serial up on
 // its next touched pass.
 func TestVideoCameraIdentityFromContainerTags(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	exiftoolDouble(t) // before scanTestDeps' probe.New() resolves exiftool
 	database := openTestDB(t)
 	ctx := context.Background()

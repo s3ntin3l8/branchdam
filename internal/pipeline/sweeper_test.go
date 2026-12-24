@@ -20,6 +20,7 @@ import (
 // scan_jobs timestamps -- unixepoch()'s 1s granularity can't distinguish
 // sub-second overlap.
 func TestSweeperSupervisorNoOverlap(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	database := openTestDB(t)
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.txt"), "alpha content")
@@ -65,6 +66,7 @@ func TestSweeperSupervisorNoOverlap(t *testing.T) {
 // TestSweeperSupervisorStartTwiceWarnsAndNoops mirrors
 // WatcherSupervisor's own second-Start-is-a-noop contract.
 func TestSweeperSupervisorStartTwiceWarnsAndNoops(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)

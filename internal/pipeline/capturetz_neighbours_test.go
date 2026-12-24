@@ -34,6 +34,7 @@ func nb(t *testing.T, id int64, pt [2]float64, h, m int, uploader int64) ZoneNei
 }
 
 func TestChooseCaptureZoneNeighbours(t *testing.T) {
+	t.Parallel()
 	zs := ZoneSettings{Default: "Europe/Berlin", Cameras: []config.CameraTimezone{{Camera: "X-T200", Timezone: "Asia/Tokyo"}}}
 	wall := wallAt(7, 55)
 	choose := func(zs ZoneSettings, in ZoneInput) (string, string) {
@@ -114,6 +115,7 @@ func seedGeotagged(t *testing.T, database *db.DB, commit func(Result) int64, pat
 // files, lands in their zone; geotagged files whose own instants came from the
 // default zone or from neighbours confirm nothing.
 func TestIngestInfersZoneFromNeighbours(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	loc := seedLocation(t, database, "TIER2_EXPORTS", false)

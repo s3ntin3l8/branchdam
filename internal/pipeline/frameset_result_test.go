@@ -132,6 +132,7 @@ func edgeTo(video, rest string) []string {
 }
 
 func TestFrameSetResultMatchingCounterIsAccepted(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	f.frames("001_0189", "TIMELAPSE")
 	f.shot(resultVideo, "OSMO-1", 70)
@@ -150,6 +151,7 @@ func TestFrameSetResultMatchingCounterIsAccepted(t *testing.T) {
 }
 
 func TestFrameSetResultWithoutCounterGoesToReview(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	f.frames("001_0189", "TIMELAPSE")
 	f.shot(otherVideo, "OSMO-1", 70)
@@ -159,6 +161,7 @@ func TestFrameSetResultWithoutCounterGoesToReview(t *testing.T) {
 }
 
 func TestFrameSetResultNeedsSameCameraAndWindow(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	f.frames("001_0189", "TIMELAPSE")
 	f.shot(resultVideo, "OSMO-2", 70)
@@ -170,6 +173,7 @@ func TestFrameSetResultNeedsSameCameraAndWindow(t *testing.T) {
 }
 
 func TestFrameSetResultKeepsOnlyTheBest(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	for name, order := range map[string][]string{
 		"better first": {resultVideo, otherVideo},
 		"worse first":  {otherVideo, resultVideo},
@@ -189,6 +193,7 @@ func TestFrameSetResultKeepsOnlyTheBest(t *testing.T) {
 }
 
 func TestFrameSetResultVideoBeforeFrames(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	f.shot(resultVideo, "OSMO-1", 70)
 	f.scan()
@@ -201,6 +206,7 @@ func TestFrameSetResultVideoBeforeFrames(t *testing.T) {
 // Resolving the video alone has to find the set: in a scan, a later frame
 // rescan would hide a video path that finds nothing.
 func TestFrameSetResultFromTheResultAlone(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	withResult := f.deps.Engine
 	f.deps.Engine = graph.NewEngine(f.database, nil, graph.FrameSetResolver{})
@@ -215,6 +221,7 @@ func TestFrameSetResultFromTheResultAlone(t *testing.T) {
 }
 
 func TestFrameSetResultHumanDecisionsWin(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	human := sql.NullString{String: "human", Valid: true}
 	decide := func(t *testing.T, f *resultFixture, confirm bool) {
 		t.Helper()
@@ -259,6 +266,7 @@ func TestFrameSetResultHumanDecisionsWin(t *testing.T) {
 }
 
 func TestFrameSetResultFollowsANewFirstFrame(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	f.shot("001_0189/TIMELAPSE_0002.JPG", "OSMO-1", 10)
 	f.shot("001_0189/TIMELAPSE_0003.JPG", "OSMO-1", 20)
@@ -276,6 +284,7 @@ func TestFrameSetResultFollowsANewFirstFrame(t *testing.T) {
 // say: its rejection and confirmation hold for the set, and its own link is
 // retired.
 func TestFrameSetResultSurvivesALostFirstFrame(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	human := sql.NullString{String: "human", Valid: true}
 	for name, lose := range map[string]func(f *resultFixture){
 		"missing": func(f *resultFixture) {
@@ -328,6 +337,7 @@ func TestFrameSetResultSurvivesALostFirstFrame(t *testing.T) {
 }
 
 func TestFrameSetResultPanoramaStill(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	f := newResultFixture(t)
 	f.frames("001_0023", "PANO")
 	stitched := "DJI_001/DJI_20260816125900_0023_D.JPG"
@@ -350,6 +360,7 @@ func TestFrameSetResultPanoramaStill(t *testing.T) {
 // with keepExports=false leaves it alone, while another reviewed FINAL_EXPORT
 // of that frame still goes with it.
 func TestTrashAssetKeepsFrameSetResult(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	human := sql.NullString{String: "human", Valid: true}
 	for name, tc := range map[string]struct {
 		video   string
@@ -417,6 +428,7 @@ func TestTrashAssetKeepsFrameSetResult(t *testing.T) {
 // frame and a confirmed heuristic FINAL_EXPORT on a non-frame-set DNG both
 // still cascade.
 func TestTrashAssetKeepsHeuristicFrameSetResult(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	const dngFirstFrame = "001_0189/TIMELAPSE_0001.DNG"
 	human := sql.NullString{String: "human", Valid: true}
 
@@ -724,6 +736,7 @@ func (f *resultFixture) resultEvidence(rel string) string {
 }
 
 func TestFrameSetResultCameraClock(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
 	cases := []struct {
 		name, folder, framesModel, videoModel, video string
@@ -762,6 +775,7 @@ func TestFrameSetResultCameraClock(t *testing.T) {
 }
 
 func TestFrameSetResultCameraClockRejects(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
 	const folder = "timelapse_AC003_001_0022"
 	t.Run("another model", func(t *testing.T) {
@@ -796,6 +810,7 @@ func (f *resultFixture) gpsFirstFrame(folder, rawModel string, wall time.Time) {
 // Frames of one set can resolve different capture zones (only some carry GPS):
 // the wall span uses each frame's own zone, not the first frame's.
 func TestFrameSetResultCameraClockMixedZones(t *testing.T) {
+	// Serial: t.Setenv replaces a tool through PATH, so no t.Parallel.
 	wall := func(h, m, s int) time.Time { return time.Date(2026, 8, 9, h, m, s, 0, time.UTC) }
 	const folder = "timelapse_AC003_001_0022"
 	setup := func(t *testing.T) *resultFixture {

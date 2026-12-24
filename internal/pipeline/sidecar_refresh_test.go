@@ -22,6 +22,7 @@ import (
 // inputs never qualify, and a media file with no settled node (new, or
 // still being copied in) is left to its own event rather than hashed here.
 func TestSidecarOwners(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -139,6 +140,7 @@ func mediaRating(t *testing.T, database *db.DB, path string) string {
 // and its XMP:Rating still updates within the same sweep -- for both
 // sidecar naming forms.
 func TestSweepSidecarEditRefreshesMediaRating(t *testing.T) {
+	t.Parallel()
 	for _, sidecarName := range []string{"fixture.xmp", "fixture.jpg.xmp"} {
 		t.Run(sidecarName, func(t *testing.T) {
 			database, deps, loc, media, sidecar := sidecarRefreshFixture(t, sidecarName, "2")
@@ -172,6 +174,7 @@ func TestSweepSidecarEditRefreshesMediaRating(t *testing.T) {
 }
 
 func TestSweepSidecarConflictsClearWhenValuesAgree(t *testing.T) {
+	t.Parallel()
 	database, deps, loc, media, sidecar := sidecarRefreshFixture(t, "fixture.jpg.xmp", "1")
 	exiftool := requireTool(t, "exiftool")
 	ctx := context.Background()
@@ -224,6 +227,7 @@ func TestSweepSidecarConflictsClearWhenValuesAgree(t *testing.T) {
 // (reading the new sidecar), and the refresh must not submit it again -- a
 // duplicate key would be refused by the pool and counted as failed.
 func TestSweepSidecarAndMediaBothChangedSubmitsMediaOnce(t *testing.T) {
+	t.Parallel()
 	exiftoolPath := requireTool(t, "exiftool")
 	database, deps, loc, media, sidecar := sidecarRefreshFixture(t, "fixture.xmp", "2")
 
@@ -250,6 +254,7 @@ func TestSweepSidecarAndMediaBothChangedSubmitsMediaOnce(t *testing.T) {
 // event for the edited sidecar queues its media file on the same watch
 // queue, and draining that queue re-probes it.
 func TestWatchSidecarEditRefreshesMediaRating(t *testing.T) {
+	t.Parallel()
 	database, deps, loc, media, sidecar := sidecarRefreshFixture(t, "fixture.jpg.xmp", "2")
 	before := mustGetLiveNode(t, database, media)
 

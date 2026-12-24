@@ -17,6 +17,7 @@ import (
 // no embedded tags or fields, but the moment another tool edits it, its
 // values are ingested as embedded like any third-party sidecar's.
 func TestOwnSidecarIsNotIngestedAsEmbedded(t *testing.T) {
+	t.Parallel()
 	exiftool := requireTool(t, "exiftool")
 	database := openTestDB(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())

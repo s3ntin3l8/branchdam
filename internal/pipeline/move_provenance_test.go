@@ -17,6 +17,7 @@ import (
 // TestMoveDetectionKeepsVerificationOnlyWithAFullHash: a move matched by full
 // hash keeps SERVER, one matched by the sampled fast hash alone does not.
 func TestMoveDetectionKeepsVerificationOnlyWithAFullHash(t *testing.T) {
+	t.Parallel()
 	hash := strings.Repeat("a", 64)
 	for _, tc := range []struct{ name, moved, want string }{
 		{"full hash computed", hash, db.HashSourceServer},
@@ -54,6 +55,7 @@ func TestMoveDetectionKeepsVerificationOnlyWithAFullHash(t *testing.T) {
 // TestWatcherMoveWithoutFullHashWithdrawsVerification is the same rule on
 // the watcher's own move path.
 func TestWatcherMoveWithoutFullHashWithdrawsVerification(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -101,6 +103,7 @@ func TestWatcherMoveWithoutFullHashWithdrawsVerification(t *testing.T) {
 // the new path versions the node instead of letting it adopt their hash and
 // vouch for caches derived from the original.
 func TestContradictedHashAfterAnUnverifiedMoveIsAContentChange(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	archiveID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)

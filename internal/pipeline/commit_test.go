@@ -73,6 +73,7 @@ func mustGetLiveNode(t *testing.T, database *db.DB, path string) sqlcgen.MediaNo
 // old one, and -- critically -- leave any edge attached to the old node
 // intact, proving fix #6 (RESTRICT, not CASCADE) actually holds.
 func TestVersionCollisionArchivesOldAndPreservesEdges(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -186,6 +187,7 @@ func TestVersionCollisionArchivesOldAndPreservesEdges(t *testing.T) {
 // an identical fast_hash at different paths must produce two live nodes,
 // each keeping its own (here: different) full_hash.
 func TestFastHashCollisionDoesNotMerge(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -221,6 +223,7 @@ func TestFastHashCollisionDoesNotMerge(t *testing.T) {
 }
 
 func TestNeedsFullHashPolicy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		policy       string
@@ -249,6 +252,7 @@ func TestNeedsFullHashPolicy(t *testing.T) {
 // scoped by storage_location_id -- a scan of one mount must never touch
 // another mount's nodes, even when both are stale.
 func TestMarkUnseenNodesMissingScopedToLocation(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 
@@ -299,6 +303,7 @@ func TestMarkUnseenNodesMissingScopedToLocation(t *testing.T) {
 func floatPtr(f float64) *float64 { return &f }
 
 func TestCommitDropsStaleAudioPictureRows(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -397,6 +402,7 @@ func metadataRows(t *testing.T, database *db.DB, nodeID int64) map[string]string
 // as tail keys sort in and out of the capped window. Two identical passes
 // with a source over the cap must write nothing on the second.
 func TestCapTruncatedMetadataIsStableAcrossPasses(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -458,6 +464,7 @@ func TestCapTruncatedMetadataIsStableAcrossPasses(t *testing.T) {
 // user id. NULL otherwise -- scanner/sweeper paths that haven't
 // wired attribution leave the column NULL by design.
 func TestCommit_PopulatesUploadedByUserID_ForNewNodes(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -482,6 +489,7 @@ func TestCommit_PopulatesUploadedByUserID_ForNewNodes(t *testing.T) {
 // the inserted row gets NULL for uploaded_by_user_id. Background scans
 // (SweeperSupervisor before EnsureSystemUser runs, for example) pass 0.
 func TestCommit_ZeroUserIDMeansNull(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -503,6 +511,7 @@ func TestCommit_ZeroUserIDMeansNull(t *testing.T) {
 // path). The column must NOT be rewritten -- the original uploader
 // owns the row, not the rescan's actor.
 func TestCommit_PreservesUploadedByUserID_AcrossRescan(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -536,6 +545,7 @@ func TestCommit_PreservesUploadedByUserID_AcrossRescan(t *testing.T) {
 // stays on the archived predecessor (no UPDATE rewrites it). This
 // pins the "uploader follows the content, not the scan" contract.
 func TestCommit_VersionCollisionStampsNewUploader(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -597,6 +607,7 @@ func seedAttributionUser(t *testing.T, database *db.DB, username, externalUID st
 // whose file on disk has not changed is NOT re-ingested as a duplicate node (soft-delete sticks).
 // When the file content DOES change, a successor is inserted and linked via superseded_by.
 func TestCommitArchivedNodeSticksAndSupersedesOnChange(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -678,6 +689,7 @@ func TestCommitArchivedNodeSticksAndSupersedesOnChange(t *testing.T) {
 // index. That must cost only the duplicate -- not roll back the other files
 // in the same 64-result commit batch (which then re-failed on every scan).
 func TestCommitDuplicateFullHashSkipsOnlyTheDuplicate(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -711,6 +723,7 @@ func TestCommitDuplicateFullHashSkipsOnlyTheDuplicate(t *testing.T) {
 // throwing the freshly computed hash away and leaving the node permanently
 // NULL -- which also keeps its Tier-1 caches un-prunable.
 func TestCommitTouchedBackfillsMissingFullHash(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -747,6 +760,7 @@ func TestCommitTouchedBackfillsMissingFullHash(t *testing.T) {
 // MarkNodeMissing/RebaseMissingNodePath act on a possibly stale earlier read;
 // they must never flip a node that has meanwhile been trashed or archived.
 func TestLifecycleWritesRefuseRetiredStates(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -801,6 +815,7 @@ func TestLifecycleWritesRefuseRetiredStates(t *testing.T) {
 // to the TRASHED row -- that undid the user's trash and made a later restore
 // fail with a path collision.
 func TestCommitDoesNotResurrectLogicallyTrashedFile(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -845,6 +860,7 @@ func TestCommitDoesNotResurrectLogicallyTrashedFile(t *testing.T) {
 // same bytes put back at its path (e.g. from a backup) are indexed as a
 // new ACTIVE node instead of being skipped for good.
 func TestCommitIndexesFileBackAtPurgedPath(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -876,6 +892,7 @@ func TestCommitIndexesFileBackAtPurgedPath(t *testing.T) {
 }
 
 func TestIndexingStatusFor(t *testing.T) {
+	t.Parallel()
 	full := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	if got := IndexingStatusFor(&full); got != "INDEXED_FULL" {
 		t.Errorf("with full hash: %q, want INDEXED_FULL", got)

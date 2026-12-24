@@ -12,6 +12,7 @@ import (
 // Superseding a node carries its hand-picked collection items to the
 // successor (#998).
 func TestCommit_VersionCollisionCarriesCollectionItems(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -68,6 +69,7 @@ func TestCommit_VersionCollisionCarriesCollectionItems(t *testing.T) {
 // The other supersede site: changed bytes at an ARCHIVED path insert an
 // archived successor, which also takes over the items.
 func TestCommit_ArchivedSuccessorCarriesCollectionItems(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

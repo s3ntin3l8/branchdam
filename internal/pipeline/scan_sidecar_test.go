@@ -18,6 +18,7 @@ import (
 // location containing project sidecars (.dam.json, .edl) automatically resolves
 // and persists PROJECT_SIDECAR edges into the database.
 func TestProjectSidecarScanIntegration(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -115,6 +116,7 @@ func TestProjectSidecarScanIntegration(t *testing.T) {
 // what actually distinguishes this test from one that merely re-tests
 // resolveNodeEdges/resolveEdgesForBatch's own correctness.
 func TestSidecarEdgeRetriedAfterLateMediaCommit(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -231,6 +233,7 @@ func TestSidecarEdgeRetriedAfterLateMediaCommit(t *testing.T) {
 // resolved in-batch (ResolveAndCommit's MediaEdgeExists-gated created++ is
 // what's supposed to prevent that).
 func TestSidecarPartialResolutionRetriedWithoutDoubleCounting(t *testing.T) {
+	// Serial: relies on sleeps and wall-clock limits.
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -338,6 +341,7 @@ func TestSidecarPartialResolutionRetriedWithoutDoubleCounting(t *testing.T) {
 }
 
 func TestRunScanResolvesXMPSidecar(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(root)

@@ -36,6 +36,7 @@ func displayResult(path, profile, transfer string) Result {
 // thumbnail and READY preview clip; an unchanged re-read and a NONE clip are
 // left alone.
 func TestReReadRegeneratesThumbnailOnDisplayChange(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		first, next Result
@@ -83,6 +84,7 @@ func TestReReadRegeneratesThumbnailOnDisplayChange(t *testing.T) {
 // the re-probe returns a colour profile, and reconcileAllMetadata resets the
 // thumbnail and READY preview clip.
 func TestSweepReprobeRegeneratesThumbnailOnColourProfile(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	root := t.TempDir()

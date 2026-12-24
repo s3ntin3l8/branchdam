@@ -117,6 +117,7 @@ func requireOnDisk(t *testing.T, n sqlcgen.MediaNode, want bool) {
 // guess and a REJECTED edge is a human saying "not linked"; their children
 // (and their remote sync state) must survive untouched.
 func TestTrashAsset_CascadesOnlyOverReviewedExportEdges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newCascadeEnv(t)
 
@@ -161,6 +162,7 @@ func TestTrashAsset_CascadesOnlyOverReviewedExportEdges(t *testing.T) {
 // the user trashed on its own -- before the master, or after the export had
 // already come back once.
 func TestRestoreTrashedAsset_RestoresOnlyCascadedExports(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newCascadeEnv(t)
 	log := testLogger()
@@ -217,6 +219,7 @@ func TestRestoreTrashedAsset_RestoresOnlyCascadedExports(t *testing.T) {
 // too, or a user-initiated trash physically relocates bytes inside the
 // master archive, which is the one thing the master's path refuses to do.
 func TestTrashAsset_Tier3ExportIsNotPhysicallyMoved(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newCascadeEnvTier(t, "TIER3_MASTER_ARCHIVE")
 	log := testLogger()

@@ -27,6 +27,7 @@ func provenanceSource(t *testing.T, database *db.DB, nodeID int64) (source, hash
 // hash yet. A touched node whose stored hash a device asserted, and which
 // this pass recomputed to the same value, becomes server-computed too.
 func TestCommitRecordsServerHashProvenance(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	loc := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -120,6 +121,7 @@ func TestCommitRecordsServerHashProvenance(t *testing.T) {
 // ancestor -- and a successor is inserted carrying the hash that matches the
 // bytes actually on disk.
 func TestContradictingFullHashStopsAuthorisingPrune(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	archiveID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -242,6 +244,7 @@ func TestContradictingFullHashStopsAuthorisingPrune(t *testing.T) {
 // must keep its identity instead, and adopt the hash the server computed from
 // the bytes it just read.
 func TestContradictingAgentAssertedHashKeepsTheNodeIdentity(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	archiveID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -314,6 +317,7 @@ func TestContradictingAgentAssertedHashKeepsTheNodeIdentity(t *testing.T) {
 // vouching, with its SERVER provenance, for bytes that are no longer at that
 // path, which is the same hole the version collision closes.
 func TestContradictingFullHashWithDuplicateContentArchivesSuperseded(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	archiveID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
@@ -377,6 +381,7 @@ func TestContradictingFullHashWithDuplicateContentArchivesSuperseded(t *testing.
 // The node therefore loses the hash (and the provenance row that asserted
 // it) but keeps its identity, its node_uuid and its attribution.
 func TestDisprovedAgentHashIsClearedWhenTheContentIsAlreadyIndexed(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	archiveID := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)

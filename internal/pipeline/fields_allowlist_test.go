@@ -6,6 +6,7 @@ import "testing"
 // Lightroom/Bridge caption lives in survive ingest (exiftool -G names them
 // under the family-0 group "XMP"), so internal/fields can project them.
 func TestExifAllowlistKeepsLightroomCaptions(t *testing.T) {
+	t.Parallel()
 	raw := map[string]string{
 		"XMP:Title":       "Harbour",
 		"XMP:Description": "Boats at dawn",

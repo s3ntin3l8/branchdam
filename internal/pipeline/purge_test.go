@@ -54,6 +54,7 @@ func isPurged(t *testing.T, database *db.DB, id int64) bool {
 }
 
 func TestPurgeTrashedAsset_RemovesTrashCopyAndBlocksRestore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
@@ -78,6 +79,7 @@ func TestPurgeTrashedAsset_RemovesTrashCopyAndBlocksRestore(t *testing.T) {
 }
 
 func TestPurgeTrashedAsset_Tier3LogicalTrashUnlinksOriginal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER3_MASTER_ARCHIVE")
@@ -94,6 +96,7 @@ func TestPurgeTrashedAsset_Tier3LogicalTrashUnlinksOriginal(t *testing.T) {
 }
 
 func TestPurgeTrashedAsset_Tier3ChangedFileIsKept(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER3_MASTER_ARCHIVE")
@@ -109,6 +112,7 @@ func TestPurgeTrashedAsset_Tier3ChangedFileIsKept(t *testing.T) {
 }
 
 func TestPurgeTrashedAsset_RefusesActiveAndReadOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
@@ -129,6 +133,7 @@ func TestPurgeTrashedAsset_RefusesActiveAndReadOnly(t *testing.T) {
 }
 
 func TestReconcilePurgedTrash_MarksOnlyExpiredNodesWithBytesGone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
@@ -160,6 +165,7 @@ func TestReconcilePurgedTrash_MarksOnlyExpiredNodesWithBytesGone(t *testing.T) {
 }
 
 func TestTrashCopyGone_EmptyRootIsNotTrusted(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir() // an empty (unmounted-looking) location root
 	guard := storage.NewGuard(nil)
 	require.NoError(t, guard.ReloadLocations([]storage.Location{{ID: 1, Name: "loc", RootPath: root, Tier: "TIER2_EXPORTS"}}))
@@ -172,6 +178,7 @@ func TestTrashCopyGone_EmptyRootIsNotTrusted(t *testing.T) {
 // On a tier whose trash moves the bytes, a file found at the original path
 // after the .trash/ copy is gone was put back by someone: never deleted.
 func TestPurgeTrashedAsset_NonTier3FileAtOriginalPathIsKept(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
@@ -190,6 +197,7 @@ func TestPurgeTrashedAsset_NonTier3FileAtOriginalPathIsKept(t *testing.T) {
 }
 
 func TestReconcilePurgedTrash_ReportsMarkedNodes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
@@ -219,6 +227,7 @@ func TestReconcilePurgedTrash_ReportsMarkedNodes(t *testing.T) {
 // A legacy 8-char .trash/ name can belong to another node trashed in the
 // same window: purge never unlinks it (retention ages it by mtime).
 func TestPurgeTrashedAsset_LeavesLegacyNamedCopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER1_LOCAL_SCRATCH")
@@ -241,6 +250,7 @@ func TestPurgeTrashedAsset_LeavesLegacyNamedCopy(t *testing.T) {
 // Removed lists only files actually unlinked: a Tier-3 original already
 // gone is recorded purged with nothing removed.
 func TestPurgeTrashedAsset_Tier3AlreadyGoneRemovesNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)
 	node, path, guard := purgeFixture(t, database, "TIER3_MASTER_ARCHIVE")

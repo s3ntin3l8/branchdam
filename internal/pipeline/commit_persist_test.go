@@ -13,6 +13,7 @@ import (
 )
 
 func TestCommitPersistsExifMetadataExactly(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -83,6 +84,7 @@ func TestCommitPersistsExifMetadataExactly(t *testing.T) {
 // (EXIF:Make, EXIF:LensModel, EXIF:SerialNumber, EXIF:ISO,
 // Composite:GPSLatitude, ...), and the raw-tag allowlist must still apply.
 func TestPersistExifMetadataWritesExiftoolRows(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -144,6 +146,7 @@ func TestPersistExifMetadataWritesExiftoolRows(t *testing.T) {
 }
 
 func TestPersistExifMetadataWritesCaptureTimeSource(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -178,6 +181,7 @@ func TestPersistExifMetadataWritesCaptureTimeSource(t *testing.T) {
 }
 
 func TestCommitPersistsFFProbeMetadata(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -237,6 +241,7 @@ func TestCommitPersistsFFProbeMetadata(t *testing.T) {
 }
 
 func TestCommitPersistsDJIColorProfile(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -281,6 +286,7 @@ func TestCommitPersistsDJIColorProfile(t *testing.T) {
 }
 
 func TestCommitPersistsDJIExposure(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -375,6 +381,7 @@ func TestCommitPersistsDJIExposure(t *testing.T) {
 // allowlisted exiftool production tags, and a node first indexed without
 // them (a scan before #741) gains them on its next touched pass.
 func TestCommitPersistsVideoProductionFields(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -486,6 +493,7 @@ func TestCommitPersistsVideoProductionFields(t *testing.T) {
 // longer a special case that silently drops its FFProbe field on the
 // floor.
 func TestCommitPersistsFFProbeMetadataForLRF(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -527,6 +535,7 @@ func TestCommitPersistsFFProbeMetadataForLRF(t *testing.T) {
 }
 
 func TestPersistMetadataCapTruncates(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -563,6 +572,7 @@ func TestPersistMetadataCapTruncates(t *testing.T) {
 // A probed altitude reaches node_metadata through the real commit path, under
 // the keys the location API reads.
 func TestPersistExifMetadataWritesAltitude(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)

@@ -29,6 +29,7 @@ func localResult(path string) Result {
 }
 
 func TestChooseCaptureZoneOrder(t *testing.T) {
+	t.Parallel()
 	zs := ZoneSettings{
 		Cameras: []config.CameraTimezone{{Camera: "1234", Timezone: "America/New_York"}, {Camera: "Canon EOS 600D", Timezone: "Asia/Tokyo"}},
 		Default: "Europe/Berlin",
@@ -68,6 +69,7 @@ func TestChooseCaptureZoneOrder(t *testing.T) {
 }
 
 func TestResolveCaptureZoneLeavesOtherSourcesAlone(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{probe.CaptureSourceExifOffset, probe.CaptureSourceQuickTimeUTC, probe.CaptureSourceXMP, ""} {
 		r := localResult("/x/other")
 		r.CapturedAtSource = src
@@ -81,6 +83,7 @@ func TestResolveCaptureZoneLeavesOtherSourcesAlone(t *testing.T) {
 
 // The Result's own EXIF GPS is the node's own position.
 func TestResolveCaptureZoneUsesResultGPS(t *testing.T) {
+	t.Parallel()
 	r := localResult("/x/gps")
 	r.GPSLatitude, r.GPSLongitude = f64(-8.65), f64(115.2167)
 	raw := r.CapturedAt.Unix()
@@ -93,6 +96,7 @@ func TestResolveCaptureZoneUsesResultGPS(t *testing.T) {
 // Commit stores the corrected instant and records how it was chosen, and a
 // rescan of the same file (same Result) leaves it alone.
 func TestCommitStoresCaptureZone(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	loc := seedLocation(t, database, "TIER2_EXPORTS", false)
@@ -146,6 +150,7 @@ func TestCommitStoresCaptureZone(t *testing.T) {
 // position is the node's own and picks the zone. A clip without a sidecar, or
 // a sidecar that is not DJI telemetry, falls through to the next step.
 func TestSidecarGPSFeedsTheZone(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	guard := storage.NewGuard([]storage.Location{{ID: 1, Name: "t", RootPath: root, Tier: "TIER2_EXPORTS"}})
 	srt := []byte("1\n00:00:00,000 --> 00:00:00,033\n<font size=\"28\">FrameCnt: 1, DiffTime: 33ms\n2025-01-05 10:00:00.000\n" +
@@ -182,6 +187,7 @@ func TestSidecarGPSFeedsTheZone(t *testing.T) {
 // A DJI .srt sidecar fix of 0, 0 (no lock) is no position, so the clip falls
 // through to the default zone; a Result's own 0, 0 EXIF position likewise.
 func TestZeroZeroPositionIsIgnored(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	guard := storage.NewGuard([]storage.Location{{ID: 1, Name: "t", RootPath: root, Tier: "TIER2_EXPORTS"}})
 	srt := "1\n00:00:00,000 --> 00:00:00,033\n<font size=\"28\">FrameCnt: 1, DiffTime: 33ms\n2025-01-05 10:00:00.000\n" +
