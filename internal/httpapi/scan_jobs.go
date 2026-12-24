@@ -61,6 +61,10 @@ func (s *Server) handleStartScan(ctx context.Context, in *StartScanInput) (*Star
 		return nil, huma.Error500InternalServerError("get storage location", err)
 	}
 
+	if row.Inbox != 0 {
+		return nil, huma.Error422UnprocessableEntity("the inbox is never scanned")
+	}
+
 	location := storage.Location{
 		ID: row.ID, Name: row.Name, RootPath: row.RootPath, Tier: row.Tier, ReadOnly: row.ReadOnly != 0,
 	}

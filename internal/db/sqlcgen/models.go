@@ -331,6 +331,23 @@ type HashBackfillAttempt struct {
 	Attempts  int64
 }
 
+type InboxItem struct {
+	ID             int64
+	FileName       string
+	Path           string
+	OriginKind     string
+	AgentID        sql.NullString
+	SizeBytes      int64
+	MtimeNs        int64
+	FullHash       sql.NullString
+	State          string
+	Reason         sql.NullString
+	CandidatesJson sql.NullString
+	FiledNodeID    sql.NullInt64
+	CreatedAt      int64
+	UpdatedAt      int64
+}
+
 type LoginAudit struct {
 	ID                int64
 	UserID            sql.NullInt64
@@ -740,6 +757,7 @@ type StorageLocation struct {
 	UpdatedAt     int64
 	CacheTtlHours int64
 	IsVirtual     int64
+	Inbox         int64
 }
 
 type TagRule struct {

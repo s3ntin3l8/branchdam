@@ -108,6 +108,7 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 | `internal/hashing` | `FastHash` (xxHash64), `FullHash` (BLAKE3-256), `PerceptualHash` (DCT). No I/O |
 | `internal/hashbackfill` | Background worker that computes a missing `full_hash` (through `Guard.OpenRead`, size/mtime checked before and after the read) on live nodes the full hash policy covers, recorded as server-computed; paused while a scan runs |
 | `internal/probe` | `exiftool`/`ffprobe`/`ffmpeg` subprocess wrappers; graceful `ErrToolUnavailable` fallback |
+| `internal/inbox` | Poller for the `inbox: true` location (`docs/curation.md` 5.1): polled, never watched; removes an inbox file only after reading the archived copy that proves it; holds the rest |
 | `internal/indexer` | `Walk` (directory scan) and `Watch` (fsnotify), both `Lstat`-only |
 | `internal/workers` | Bounded worker pool, per-path dedup, non-blocking `Submit` |
 | `internal/pipeline` | Ingestion, collision handling, move detection (`MISSING`/rebase), `TrashAsset`/`Commit` tx |

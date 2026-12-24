@@ -27,3 +27,4 @@ export * from "./types/users";
 export * from "./types/audit";
 export * from "./types/faces";
 export * from "./types/trash";
+export * from "./types/inbox";

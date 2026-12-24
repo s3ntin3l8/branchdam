@@ -84,6 +84,9 @@ type Querier interface {
 	// Whether any media_edges row joins the pair, in either direction: the
 	// writer-side re-check before a scored CLIP proposal is upserted.
 	ClipLineagePairRelated(ctx context.Context, arg ClipLineagePairRelatedParams) (bool, error)
+	// The file is gone. A DISMISSED row is kept, so a share that drops out for a
+	// moment does not forget a person's decision.
+	CloseInboxItem(ctx context.Context, id int64) error
 	// Marks every open cascade row for export or companion ?1 restored. Called
 	// whenever the node leaves TRASHED (restored with its parent, or restored on
 	// its own) or is purged, so a stale row can never resurrect a later,
@@ -220,6 +223,7 @@ type Querier interface {
 	// ever claim, including the ones waiting out a retry -- they block pruning
 	// just the same.
 	CountHashBackfillBacklog(ctx context.Context, allTiers int64) (int64, error)
+	CountLiveNodesAtPath(ctx context.Context, filePath string) (int64, error)
 	CountLocationSuggestions(ctx context.Context, state string) (int64, error)
 	// Counterpart to ListLoginAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows.
@@ -667,6 +671,7 @@ type Querier interface {
 	// RevokeAllUserSessions), but every request of a disabled account is
 	// refused, so re-enabling brings unexpired sessions back.
 	DisableUser(ctx context.Context, arg DisableUserParams) error
+	DismissInboxItem(ctx context.Context, id int64) (int64, error)
 	// Backs POST /api/v1/agent/events: persists and returns 202 in increment 1.
 	// Actually draining/processing these rows ships with the deferred
 	// workstation-agent increment -- this table and endpoint exist now so that
@@ -807,6 +812,7 @@ type Querier interface {
 	GetFullHashProvenance(ctx context.Context, nodeID int64) (FullHashProvenance, error)
 	// The worker's backoff reads the attempt count before recording the next.
 	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)
+	GetInboxItem(ctx context.Context, id int64) (InboxItem, error)
 	// Returns the newest ingest burst among live nodes that are not folded
 	// companions (companion_nodes): walks back from the newest created_at
 	// while the gap to the next older node is at most max_gap_seconds.
@@ -1053,6 +1059,7 @@ type Querier interface {
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
+	InsertInboxItem(ctx context.Context, arg InsertInboxItemParams) error
 	// Lineage is the lowest source: it never replaces a row, and a node already
 	// holding the tag keeps its own row.
 	InsertLineageTag(ctx context.Context, arg InsertLineageTagParams) (int64, error)
@@ -1174,6 +1181,12 @@ type Querier interface {
 	// and on every PUT; the table is expected to stay small (one row per
 	// overridden field, never one row per node), so no pagination.
 	ListAppSettings(ctx context.Context) ([]AppSetting, error)
+	// Live nodes on an active physical Tier-3 location that hold, or held on
+	// arrival, these bytes. Only a candidate list: internal/inbox checks the file on
+	// disk before it removes anything. An ingest_full_hash match does not count when
+	// another node records the hash as its own (migration 00097 guessed some ingest
+	// hashes from such copies) or when a device only asserted it.
+	ListArchiveNodesByContentHash(ctx context.Context, fullHash *string) ([]ListArchiveNodesByContentHashRow, error)
 	ListAssetAnnotations(ctx context.Context, nodeID int64) ([]AssetAnnotation, error)
 	ListAssetDuplicateCopies(ctx context.Context, holderNodeID int64) ([]ListAssetDuplicateCopiesRow, error)
 	// Every source's value for one node; the caller picks the effective one
@@ -1659,6 +1672,8 @@ type Querier interface {
 	// index ix_media_nodes_missing_full_hash (00064).
 	ListHashBackfillCandidates(ctx context.Context, arg ListHashBackfillCandidatesParams) ([]ListHashBackfillCandidatesRow, error)
 	ListImmichPeopleNodes(ctx context.Context) ([]int64, error)
+	// Open items first, so a long FILED history never pushes one out of the page.
+	ListInboxItems(ctx context.Context, limit int64) ([]InboxItem, error)
 	ListKeysByPairing(ctx context.Context, pairingID int64) ([]DevicePairingKey, error)
 	// The embedded keyword lists of the given nodes (a JSON array of ids).
 	// Values are a JSON array of strings (probe.ParseKeywords).
@@ -2062,6 +2077,7 @@ type Querier interface {
 	ListOcrScansForTest(ctx context.Context) ([]OcrScan, error)
 	// Scan outcomes (status: done and failed counts).
 	ListOcrStates(ctx context.Context) ([]ListOcrStatesRow, error)
+	ListOpenInboxItems(ctx context.Context) ([]InboxItem, error)
 	// Exports or companions cascade-trashed with parent ?1 that have not been
 	// restored since. pipeline.RestoreTrashedAsset restores only these, so an
 	// export or companion the user trashed on its own stays in the trash when
@@ -2449,6 +2465,7 @@ type Querier interface {
 	// server had computed this value (00117), unless the node no longer stores it
 	// (an in-place write by the server cleared it).
 	MarkFullHashUnverified(ctx context.Context, nodeID int64) error
+	MarkInboxRemoveFailed(ctx context.Context, arg MarkInboxRemoveFailedParams) error
 	// Rotation (00043): flags the freshly minted key ?1 as awaiting adoption
 	// and stores its sealed plaintext ?2 (NULL on a keyless server) for
 	// delivery through the handshake.
@@ -2830,6 +2847,8 @@ type Querier interface {
 	RequeueTerminalPreviewClips(ctx context.Context) error
 	// Reset terminal rows with any fingerprint, including dormant nodes.
 	RequeueTerminalThumbnails(ctx context.Context) error
+	// The file changed, so nothing known about the old bytes applies.
+	ResetChangedInboxItem(ctx context.Context, arg ResetChangedInboxItemParams) error
 	// Backs POST /api/v1/edges/{id}/reset-review: hands a human decision
 	// (CONFIRMED/REJECTED) back to the review queue as NEEDS_REVIEW. The
 	// review_state guard makes this a no-op (sql.ErrNoRows) for an edge that
@@ -2881,6 +2900,7 @@ type Querier interface {
 	RetryClip(ctx context.Context, arg RetryClipParams) (int64, error)
 	RetryFace(ctx context.Context, arg RetryFaceParams) (int64, error)
 	RetryHashBackfill(ctx context.Context, arg RetryHashBackfillParams) (int64, error)
+	RetryInboxItem(ctx context.Context, id int64) (int64, error)
 	RetryOcr(ctx context.Context, arg RetryOcrParams) (int64, error)
 	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 	// that one timestamp moves. Never source, full_hash, state or counters.
@@ -3006,6 +3026,10 @@ type Querier interface {
 	// for the target generation version; see DelayReadyThumbRegeneration.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
+	// Records the outcome of processing a WAITING item. The size and mtime guard
+	// drops an outcome for bytes the row no longer describes, and the state guard
+	// one for an item a person dismissed while it was being hashed.
+	SettleInboxItem(ctx context.Context, arg SettleInboxItemParams) (int64, error)
 	// Records the capture time the upload engine rendered a legacy upload's folder
 	// from (an upload from before the naming marker existed), so a later move
 	// still recognises the file as engine-placed once its capture time changes.

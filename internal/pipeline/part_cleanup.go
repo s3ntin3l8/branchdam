@@ -35,7 +35,7 @@ func CleanupStalePartFiles(ctx context.Context, guard *storage.Guard, maxAge tim
 	removed := 0
 
 	for _, loc := range guard.Locations() {
-		if loc.IsVirtual || loc.ReadOnly {
+		if loc.IsVirtual || loc.ReadOnly || loc.Inbox {
 			continue
 		}
 		if ctx.Err() != nil {

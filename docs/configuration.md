@@ -611,12 +611,56 @@ bug to work around.
 | `watch` | bool | `false` | Opts into continuous fsnotify watching. Use it for local disks only: fsnotify does not fire reliably over SMB/NFS, so use `sweep` for network shares. **Never honored on Tier 3 or virtual locations** regardless of this flag — the master archive and virtual namespaces are never watched. |
 | `sweep` | bool | `false` | Opts into a low-priority differential mtime sweep — the polling adjunct for SMB/NFS shares where `watch` doesn't fire. **Never honored on Tier 3 or virtual locations** — the master archive and virtual namespaces are never swept (a manual scan already covers the MISSING-detection case). |
 | `sweepIntervalSecs` | int | `600` (10 min) | Interval between sweep passes. Zero or negative both fall back to the default rather than busy-looping — but a negative value isn't a meaningful setting, just a value that happens to be handled safely. |
+| `inbox` | bool | `false` | Makes this location the [inbox](#the-inbox) for finished exports. |
 | `maxConcurrentReads` | int | `0` (unlimited) | Caps how many hash-stage reads (open + `fast_hash` + optional `full_hash`) this location may have in flight at once. The limit is acquired by the scan producer before a file is submitted to the hash pool, so a deep queue for one slow NAS cannot occupy every hash worker while a fast local SSD waits behind it. `0` means unlimited; a negative value is a fatal startup config error. Probes are bounded separately by `ingest.probeWorkers`. |
 | `writeSidecars` | string | `off` | Opt-in sidecar write-back: `off`, `create` or `merge` (anything else is a fatal startup config error). A few seconds after a person edits a rating, label, title, caption, creator, copyright or tag, branchDAM writes those values to `<file name>.xmp` next to the original (`IMG_1.CR2.xmp`) so Lightroom, Resolve and darktable pick them up. `create` writes where no sidecar exists and keeps refreshing the sidecars branchDAM wrote itself (never one another tool wrote or changed); `merge` also updates the branchDAM-owned properties of a sidecar another tool wrote and keeps every other property. Goes through `storage.Guard`, so a `readOnly` or virtual location never writes; the original file, RAW included, is never touched. The value here is the default; the Storage Health page can override it per location (a `storageLocation.<rootPath>.writeSidecars` app setting), and unlike the other overridable location fields an override applies **live** — the next write-back uses the new mode, no restart. See [`operations.md`](operations.md) "Writing sidecars beside the originals". |
 
 Setting both `watch` and `sweep` on the same location is logged as a WARN at startup — wasteful
 (both mechanisms will independently notice the same change) but not corrupting, since the writer
 DB connection is single-connection and serializes both Commits.
+
+### The inbox
+
+`inbox: true` marks the folder that finished edits and renders are dropped into ([curation.md](curation.md) 5.1),
+usually a network share the editor exports into. Startup fails unless at most one location sets it, that location
+is writable (not `readOnly`, not virtual), its tier is `TIER1_LOCAL_SCRATCH`, and its `rootPath` does not
+overlap another location's.
+
+The inbox is never scanned, watched, swept or pruned, whatever `watch`, `sweep`, `prunable` and `cacheTtlHours`
+say, and its files never become assets there. The server polls it every 10 seconds, because file events are
+unreliable on network mounts. Only the folder's top level is read: folders, symlinks, hidden files and temporary
+names (`~`, `.tmp`, `.part`) are skipped. A file is taken once its size and mtime are unchanged across two polls.
+
+- A file the archive already holds is removed from the inbox. The server first reads the archived copy to prove
+  it; without that proof the inbox file is kept and held.
+- Every other file is held until a person decides.
+
+A missing or unreachable folder changes no row. A folder that was emptied while the server was down keeps its
+old rows until a file is in it again, because it looks the same as a share that did not mount.
+
+Admins list the files with `GET /api/v1/inbox`, and use `POST /api/v1/inbox/{id}/dismiss` or `.../retry`.
+
+An SMB share, mounted on the host and passed into the container:
+
+```
+# /etc/fstab on the Docker host
+//nas.lan/exports-inbox /mnt/inbox cifs credentials=/etc/smb-inbox.cred,uid=1000,gid=1000,_netdev 0 0
+```
+
+```yaml
+# compose.yaml, under the branchdam service
+volumes:
+  - /mnt/inbox:/storage/inbox
+
+# config.yaml
+storageLocations:
+  - name: inbox
+    rootPath: /storage/inbox
+    tier: TIER1_LOCAL_SCRATCH
+    inbox: true
+```
+
+Mount the share before the container starts: a folder that is missing at startup is not polled until a restart.
 
 ## `thumbnails`
 

@@ -46,6 +46,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashbackfill"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
+	"github.com/s3ntin3l8/branchdam/internal/inbox"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
@@ -314,6 +315,11 @@ func main() {
 			log.Error("mark unresolvable storage locations inactive", "err", err)
 		}
 	}
+	// The config check compares paths as written; this one sees symlinks.
+	if err := inbox.CheckRoots(guard); err != nil {
+		log.Error("invalid config", "err", err)
+		os.Exit(1)
+	}
 	pipeline.CleanupStalePartFiles(ctx, guard, pipeline.DefaultStalePartMaxAge, log)
 
 	// Resumable uploads (tus): partial data lives on the /data volume beside
@@ -551,6 +557,12 @@ func main() {
 	// asserted, so they can authorise pruning again (#505). Reads go
 	// through guard.OpenRead; always started, an idle pass is one indexed
 	// query.
+	// Takes in finished exports from the inbox location, if one is
+	// configured (docs/curation.md 5.1). An idle pass is one directory
+	// listing.
+	inboxPoller := inbox.NewPoller(database, guard, log, inbox.WithNotify(hub.Broadcast))
+	inboxPoller.Start(ctx, 0)
+
 	rehashWorker := rehash.NewWorker(database, guard, log)
 	rehashWorker.Start(ctx, 0)
 
@@ -958,7 +970,7 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTP.WriteTimeoutSecs) * time.Second,
 	}
 
-	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, captureOffsetWorker, cameraNamesWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
+	runErr := run(ctx, stop, log, httpServer, supervisor, sweeper, scanTracker, immichSupervisor, drainer, inboxPoller, trashWorker, thumbWorker, clipWorker, rehashWorker, hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker, smartWorker, transcribeWorker, summaryWorker, ocrWorker, tzBackfillWorker, captureClockWorker, captureOffsetWorker, cameraNamesWorker, tusStore, func() { srv.WaitRepath(); srv.WaitSidecars() }, hashPool, probePool, prober, &dbUnsafeToClose)
 	closeDatabase(log, database, dbUnsafeToClose)
 	if runErr != nil {
 		log.Error("run", "err", runErr)
@@ -1004,7 +1016,7 @@ func main() {
 // though it never successfully started serving (#123).
 func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpServer *http.Server,
 	supervisor *pipeline.WatcherSupervisor, sweeper *pipeline.SweeperSupervisor, scanTracker *pipeline.ScanTracker,
-	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, clipWorker *thumbs.ClipWorker, rehashWorker *rehash.Worker,
+	immichSupervisor *sync.Supervisor, drainer *agent.Drainer, inboxPoller *inbox.Poller, trashWorker *prune.TrashWorker, thumbWorker *thumbs.Worker, clipWorker *thumbs.ClipWorker, rehashWorker *rehash.Worker,
 	hashBackfillWorker *hashbackfill.Worker,
 	reprobeWorker *reprobe.Worker,
 	geotagWorker *geotag.Worker, faceWorker *faces.Worker, smartWorker *smartsearch.Worker, transcribeWorker *transcribe.Worker, summaryWorker *summarize.Worker, ocrWorker *ocr.Worker, tzBackfillWorker *tzbackfill.Worker, captureClockWorker *captureclock.Worker, captureOffsetWorker *captureoffset.Worker, cameraNamesWorker *cameranames.Worker, tusStore *tusupload.Store,
@@ -1094,6 +1106,11 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	}
 	// The trash worker's reconcile pass records purges on the writer DB
 	// (one short transaction per node); join it before the database closes.
+	if inboxPoller != nil {
+		if !waitBounded(joinCtx, log, "inboxPoller.Wait()", inboxPoller.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
 	if trashWorker != nil {
 		if !waitBounded(joinCtx, log, "trashWorker.Wait()", trashWorker.Wait) {
 			*dbUnsafeToClose = true
@@ -1511,14 +1528,20 @@ func seedStorageLocations(ctx context.Context, database *db.DB, locations []conf
 				readOnly = 1
 			}
 			prunable := int64(0)
+			ttlHours := loc.CacheTTLHours
+			inbox := int64(0)
 			if loc.Prunable {
 				prunable = 1
+			}
+			if loc.Inbox {
+				inbox, prunable, ttlHours = 1, 0, 0
 			}
 			if _, err := q.UpsertStorageLocation(ctx, sqlcgen.UpsertStorageLocationParams{
 				Name: loc.Name, RootPath: loc.RootPath, Tier: loc.Tier,
 				ReadOnly: readOnly, Prunable: prunable,
-				CacheTtlHours: int64(loc.CacheTTLHours),
+				CacheTtlHours: int64(ttlHours),
 				IsVirtual:     isVirtual,
+				Inbox:         inbox,
 			}); err != nil {
 				return err
 			}
@@ -1592,7 +1615,7 @@ func logLevel(cfgLevel string, debug bool) slog.Level {
 func watchedFromConfig(cfgs []config.StorageLocation) []config.StorageLocation {
 	out := make([]config.StorageLocation, 0, len(cfgs))
 	for _, c := range cfgs {
-		if c.Watch && c.Tier != "TIER3_MASTER_ARCHIVE" && !c.IsVirtual() {
+		if c.Watch && !c.Inbox && c.Tier != "TIER3_MASTER_ARCHIVE" && !c.IsVirtual() {
 			out = append(out, c)
 		}
 	}
@@ -1648,7 +1671,7 @@ func validatePruneConfig(cfgs []config.StorageLocation) error {
 func sweptFromConfig(cfgs []config.StorageLocation) []config.StorageLocation {
 	out := make([]config.StorageLocation, 0, len(cfgs))
 	for _, c := range cfgs {
-		if c.Sweep && c.Tier != "TIER3_MASTER_ARCHIVE" && !c.IsVirtual() {
+		if c.Sweep && !c.Inbox && c.Tier != "TIER3_MASTER_ARCHIVE" && !c.IsVirtual() {
 			out = append(out, c)
 		}
 	}

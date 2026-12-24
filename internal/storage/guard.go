@@ -31,6 +31,10 @@ type Location struct {
 	Tier      string
 	ReadOnly  bool
 	IsVirtual bool
+	// Inbox is the drop folder for finished exports (internal/inbox). Its
+	// files are never media: ResolveUntrusted and OpenMedia refuse them, and
+	// the .part and trash clean-ups leave it alone.
+	Inbox bool
 }
 
 // ErrReadOnlyTier is returned by every write method when the resolved
@@ -130,6 +134,7 @@ type StorageLocationRow struct {
 	Tier      string
 	ReadOnly  bool
 	IsVirtual bool
+	Inbox     bool
 }
 
 // LoadGuard reads storage_locations via lister and canonicalizes every
@@ -191,6 +196,7 @@ func LoadGuard(ctx context.Context, lister locationLister, log *slog.Logger) (*G
 			Tier:      row.Tier,
 			ReadOnly:  row.ReadOnly,
 			IsVirtual: false,
+			Inbox:     row.Inbox,
 		})
 	}
 	return NewGuard(locs), skipped, nil

@@ -139,7 +139,7 @@ func PurgeAllTrash(ctx context.Context, guard *storage.Guard, retentionDays int,
 	for _, loc := range guard.Locations() {
 		// Read-only and virtual locations are never written to; skip them
 		// up front rather than counting a refusal per file.
-		if loc.ReadOnly || loc.IsVirtual {
+		if loc.ReadOnly || loc.IsVirtual || loc.Inbox {
 			continue
 		}
 		res, err := PurgeTrash(ctx, guard, loc.RootPath, retentionDays, now, trashTimes)
