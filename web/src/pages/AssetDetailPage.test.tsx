@@ -461,7 +461,7 @@ describe("AssetDetailPage similar", () => {
 
 describe("AssetDetailPage processing failures", () => {
   const counts = {
-    transcription: 0, ocr: 1, smartSearch: 0, faces: 0, summaries: 0, thumbnails: 0, hashBackfill: 0, rehash: 0,
+    transcription: 0, ocr: 1, smartSearch: 0, faces: 0, summaries: 0, thumbnails: 0, hashBackfill: 0, rehash: 0, reprobe: 0,
   };
   const admin = { kind: "user", authenticated: true, isAdmin: true } as const;
 

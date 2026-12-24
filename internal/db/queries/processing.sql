@@ -676,3 +676,52 @@ JOIN media_nodes n ON n.id = p.node_id
 WHERE p.source = 'SERVER'
   AND p.full_hash = n.full_hash
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN');
+
+-- name: CountFailedReprobe :one
+SELECT COUNT(*)
+FROM reprobe_attempts a
+JOIN media_nodes n ON n.id = a.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND a.size_bytes = n.size_bytes
+  AND a.mtime_unix = n.mtime_unix
+  AND a.fingerprint <> n.probe_fingerprint
+  AND l.is_virtual = 0
+  AND l.is_active = 1;
+
+-- name: ListFailedReprobe :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(a.last_error AS TEXT) AS error,
+       CAST(a.attempts AS INTEGER) AS attempts,
+       CAST(a.checked_at AS INTEGER) AS last_attempt_at
+FROM reprobe_attempts a
+JOIN media_nodes n ON n.id = a.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND a.size_bytes = n.size_bytes
+  AND a.mtime_unix = n.mtime_unix
+  AND a.fingerprint <> n.probe_fingerprint
+  AND l.is_virtual = 0
+  AND l.is_active = 1
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryReprobe :execrows
+UPDATE reprobe_attempts SET retry_at = 0
+WHERE node_id IN (
+    SELECT n.id
+    FROM reprobe_attempts a
+    JOIN media_nodes n ON n.id = a.node_id
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+      AND a.size_bytes = n.size_bytes
+      AND a.mtime_unix = n.mtime_unix
+      AND a.fingerprint <> n.probe_fingerprint
+      AND l.is_virtual = 0
+      AND l.is_active = 1);

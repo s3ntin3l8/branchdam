@@ -7,6 +7,7 @@
 
 listenAddr: ":8080"
 logLevel: info
+# logFormat: text               # text (default) or json
 
 database:
   path: /data/branchdam.db
@@ -18,6 +19,7 @@ http:
   readTimeoutSecs: 15
   writeTimeoutSecs: 15
   exposeOpenAPI: false            # expose /openapi.json and /docs (default false)
+  # accessLog: true               # one log line per request (default true)
   # IP addresses or CIDR ranges of trusted reverse proxies.
   # X-Forwarded-* headers are only honored from these sources.
   # Default (unset): trust all (backward-compatible).

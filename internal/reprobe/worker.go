@@ -21,9 +21,10 @@
 // Pacing (modelled on internal/hashbackfill): one file at a time, and no
 // file is handed out while a FULL_SCAN or INCREMENTAL scan job runs. A pass
 // walks the candidates in id order (keyset by id, batch-limited). A file
-// that fails (unreadable, commit error) is logged and left behind by the
-// cursor, so it is skipped for the rest of the pass and tried again on the
-// next one. A pass that refreshed nothing sleeps for the interval before the
+// that fails (unreadable, commit error) is recorded in reprobe_attempts and
+// not read again until its backoff (1 h, doubling up to 7 days) expires,
+// unless its size, mtime or the fingerprint changes. It is listed on the
+// Processing page, where it can be retried sooner. A pass that refreshed nothing sleeps for the interval before the
 // next; one that made progress continues after a short pause.
 //
 // Shutdown: the loop stops on ctx cancellation, an in-flight file is
@@ -255,6 +256,14 @@ func (w *Worker) ProcessBatch(ctx context.Context) (Stats, error) {
 		stats.Paused = true
 		return stats, nil
 	}
+	if w.cursor == 0 {
+		// Once per pass: forget failures that no longer apply.
+		if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+			return q.DeleteStaleReprobeAttempts(ctx, fp)
+		}); err != nil {
+			return stats, fmt.Errorf("delete stale reprobe attempts: %w", err)
+		}
+	}
 	rows, err := w.deps.DB.Reader.ListReprobeCandidates(ctx, sqlcgen.ListReprobeCandidatesParams{
 		AfterID:     w.cursor,
 		Fingerprint: fp,
@@ -280,7 +289,7 @@ func (w *Worker) ProcessBatch(ctx context.Context) (Stats, error) {
 				break
 			}
 		}
-		switch outcome := w.refreshOne(ctx, row); outcome {
+		switch outcome := w.refreshOne(ctx, row, fp); outcome {
 		case outcomeRefreshed:
 			stats.Refreshed++
 		case outcomeChanged:
@@ -314,7 +323,7 @@ func (w *Worker) ProcessBatch(ctx context.Context) (Stats, error) {
 }
 
 // endPass logs the finished pass (when it did work) and wraps the cursor so
-// the next pass sees every candidate again, failures included.
+// the next pass starts over, failures whose backoff has expired included.
 func (w *Worker) endPass(ctx context.Context, fp string, stats *Stats) {
 	stats.PassDone = true
 	pass := w.pass
@@ -346,46 +355,45 @@ const (
 // refreshOne re-reads one node's file. It stats the file through the Guard
 // with no transaction open and leaves a file whose size or mtime differ
 // from the node's to the scan.
-func (w *Worker) refreshOne(ctx context.Context, row sqlcgen.ListReprobeCandidatesRow) outcome {
+func (w *Worker) refreshOne(ctx context.Context, row sqlcgen.ListReprobeCandidatesRow, fp string) outcome {
 	f, err := w.deps.Guard.OpenRead(row.FilePath)
 	if err != nil {
-		w.log.Warn("reprobe: could not open file; will retry next pass",
-			"nodeUuid", row.NodeUuid, "path", row.FilePath, "err", err)
-		return outcomeFailed
+		return w.fail(ctx, row, fp, "could not open file", err)
 	}
 	fi, err := f.Stat()
 	_ = f.Close() // read-only handle
 	if err != nil {
-		w.log.Warn("reprobe: could not stat file; will retry next pass",
-			"nodeUuid", row.NodeUuid, "path", row.FilePath, "err", err)
-		return outcomeFailed
+		return w.fail(ctx, row, fp, "could not stat file", err)
 	}
 	if !fi.Mode().IsRegular() || fi.Size() != row.SizeBytes || fi.ModTime().Unix() != row.MtimeUnix {
 		w.log.Debug("reprobe: file changed since it was indexed; leaving it to the scan",
 			"nodeUuid", row.NodeUuid, "path", row.FilePath)
+		// Readable again: an earlier failure no longer describes it.
+		w.clearAttempt(ctx, row.ID)
 		return outcomeChanged
 	}
 	// Never trust the stored location id: derive it from the path.
 	location, err := w.deps.Guard.Resolve(row.FilePath)
 	if err != nil || location.IsVirtual {
-		w.log.Warn("reprobe: path is not on a readable storage location; will retry next pass",
-			"nodeUuid", row.NodeUuid, "path", row.FilePath, "err", err)
-		return outcomeFailed
+		if err == nil {
+			err = errors.New("storage location is virtual")
+		}
+		return w.fail(ctx, row, fp, "path is not on a readable storage location", err)
 	}
 	rec := indexer.Record{Path: row.FilePath, Size: fi.Size(), ModTime: fi.ModTime()}
 	err = pipeline.RefreshMetadata(ctx, w.deps, location, rec)
 	switch {
 	case err == nil:
+		w.clearAttempt(ctx, row.ID)
 		return outcomeRefreshed
 	case ctx.Err() != nil:
 		return outcomeStopped
 	case errors.Is(err, pipeline.ErrRefreshSkipped), errors.Is(err, pipeline.ErrFileChangedDuringHash):
 		w.log.Debug("reprobe: file changed since it was indexed; leaving it to the scan",
 			"nodeUuid", row.NodeUuid, "path", row.FilePath, "err", err)
+		w.clearAttempt(ctx, row.ID)
 		return outcomeChanged
 	default:
-		w.log.Warn("reprobe: refresh failed; will retry next pass",
-			"nodeUuid", row.NodeUuid, "path", row.FilePath, "err", err)
-		return outcomeFailed
+		return w.fail(ctx, row, fp, "refresh failed", err)
 	}
 }

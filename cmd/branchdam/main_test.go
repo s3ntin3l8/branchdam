@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	stdlog "log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -1101,5 +1103,38 @@ func TestClipIndexAdapter(t *testing.T) {
 	}
 	if !a.Has(1) || a.Has(7) {
 		t.Fatal("Has")
+	}
+}
+
+func TestLogHandlerFormat(t *testing.T) {
+	for format, prefix := range map[string]string{"json": `{"time":`, "text": "time=", "": "time="} {
+		var buf bytes.Buffer
+		slog.New(logHandler(&buf, format, slog.LevelInfo)).Info("x")
+		if !strings.HasPrefix(buf.String(), prefix) {
+			t.Errorf("logHandler(%q) wrote %q, want prefix %q", format, buf.String(), prefix)
+		}
+	}
+}
+
+func TestJSONDefaultLoggerKeepsStandardLogLines(t *testing.T) {
+	prev, out, flags := slog.Default(), stdlog.Writer(), stdlog.Flags()
+	t.Cleanup(func() {
+		slog.SetDefault(prev)
+		stdlog.SetOutput(out)
+		stdlog.SetFlags(flags)
+	})
+
+	var buf bytes.Buffer
+	setJSONDefaultLogger(&buf, slog.New(logHandler(&buf, "json", slog.LevelWarn)))
+
+	slog.Info("filtered")
+	stdlog.Printf("http: TLS handshake error")
+
+	var line struct{ Level, Msg string }
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatalf("want one JSON line, got %q: %v", buf.String(), err)
+	}
+	if line.Level != "INFO" || line.Msg != "http: TLS handshake error" {
+		t.Errorf("line = %+v", line)
 	}
 }

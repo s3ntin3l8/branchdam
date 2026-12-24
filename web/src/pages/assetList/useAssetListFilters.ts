@@ -207,7 +207,8 @@ export function useAssetListFilters({
   const sortOptions = SORT_OPTIONS.filter((o) => o.value !== "quality" || smartAvailable || rawSort === "quality");
   const sort = sortOptions.find((o) => o.value === rawSort)?.value ?? defaultSort;
   const parsedPage = Number(searchParams.get("page") || "1");
-  const page = Number.isFinite(parsedPage) ? Math.max(1, Math.floor(parsedPage)) : 1;
+  // Bounded so a junk link cannot push offset past what the API accepts.
+  const page = Number.isFinite(parsedPage) && parsedPage <= 10_000 ? Math.max(1, Math.floor(parsedPage)) : 1;
 
   const offset = (page - 1) * PAGE_SIZE;
 
@@ -376,16 +377,18 @@ export function useAssetListFilters({
   // hold back the next one.
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  // Removing the last assets on a collection page can move its final page.
+  // A table page past the end (its last assets were trashed, purged or removed
+  // from the collection, or a link names it) has no rows and so no pager:
+  // step back to the last page.
   useEffect(() => {
-    if (!filterQuery.collection || grid || !paged.data || page <= totalPages) return;
+    if (grid || !paged.data || page <= totalPages) return;
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (totalPages === 1) next.delete("page");
       else next.set("page", String(totalPages));
       return next;
     }, { replace: true });
-  }, [filterQuery.collection, grid, page, paged.data, setSearchParams, totalPages]);
+  }, [grid, page, paged.data, setSearchParams, totalPages]);
   // "Uploaded by" names (admin-only /api/v1/users). Asks for exactly the
   // uploader ids on THIS page via ?ids=, so names resolve on every page --
   // not only for users that happen to fall in the first page of /users.

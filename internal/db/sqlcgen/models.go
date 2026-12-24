@@ -680,6 +680,17 @@ type RepathRun struct {
 	StartedAt         int64
 }
 
+type ReprobeAttempt struct {
+	NodeID      int64
+	SizeBytes   int64
+	MtimeUnix   int64
+	Fingerprint string
+	Attempts    int64
+	RetryAt     int64
+	LastError   string
+	CheckedAt   int64
+}
+
 type ResolveTimelineScope struct {
 	AgentID        string
 	ScopeID        string

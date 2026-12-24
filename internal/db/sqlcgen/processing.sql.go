@@ -197,6 +197,28 @@ func (q *Queries) CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (
 	return count, err
 }
 
+const countFailedReprobe = `-- name: CountFailedReprobe :one
+SELECT COUNT(*)
+FROM reprobe_attempts a
+JOIN media_nodes n ON n.id = a.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = ?1 OR ?1 IS NULL)
+  AND a.size_bytes = n.size_bytes
+  AND a.mtime_unix = n.mtime_unix
+  AND a.fingerprint <> n.probe_fingerprint
+  AND l.is_virtual = 0
+  AND l.is_active = 1
+`
+
+func (q *Queries) CountFailedReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailedReprobe, nodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFailedSummary = `-- name: CountFailedSummary :one
 SELECT COUNT(*)
 FROM transcript_summaries s
@@ -900,6 +922,69 @@ func (q *Queries) ListFailedRehash(ctx context.Context, arg ListFailedRehashPara
 	return items, nil
 }
 
+const listFailedReprobe = `-- name: ListFailedReprobe :many
+SELECT n.id AS node_id, n.file_path,
+       CAST(a.last_error AS TEXT) AS error,
+       CAST(a.attempts AS INTEGER) AS attempts,
+       CAST(a.checked_at AS INTEGER) AS last_attempt_at
+FROM reprobe_attempts a
+JOIN media_nodes n ON n.id = a.node_id
+JOIN storage_locations l ON l.id = n.storage_location_id
+WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND n.superseded_by IS NULL
+  AND (n.id = ?1 OR ?1 IS NULL)
+  AND a.size_bytes = n.size_bytes
+  AND a.mtime_unix = n.mtime_unix
+  AND a.fingerprint <> n.probe_fingerprint
+  AND l.is_virtual = 0
+  AND l.is_active = 1
+ORDER BY n.id
+LIMIT ?3 OFFSET ?2
+`
+
+type ListFailedReprobeParams struct {
+	NodeID sql.NullInt64
+	Off    int64
+	Lim    int64
+}
+
+type ListFailedReprobeRow struct {
+	NodeID        int64
+	FilePath      string
+	Error         string
+	Attempts      int64
+	LastAttemptAt int64
+}
+
+func (q *Queries) ListFailedReprobe(ctx context.Context, arg ListFailedReprobeParams) ([]ListFailedReprobeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFailedReprobe, arg.NodeID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFailedReprobeRow{}
+	for rows.Next() {
+		var i ListFailedReprobeRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.FilePath,
+			&i.Error,
+			&i.Attempts,
+			&i.LastAttemptAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFailedSummary = `-- name: ListFailedSummary :many
 SELECT n.id AS node_id, n.file_path,
        CAST(s.error AS TEXT) AS error,
@@ -1294,6 +1379,31 @@ WHERE source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH') AND node_id IN 
 // that one timestamp moves. Never source, full_hash, state or counters.
 func (q *Queries) RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, retryRehash, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const retryReprobe = `-- name: RetryReprobe :execrows
+UPDATE reprobe_attempts SET retry_at = 0
+WHERE node_id IN (
+    SELECT n.id
+    FROM reprobe_attempts a
+    JOIN media_nodes n ON n.id = a.node_id
+    JOIN storage_locations l ON l.id = n.storage_location_id
+    WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+      AND (n.id = ?1 OR ?1 IS NULL)
+      AND a.size_bytes = n.size_bytes
+      AND a.mtime_unix = n.mtime_unix
+      AND a.fingerprint <> n.probe_fingerprint
+      AND l.is_virtual = 0
+      AND l.is_active = 1)
+`
+
+func (q *Queries) RetryReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryReprobe, nodeID)
 	if err != nil {
 		return 0, err
 	}

@@ -16,7 +16,7 @@ import (
 )
 
 // clusterGen is bumped by every write path that mutates face_clusters or
-// face_appearances outside Worker.rescanWithSnapshotTx, so the worker's
+// face_appearances outside Worker.RescanTx, so the worker's
 // in-memory snapshot never serves stale clusters or members.
 var clusterGen atomic.Int64
 
@@ -434,31 +434,11 @@ func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // goes into that cluster as ASSIGNED by user, never as auto, a proposal or a
 // new unnamed person. An assigned old face no new track matches is not kept.
 //
-// The worker itself uses rescanWithSnapshotTx, the same steps over a cached
-// cluster snapshot. RescanTx stays exported for tests here and in
-// internal/httpapi, which cannot reach a _test.go file of this package.
-func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
-	bumpClusterGen()
-	clusters, err := loadClustersForRescan(ctx, q, nodeID)
-	if err != nil {
-		return nil, nil, err
-	}
-	rejected, err := carriedRejections(ctx, q, nodeID, tracks)
-	if err != nil {
-		return nil, nil, err
-	}
-	assigned, err := carriedAssignments(ctx, q, nodeID, tracks)
-	if err != nil {
-		return nil, nil, err
-	}
-	if removed, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
-		return nil, nil, err
-	}
-	added, _, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, assigned)
-	return removed, added, err
-}
-
-func (w *Worker) rescanWithSnapshotTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
+// Clusters are read from the worker's snapshot, which is updated before the
+// transaction commits: the worker holds snapMu and drops the snapshot when
+// the transaction fails. It is exported so tests in internal/httpapi can seed
+// faces through a new Worker (new(faces.Worker)).
+func (w *Worker) RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
 	history, err := q.HasFrameSetHistory(ctx, nodeID)
 	if err != nil {
 		return nil, nil, err
@@ -574,11 +554,6 @@ type addedMember struct {
 	newCluster bool
 	user       bool
 	emb        Vec
-}
-
-func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, error) {
-	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, nil)
-	return ids, err
 }
 
 // saveTracksDetailTx matches each track against clusters (the matcher's view;

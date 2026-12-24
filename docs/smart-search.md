@@ -38,14 +38,19 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    transaction per node then replaces its rows in `node_clip_frames` (float32, normalised) and
    records `clip_scan_state` ([schema.md](schema.md)). If the service is down, nothing is
    written and the worker waits for its next pass (5 minutes, or a settings change).
-5. **Index.** At start (first pass) the worker loads every stored vector of the configured
-   model into memory, int8-quantised (one byte per value plus a scale per frame), and updates
+5. **Index.** At start (first pass) the worker loads the stored vectors of the configured
+   model for every live (`ACTIVE`/`HIDDEN`, not superseded) asset into memory, int8-quantised (one byte per value plus a scale per frame), and updates
    it after each commit. Only the worker writes it. The index only ever holds one model's
    vectors: on a model change it drops them, reloads the new model's (none at first) and the
    worker re-embeds everything; after an upgrade that bumps `smartsearch.EmbedVersion`, existing
    vectors keep serving search while the worker rebuilds them in the background.
    `GET /api/v1/smart-search/status` reports progress; its `reachable` (what the status card
    shows) is cached for up to 30 seconds, and checked at once after a URL or model change.
+   An asset that is trashed (or goes missing, is archived or superseded) leaves the index on
+   the worker's next pass, so it has no similar assets and no frame scores while it is out.
+   Its stored vectors are kept: once restored, it returns to the index on the next pass with
+   no re-embedding. A proxy is scored with its master's vectors, so while the master is out of
+   the index a still-live proxy of it has no smart search results either.
 6. **Query.** `GET /api/v1/assets?smart=<text>` encodes the text (outside any transaction;
    recent queries are cached by text and model), then scores it by brute-force dot product
    against the frames. An asset's score is its best frame's, and the response says which
@@ -251,10 +256,10 @@ is indexed, and loses it when it stops matching. Code: `internal/smartsearch/rul
     the other rules apply normally. The worker retries a refused prompt on each pass and
     sweeps again, with no rule change, once it encodes; a vector that does not fit waits for
     the next rule change, start or model change.
-  - **Archived and trashed assets.** Rules score every asset in the index, which still
-    holds the frames of archived and trashed assets, so those get and keep `auto` tags too
-    (and have them on restore). Tag lists and `?tag=` hide them like any other tag, but a
-    preview's `count` and `matches` include them (`lifecycleState` says which).
+  - **Archived and trashed assets.** They leave the index (see "Index" above), after which
+    rules do not score them. Like any asset without vectors, they keep the `auto` tags an enabled
+    rule still assigns and lose the rest; a restored asset is scored again by a sweep on the
+    worker's next pass. A preview's `count` and `matches` cover live assets only.
   - **Assistant removals.** An assistant removing or reverting a tag hides nothing, so a tag
     an enabled rule assigns comes back as `auto` with the sweep that removal starts.
   - **Proxies.** Proxies are never embedded, so they are not scored. An `auto` tag on a master
@@ -397,5 +402,8 @@ its memory; no API response carries one.
 - **Memory.** The index costs about 520 bytes per frame (512 int8 values plus overhead):
   100,000 clips at 120 frames (a 10-minute clip at the default 5 s interval) is roughly 6 GB
   (about 7.8 GB with a 640-dimension model). A clip costs at most `maxFramesPerClip` frames (about 190 KB at 360), which bounds the growth.
+  Loading the index (at start and after a model change) reads the stored float32 vectors in
+  pages of 64 assets, so they are never all held in memory at once; searches answer 503 and the
+  status reports `reindexing` until the load has finished.
 - **Model.** Changing `smartSearch.model` re-embeds the whole library; until a node is
   re-embedded it does not match. Stored vectors of the old model are replaced node by node.

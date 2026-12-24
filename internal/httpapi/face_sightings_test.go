@@ -56,10 +56,10 @@ func TestMCPFaceSightings(t *testing.T) {
 		scanned, legacy = ids[0], ids[1]
 		// The same person twice in the scanned clip (5 s, 15 s and 15 s, 45 s):
 		// the merged list has each time once. The legacy clip has no frame rows.
-		if _, _, err := faces.RescanTx(ctx, q, scanned, []faces.Track{sightedTrack(1, 5000, 15000), sightedTrack(1, 15000, 45000)}, "buffalo_l", 0.6); err != nil {
+		if _, _, err := new(faces.Worker).RescanTx(ctx, q, scanned, []faces.Track{sightedTrack(1, 5000, 15000), sightedTrack(1, 15000, 45000)}, "buffalo_l", 0.6); err != nil {
 			return err
 		}
-		if _, _, err := faces.RescanTx(ctx, q, legacy, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
+		if _, _, err := new(faces.Worker).RescanTx(ctx, q, legacy, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
 			return err
 		}
 		return q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{

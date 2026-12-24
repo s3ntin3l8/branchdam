@@ -32,7 +32,7 @@ func seedFaceSuggestionAsset(t *testing.T, database *db.DB, locationID int64, nu
 			return err
 		}
 		assetID = node.ID
-		_, appearances, err = faces.RescanTx(ctx, q, assetID, tracks, "buffalo_l", 0.6)
+		_, appearances, err = new(faces.Worker).RescanTx(ctx, q, assetID, tracks, "buffalo_l", 0.6)
 		return err
 	}))
 	return assetID, appearances

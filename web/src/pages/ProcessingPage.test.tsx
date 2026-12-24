@@ -31,6 +31,7 @@ const counts: ProcessingFailuresResponse["counts"] = {
   thumbnails: 1,
   hashBackfill: 0,
   rehash: 0,
+  reprobe: 0,
 };
 
 const items: ProcessingFailure[] = [

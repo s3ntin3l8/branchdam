@@ -25,9 +25,9 @@ type ListAssetsInput struct {
 	Offset            int64    `query:"offset" default:"0" minimum:"0"`
 	CameraMake        []string `query:"cameraMake,explode"`
 	CameraModel       []string `query:"cameraModel,explode"`
-	GraphStatus       []string `query:"graphStatus,explode"`
+	GraphStatus       []string `query:"graphStatus,explode" enum:"UNLINKED,LINKED,NEEDS_REVIEW,ROOT"`
 	StorageLocationID []int64  `query:"storageLocationId,explode"`
-	LifecycleState    []string `query:"lifecycleState,explode" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
+	LifecycleState    []string `query:"lifecycleState,explode" enum:"ACTIVE,MISSING,ARCHIVED,HIDDEN,TRASHED" doc:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED"`
 	UnlinkedOnly      bool     `query:"unlinkedOnly"`
 	IncludeCompanions bool     `query:"includeCompanions" doc:"include companion files (.srt, .lrf, .xmp, .aac, frame-set frames, camera RAW+JPEG pairs) that are normally folded under a live parent"`
 
@@ -1077,10 +1077,20 @@ func buildAssetFilters(in *ListAssetsInput) (assetFilters, error) {
 	if f.photoExtensions, err = encodeStringFilterJSON(photoExtensions); err != nil {
 		return f, err
 	}
-	if f.lifecycleState, err = encodeExactStringFilterList("lifecycleState", in.LifecycleState); err != nil {
+	// Checked here as well as by Huma's tags, like hdr: the bulk
+	// filter and the MCP backend reach this without query validation.
+	lifecycleStates, err := normalizeStringFilterList("lifecycleState", in.LifecycleState, 0, listFilterFields["lifecycleState"].enum)
+	if err != nil {
 		return f, err
 	}
-	graphStatus, err := encodeExactStringFilterList("graphStatus", in.GraphStatus)
+	if f.lifecycleState, err = encodeStringFilterJSON(lifecycleStates); err != nil {
+		return f, err
+	}
+	graphStatuses, err := normalizeStringFilterList("graphStatus", in.GraphStatus, 0, listFilterFields["graphStatus"].enum)
+	if err != nil {
+		return f, err
+	}
+	graphStatus, err := encodeStringFilterJSON(graphStatuses)
 	if err != nil {
 		return f, err
 	}

@@ -69,13 +69,13 @@ func TestFaceRoutes(t *testing.T) {
 			ids[i] = n.ID
 		}
 		clipA, clipB, clipC = ids[0], ids[1], ids[2]
-		if _, appA, err = faces.RescanTx(ctx, q, clipA, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
+		if _, appA, err = new(faces.Worker).RescanTx(ctx, q, clipA, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
 			return err
 		}
-		if _, _, err = faces.RescanTx(ctx, q, clipB, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
+		if _, _, err = new(faces.Worker).RescanTx(ctx, q, clipB, []faces.Track{faceTrack(1)}, "buffalo_l", 0.6); err != nil {
 			return err
 		}
-		_, _, err = faces.RescanTx(ctx, q, clipC, []faces.Track{faceTrack(2)}, "buffalo_l", 0.6)
+		_, _, err = new(faces.Worker).RescanTx(ctx, q, clipC, []faces.Track{faceTrack(2)}, "buffalo_l", 0.6)
 		return err
 	})
 	require.NoError(t, err)
@@ -232,7 +232,7 @@ func TestRejectLastFaceAuditsRemoval(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, ids, err := faces.RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(5)}, "buffalo_l", 0.6)
+		_, ids, err := new(faces.Worker).RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(5)}, "buffalo_l", 0.6)
 		if err != nil {
 			return err
 		}
@@ -290,7 +290,7 @@ func TestFaceClustersBelowMinAppearances(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, apps, err := faces.RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(p)}, "buffalo_l", 0.6)
+			_, apps, err := new(faces.Worker).RescanTx(ctx, q, n.ID, []faces.Track{faceTrack(p)}, "buffalo_l", 0.6)
 			if err != nil {
 				return err
 			}

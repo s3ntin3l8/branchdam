@@ -422,7 +422,7 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 			// frame) must not erase what an earlier scan found.
 			if res.state == "DONE" {
 				var err error
-				if oldIDs, newIDs, err = w.rescanWithSnapshotTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
+				if oldIDs, newIDs, err = w.RescanTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
 					return err
 				}
 				if w.afterRescanHook != nil {
