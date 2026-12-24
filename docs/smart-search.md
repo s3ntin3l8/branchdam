@@ -44,7 +44,8 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    vectors: on a model change it drops them, reloads the new model's (none at first) and the
    worker re-embeds everything; after an upgrade that bumps `smartsearch.EmbedVersion`, existing
    vectors keep serving search while the worker rebuilds them in the background.
-   `GET /api/v1/smart-search/status` reports progress.
+   `GET /api/v1/smart-search/status` reports progress; its `reachable` (what the status card
+   shows) is cached for up to 30 seconds, and checked at once after a URL or model change.
 6. **Query.** `GET /api/v1/assets?smart=<text>` encodes the text (outside any transaction;
    recent queries are cached by text and model), then scores it by brute-force dot product
    against the frames. An asset's score is its best frame's, and the response says which

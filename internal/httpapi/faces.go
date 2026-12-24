@@ -192,9 +192,11 @@ func (s *Server) handleFaceStatus(ctx context.Context, _ *struct{}) (*FaceStatus
 		out.Body.Model = c.Faces.Model
 		out.Body.Configured = strings.TrimSpace(c.Faces.MLURL) != ""
 		if out.Body.Enabled && out.Body.Configured {
-			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			out.Body.Reachable = faces.NewClient(c.Faces.MLURL, c.Faces.Model, 0).Ping(pctx) == nil
-			cancel()
+			out.Body.Reachable = s.upstream.faces.get(ctx, c.Faces.MLURL, func(ctx context.Context) bool {
+				pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+				return faces.NewClient(c.Faces.MLURL, c.Faces.Model, 0).Ping(pctx) == nil
+			})
 		}
 	}
 	if out.Body.Model != "" {

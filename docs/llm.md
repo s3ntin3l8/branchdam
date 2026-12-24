@@ -164,7 +164,7 @@ The summary worker (`internal/summarize`) runs like the transcription worker:
 | `POST /api/v1/assets/{id}/transcript/summary` | Re-queues it (also after a removal or a final failure). Admin. |
 | `GET /api/v1/llm/status` | `enabled`, `summariesEnabled`, `configured`, `reachable`, `model`, `host`, `privateEndpoint`, and the `summarized`/`backlog`/`failed` counts for the current model. `reachable` reuses the last health check for the same URL and key for 30 seconds. Admin. |
 | `POST /api/v1/llm/test` | Settings' "Test connection": the health check (`GET /v1/models`) with the saved values. Admin. |
-| `GET /api/v1/llm/models` | The model ids the saved endpoint lists (`GET /v1/models`), for Settings' model dropdown. Answers 200 with an `error` and no models when the LLM is off, no URL is set or the endpoint fails. Admin. |
+| `GET /api/v1/llm/models` | The model ids the saved endpoint lists (`GET /v1/models`), for Settings' model dropdown. Answers 200 with an `error` and no models when the LLM is off, no URL is set or the endpoint fails. The listing (or its error) is cached for the same URL and key for up to 30 seconds. Admin. |
 
 `GET /api/v1/assets/{id}/enrichment` reports an asset's `summary` state next to the other
 enrichments (see [transcription.md](transcription.md#per-asset-status)). It waits for a
@@ -192,7 +192,8 @@ are the defaults underneath ([configuration.md](configuration.md#llm)).
 
 The status card under the group shows where data goes (`host`), what is sent
 and never sent, the private-network warning, Test connection and the summary
-progress.
+progress. The reachability it shows is cached for up to 30 seconds; a new URL or
+key, or Test connection, updates it at once.
 
 ## Example: Ollama
 

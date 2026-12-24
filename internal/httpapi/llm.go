@@ -7,12 +7,10 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
 	"github.com/s3ntin3l8/branchdam/internal/summarize"
@@ -165,7 +163,9 @@ func (s *Server) handleLLMStatus(ctx context.Context, _ *struct{}) (*LLMStatusOu
 	// The health check carries the bearer key, so it only runs while the
 	// owner has switched the integration on.
 	if cfg.Usable() {
-		out.Body.Reachable = s.llmPing.reachable(ctx, cfg)
+		out.Body.Reachable = s.upstream.llmPing.get(ctx, llmKey(cfg), func(ctx context.Context) bool {
+			return pingLLM(ctx, cfg)
+		})
 	}
 	if cfg.Model == "" {
 		return out, nil
@@ -220,7 +220,7 @@ func (s *Server) handleLLMTest(ctx context.Context, _ *struct{}) (*LLMTestOutput
 		// A ping cut short by the caller (aborted fetch) says nothing about
 		// the endpoint, so it must not poison the status card's cache.
 		if ctx.Err() == nil {
-			s.llmPing.store(cfg, err == nil)
+			s.upstream.llmPing.store(llmKey(cfg), err == nil)
 		}
 		if err != nil {
 			out.Body.Error = err.Error()
@@ -242,7 +242,8 @@ type LLMModelsOutput struct {
 // endpoint offers (GET /v1/models), for Settings' model dropdown. Admin
 // only; like Test connection it uses the saved URL and key, sends the key
 // only while llm.enabled is on, and answers 200 with an error message and
-// no models when it cannot list them.
+// no models when it cannot list them. The listing (or its error) is cached
+// per URL and key for upstreamCacheTTL.
 func (s *Server) handleLLMModels(ctx context.Context, _ *struct{}) (*LLMModelsOutput, error) {
 	if err := s.requireSettingsAdmin(ctx); err != nil {
 		return nil, err
@@ -256,55 +257,38 @@ func (s *Server) handleLLMModels(ctx context.Context, _ *struct{}) (*LLMModelsOu
 	case strings.TrimSpace(cfg.BaseURL) == "":
 		out.Body.Error = "No endpoint URL is set."
 	default:
-		pctx, cancel := context.WithTimeout(ctx, llm.HandlerPingTimeout)
-		models, err := llm.New(cfg.BaseURL, cfg.APIKey).ListModels(pctx)
-		cancel()
-		if err != nil {
-			out.Body.Error = err.Error()
+		list := s.upstream.llmModels.get(ctx, llmKey(cfg), func(ctx context.Context) llmModelList {
+			return listLLMModels(ctx, cfg)
+		})
+		if list.err != "" {
+			out.Body.Error = list.err
 		} else {
-			out.Body.Models = models
+			out.Body.Models = list.models
 		}
 	}
 	return out, nil
 }
 
-// llmPingTTL is how long the status card reuses a health check. The card
-// polls every few seconds; without the cache an open Settings tab would hit
-// the endpoint's /v1/models a dozen times a minute and every status request
-// would block for the ping timeout while the host is down.
-const llmPingTTL = 30 * time.Second
+func llmKey(cfg llm.Config) string { return cfg.BaseURL + "\x00" + cfg.APIKey }
 
-// llmPingCache remembers the last health check per endpoint and key, so a
-// settings change (new URL or key) is checked at once.
-type llmPingCache struct {
-	mu  sync.Mutex
-	key string
-	at  time.Time
-	ok  bool
-}
-
-func llmPingKey(cfg llm.Config) string { return cfg.BaseURL + "\x00" + cfg.APIKey }
-
-func (c *llmPingCache) reachable(ctx context.Context, cfg llm.Config) bool {
-	key := llmPingKey(cfg)
-	c.mu.Lock()
-	if c.key == key && !c.at.IsZero() && clock.Real().Sub(c.at) < llmPingTTL {
-		ok := c.ok
-		c.mu.Unlock()
-		return ok
-	}
-	c.mu.Unlock()
+func pingLLM(ctx context.Context, cfg llm.Config) bool {
 	pctx, cancel := context.WithTimeout(ctx, llm.HandlerPingTimeout)
-	ok := llm.New(cfg.BaseURL, cfg.APIKey).Ping(pctx) == nil
-	cancel()
-	if ctx.Err() == nil {
-		c.store(cfg, ok)
-	}
-	return ok
+	defer cancel()
+	return llm.New(cfg.BaseURL, cfg.APIKey).Ping(pctx) == nil
 }
 
-func (c *llmPingCache) store(cfg llm.Config, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.key, c.at, c.ok = llmPingKey(cfg), clock.Real(), ok
+// llmModelList is one GET /v1/models result: the ids, or why there are none.
+type llmModelList struct {
+	models []string
+	err    string
+}
+
+func listLLMModels(ctx context.Context, cfg llm.Config) llmModelList {
+	pctx, cancel := context.WithTimeout(ctx, llm.HandlerPingTimeout)
+	defer cancel()
+	models, err := llm.New(cfg.BaseURL, cfg.APIKey).ListModels(pctx)
+	if err != nil {
+		return llmModelList{err: err.Error()}
+	}
+	return llmModelList{models: models}
 }

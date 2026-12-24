@@ -96,9 +96,11 @@ func (s *Server) handleSmartSearchStatus(ctx context.Context, _ *struct{}) (*Sma
 	out.Body.Model = cfg.Model
 	out.Body.Configured = cfg.MLURL != ""
 	if cfg.Usable() {
-		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		out.Body.Reachable = s.smartSearch.Ping(pctx) == nil
-		cancel()
+		out.Body.Reachable = s.upstream.smartSearch.get(ctx, cfg.MLURL+"\x00"+cfg.Model, func(ctx context.Context) bool {
+			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			return s.smartSearch.Ping(pctx) == nil
+		})
 		out.Body.Reindexing = s.smartSearch.Index().Model() != cfg.Model
 	}
 	if cfg.Model == "" {

@@ -129,7 +129,8 @@ status card next to the transcription card.
 
 - `GET /api/v1/ocr/status` reports `enabled`, `configured`, `reachable`,
   the live `minConfidence` and `maxFramesPerClip`, and `scanned`, `backlog`,
-  `failed` and `skipped` counts.
+  `failed` and `skipped` counts. `reachable` (what the status card shows) is
+  cached for up to 30 seconds; a new URL is checked at once.
 
 - The asset list (`GET /api/v1/assets?q=`) gains `ocrMatch` on a result the
   on-screen text found: the earliest matching line's `frameMs` and `text`.
