@@ -786,10 +786,14 @@ func TestLifecycleWritesRefuseRetiredStates(t *testing.T) {
 			if err := q.MarkNodeMissing(ctx, id); err != nil {
 				return err
 			}
-			if err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
+			rows, err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
 				ID: id, FilePath: fmt.Sprintf("/rebased/%d.jpg", id), FileName: "r.jpg", StorageLocationID: locationID, MtimeUnix: 1,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
+			}
+			if rows != 0 {
+				t.Errorf("node %d: rebase changed %d rows, want 0", id, rows)
 			}
 		}
 		return nil

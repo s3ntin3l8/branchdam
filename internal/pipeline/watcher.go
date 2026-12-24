@@ -92,6 +92,10 @@ type WatcherSupervisor struct {
 	// without waiting in real time.
 	clock clock.Timer
 
+	// beforeRebaseTx, when set, runs between rebaseIfMoved's reader lookup
+	// and its writer transaction, so a test can change the node in between.
+	beforeRebaseTx func(nodeID int64)
+
 	mu sync.Mutex
 	// states holds one entry per watched location, for the whole life of
 	// that location's watch -- including the windows between restart
@@ -839,7 +843,10 @@ func (w *WatcherSupervisor) enqueueSidecarOwners(ctx context.Context, work *watc
 	}
 }
 
-var errNodePathChanged = errors.New("node path changed since it was read")
+var (
+	errNodePathChanged  = errors.New("node path changed since it was read")
+	errNodeNotRebasable = errors.New("node can no longer be rebased")
+)
 
 // rebaseIfMoved recognizes a rename when the create event reaches the
 // consumer before the removal event does. Commit's own move detection only
@@ -883,6 +890,9 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 		// fails, and the event is counted failed and picked up by the next
 		// scan. Fail-safe, never corrupting: the worst case is a deferred
 		// (re-)index, not a wrong row.
+		if w.beforeRebaseTx != nil {
+			w.beforeRebaseTx(n.ID)
+		}
 		if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 			// The old name may be gone because the server itself moved the
 			// node (an archive re-path commits the new path before removing
@@ -894,19 +904,28 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 			if current.FilePath != n.FilePath {
 				return errNodePathChanged
 			}
-			if err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
+			// Trashed or archived since the reader lookup (a logical trash
+			// keeps the path): not the moved-from node any more.
+			switch current.LifecycleState {
+			case "ACTIVE", "HIDDEN", "MISSING":
+			default:
+				return errNodeNotRebasable
+			}
+			rows, err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
 				ID:                n.ID,
 				FilePath:          result.Path,
 				FileName:          result.FileName,
 				StorageLocationID: loc.ID,
 				MtimeUnix:         result.ModTime.Unix(),
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
-			if current.LifecycleState != "ARCHIVED" && current.LifecycleState != "TRASHED" {
-				if err := db.RecordNodePathHistory(ctx, q, n.ID, current.FilePath, result.Path); err != nil {
-					return fmt.Errorf("record node path history: %w", err)
-				}
+			if rows != 1 {
+				return errNodeNotRebasable
+			}
+			if err := db.RecordNodePathHistory(ctx, q, n.ID, current.FilePath, result.Path); err != nil {
+				return fmt.Errorf("record node path history: %w", err)
 			}
 			if result.FullHash != "" {
 				if err := q.UpdateMediaNodeFullHash(ctx, sqlcgen.UpdateMediaNodeFullHashParams{
@@ -938,7 +957,7 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 			// No *Stats in scope here (inside an InTx closure returning bare
 			// error) -- reconcileAllMetadata logs the written count instead.
 			return reconcileAllMetadata(ctx, q, n, *result, nil, w.log)
-		}); errors.Is(err, errNodePathChanged) {
+		}); errors.Is(err, errNodePathChanged) || errors.Is(err, errNodeNotRebasable) {
 			continue
 		} else if err != nil {
 			return false, fmt.Errorf("rebase moved node %d: %w", n.ID, err)

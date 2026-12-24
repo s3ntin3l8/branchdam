@@ -135,10 +135,11 @@ func TestInheritMetadataRefusesCompanionByNameOrPathAlone(t *testing.T) {
 			path := filepath.Join(filepath.Dir(child.FilePath), tt.pathBase)
 			require.NoError(t, os.WriteFile(path, []byte("proxy"), 0o600))
 			require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
-				return q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
+				_, err := q.RebaseMissingNodePath(ctx, sqlcgen.RebaseMissingNodePathParams{
 					ID: child.ID, FilePath: path, FileName: tt.fileName,
 					StorageLocationID: child.StorageLocationID,
 				})
+				return err
 			}))
 
 			rr := doJSON(t, srv.Handler(), http.MethodPost,

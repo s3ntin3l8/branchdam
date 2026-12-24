@@ -284,12 +284,13 @@ UPDATE media_nodes SET lifecycle_state = 'ACTIVE', updated_at = unixepoch() WHER
 -- once the successor's id is known (i.e. after InsertMediaNode).
 UPDATE media_nodes SET superseded_by = ?2, updated_at = unixepoch() WHERE id = ?1;
 
--- name: RebaseMissingNodePath :exec
+-- name: RebaseMissingNodePath :execrows
 -- Pillar 5 move detection, applied: the id and node_uuid never change, so
 -- every edge referencing this node (as parent or child) survives the move
 -- untouched -- no CASCADE, no rewrite needed.
 -- Refuses ARCHIVED/TRASHED rows: they are retired states, and a stale
--- earlier read must not resurrect them by rebasing.
+-- earlier read must not resurrect them by rebasing. Returns the number of
+-- rows changed: 0 means refused, and the caller must not report a move.
 UPDATE media_nodes
 SET file_path = ?2, file_name = ?3, storage_location_id = ?4,
     lifecycle_state = 'ACTIVE', mtime_unix = ?5,
