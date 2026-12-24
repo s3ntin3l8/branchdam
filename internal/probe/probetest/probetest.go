@@ -90,7 +90,7 @@ func RequireHEIC(t testing.TB, fixture string) {
 	if _, err := exec.LookPath("exiftool"); err != nil {
 		fail("exiftool not installed")
 	}
-	out, err := exec.Command("ffmpeg", "-v", "error", "-i", fixture,
+	out, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", fixture,
 		"-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1").Output()
 	if err != nil {
 		fail("ffmpeg cannot decode HEIC: %v", err)

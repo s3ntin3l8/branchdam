@@ -481,7 +481,7 @@ func (p *Prober) ExifOrientation(ctx context.Context, path string) (int, error) 
 	}
 	val, err := strconv.Atoi(strings.TrimSpace(string(response.stdout)))
 	if err != nil || val < 1 || val > 8 {
-		return 0, nil
+		return 0, nil //nolint:nilerr // no usable orientation means unknown (0)
 	}
 	return val, nil
 }
@@ -524,7 +524,7 @@ func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]an
 
 	var rows []map[string]any
 	if err := json.Unmarshal(response.stdout, &rows); err != nil || len(rows) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilerr // an unreadable sidecar contributes no metadata
 	}
 	if own, ok := ownedSidecar(sidecar); ok {
 		dropOwnedValues(rows[0], own)

@@ -203,7 +203,7 @@ func resolveEvidenceReferences(ctx context.Context, child Node, refs []sqlcgen.N
 func InsertEvidenceReferences(ctx context.Context, q *sqlcgen.Queries, nodeID int64, raw json.RawMessage) (bool, error) {
 	var parsed any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return false, nil
+		return false, nil //nolint:nilerr // unparseable evidence has no references to index
 	}
 	var rawRefs []projectfile.Reference
 	var collect func(v any, key string)

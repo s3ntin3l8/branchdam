@@ -83,7 +83,7 @@ func (sv *Supervisor) importPeopleTick(ctx context.Context) {
 	if client == nil {
 		return
 	}
-	if _, err := sv.importPeople(importCtx, client, params.exportPath, params.libraryPathPrefix); err != nil && ctx.Err() == nil {
+	if _, err := sv.importPeople(importCtx, client, params.exportPath, params.libraryPathPrefix); err != nil && ctx.Err() == nil { //nolint:contextcheck // the import stops with the current worker, so a Reload cancels it
 		sv.log.Warn("sync: import Immich people", "err", err)
 	}
 }

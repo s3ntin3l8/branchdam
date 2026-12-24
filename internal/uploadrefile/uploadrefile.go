@@ -335,7 +335,7 @@ func datedAtUpload(row sqlcgen.ListUploadRefileCandidatesRow) bool {
 func planMove(ctx context.Context, database *db.DB, guard *storage.Guard, root, tpl string, row sqlcgen.ListUploadRefileCandidatesRow, when time.Time, claimed map[string]bool) ([]FileMove, string, error) {
 	relFrom, err := filepath.Rel(root, row.FilePath)
 	if err != nil || !filepath.IsLocal(relFrom) {
-		return nil, "", nil
+		return nil, "", nil //nolint:nilerr // a file outside the root is left where it is
 	}
 	relFrom = filepath.ToSlash(relFrom)
 	dir, name := path.Dir(relFrom), path.Base(relFrom)
@@ -383,7 +383,7 @@ func planMove(ctx context.Context, database *db.DB, guard *storage.Guard, root, 
 		}
 		rel, err := filepath.Rel(root, c.FilePath)
 		if err != nil || !filepath.IsLocal(rel) || c.StorageLocationID != row.StorageLocationID {
-			return nil, "", nil
+			return nil, "", nil //nolint:nilerr // a companion outside the root means no move
 		}
 		files = append(files, file{c.ID, filepath.ToSlash(rel)})
 	}

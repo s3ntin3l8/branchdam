@@ -70,7 +70,7 @@ func CleanupStalePartFiles(ctx context.Context, guard *storage.Guard, maxAge tim
 			}
 			info, err := d.Info()
 			if err != nil {
-				return nil
+				return nil //nolint:nilerr // vanished since the listing; nothing to clean
 			}
 			if !info.ModTime().Before(cutoff) {
 				return nil

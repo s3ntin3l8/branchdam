@@ -414,7 +414,7 @@ func walkDisk(ctx context.Context, locRoot, walkRoot string, diskFiles map[strin
 		}
 		rel, relErr := filepath.Rel(locRoot, p)
 		if relErr != nil || !filepath.IsLocal(rel) {
-			return nil
+			return nil //nolint:nilerr // a path outside the root is not a candidate
 		}
 		relSlash := filepath.ToSlash(rel)
 		if relSlash != "." {

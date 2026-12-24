@@ -83,7 +83,7 @@ func parsePRPROJXML(data []byte) ([]Reference, error) {
 
 	for {
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

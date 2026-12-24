@@ -277,7 +277,7 @@ func (p *Poller) process(ctx context.Context, box storage.Location, item sqlcgen
 	}
 	if err != nil {
 		if _, dirErr := os.ReadDir(box.RootPath); dirErr != nil || !unchanged(item.Path, info) {
-			return false, nil
+			return false, nil //nolint:nilerr // left for the next pass
 		}
 		p.log.Warn("inbox: read failed", "item", item.ID, "err", err)
 		return p.settle(ctx, item, StateFailed, ReasonReadError, "")

@@ -149,7 +149,7 @@ func handleEvent(watcher *fsnotify.Watcher, root string, event fsnotify.Event, d
 			}
 			_ = filepath.WalkDir(event.Name, func(p string, d fs.DirEntry, werr error) error {
 				if werr != nil {
-					return nil
+					return nil //nolint:nilerr // best-effort walk; skip unreadable entries
 				}
 				if d.IsDir() {
 					if p != event.Name && isHiddenBelow(root, p) {

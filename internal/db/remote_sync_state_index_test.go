@@ -207,6 +207,9 @@ func TestRestoredMediaNodeIndexes(t *testing.T) {
 		}
 		plan.WriteString(detail + "\n")
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(plan.String(), "ix_media_nodes_camera_time") {
 		t.Fatalf("camera lookup does not use the index:\n%s", plan.String())
 	}

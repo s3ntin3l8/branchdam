@@ -6,15 +6,26 @@ run:
 
 linters:
   enable:
+    - bodyclose
+    - contextcheck
     - errcheck
+    - errorlint
     - forbidigo
     - govet
     - ineffassign
     - misspell
+    - nilerr
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
     - staticcheck
     - unused
 
   settings:
+    errorlint:
+      # Only == and type assertions on wrapped errors. A %v next to a %w is
+      # deliberate here: the cause is text, so errors.Is does not match it.
+      errorf: false
     forbidigo:
       forbid:
         - pattern: '^time\.Now$'
@@ -25,8 +36,9 @@ linters:
     rules:
       - path: internal/clock/
         linters: [forbidigo]
+      # Tests build requests, commands and queries with no context to pass.
       - path: _test\.go
-        linters: [forbidigo]
+        linters: [contextcheck, forbidigo, noctx]
 
 formatters:
   enable:

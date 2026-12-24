@@ -147,8 +147,9 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 	// the count being zero IS the token.
 	var userID int64
 	now := clock.Now()
-	err := s.db.InTx(r.Context(), func(q *sqlcgen.Queries) error {
-		count, err := q.CountUsers(r.Context())
+	ctx := r.Context()
+	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		count, err := q.CountUsers(ctx)
 		if err != nil {
 			return fmt.Errorf("count users: %w", err)
 		}
@@ -163,7 +164,7 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		if email != "" {
 			emailNS = sql.NullString{String: email, Valid: true}
 		}
-		created, err := q.CreateLocalUser(r.Context(), sqlcgen.CreateLocalUserParams{
+		created, err := q.CreateLocalUser(ctx, sqlcgen.CreateLocalUserParams{
 			Username:     username,
 			Email:        emailNS,
 			PasswordHash: sql.NullString{String: hash, Valid: true},

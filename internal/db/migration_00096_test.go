@@ -60,6 +60,9 @@ func TestMigration00096ExpiresFrameSuggestions(t *testing.T) {
 		}
 		expired[id] = e
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	want := map[int]bool{1: false, 2: true, 3: false, 4: false, 5: false}
 	for id, w := range want {
 		if expired[id] != w {

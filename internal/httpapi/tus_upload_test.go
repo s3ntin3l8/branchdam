@@ -245,8 +245,9 @@ func TestTUSUpload_ClientDisconnectThenResume(t *testing.T) {
 	require.NoError(t, tcpConn.CloseWrite())
 	// Wait for the server's error response before touching the upload again,
 	// so the abandoned PATCH is really finished.
-	_, err = http.ReadResponse(bufio.NewReader(conn), nil)
+	abandoned, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	require.NoError(t, err)
+	require.NoError(t, abandoned.Body.Close())
 	require.NoError(t, conn.Close())
 
 	// Whatever survived the disconnect is the new resume point.

@@ -102,7 +102,7 @@ func (p *Prober) extractHEICStill(ctx context.Context, path string) ([]byte, ima
 		return nil, nil, ErrPreviewOverLimit
 	}
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil //nolint:nilerr // an undecodable still means no preview
 	}
 	return still, img, nil
 }
@@ -455,7 +455,7 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 
 	img, err := p.ExtractPreviewImage(ctx, path)
 	if err != nil || img == nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // the perceptual hash is optional
 	}
 	if orientation == 0 && p.HasExiftool() {
 		if ori, err := p.ExifOrientation(ctx, path); err == nil && ori != 0 {
@@ -465,7 +465,7 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 	img = orientForPHash(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // the perceptual hash is optional
 	}
 	return &hash, nil
 }

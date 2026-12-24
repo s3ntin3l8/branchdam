@@ -50,7 +50,7 @@ func parseXMLTree(doc []byte) (*xnode, error) {
 	stack := []frame{{root, map[string]string{"xml": nsXML}}}
 	for {
 		tok, err := dec.RawToken()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

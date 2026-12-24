@@ -695,7 +695,7 @@ func (r testFixedParentResolver) Resolve(ctx context.Context, child graph.Node, 
 	}
 	parent, err := lookup.ByPath(ctx, r.parentPath)
 	if err != nil || parent == nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // test resolver: no parent, no candidate
 	}
 	return []graph.Candidate{{
 		ParentID: parent.ID, ChildID: child.ID, Rel: "DERIVED_FROM",

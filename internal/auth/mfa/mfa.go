@@ -245,7 +245,7 @@ func (s *Service) Enable(ctx context.Context, userID int64, code string) ([]stri
 func (s *Service) Disable(ctx context.Context, userID int64, verifyPassword func(hash string) error, code string) error {
 	creds, err := s.db.Reader.GetMFACredentials(ctx, userID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("MFA is not enabled")
 		}
 		return fmt.Errorf("get mfa credentials: %w", err)
@@ -309,7 +309,7 @@ func (s *Service) Disable(ctx context.Context, userID int64, verifyPassword func
 func (s *Service) ValidateTOTPCode(ctx context.Context, userID int64, code string) (bool, error) {
 	creds, err := s.db.Reader.GetMFACredentials(ctx, userID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
 		return false, fmt.Errorf("get mfa credentials: %w", err)
@@ -353,7 +353,7 @@ func (s *Service) ValidateTOTPCode(ctx context.Context, userID int64, code strin
 func (s *Service) ValidateRecoveryCode(ctx context.Context, userID int64, code string) (bool, error) {
 	creds, err := s.db.Reader.GetMFACredentials(ctx, userID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
 		return false, fmt.Errorf("get mfa credentials: %w", err)
@@ -365,7 +365,7 @@ func (s *Service) ValidateRecoveryCode(ctx context.Context, userID int64, code s
 		CodeHash: hash,
 	})
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
 		return false, fmt.Errorf("find recovery code: %w", err)

@@ -495,7 +495,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 	if w.guard != nil {
 		f, err := w.guard.OpenRead(row.FilePath)
 		if err != nil {
-			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil
+			return scanResult{state: "FAILED", reason: "open: " + err.Error()}, nil //nolint:nilerr // recorded as a FAILED scan result
 		}
 		_ = f.Close()
 	}
@@ -541,7 +541,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 		}
 		jpg, err := encodeFrame(img)
 		if err != nil {
-			return scanResult{state: "FAILED", reason: "encode frame: " + err.Error()}, nil
+			return scanResult{state: "FAILED", reason: "encode frame: " + err.Error()}, nil //nolint:nilerr // recorded as a FAILED scan result
 		}
 		// Frame 0: the still is the asset itself, not a moment in a clip.
 		frames = append(frames, frame{ms: 0, jpeg: jpg})

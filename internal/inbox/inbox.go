@@ -65,7 +65,7 @@ func CheckRoots(guard *storage.Guard) error {
 	}
 	boxInfo, err := os.Stat(box.RootPath)
 	if err != nil {
-		return nil // unreachable: nothing will be polled or removed
+		return nil //nolint:nilerr // unreachable: nothing will be polled or removed
 	}
 	for _, l := range guard.Locations() {
 		if l.ID == box.ID && l.RootPath == box.RootPath {
