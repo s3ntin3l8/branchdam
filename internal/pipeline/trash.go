@@ -544,7 +544,7 @@ func (m *moveLog) undo(guard *storage.Guard, log *slog.Logger) {
 	}
 	for i := len(m.moves) - 1; i >= 0; i-- {
 		mv := m.moves[i]
-		if err := renameNoClobber(guard, mv.to, mv.from); err != nil {
+		if err := renameNoClobber(guard, mv.to, mv.from, log); err != nil {
 			log.Error("trash: failed to undo file move after rollback; file remains at its moved path",
 				"from", mv.to, "to", mv.from, "err", err)
 		}
@@ -670,7 +670,7 @@ func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog
 		if err := guard.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 			return fmt.Errorf("mkdir restore parent: %w", err)
 		}
-		if err := renameNoClobber(guard, trashPath, filePath); err != nil {
+		if err := renameNoClobber(guard, trashPath, filePath, log); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				return fmt.Errorf("%w: a file appeared at %s during restore; trash copy %s kept: %w", ErrAssetAlreadyExists, filePath, trashPath, err)
 			}

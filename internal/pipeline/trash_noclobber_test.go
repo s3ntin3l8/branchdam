@@ -16,18 +16,21 @@ const noClobberUUID = "018d3b2f-7630-7e50-9844-3d96e95924bb"
 
 // noClobberModes drives renameNoClobber down each of its three paths.
 var noClobberModes = []struct {
-	name                string
-	noRenameat2, noLink bool
+	name        string
+	noRenameat2 bool
+	linkErr     error
 }{
 	{name: "renameat2"},
 	{name: "hardlink fallback", noRenameat2: true},
-	{name: "reservation fallback", noRenameat2: true, noLink: true},
+	{name: "reservation fallback", noRenameat2: true, linkErr: syscall.EPERM},
+	// Guard.Link opens the source, so an unreadable trash copy fails there.
+	{name: "unreadable source", noRenameat2: true, linkErr: fs.ErrPermission},
 }
 
 // stubNoClobber simulates the filesystem of one mode and runs race, if set,
 // just before the move's first attempt: after restoreFromTrash's stats. The
 // seams are package variables, so callers must not be parallel.
-func stubNoClobber(t *testing.T, noRenameat2, noLink bool, race func()) {
+func stubNoClobber(t *testing.T, noRenameat2 bool, linkErr error, race func()) {
 	t.Helper()
 	realRename, realLink := trashRenameNoReplace, trashLink
 	t.Cleanup(func() { trashRenameNoReplace, trashLink = realRename, realLink })
@@ -40,8 +43,8 @@ func stubNoClobber(t *testing.T, noRenameat2, noLink bool, race func()) {
 		}
 		return realRename(g, from, to)
 	}
-	if noLink {
-		trashLink = func(*storage.Guard, string, string) error { return syscall.EPERM }
+	if linkErr != nil {
+		trashLink = func(*storage.Guard, string, string) error { return linkErr }
 	}
 }
 
@@ -66,7 +69,7 @@ func TestRestoreFromTrash_FileAppearingAfterStatIsNotOverwritten(t *testing.T) {
 	for _, mode := range noClobberModes {
 		t.Run(mode.name, func(t *testing.T) {
 			guard, orig, trash := seedTrashCopy(t)
-			stubNoClobber(t, mode.noRenameat2, mode.noLink, func() {
+			stubNoClobber(t, mode.noRenameat2, mode.linkErr, func() {
 				require.NoError(t, os.WriteFile(orig, []byte("new export"), 0o644))
 			})
 			ml := &moveLog{}
@@ -85,7 +88,7 @@ func TestRestoreFromTrash_MovesOnEveryFallback(t *testing.T) {
 	for _, mode := range noClobberModes {
 		t.Run(mode.name, func(t *testing.T) {
 			guard, orig, trash := seedTrashCopy(t)
-			stubNoClobber(t, mode.noRenameat2, mode.noLink, nil)
+			stubNoClobber(t, mode.noRenameat2, mode.linkErr, nil)
 			ml := &moveLog{}
 
 			require.NoError(t, restoreFromTrash(guard, orig, noClobberUUID, testLogger(), ml))
@@ -101,7 +104,7 @@ func TestMoveLogUndo_DoesNotOverwriteFileAtOldPath(t *testing.T) {
 	for _, mode := range noClobberModes {
 		t.Run(mode.name, func(t *testing.T) {
 			guard, orig, trash := seedTrashCopy(t)
-			stubNoClobber(t, mode.noRenameat2, mode.noLink, nil)
+			stubNoClobber(t, mode.noRenameat2, mode.linkErr, nil)
 			require.NoError(t, os.WriteFile(orig, []byte("new save"), 0o644))
 			// The move being undone took orig into .trash/.
 			ml := &moveLog{}
@@ -115,12 +118,23 @@ func TestMoveLogUndo_DoesNotOverwriteFileAtOldPath(t *testing.T) {
 	}
 }
 
+func TestRenameNoClobber_GuardRefusalFromLinkIsNotRetried(t *testing.T) {
+	guard, orig, trash := seedTrashCopy(t)
+	stubNoClobber(t, true, &storage.ErrReadOnlyTier{Path: orig}, nil)
+
+	var readOnly *storage.ErrReadOnlyTier
+	require.ErrorAs(t, renameNoClobber(guard, trash, orig, testLogger()), &readOnly)
+
+	require.NoFileExists(t, orig)
+	requireContent(t, trash, "trashed bytes")
+}
+
 func TestDropLinkedSource_KeepsSourceWhenTargetWasReplaced(t *testing.T) {
 	t.Parallel()
 	guard, orig, trash := seedTrashCopy(t)
 	require.NoError(t, os.WriteFile(orig, []byte("replacement"), 0o644))
 
-	require.ErrorIs(t, dropLinkedSource(guard, trash, orig), fs.ErrExist)
+	require.ErrorIs(t, dropLinkedSource(guard, trash, orig, testLogger()), fs.ErrExist)
 
 	requireContent(t, orig, "replacement")
 	requireContent(t, trash, "trashed bytes")
@@ -130,7 +144,7 @@ func TestDropLinkedSource_KeepsSourceWhenTargetWasReplaced(t *testing.T) {
 // refused as a conflict nor delete the source without proof.
 func TestRenameNoClobber_UnstableInodesKeepSource(t *testing.T) {
 	guard, orig, trash := seedTrashCopy(t)
-	stubNoClobber(t, true, false, nil)
+	stubNoClobber(t, true, nil, nil)
 	trashLink = func(_ *storage.Guard, from, to string) error {
 		info, err := os.Stat(from)
 		require.NoError(t, err)
@@ -194,7 +208,7 @@ func TestDropLinkedSource_RemoveFailure(t *testing.T) {
 				return realRemove(g, path)
 			}
 
-			err := dropLinkedSource(guard, trash, orig)
+			err := dropLinkedSource(guard, trash, orig, testLogger())
 
 			require.ErrorIs(t, err, tc.wantErr)
 			if tc.wantOrig == "" {

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // Test seams for renameNoClobber; production always uses the Guard methods.
+// They are unsynchronized globals: a test that sets one must not be parallel.
 var (
 	trashRenameNoReplace = (*storage.Guard).RenameNoReplace
 	trashLink            = (*storage.Guard).Link
@@ -21,19 +23,22 @@ var (
 // new export, upload or save may appear at any moment.
 //
 // Without renameat2 support (some network mounts) it hardlinks and drops the
-// old name, which replaces nothing either. Without hardlinks too it reserves
-// the name exclusively and renames onto it. That last fallback is not atomic:
-// a writer that replaces or writes into the empty reservation between those
-// two steps loses its bytes.
-func renameNoClobber(guard *storage.Guard, from, to string) error {
+// old name, which replaces nothing either. When the hardlink fails too (no
+// hardlinks, or a source the server cannot open, which Guard.Link needs and a
+// rename does not) it reserves the name exclusively and renames onto it. That
+// last fallback is not atomic: a writer that replaces or writes into the empty
+// reservation between those two steps loses its bytes.
+func renameNoClobber(guard *storage.Guard, from, to string, log *slog.Logger) error {
 	err := trashRenameNoReplace(guard, from, to)
 	if !storage.IsRenameNoReplaceUnsupported(err) {
 		return err
 	}
+	var readOnly *storage.ErrReadOnlyTier
+	var unknown *storage.ErrUnknownLocation
 	switch err := trashLink(guard, from, to); {
 	case err == nil:
-		return dropLinkedSource(guard, from, to)
-	case !storage.IsLinkUnsupported(err):
+		return dropLinkedSource(guard, from, to, log)
+	case errors.Is(err, fs.ErrExist), errors.As(err, &readOnly), errors.As(err, &unknown):
 		return err
 	}
 	return renameOntoReservation(guard, from, to)
@@ -49,7 +54,7 @@ func renameNoClobber(guard *storage.Guard, from, to string) error {
 //
 // If from cannot be removed, the new name is dropped again so a retry does not
 // find the path occupied by its own copy.
-func dropLinkedSource(guard *storage.Guard, from, to string) error {
+func dropLinkedSource(guard *storage.Guard, from, to string, log *slog.Logger) error {
 	old, err := os.Lstat(from)
 	if err != nil {
 		return err
@@ -58,6 +63,8 @@ func dropLinkedSource(guard *storage.Guard, from, to string) error {
 	switch {
 	case err == nil && os.SameFile(old, now):
 	case err == nil && now.Size() == old.Size() && now.ModTime().Equal(old.ModTime()):
+		log.Warn("trash: hardlink reports a different inode; keeping the source copy",
+			"source", from, "destination", to, "size", old.Size(), "mtime", old.ModTime())
 		return nil
 	default:
 		return fmt.Errorf("%s was replaced after linking: %w", to, fs.ErrExist)
