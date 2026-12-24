@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { usePopoverAlign } from "../../hooks/usePopoverAlign";
 import { buildFilterMenuGroups, type MenuItem } from "./filterMenuGroups";
 import { type useAssetListFilters } from "./useAssetListFilters";
 
@@ -22,6 +23,8 @@ export function AddFilterMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // 288 is the popover's w-72.
+  const placement = usePopoverAlign(open, triggerRef, 288);
 
   const close = (returnFocus: boolean) => {
     setOpen(false);
@@ -118,7 +121,8 @@ export function AddFilterMenu({
       {open && (
         <div
           id={`${idPrefix}add-filter-popover`}
-          className="absolute left-0 z-50 mt-1 w-72 rounded border border-neutral-700 bg-neutral-900 p-2 text-xs shadow-lg"
+          className={`absolute ${placement.align === "right" ? "right-0" : "left-0"} z-50 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded border border-neutral-700 bg-neutral-900 p-2 text-xs shadow-lg`}
+          style={placement.offset === undefined ? undefined : { left: placement.offset }}
           onKeyDown={onMenuKeyDown}
         >
           <input
