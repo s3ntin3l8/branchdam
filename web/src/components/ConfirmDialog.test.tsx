@@ -52,4 +52,22 @@ describe("ConfirmDialog", () => {
     renderDialog({ error: new Error("disk full"), errorLabel: "Failed to delete" });
     expect(screen.getByText("Failed to delete: Error: disk full")).toBeInTheDocument();
   });
+
+  it("stays visible when rendered under a hidden ancestor", () => {
+    render(
+      <div hidden>
+        <ConfirmDialog
+          title="Leave this page?"
+          body="1 upload will be cancelled."
+          confirmLabel="Leave"
+          pendingLabel="Leaving…"
+          isPending={false}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </div>
+    );
+
+    expect(screen.getByRole("dialog", { name: "Leave this page?" })).toBeVisible();
+  });
 });

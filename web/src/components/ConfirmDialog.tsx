@@ -35,7 +35,7 @@ export default function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   return (
-    <Dialog title={title} titleId={titleId} onClose={onCancel} dismissible={!isPending}>
+    <Dialog title={title} titleId={titleId} onClose={onCancel} dismissible={!isPending} portal>
       <div className="space-y-4">
         <div className="text-xs text-neutral-300 leading-relaxed">{body}</div>
         {error !== undefined && error !== null && (

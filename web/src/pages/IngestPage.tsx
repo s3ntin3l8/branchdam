@@ -56,9 +56,9 @@ export default function IngestPage() {
     <div className="p-6">
       <h1 className="mb-4 text-xl font-semibold text-neutral-100">Ingest</h1>
 
-      {/* Panel switcher: the WAI-ARIA tabs pattern. Only the active
-          panel is mounted, so only the selected tab carries aria-controls
-          (an inactive tab's would point at an id nothing carries). */}
+      {/* Panel switcher: the WAI-ARIA tabs pattern. Both panels are always
+          in the DOM and the inactive one is hidden, so switching tabs never
+          unmounts the upload zone (which would abort its uploads). */}
       <div role="tablist" aria-label="Ingest method" className="mb-6 flex border-b border-neutral-800">
         {INGEST_TABS.map((tab, i) => {
           const selected = activeTab === tab.id;
@@ -72,7 +72,7 @@ export default function IngestPage() {
               role="tab"
               id={tabId(tab.id)}
               aria-selected={selected}
-              aria-controls={selected ? panelId(tab.id) : undefined}
+              aria-controls={panelId(tab.id)}
               tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, i)}
@@ -88,10 +88,11 @@ export default function IngestPage() {
         })}
       </div>
 
-      <div role="tabpanel" id={panelId(activeTab)} aria-labelledby={tabId(activeTab)}>
-      {activeTab === "upload" ? (
+      <div role="tabpanel" id={panelId("upload")} aria-labelledby={tabId("upload")} hidden={activeTab !== "upload"}>
         <ManualUploadZone />
-      ) : (
+      </div>
+      <div role="tabpanel" id={panelId("scan")} aria-labelledby={tabId("scan")} hidden={activeTab !== "scan"}>
+      {activeTab === "scan" && (
         <div>
           <div className="mb-2 flex max-w-xl flex-wrap items-center gap-3 rounded border border-neutral-800 p-4">
             <select

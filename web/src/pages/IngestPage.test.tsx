@@ -47,7 +47,11 @@ describe("IngestPage", () => {
     // The selected tab controls the panel, and the panel is named by it.
     const panel = screen.getByRole("tabpanel", { name: /manual web upload/i });
     expect(upload).toHaveAttribute("aria-controls", panel.id);
-    expect(scan).not.toHaveAttribute("aria-controls");
+    // The inactive tab points at its own panel, which is hidden.
+    const hiddenPanel = document.getElementById(scan.getAttribute("aria-controls")!);
+    expect(hiddenPanel).toHaveAttribute("aria-labelledby", scan.id);
+    expect(hiddenPanel).not.toBeVisible();
+    expect(screen.queryByRole("tabpanel", { name: /storage scan/i })).not.toBeInTheDocument();
     expect(within(panel).getByText(/drag and drop media files or folders here/i)).toBeInTheDocument();
   });
 
@@ -221,5 +225,32 @@ describe("IngestPage", () => {
 
     expect(await screen.findByText("ACTIVE")).toBeInTheDocument();
     expect(screen.getByText("STOPPED")).toBeInTheDocument();
+  });
+
+  it("keeps an upload running and queued while the Storage Scan tab is selected", async () => {
+    vi.mocked(api.listStorageLocations).mockResolvedValue({
+      locations: [{ ...locations[1], readOnly: false }],
+    });
+    vi.mocked(api.listProgress).mockResolvedValue({ jobs: [] });
+    let signal: AbortSignal | undefined;
+    vi.mocked(api.uploadFile).mockImplementation((_file, _opts, _onProgress, s) => {
+      signal = s;
+      return new Promise(() => {});
+    });
+    renderWithClient(<IngestPage />);
+
+    await screen.findByRole("option", { name: /archive \(TIER3_MASTER_ARCHIVE\)/ });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "clip.mp4", { type: "video/mp4" }));
+    await userEvent.click(await screen.findByRole("button", { name: /start upload/i }));
+    await waitFor(() => expect(signal).toBeDefined());
+
+    await userEvent.click(screen.getByRole("tab", { name: /storage scan/i }));
+    expect(screen.queryByRole("button", { name: /cancel upload of clip\.mp4/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /manual web upload/i }));
+
+    expect(signal!.aborted).toBe(false);
+    expect(screen.getByText("Upload Queue (1 files)")).toBeVisible();
+    expect(screen.getByRole("button", { name: /cancel upload of clip\.mp4/i })).toBeInTheDocument();
   });
 });
