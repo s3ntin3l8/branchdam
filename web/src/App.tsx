@@ -80,8 +80,8 @@ export function Layout() {
   // a top bar and opens as a modal drawer over the page. It closes on
   // navigation (render-time state adjustment, same pattern as
   // AssetListPage's filter reset), on any nav link click, on Escape and on a
-  // click on the backdrop. At md and up it is always shown and navOpen has
-  // no effect.
+  // click on the backdrop. At md and up it is always shown and navOpen is
+  // held false, so narrowing the window again does not reopen the drawer.
   const [navOpen, setNavOpen] = useState(false);
   const [navPath, setNavPath] = useState(location.pathname);
   if (location.pathname !== navPath) {
@@ -89,11 +89,13 @@ export function Layout() {
     setNavOpen(false);
   }
   const isDesktop = useIsDesktop();
-  const drawerOpen = navOpen && !isDesktop;
+  if (isDesktop && navOpen) {
+    setNavOpen(false);
+  }
   const drawerRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   useModalFocus(drawerRef, {
-    active: drawerOpen,
+    active: navOpen,
     onEscape: () => setNavOpen(false),
     initialFocusSelector: "a[href]",
     returnFocusRef: toggleRef,
@@ -215,7 +217,7 @@ export function Layout() {
     <div className="flex h-screen flex-col md:flex-row">
       <AuthErrorBanner />
       <header className="flex shrink-0 items-center justify-between border-b border-neutral-800 px-4 py-2 md:hidden">
-        <div className="flex items-center gap-2" inert={drawerOpen}>
+        <div className="flex items-center gap-2" inert={navOpen}>
           <BrandMark className="h-5 w-5 text-brand" />
           <span className="text-lg font-semibold">
             <span className="font-normal">branch</span>DAM
@@ -245,10 +247,10 @@ export function Layout() {
       <div
         ref={drawerRef}
         id="app-nav"
-        role={drawerOpen ? "dialog" : undefined}
-        aria-modal={drawerOpen ? true : undefined}
-        aria-label={drawerOpen ? "Navigation" : undefined}
-        tabIndex={drawerOpen ? -1 : undefined}
+        role={navOpen ? "dialog" : undefined}
+        aria-modal={navOpen ? true : undefined}
+        aria-label={navOpen ? "Navigation" : undefined}
+        tabIndex={navOpen ? -1 : undefined}
         onClick={(e) => {
           if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
           if ((e.target as Element).closest("a")) setNavOpen(false);
@@ -323,7 +325,7 @@ export function Layout() {
         {/* aria-modal hides the menu button from screen readers, so the
             drawer needs a close control of its own. Visible only when
             focused. */}
-        {drawerOpen && (
+        {navOpen && (
           <button
             type="button"
             onClick={() => setNavOpen(false)}
@@ -333,7 +335,7 @@ export function Layout() {
           </button>
         )}
       </div>
-      <main className="min-w-0 flex-1 overflow-auto" inert={drawerOpen}>
+      <main className="min-w-0 flex-1 overflow-auto" inert={navOpen}>
         <ErrorBoundary resetKey={`${location.pathname}${location.search}`}>
           {fullWidth ? (
             <Outlet />

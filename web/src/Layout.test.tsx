@@ -320,22 +320,29 @@ describe("Layout collapsible navigation", () => {
 
     it("leaves the desktop layout without inert or a dialog role", async () => {
       desktop = true;
-      renderAt("/");
+      // jsdom ignores md:hidden, so the menu button is still clickable here.
+      await openDrawer();
 
+      expect(document.getElementById("app-nav")).not.toHaveClass("fixed");
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(document.querySelector("[inert]")).toBeNull();
     });
 
-    it("drops the modal state when the viewport widens past the breakpoint", async () => {
+    it("closes the drawer for good when the viewport widens past the breakpoint", async () => {
       await openDrawer();
+      const resize = (wide: boolean) =>
+        act(() => {
+          desktop = wide;
+          listeners.forEach((fn) => fn());
+        });
 
-      act(() => {
-        desktop = true;
-        listeners.forEach((fn) => fn());
-      });
-
+      resize(true);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(document.querySelector("[inert]")).toBeNull();
+
+      resize(false);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
     });
   });
 });
