@@ -4,6 +4,8 @@ interface Props {
   children: ReactNode;
   fallback?: ReactNode;
   onReset?: () => void;
+  /** A change to this value clears a caught error, e.g. the current path. */
+  resetKey?: string;
 }
 
 interface State {
@@ -23,6 +25,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error("Uncaught error in ErrorBoundary:", error, errorInfo);
+  }
+
+  public componentDidUpdate(prevProps: Props, prevState: State): void {
+    // prevState.hasError: an error thrown by the very update that changed
+    // resetKey belongs to the new content and must stay on screen.
+    if (prevState.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   private handleReset = (): void => {

@@ -302,7 +302,7 @@ export function Layout() {
         )}
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
-        <ErrorBoundary>
+        <ErrorBoundary resetKey={location.pathname}>
           {fullWidth ? (
             <Outlet />
           ) : (
