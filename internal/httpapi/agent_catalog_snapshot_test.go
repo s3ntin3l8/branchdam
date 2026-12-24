@@ -296,6 +296,7 @@ func TestCatalogSnapshotRecencyWithinOneSecond(t *testing.T) {
 	// k1 changes next, within the same second: it is now the most recent.
 	f.snapshot(t, "k1", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 5, "pick": "pick"})
 	require.Equal(t, "5", f.fields(t, f.nodeB.ID)["rating"].Effective.Value)
+	require.Equal(t, "pick", f.fields(t, f.nodeB.ID)["pick"].Effective.Value)
 	require.Equal(t, map[string]string{"pick": "catalog"}, f.tags(t, f.nodeB.ID))
 	// Re-sending k2 unchanged does not make it the most recent.
 	f.snapshot(t, "k2", true, map[string]any{"nodeUuid": f.nodeB.NodeUuid, "rating": 2, "pick": "reject"})

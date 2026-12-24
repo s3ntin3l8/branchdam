@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/fields"
 )
 
 func TestAssetPickFilter(t *testing.T) {
@@ -101,7 +102,20 @@ func TestAssetPickFilter(t *testing.T) {
 		if err := annotate("luminar-neo", "cat2", "null-newer.jpg", noPick, sql.NullInt64{Int64: 5, Valid: true}); err != nil {
 			return err
 		}
-		return nil
+		// The catalog's effective picks, as the snapshot projection writes
+		// them (internal/catalog; the recency rule is its test's subject).
+		ids := make([]int64, 0, len(specs))
+		want := map[int64]map[string]string{}
+		for _, sp := range specs {
+			ids = append(ids, nodeIDs[sp.name])
+		}
+		for name, v := range map[string]string{
+			"picked.jpg": "pick", "rejected.jpg": "reject", "overridden.jpg": "reject", "null-newer.jpg": "pick",
+		} {
+			want[nodeIDs[name]] = map[string]string{fields.Pick: v}
+		}
+		_, err = fields.SetCatalogTx(ctx, q, ids, want)
+		return err
 	}))
 
 	listNames := func(rawQuery string) (int, []string, string) {

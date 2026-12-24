@@ -83,11 +83,11 @@ type ListAssetsInput struct {
 	// (catalog_annotations.edited_at) that have no live child linked by a
 	// FINAL_EXPORT or DERIVED_FROM edge that is not REJECTED (a CAMERA_PAIR camera JPEG is no export). false disables it.
 	EditedNotExported bool `query:"editedNotExported" doc:"Only edited assets with no export"`
-	// Pick keeps assets whose effective catalog pick flag (the most recently
-	// revised catalog_annotations row with a non-NULL pick) matches any value
+	// Pick keeps assets whose effective pick field (user > catalog > assistant
+	// > embedded) matches any value
 	// (pick or reject). Validated in metadataFilterParams so invalid values
 	// return 400.
-	Pick []string `query:"pick,explode" maxLength:"16" doc:"Effective catalog pick/reject flag (pick or reject); repeat for any-of"`
+	Pick []string `query:"pick,explode" maxLength:"16" doc:"Effective pick/reject field (pick or reject); repeat for any-of"`
 	// MinQuality keeps assets whose quality score (0-100, computed by the
 	// smart-search worker; docs/smart-search.md "Quality scores") is at
 	// least this. Unscored assets never match. 0 disables it.

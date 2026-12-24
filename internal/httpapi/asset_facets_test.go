@@ -79,6 +79,7 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 			App: "lightroom", CatalogKey: "cat-1", NodeID: n1, Pick: sql.NullString{String: "pick", Valid: true},
 		})
 		require.NoError(t, err)
+		require.NoError(t, q.UpsertCatalogAssetField(ctx, sqlcgen.UpsertCatalogAssetFieldParams{NodeID: n1, Field: "pick", Value: "pick"}))
 		require.NoError(t, q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: n1, Source: "ffprobe", Key: "ffprobe:fps", Value: "29.97"}))
 		require.NoError(t, q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: n1, Source: "ffprobe", Key: "ffprobe:hdr", Value: "pq"}))
 		require.NoError(t, q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: n1, Source: "internal", Key: "internal:color_profile", Value: "dlog_m"}))
@@ -96,6 +97,7 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 			App: "lightroom", CatalogKey: "cat-1", NodeID: n2, Pick: sql.NullString{String: "reject", Valid: true},
 		})
 		require.NoError(t, err)
+		require.NoError(t, q.UpsertCatalogAssetField(ctx, sqlcgen.UpsertCatalogAssetFieldParams{NodeID: n2, Field: "pick", Value: "reject"}))
 
 		// 3: Sony A7IV, Bob, rating 1, audio, loc2 (user tag "pick" without catalog annotation must not count in flag facet)
 		n3 := insertNode(3, loc2ID, "sony_2.wav", ".wav", "Sony", "A7IV", "ACTIVE", "UNLINKED")
@@ -206,6 +208,10 @@ func TestAssetFacetsFilterAware(t *testing.T) {
 			if _, err := q.UpsertCatalogAnnotation(ctx, sqlcgen.UpsertCatalogAnnotationParams{
 				App: "captureone", CatalogKey: "cat-2", NodeID: nRev, Pick: sql.NullString{String: "reject", Valid: true},
 			}); err != nil {
+				return err
+			}
+			// What the snapshot projection writes for these two revisions.
+			if err := q.UpsertCatalogAssetField(ctx, sqlcgen.UpsertCatalogAssetFieldParams{NodeID: nRev, Field: "pick", Value: "reject"}); err != nil {
 				return err
 			}
 			// User-source pick tag on the same node must not override catalog pick.

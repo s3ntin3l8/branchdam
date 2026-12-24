@@ -1,5 +1,5 @@
 // Package fields owns asset_fields: the editable descriptive fields
-// (rating, label, title, caption, creator, copyright), one row per
+// (rating, pick, label, title, caption, creator, copyright), one row per
 // (node, field, source).
 //
 // Precedence is user > catalog > assistant > embedded: the effective value is
@@ -7,7 +7,7 @@
 // Effective here). A scan only ever rewrites embedded rows, which are
 // projected from the file's own node_metadata (RefreshEmbeddedTx), so a value
 // a person set stays effective while the file's value updates underneath it.
-// catalog rows are the rating and label a desktop photo catalog holds
+// catalog rows are the rating, pick and label a desktop photo catalog holds
 // (internal/catalog), projected by SetCatalogTx.
 //
 // Every function here runs inside the caller's writer transaction and does
@@ -32,6 +32,7 @@ import (
 // The field names asset_fields accepts.
 const (
 	Rating    = "rating"
+	Pick      = "pick"
 	Label     = "label"
 	Title     = "title"
 	Caption   = "caption"
@@ -40,7 +41,7 @@ const (
 )
 
 // Names lists every field, in display order.
-var Names = []string{Rating, Label, Title, Caption, Creator, Copyright}
+var Names = []string{Rating, Pick, Label, Title, Caption, Creator, Copyright}
 
 // Sources, highest precedence first.
 const (
@@ -48,6 +49,14 @@ const (
 	SourceCatalog   = "catalog"
 	SourceAssistant = "assistant"
 	SourceEmbedded  = "embedded"
+)
+
+// Pick values. A stored PickNone is a person's "neither", which outranks a
+// catalog's or a file's flag; a file or catalog never stores it.
+const (
+	PickPick   = "pick"
+	PickReject = "reject"
+	PickNone   = "none"
 )
 
 // MaxRunes is the longest value asset_fields accepts.
@@ -61,9 +70,10 @@ var Labels = []string{"Red", "Yellow", "Green", "Blue", "Purple"}
 // family-0 group names exiftool -G reports) it is projected from; the first
 // key present wins. Migration 00067's backfill uses the same order.
 // XMP:Credit (photoshop:Credit, a credit line) is the last resort for the
-// creator.
+// creator. pick is not a plain first-present projection: see embeddedPick.
 var embeddedKeys = map[string][]string{
 	Rating:    {"XMP:Rating"},
+	Pick:      {"XMP:Flag", "XMP:Rating"},
 	Label:     {"XMP:Label"},
 	Title:     {"XMP:Title"},
 	Caption:   {"XMP:Description", "EXIF:ImageDescription"},
@@ -91,7 +101,8 @@ var ErrInvalid = errors.New("invalid field value")
 // Normalize validates a value a user sets on field and returns the stored
 // form. An empty (after trimming) value returns "" and nil: it clears the
 // user override. rating is an integer 0 to 5, label one of Labels (any
-// case, stored in its canonical spelling), the others plain text of at most
+// case, stored in its canonical spelling), pick one of pick, reject or none
+// (any case, stored lower case), the others plain text of at most
 // MaxRunes characters without control characters other than newlines and
 // tabs.
 func Normalize(field, raw string) (string, error) {
@@ -109,6 +120,12 @@ func Normalize(field, raw string) (string, error) {
 			return "", fmt.Errorf("%w: rating must be an integer from 0 to 5", ErrInvalid)
 		}
 		return strconv.Itoa(n), nil
+	case Pick:
+		switch v := strings.ToLower(value); v {
+		case PickPick, PickReject, PickNone:
+			return v, nil
+		}
+		return "", fmt.Errorf("%w: pick must be pick, reject or none", ErrInvalid)
 	case Label:
 		for _, l := range Labels {
 			if strings.EqualFold(l, value) {
@@ -172,6 +189,20 @@ func embeddedValue(raw string) (string, bool) {
 	return v, v != ""
 }
 
+// embeddedPick derives the file's pick flag: LightCraft's lc:flag (XMP:Flag)
+// when it says pick or reject, else reject for an XMP:Rating of -1. Any other
+// flag value, "none" included, counts as no flag.
+func embeddedPick(kv map[string]string) (string, bool) {
+	switch v := strings.ToLower(strings.TrimSpace(kv["XMP:Flag"])); v {
+	case PickPick, PickReject:
+		return v, true
+	}
+	if strings.TrimSpace(kv["XMP:Rating"]) == "-1" {
+		return PickReject, true
+	}
+	return "", false
+}
+
 // RefreshEmbeddedTx makes the embedded rows of nodeIDs match their
 // node_metadata: a field whose keys are all gone loses its embedded row,
 // a changed value is updated in place. user and assistant rows are never
@@ -210,7 +241,13 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 	}
 	want := make(map[fieldKey]string)
 	for node, kv := range byNode {
+		if v, ok := embeddedPick(kv); ok {
+			want[fieldKey{node, Pick}] = v
+		}
 		for field, candidates := range embeddedKeys {
+			if field == Pick {
+				continue
+			}
 			for _, k := range candidates {
 				if v, ok := embeddedValue(kv[k]); ok {
 					want[fieldKey{node, field}] = v

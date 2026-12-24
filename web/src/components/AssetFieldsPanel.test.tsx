@@ -92,4 +92,33 @@ describe("AssetFieldsPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(api.putAssetField).toHaveBeenLastCalledWith(7, "rating", "");
   });
+
+  it("sets pick with one click of the three-way control and clears the user choice", async () => {
+    const pick: AssetField = {
+      field: "pick",
+      effective: { value: "none", source: "user", userId: 3, updatedAt: 2 },
+      sources: [
+        { value: "none", source: "user", userId: 3, updatedAt: 2 },
+        { value: "reject", source: "catalog", updatedAt: 1 },
+      ],
+    };
+    vi.mocked(api.getAssetFields).mockResolvedValue({ fields: [pick] });
+    vi.mocked(api.putAssetField).mockResolvedValue(pick);
+    renderPanel();
+
+    expect(await screen.findByRole("button", { name: "None" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Pick" }));
+    expect(api.putAssetField).toHaveBeenLastCalledWith(7, "pick", "pick");
+    await userEvent.click(screen.getByRole("button", { name: "Revert pick / reject" }));
+    expect(api.putAssetField).toHaveBeenLastCalledWith(7, "pick", "");
+  });
+
+  it("stores nothing when None is clicked on an asset with no flag at all", async () => {
+    vi.mocked(api.getAssetFields).mockResolvedValue({ fields: [{ field: "pick", effective: null, sources: [] }] });
+    vi.mocked(api.putAssetField).mockClear();
+    renderPanel();
+
+    await userEvent.click(await screen.findByRole("button", { name: "None" }));
+    expect(api.putAssetField).not.toHaveBeenCalled();
+  });
 });

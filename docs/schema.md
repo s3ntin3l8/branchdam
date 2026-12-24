@@ -286,6 +286,7 @@ Every migration after `00001_init.sql`, in order:
 | `00117_full_hash_provenance_was_server.sql` | `full_hash_provenance.was_server INTEGER NOT NULL DEFAULT 0` (0/1) | Set when a `SERVER` row goes back to `AGENT` because its node was re-pointed at a file the server has not read: a device move or rebase that changes path, mtime or size, or a move detected by fast hash alone (`MarkFullHashUnverified`). The hash authorises nothing until `internal/rehash` matches it at the new path. A scan that contradicts it still versions the node, as for a `SERVER` row, instead of adopting the new hash in place. Down drops the column |
 | `00118_user_idp_admin_lost.sql` | `users.idp_admin_lost_at` (`INTEGER`, nullable) | Set when a `source='forward-jit'` user signs in without an admin group (`authz.groups`, or `auth.forward.adminGroups` in mode `both`), cleared when the group is back. While set, `is_admin` does not count for the user's personal access tokens. Down drops the column |
 | `00119_server_identity.sql` | `server_identity` (`id` PK CHECK = 1, `server_id` TEXT non-empty) | One row holding the random UUID the agent handshake returns as `serverId`. `db.Open` inserts it on first open and never updates it, so it survives restarts and upgrades and is part of a database backup. An identifier only: nothing authorises on it. Down drops the table |
+| `00120_asset_fields_pick.sql` | `asset_fields` rebuilt (00108 recipe) so `field` also allows `pick`; `v_asset_fields_effective` and the `asset_fields_fts_*` triggers recreated; backfills `pick` from `node_metadata` `XMP:Rating` = `-1` (source `embedded`) and from the most recently revised `catalog_annotations.pick` (source `catalog`) | Pick/reject as an asset field (see "Asset fields") |
 
 ### Camera names
 
@@ -702,9 +703,10 @@ detail lists the edit state as `catalogEdits` (`app`, `editedAt` in unix
 seconds, raw `tools`), one entry per catalog row with `edited_at` set, most
 recently changed first.
 
-`pick=pick|reject` (repeatable for any-of) keeps nodes whose most recently revised `catalog_annotations`
-row with a non-NULL `pick` has one of those values; nodes with no catalog pick annotation
-match neither.
+`pick=pick|reject` (repeatable for any-of) keeps nodes whose effective `pick`
+field (see "Asset fields") has one of those values; nodes with no value, or
+`none`, match neither. The `flag` facet counts the same values. Setting `pick`
+writes no sidecar: nothing writes `lc:flag` yet.
 
 `minQuality` (1 to 100) and `sort=quality` read the `internal` `quality:score`
 row the smart-search worker writes ([smart-search.md](smart-search.md#quality-scores))
@@ -1086,12 +1088,12 @@ lifecycle changes no tag write saw.
 
 ### Asset fields
 
-`asset_fields` (migration 00067) holds six descriptive fields, one row per
-`(node_id, field, source)`: `rating`, `label`, `title`, `caption`, `creator`
-and `copyright`. The effective value is the highest source present,
+`asset_fields` (migration 00067) holds seven descriptive fields, one row per
+`(node_id, field, source)`: `rating`, `pick` (since 00120), `label`, `title`,
+`caption`, `creator` and `copyright`. The effective value is the highest source present,
 `user` > `catalog` > `assistant` > `embedded` (`v_asset_fields_effective`,
 mirrored by `fields.Rank` and `fields.Effective`). `catalog` rows (since
-00108, `user_id` NULL) are the rating and colour label a desktop photo
+00108, `user_id` NULL) are the rating, pick and colour label a desktop photo
 catalog holds, projected from `catalog_annotations` by `fields.SetCatalogTx`
 in the snapshot's transaction (per field, the most recently changed catalog
 with a non-empty value wins); a user value outranks them, and removing the
@@ -1105,6 +1107,7 @@ annotation removes the row. The rating and label filters and the FTS `meta` colu
   | Field | Keys |
   |---|---|
   | `rating` | `XMP:Rating` |
+  | `pick` | `XMP:Flag` (LightCraft's `lc:flag`) when `pick` or `reject`, else `XMP:Rating` of `-1` as `reject` |
   | `label` | `XMP:Label` |
   | `title` | `XMP:Title` (dc:title) |
   | `caption` | `XMP:Description` (dc:description), `EXIF:ImageDescription` |
@@ -1119,7 +1122,9 @@ annotation removes the row. The rating and label filters and the FTS `meta` colu
   is NULL. The XMP keys are on the ingest allowlist since 00067, so files
   scanned earlier gain them on their next full scan.
 - `user`: `PUT /api/v1/assets/{id}/fields/{field}` with `{"value": "..."}`.
-  Validated: `rating` an integer 0 to 5, `label` one of Red, Yellow, Green,
+  Validated: `rating` an integer 0 to 5, `pick` one of `pick`, `reject` or
+  `none` (a stored "neither", which outranks a catalog's or file's flag; it
+  matches no `pick` filter value), `label` one of Red, Yellow, Green,
   Blue, Purple (any case, stored canonical), the rest at most 2000
   characters without control characters other than newlines and tabs; an
   invalid value is 422. An empty value deletes the user row, so the next

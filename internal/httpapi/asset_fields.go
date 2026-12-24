@@ -88,9 +88,10 @@ func (s *Server) handleGetAssetFields(ctx context.Context, in *AssetPathInput) (
 
 type PutAssetFieldInput struct {
 	ID    int64  `path:"id"`
-	Field string `path:"field" enum:"rating,label,title,caption,creator,copyright"`
+	Field string `path:"field" enum:"rating,pick,label,title,caption,creator,copyright"`
 	Body  struct {
-		// Value is the new user value as a string ("4" for a rating). An
+		// Value is the new user value as a string ("4" for a rating; "pick", "reject"
+		// or "none" for pick). An
 		// empty value clears the user override, so the next source
 		// (catalog, assistant, then the file's embedded value) becomes effective.
 		Value string `json:"value"`
