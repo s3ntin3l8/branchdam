@@ -11,6 +11,8 @@ export interface PruneCandidate {
   filePath: string;
   sizeBytes: number;
   purged: boolean;
+  // The file had already vanished: marked missing, nothing deleted.
+  gone?: boolean;
   error?: string;
 }
 

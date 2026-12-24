@@ -515,14 +515,15 @@ func TestExecuteSymlinkEscapeRefused(t *testing.T) {
 		mtimeUnix:  tier3Stat.ModTime().Unix(),
 		fullHash:   hash64("escape"),
 	})
-	candidateNode := seedNode(t, database, nodeSpec{locationID: tier1ID, path: linkPath, mtimeUnix: oldMtime})
+	candidateNode := seedNode(t, database, nodeSpec{locationID: tier1ID, path: linkPath,
+		sizeBytes: linkInfo.Size(), mtimeUnix: linkInfo.ModTime().Unix()})
 	seedEdge(t, database, master.ID, candidateNode.ID, "AUTO_ACCEPTED")
 
 	candidate := Candidate{
 		NodeID: candidateNode.ID, FilePath: linkPath, FileName: "escape-hatch.jpg", StorageLocationID: tier1ID,
 		MtimeUnix: linkInfo.ModTime().Unix(), SizeBytes: linkInfo.Size(),
 	}
-	results := Execute(context.Background(), database, guard, []Candidate{candidate}, cutoffUnix)
+	results := Execute(context.Background(), database, guard, []Candidate{candidate}, linkInfo.ModTime().Unix()+1)
 
 	if len(results) != 1 {
 		t.Fatalf("results = %+v, want exactly 1", results)
@@ -656,6 +657,9 @@ func TestExecuteAbortsWhenTheAncestorIsArchivedDuringTheFilesystemWork(t *testin
 	if err := os.WriteFile(filePath, []byte("cache content"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
+	if err := os.Chtimes(filePath, time.Unix(oldMtime, 0), time.Unix(oldMtime, 0)); err != nil {
+		t.Fatalf("chtimes file: %v", err)
+	}
 	fileInfo, err := os.Lstat(filePath)
 	if err != nil {
 		t.Fatalf("lstat file: %v", err)
@@ -681,7 +685,7 @@ func TestExecuteAbortsWhenTheAncestorIsArchivedDuringTheFilesystemWork(t *testin
 		mtimeUnix:  tier3Stat.ModTime().Unix(),
 		fullHash:   hash64("master"),
 	})
-	candidateNode := seedNode(t, database, nodeSpec{locationID: tier1ID, path: filePath, mtimeUnix: oldMtime})
+	candidateNode := seedNode(t, database, nodeSpec{locationID: tier1ID, path: filePath, sizeBytes: 13, mtimeUnix: oldMtime})
 	seedEdge(t, database, master.ID, candidateNode.ID, "AUTO_ACCEPTED")
 
 	if got, err := Plan(context.Background(), database.Reader, tier1ID, cutoffUnix); err != nil || len(got) != 1 {
@@ -847,6 +851,9 @@ func TestExecutePurgesFileAndMarksMissing(t *testing.T) {
 	if err := os.WriteFile(filePath, []byte("cache content"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
+	if err := os.Chtimes(filePath, time.Unix(oldMtime, 0), time.Unix(oldMtime, 0)); err != nil {
+		t.Fatalf("chtimes file: %v", err)
+	}
 	fileInfo, err := os.Lstat(filePath)
 	if err != nil {
 		t.Fatalf("lstat file: %v", err)
@@ -872,7 +879,7 @@ func TestExecutePurgesFileAndMarksMissing(t *testing.T) {
 		mtimeUnix:  tier3Stat.ModTime().Unix(),
 		fullHash:   hash64("purge"),
 	})
-	node := seedNode(t, database, nodeSpec{locationID: tier1ID, path: filePath, mtimeUnix: oldMtime})
+	node := seedNode(t, database, nodeSpec{locationID: tier1ID, path: filePath, sizeBytes: 13, mtimeUnix: oldMtime})
 	seedEdge(t, database, master.ID, node.ID, "AUTO_ACCEPTED")
 
 	beforeCount := countMediaNodes(t, database)
@@ -1022,7 +1029,7 @@ func TestExecuteMarksMissingWhenFileAlreadyGone(t *testing.T) {
 		mtimeUnix:  tier3Stat.ModTime().Unix(),
 		fullHash:   hash64("gone"),
 	})
-	node := seedNode(t, database, nodeSpec{locationID: tier1ID, path: filePath, mtimeUnix: oldMtime})
+	node := seedNode(t, database, nodeSpec{locationID: tier1ID, path: filePath, sizeBytes: 13, mtimeUnix: oldMtime})
 	seedEdge(t, database, master.ID, node.ID, "AUTO_ACCEPTED")
 
 	if err := os.Remove(filePath); err != nil {
@@ -1033,8 +1040,8 @@ func TestExecuteMarksMissingWhenFileAlreadyGone(t *testing.T) {
 		{NodeID: node.ID, FilePath: node.FilePath, FileName: node.FileName, StorageLocationID: tier1ID, MtimeUnix: oldMtime, SizeBytes: 13},
 	}, cutoffUnix)
 
-	if len(results) != 1 || !results[0].Purged || results[0].Err != nil {
-		t.Fatalf("results = %+v, want a single successful purge (already-gone is not an error)", results)
+	if len(results) != 1 || results[0].Purged || !results[0].Gone || results[0].Err != nil {
+		t.Fatalf("results = %+v, want a single Gone, not Purged, result without error", results)
 	}
 	after, err := database.Reader.GetMediaNodeByID(context.Background(), node.ID)
 	if err != nil {

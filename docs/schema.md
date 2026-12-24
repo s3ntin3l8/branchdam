@@ -565,8 +565,13 @@ from the panorama to the rest of its source frames (#1334).
 - **Follow-up (TOCTOU Safety):** `Execute` re-verifies eligibility inside the delete's own transaction
   (`ErrNoLongerEligible` if the DB-side Tier-3 ancestor lost its verified hash since `Plan` -- since #505 that includes a hash that is no longer server-computed per `full_hash_provenance`), and
   additionally `os.Lstat`s the candidate file immediately before `guard.Remove`, aborting with
-  `ErrFileChangedSincePlan` on an `(mtime, size)` mismatch against what `Plan` recorded. A file
-  already gone on its own is treated as success (nothing left to remove; node still lands in `MISSING`).
+  `ErrFileChangedSincePlan` on an `(mtime, size)` mismatch against what `Plan` recorded. The candidate
+  row is re-read in that final check too: it must still be `ACTIVE` at the planned path with the
+  planned size and mtime (`ErrNoLongerEligible` otherwise, so a renamed or trashed candidate is left
+  alone), and the `MISSING` write is conditional on the same row (it also accepts `MISSING`, in case
+  a watcher recorded the unlink first). A file already gone on its own is not an error: the node
+  still lands in `MISSING`, but the result reports `gone` with `purged: false`, so it is not counted
+  as a purge or as reclaimed bytes.
 
 ## Asset full-text search (migration 00045)
 

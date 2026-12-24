@@ -49,17 +49,19 @@ export function PruneControl({ locationId }: { locationId: number }) {
 
   if (result) {
     const purged = result.filter((c) => c.purged).length;
-    const failed = result.length - purged;
+    const gone = result.filter((c) => c.gone).length;
+    const failed = result.length - purged - gone;
     return (
       <div className="rounded bg-neutral-800/50 p-3 text-xs text-neutral-300 border border-neutral-700">
         <p>
           Purged {purged} file{purged === 1 ? "" : "s"}
+          {gone > 0 ? `, ${gone} already gone` : ""}
           {failed > 0 ? `, ${failed} failed` : ""}.
         </p>
         {failed > 0 && (
           <ul className="mt-1 space-y-0.5 text-red-400">
             {result
-              .filter((c) => !c.purged)
+              .filter((c) => !c.purged && !c.gone)
               .map((c) => (
                 <li key={c.nodeId} className="font-mono break-all">
                   {c.filePath}: {c.error}

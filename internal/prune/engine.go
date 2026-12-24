@@ -18,10 +18,10 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
-// ErrNoLongerEligible is returned for a candidate whose verified Tier-3
-// ancestor no longer exists by the time Execute gets to it -- see
-// Execute's own doc comment for why this re-check exists.
-var ErrNoLongerEligible = errors.New("node is no longer eligible for pruning: verified Tier-3 ancestor lost since Plan")
+// ErrNoLongerEligible is returned for a candidate that stopped qualifying
+// by the time Execute gets to it: its verified Tier-3 ancestor no longer
+// exists, or its own row changed -- see Execute's own doc comment.
+var ErrNoLongerEligible = errors.New("node is no longer eligible for pruning")
 
 // ErrAncestorUnreachable is returned for a candidate whose verified Tier-3
 // ancestor file on disk cannot be reached or no longer matches its stored
@@ -71,9 +71,17 @@ func Plan(ctx context.Context, reader *sqlcgen.Queries, locationID, cutoffUnix i
 // Result reports what happened to one candidate during Execute.
 type Result struct {
 	Candidate
-	Purged bool
-	Err    error // nil when Purged; the reason otherwise (Guard refusal or a DB error)
+	Purged bool // Execute unlinked the file and recorded the node MISSING
+	// Gone means the file had already vanished on its own: the node was
+	// recorded MISSING, but nothing was unlinked, so Purged stays false and
+	// no bytes count as reclaimed.
+	Gone bool
+	Err  error // nil when Purged or Gone; the reason otherwise (Guard refusal or a DB error)
 }
+
+// errCandidateChanged is returned when the candidate's own row no longer
+// matches what Plan recorded.
+var errCandidateChanged = fmt.Errorf("candidate node changed since it was planned: %w", ErrNoLongerEligible)
 
 // Execute purges every candidate: re-verifies DB eligibility, re-verifies
 // every verified Tier-3 ancestor file is reachable on disk and matches its
@@ -83,7 +91,7 @@ type Result struct {
 // (so a read-only tier or a symlink escape is refused before any DB write
 // -- resolved and defeated by Guard.CheckWrite's own canonicalize step,
 // the same defense TestSymlinkEscapeRefused proves for every other Guard
-// caller), then MarkNodeMissing.
+// caller), then MarkPruneCandidateMissing, conditional on the row just re-read.
 //
 // The DB re-verify and the write it gates no longer share one transaction.
 // The filesystem calls sit between them, and they have to: the writer
@@ -93,7 +101,11 @@ type Result struct {
 // What protects the purge instead is that the verified Tier-3 ancestor set
 // is read on the writer connection both BEFORE the filesystem work and
 // again AFTER it, and the purge proceeds only when the two reads describe
-// the same ancestors -- see the phase comments below.
+// the same ancestors -- see the phase comments below. The second read also
+// re-reads the candidate's own row, which must still be ACTIVE at the
+// planned path with the planned (size, mtime): a rename, trash or new
+// version during the batch leaves nothing at the planned path, which is
+// not the same as the file being gone.
 //
 // Rows are never deleted, matching this repo's invariant -- a purged node
 // lands in MISSING, the same state a vanished file gets; TouchMediaNode
@@ -114,9 +126,8 @@ type Result struct {
 // to enforce. The same read is repeated once more after the on-disk
 // verification, so a master archived DURING the filesystem work aborts the
 // purge as well. The mtime/TTL portion of Plan's own filter is redundant
-// across this gap (a candidate's mtime cannot un-age, and ACTIVE -> MISSING
-// on the candidate itself only happens via the InTx's own MarkNodeMissing
-// step, not a concurrent change we'd race with).
+// across this gap (a candidate whose row changed at all is caught by the
+// second read).
 //
 // The DB re-check alone isn't sufficient, though: media_nodes.mtime_unix
 // is itself only as fresh as the last scan/sweep that touched this node,
@@ -131,7 +142,7 @@ type Result struct {
 // against what Plan recorded aborts with ErrFileChangedSincePlan, and a
 // file that's already gone (fs.ErrNotExist) is treated as nothing left to
 // remove, so the node still lands in MISSING rather than erroring on a
-// file that vanished on its own.
+// file that vanished on its own (reported as Gone, not Purged).
 //
 // A per-candidate failure never aborts the batch: one re-check failure,
 // one Guard refusal, or one failed transaction is recorded in that
@@ -166,12 +177,9 @@ func execute(ctx context.Context, database *db.DB, guard *storage.Guard, candida
 	// any destructive call -- and the second phase re-reads the same set
 	// again after the filesystem work, so a master archived in between
 	// aborts the purge too. The TTL/ACTIVE filters Plan encodes cannot be
-	// invalidated in the opposite direction (a node's mtime cannot un-age,
-	// and ACTIVE -> MISSING on the candidate itself is the MarkNodeMissing
-	// step, not a concurrent state we'd race with). So the only thing the
-	// re-validation is doing that Plan was also doing is re-reading the
-	// ancestor's liveness, and it does so under the writer transaction,
-	// which sees the up-to-date row.
+	// invalidated by this snapshot's age alone: a candidate row that changed
+	// (rename, trash, new version) is caught by the second phase, which
+	// re-reads it under the writer transaction.
 	//
 	// The destructive calls are deliberately OUTSIDE that transaction. The
 	// single writer connection is a process-wide resource, and the
@@ -308,8 +316,21 @@ func execute(ctx context.Context, database *db.DB, guard *storage.Guard, candida
 		// path checks -- not the seconds the Lstat above can take. The
 		// alternative (holding the writer across the unlink) is the
 		// server-wide write stall this phase split exists to avoid.
+		//
+		// The candidate's own row is re-read in the same transaction. A
+		// rename rebases the node to a new path, so verifyOnDisk found
+		// nothing at the planned one; marking it MISSING would hide a live
+		// file and record a purge that never happened.
 		var fresh []sqlcgen.ListVerifiedTier3AncestorsRow
 		err = database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			node, qerr := q.GetMediaNodeByID(ctx, c.NodeID)
+			if qerr != nil {
+				return qerr
+			}
+			if node.LifecycleState != "ACTIVE" || node.FilePath != c.FilePath ||
+				node.SizeBytes != c.SizeBytes || node.MtimeUnix != c.MtimeUnix {
+				return errCandidateChanged
+			}
 			a, qerr := q.ListVerifiedTier3Ancestors(ctx, c.NodeID)
 			if qerr != nil {
 				return qerr
@@ -341,13 +362,25 @@ func execute(ctx context.Context, database *db.DB, guard *storage.Guard, candida
 		// gone, and the node is marked MISSING then without another
 		// unlink. The candidate is reported as an error rather than as a
 		// successful purge, so the caller does not count it as reclaimed.
+		//
+		// The write is conditional on the row phase 2.5 read, so a change
+		// landing since then is never overwritten.
 		if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
-			return q.MarkNodeMissing(ctx, c.NodeID)
+			n, err := q.MarkPruneCandidateMissing(ctx, sqlcgen.MarkPruneCandidateMissingParams{
+				ID: c.NodeID, FilePath: c.FilePath, SizeBytes: c.SizeBytes, MtimeUnix: c.MtimeUnix,
+			})
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return errCandidateChanged
+			}
+			return nil
 		}); err != nil {
 			results = append(results, Result{Candidate: c, Purged: false, Err: err})
 			continue
 		}
-		results = append(results, Result{Candidate: c, Purged: true})
+		results = append(results, Result{Candidate: c, Purged: !gone, Gone: gone})
 	}
 	return results
 }

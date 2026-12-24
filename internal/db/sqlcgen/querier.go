@@ -2514,6 +2514,10 @@ type Querier interface {
 	// before this UPDATE; the lifecycle_state change is the durable record
 	// that the file is no longer at its original path.
 	MarkNodeTrashed(ctx context.Context, id int64) error
+	// prune.Execute's final write. Conditional on the row it re-verified, so a
+	// rename, trash or new version landing since is not overwritten. MISSING is
+	// accepted because the watcher may record the unlink first.
+	MarkPruneCandidateMissing(ctx context.Context, arg MarkPruneCandidateMissingParams) (int64, error)
 	// Mark a recovery code as used. The AND used_at IS NULL guard is
 	// defense-in-depth against the double-consume race that FindUnused-
 	// RecoveryCode's own used_at IS NULL filter can't prevent on its own:

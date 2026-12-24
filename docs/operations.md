@@ -226,12 +226,20 @@ rebuilt from the Tier-3 master.
 windows a dry-run `Plan` can't see: the DB-side Tier-3 ancestor can lose its verified hash between
 `Plan` and `Execute` (aborts `ErrNoLongerEligible`), and the on-disk file can change after the last
 scan observed it (aborts `ErrFileChangedSincePlan`, checked via an immediate `Lstat` against the
-`(mtime, size)` `Plan` recorded). Purged nodes are marked `MISSING`, never deleted from the
+`(mtime, size)` `Plan` recorded). The candidate itself is also re-read from the database right
+before the delete: if it is no longer `ACTIVE` at the planned path with the planned size and mtime
+(renamed, trashed or versioned during the batch), it is skipped with `ErrNoLongerEligible`, and the
+final `MISSING` write is conditional on the same row, so a later change is not overwritten. A file
+that had already vanished on its own is reported with `gone: true` and `purged: false`: its node is
+marked `MISSING`, but nothing was deleted, and neither the audit log's purge count nor reclaimed
+space includes it. Purged nodes are marked `MISSING`, never deleted from the
 database — matching the "rows are never deleted" invariant everywhere else in the schema.
 
-The on-disk checks run twice per candidate: first as a lock-free reject (so a dead NFS/SMB mount
-can't hold the database's single writer connection), then again inside the delete transaction,
-immediately before `Guard.Remove` — only that second pass is authoritative.
+The on-disk checks run twice per candidate: first as a lock-free reject, then again after the
+authoritative database read — only that second pass counts. No filesystem call is made while the
+database's single writer connection is held (so a dead NFS/SMB mount can't stall every write): the
+database is read again after the second pass, in its own transaction, and `Guard.Remove` follows
+once that commits.
 
 A scan or watch event that finds a file whose size/mtime changed *while it was being hashed* (a
 copy still in flight) skips it without counting a failure; the next scan, or the writer's next

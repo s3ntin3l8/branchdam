@@ -20,7 +20,10 @@ type pruneCandidateDTO struct {
 	FilePath  string `json:"filePath"`
 	SizeBytes int64  `json:"sizeBytes"`
 	Purged    bool   `json:"purged"`
-	Error     string `json:"error,omitempty"`
+	// Gone: the file had already vanished, so the node was marked MISSING
+	// without anything being unlinked (purged is false).
+	Gone  bool   `json:"gone,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 type PruneInput struct {
@@ -130,7 +133,7 @@ func (s *Server) handlePrune(ctx context.Context, in *PruneInput) (*PruneOutput,
 	results := prune.Execute(ctx, s.db, s.guard, candidates, cutoffUnix)
 	out.Body.Executed = true
 	for _, r := range results {
-		dto := pruneCandidateDTO{NodeID: r.NodeID, FilePath: r.FilePath, SizeBytes: r.SizeBytes, Purged: r.Purged}
+		dto := pruneCandidateDTO{NodeID: r.NodeID, FilePath: r.FilePath, SizeBytes: r.SizeBytes, Purged: r.Purged, Gone: r.Gone}
 		if r.Err != nil {
 			dto.Error = r.Err.Error()
 		}
