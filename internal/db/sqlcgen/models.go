@@ -643,6 +643,14 @@ type PreviewClipCandidate struct {
 	NodeID int64
 }
 
+type PublishOverride struct {
+	NodeID    int64
+	Action    sql.NullString
+	Pinned    int64
+	UserID    int64
+	UpdatedAt int64
+}
+
 type RemoteSyncState struct {
 	NodeID        int64
 	Remote        string

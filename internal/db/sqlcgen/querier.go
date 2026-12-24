@@ -53,6 +53,8 @@ type Querier interface {
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
+	// Drops a manual publish only; an unpublish stays.
+	ClearManualPublish(ctx context.Context, arg ClearManualPublishParams) (int64, error)
 	// The counterpart of UpdateMediaNodeFullHash, which cannot express the
 	// clearing case: it always writes a hash and always sets
 	// indexing_status = 'INDEXED_FULL'. A node whose hash is cleared holds no
@@ -76,6 +78,7 @@ type Querier interface {
 	// pipeline.restoreTrashedAssetTx calls this next to UntrashNode. The row
 	// stays (rows are never deleted); a NULL trashed_at means "not trashed".
 	ClearNodeTrashed(ctx context.Context, nodeID int64) error
+	ClearPublishAction(ctx context.Context, arg ClearPublishActionParams) (int64, error)
 	// Rotation (00043): only the pairing's newest key is ever delivered, so
 	// an earlier rotation's sealed copy (pairing ?1, any key but ?2) is
 	// dropped. The flag stays: a device that already received that key may
@@ -121,6 +124,9 @@ type Querier interface {
 	CopyMediaEdgeToSource(ctx context.Context, arg CopyMediaEdgeToSourceParams) error
 	// Gives a successor node the origin of the node it supersedes.
 	CopyNodeOrigin(ctx context.Context, arg CopyNodeOriginParams) error
+	// Carries a superseded node's override to its successor. One the successor
+	// already has is kept.
+	CopyPublishOverride(ctx context.Context, arg CopyPublishOverrideParams) error
 	// Carries a superseded node's items to its successor, in every collection.
 	// A row the successor already has is kept.
 	CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error
@@ -903,6 +909,7 @@ type Querier interface {
 	// The transcript route and list hits read it when the proxy itself has no
 	// transcript, the same way CLIP scores a proxy as its master.
 	GetProxyMasterNodeID(ctx context.Context, proxyID int64) (int64, error)
+	GetPublishOverride(ctx context.Context, nodeID int64) (PublishOverride, error)
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
@@ -2202,6 +2209,15 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
+	// The nodes one group-forming edge below the given ones.
+	ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error)
+	// publish_overrides and the reads that load a publish group
+	// (docs/curation.md 3). Id lists are JSON arrays.
+	// Each node with its signals. is_copy marks an existing Immich copy
+	// (target of an immich_export edge), is_frame a frame-set frame.
+	ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error)
+	// The group-forming edges into the given nodes.
+	ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error)
 	// One page of TRASHED, not yet purged nodes after after_id, by id: the
 	// candidates of "empty trash", which runs in bounded batches (a request
 	// must finish inside the server's write timeout). The handler filters them
@@ -3021,6 +3037,8 @@ type Querier interface {
 	SetNodeUserCaptureTime(ctx context.Context, arg SetNodeUserCaptureTimeParams) (int64, error)
 	// from_state guards against a concurrent reset of the row.
 	SetPreviewClipState(ctx context.Context, arg SetPreviewClipStateParams) (int64, error)
+	SetPublishAction(ctx context.Context, arg SetPublishActionParams) error
+	SetPublishPinned(ctx context.Context, arg SetPublishPinnedParams) error
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error
 	// Backs M6: storage.LoadGuard calls this to deactivate a location whose
 	// root_path can't be resolved at startup (mount vanished) rather than
@@ -3095,6 +3113,7 @@ type Querier interface {
 	// Restores an archived media node back to ACTIVE state.
 	UnarchiveMediaNode(ctx context.Context, id int64) error
 	UnhideAssetTag(ctx context.Context, arg UnhideAssetTagParams) (int64, error)
+	UnpinPublishOverride(ctx context.Context, arg UnpinPublishOverrideParams) (int64, error)
 	// A PENDING node that gained a proxy, was trashed or went missing.
 	UnqueuePreviewClips(ctx context.Context) (int64, error)
 	// pipeline.RestoreTrashedAsset calls this on the master node and on each

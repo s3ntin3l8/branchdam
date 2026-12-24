@@ -175,6 +175,10 @@ const (
 	// EventRepathApplied records one finished archive re-path run.
 	EventRepathApplied = "repath.applied"
 
+	// EventPublishOverridesChanged is a manual publish, unpublish, pin, unpin
+	// or clear (docs/curation.md 7.1).
+	EventPublishOverridesChanged = "publish.overrides_changed"
+
 	// EventUploadsRefiled records one applied "fix dates and folders of
 	// uploads" run (never a dry run).
 	EventUploadsRefiled = "uploads.refiled"

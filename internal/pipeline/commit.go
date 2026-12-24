@@ -361,6 +361,9 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	if err := carryOverCollectionItems(ctx, q, existing.ID, newNode.ID); err != nil {
 		return err
 	}
+	if err := carryOverPublishOverride(ctx, q, existing.ID, newNode.ID); err != nil {
+		return err
+	}
 	stats.VersionCollisions++
 	return nil
 }
@@ -373,6 +376,17 @@ func carryOverCollectionItems(ctx context.Context, q *sqlcgen.Queries, supersede
 		SupersededID: supersededID, SuccessorID: successorID,
 	}); err != nil {
 		return fmt.Errorf("carry over collection items of node %d: %w", supersededID, err)
+	}
+	return nil
+}
+
+// carryOverPublishOverride copies a superseded node's manual publish choice
+// and pin to its successor, in the transaction that links them.
+func carryOverPublishOverride(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
+	if err := q.CopyPublishOverride(ctx, sqlcgen.CopyPublishOverrideParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over publish override of node %d: %w", supersededID, err)
 	}
 	return nil
 }
@@ -474,6 +488,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 				return fmt.Errorf("link superseded_by: %w", err)
 			}
 			if err := carryOverCollectionItems(ctx, q, latest.ID, newNode.ID); err != nil {
+				return err
+			}
+			if err := carryOverPublishOverride(ctx, q, latest.ID, newNode.ID); err != nil {
 				return err
 			}
 			stats.Inserted++
