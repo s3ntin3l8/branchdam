@@ -970,6 +970,13 @@ type StorageLocation struct {
 	// sweep, but is not itself a meaningful config value -- avoid it.
 	SweepIntervalSecs int `yaml:"sweepIntervalSecs"`
 
+	// SweepEdits opts a Tier-3 location into the edit sweep, off by default:
+	// every SweepIntervalSecs it looks for new photos and videos and changed
+	// ".xmp" sidecars saved straight into the archive. It never marks
+	// anything MISSING and never writes to the location. Ignored on any
+	// other tier and on virtual or inbox locations.
+	SweepEdits bool `yaml:"sweepEdits"`
+
 	// CacheTTLHours is the age (by mtime_unix, not last_seen_at -- scan
 	// recency is not the same as file age) past which an ACTIVE node on
 	// this location becomes eligible for TTL cache pruning (#61), provided

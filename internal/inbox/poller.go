@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -391,7 +392,11 @@ func (p *Poller) match(ctx context.Context, box storage.Location, item sqlcgen.I
 	if mediatype.IsVideo(ext) && hasManifest(item.Path) {
 		return p.settle(ctx, item, StateHeld, ReasonFinalManifest, hash)
 	}
-	found, how, holdReason, err := p.findOriginals(ctx, box, item.FileName, item.Path, info, hash)
+	found, how, holdReason, err := p.findOriginals(ctx, item.FileName, item.Path, func() (*pipeline.Result, error) {
+		return pipeline.ProcessFile(ctx, p.deps, box,
+			indexer.Record{Path: item.Path, Size: info.Size(), ModTime: info.ModTime()},
+			pipeline.WithPrecomputedFullHash(hash))
+	})
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}

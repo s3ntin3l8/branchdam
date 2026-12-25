@@ -13,6 +13,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/httpapi"
+	"github.com/s3ntin3l8/branchdam/internal/inbox"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
@@ -232,7 +233,7 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 			log.Error("resolve swept locations", "err", err)
 			exitStartup()
 		}
-		sweeper = pipeline.NewSweeperSupervisor(pipeline.ScanDeps{
+		sweepDeps := pipeline.ScanDeps{
 			DB: database, Guard: guard, Prober: prober, Pool: hashPool, ProbePool: probePool,
 			Dedup: ingestDedup, ReadLimiter: readLimiter, Engine: engine,
 			FullHashPolicy: cfg.Workers.FullHashPolicy, DisablePerceptualHash: !cfg.Workers.PerceptualHash, Log: log,
@@ -242,7 +243,12 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 			Nudge:           func() { hub.Broadcast() },
 			Shutdown:        ctx.Done(),
 			StartedByUserID: attributionSvc.SystemUserID(),
-		})
+		}
+		// The edit sweep files what it finds with the inbox's matching
+		// rules; this poller is only used for that and never started.
+		sweepDeps.EditLinker = inbox.NewPoller(database, guard, log,
+			inbox.WithFiling(sweepDeps, attributionSvc.SystemUserID()))
+		sweeper = pipeline.NewSweeperSupervisor(sweepDeps)
 		sweeper.Start(ctx, sweptLocs)
 	}
 

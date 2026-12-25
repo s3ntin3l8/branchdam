@@ -615,8 +615,9 @@ bug to work around.
 | `prunable` | bool | `false` | Opts this location into TTL cache pruning eligibility (`POST /api/v1/prune`). The schema itself restricts this to `TIER1_LOCAL_SCRATCH` — setting it elsewhere is a config error caught at startup. |
 | `cacheTtlHours` | int | `0` (never eligible) | Age by `mtime_unix` (not scan recency) past which an `ACTIVE` node here becomes prunable, **provided it also has a verified (server-computed) `full_hash` on a live Tier-3 ancestor** — `prunable: true` alone never makes anything eligible. **Setting this on a non-prunable location is a fatal startup error** (`validatePruneConfig`), not a silent no-op, except on the `inbox` location, where the config value is ignored (a settings-API override is still refused with `422`); a negative value is also rejected outright, since `handlePrune` would otherwise treat it identically to zero and the mistake would never surface. |
 | `watch` | bool | `false` | Opts into continuous fsnotify watching. Use it for local disks only: fsnotify does not fire reliably over SMB/NFS, so use `sweep` for network shares. **Never honored on Tier 3 or virtual locations** regardless of this flag — the master archive and virtual namespaces are never watched. |
-| `sweep` | bool | `false` | Opts into a low-priority differential mtime sweep — the polling adjunct for SMB/NFS shares where `watch` doesn't fire. **Never honored on Tier 3 or virtual locations** — the master archive and virtual namespaces are never swept (a manual scan already covers the MISSING-detection case). |
+| `sweep` | bool | `false` | Opts into a low-priority differential mtime sweep — the polling adjunct for SMB/NFS shares where `watch` doesn't fire. **Never honored on Tier 3 or virtual locations** — the master archive and virtual namespaces are never swept (a manual scan already covers the MISSING-detection case); an archive has [`sweepEdits`](#edits-saved-straight-into-the-archive) instead. |
 | `sweepIntervalSecs` | int | `600` (10 min) | Interval between sweep passes. Zero or negative both fall back to the default rather than busy-looping — but a negative value isn't a meaningful setting, just a value that happens to be handled safely. |
+| `sweepEdits` | bool | `false` | On a Tier-3 location, looks for [edits saved straight into the archive](#edits-saved-straight-into-the-archive) every `sweepIntervalSecs`. Ignored on any other tier and on virtual locations. |
 | `inbox` | bool | `false` | Makes this location the [inbox](#the-inbox) for finished exports. |
 | `maxConcurrentReads` | int | `0` (unlimited) | Caps how many hash-stage reads (open + `fast_hash` + optional `full_hash`) this location may have in flight at once. The limit is acquired by the scan producer before a file is submitted to the hash pool, so a deep queue for one slow NAS cannot occupy every hash worker while a fast local SSD waits behind it. `0` means unlimited; a negative value is a fatal startup config error. Probes are bounded separately by `ingest.probeWorkers`. |
 | `writeSidecars` | string | `off` | Opt-in sidecar write-back: `off`, `create` or `merge` (anything else is a fatal startup config error). A few seconds after a person edits a rating, label, title, caption, creator, copyright or tag, branchDAM writes those values to `<file name>.xmp` next to the original (`IMG_1.CR2.xmp`) so Lightroom, Resolve and darktable pick them up. `create` writes where no sidecar exists and keeps refreshing the sidecars branchDAM wrote itself (never one another tool wrote or changed); `merge` also updates the branchDAM-owned properties of a sidecar another tool wrote and keeps every other property. Goes through `storage.Guard`, so a `readOnly` or virtual location never writes; the original file, RAW included, is never touched. The value here is the default; the Storage Health page can override it per location (a `storageLocation.<rootPath>.writeSidecars` app setting), and unlike the other overridable location fields an override applies **live** — the next write-back uses the new mode, no restart. See [`operations.md`](operations.md) "Writing sidecars beside the originals". |
@@ -624,6 +625,36 @@ bug to work around.
 Setting both `watch` and `sweep` on the same location is logged as a WARN at startup — wasteful
 (both mechanisms will independently notice the same change) but not corrupting, since the writer
 DB connection is single-connection and serializes both Commits.
+
+### Edits saved straight into the archive
+
+The archive is never watched or swept, so a new export or a changed `.xmp` sidecar saved onto it over the network
+goes unnoticed until a manual scan. `sweepEdits: true` on a Tier-3 location looks for them every
+`sweepIntervalSecs` ([curation.md](curation.md) 5.3):
+
+```yaml
+- name: archive
+  rootPath: /storage/archive
+  tier: TIER3_MASTER_ARCHIVE
+  sweepEdits: true
+  sweepIntervalSecs: 600
+```
+
+- Only names, sizes and mtimes are listed; unchanged files are not opened. A new or changed file is taken once its
+  size and mtime are the same in two passes, so it is picked up after one to two intervals (and one more after a
+  restart).
+- A new or changed `.xmp` re-reads the metadata (rating, pick, label, keywords) of the files it belongs to. A
+  sidecar branchDAM wrote itself and nobody changed since is ignored. With `writeSidecars: merge`, one merged into
+  another tool's sidecar is read again, since it can carry that tool's edit.
+- A new photo or video is indexed. With exactly one possible original, found as for the [inbox](#the-inbox), it
+  also gets a `DERIVED_FROM` edge and counts as an edit of its own under its file name. It is not renamed, moved
+  or written to, even with `metadata.autoInherit` on. A RAW, the camera JPEG beside a RAW, a proxy, and a video with a
+  `.dam.json` manifest are never treated as edits.
+- A changed photo or video that is already indexed is left to a manual scan, and so are other file types.
+- Nothing is ever marked `MISSING`, so an unmounted or empty share changes nothing.
+
+A pass that finds something shows as an `INCREMENTAL` scan job; a differential scan started by hand while it runs
+is refused. `sweepEdits` is set in `config.yaml` only, and takes effect after a restart.
 
 ### The inbox
 

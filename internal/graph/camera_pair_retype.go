@@ -26,7 +26,7 @@ const (
 // active machine-written edges between the two originals of an in-camera
 // RAW+JPEG shot to CAMERA_PAIR, then recomputes graph_status on both
 // endpoints: filename_stem FINAL_EXPORT or DERIVED_FROM edges that satisfy
-// isCameraPair, and every android_camera_pair DERIVED_FROM edge. Human
+// IsCameraPair, and every android_camera_pair DERIVED_FROM edge. Human
 // CONFIRMED/REJECTED edges keep their type (Key Invariant 6). When a
 // CAMERA_PAIR row for the pair already exists, the old edge is deactivated
 // instead, because UNIQUE (source, target, type) forbids a rewrite in place.
@@ -137,7 +137,7 @@ func qualifiesAsCameraPair(ctx context.Context, database *db.DB, e sqlcgen.ListA
 		return false, false, nil
 	}
 	loadEditorTags(ctx, database.Reader, &child)
-	return isCameraPair(child, parent), swap, nil
+	return IsCameraPair(child, parent), swap, nil
 }
 
 // cameraPairWork is a qualifying edge; swap marks one stored still -> RAW.

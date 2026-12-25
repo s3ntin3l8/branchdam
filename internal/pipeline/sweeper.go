@@ -21,6 +21,9 @@ const defaultSweepInterval = 10 * time.Minute
 type SweptLocation struct {
 	Location storage.Location
 	Interval time.Duration
+	// Edits runs the edit sweep (EditSweeper) instead of the differential
+	// one: the archive's opt-in, config.StorageLocation.SweepEdits.
+	Edits bool
 }
 
 // SweeperSupervisor runs one differential mtime sweep per opted-in storage
@@ -31,7 +34,9 @@ type SweptLocation struct {
 // clean-completion-gated MISSING sweep and #89's node_metadata pruning
 // (see runScan's differential parameter). Tier 3 locations are never swept
 // -- main.go filters before Start, same as WatcherSupervisor does for
-// watched locations.
+// watched locations. The one exception is an archive that opted into the edit
+// sweep (SweptLocation.Edits), which shares this supervisor's ticker but not
+// its pass.
 //
 // Each location's sweep runs on its own dedicated goroutine, one pass at a
 // time: the ticker loop only re-enters its select once runOneSweep has
@@ -67,10 +72,14 @@ func (s *SweeperSupervisor) Start(ctx context.Context, locations []SweptLocation
 				interval = defaultSweepInterval
 			}
 			s.wg.Add(1)
-			go func(loc storage.Location, iv time.Duration) {
+			pass := func(ctx context.Context) { s.runOneSweep(ctx, sl.Location) }
+			if sl.Edits {
+				pass = NewEditSweeper(s.deps, sl.Location).Pass
+			}
+			go func() {
 				defer s.wg.Done()
-				s.sweepLocation(ctx, loc, iv)
-			}(sl.Location, interval)
+				sweepLocation(ctx, interval, pass)
+			}()
 		}
 	})
 	if !started {
@@ -83,7 +92,7 @@ func (s *SweeperSupervisor) Start(ctx context.Context, locations []SweptLocation
 // db.Close (see main.go), mirroring WatcherSupervisor.Wait.
 func (s *SweeperSupervisor) Wait() { s.wg.Wait() }
 
-func (s *SweeperSupervisor) sweepLocation(ctx context.Context, loc storage.Location, interval time.Duration) {
+func sweepLocation(ctx context.Context, interval time.Duration, pass func(context.Context)) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -91,7 +100,7 @@ func (s *SweeperSupervisor) sweepLocation(ctx context.Context, loc storage.Locat
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.runOneSweep(ctx, loc)
+			pass(ctx)
 		}
 	}
 }
