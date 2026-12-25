@@ -43,10 +43,13 @@ const (
 	ReasonRemoveFailed = "remove_failed"
 )
 
-// location returns the inbox the guard currently knows, if any. A location
+// Location returns the inbox the guard currently knows, if any. A location
 // whose root could not be resolved at startup is not in the guard, and one
 // removed from config or disabled in the settings is not marked as the inbox.
-func location(guard *storage.Guard) (storage.Location, bool) {
+func Location(guard *storage.Guard) (storage.Location, bool) {
+	if guard == nil {
+		return storage.Location{}, false
+	}
 	for _, l := range guard.Locations() {
 		if l.Inbox && !l.IsVirtual {
 			return l, true
@@ -59,7 +62,7 @@ func location(guard *storage.Guard) (storage.Location, bool) {
 // location once symlinks are resolved. config's own check sees only the paths
 // as written.
 func CheckRoots(guard *storage.Guard) error {
-	box, ok := location(guard)
+	box, ok := Location(guard)
 	if !ok {
 		return nil
 	}
@@ -86,8 +89,9 @@ func contains(dir, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// skipName reports whether a file is hidden or still carries a temporary name.
-func skipName(name string) bool {
+// SkipName reports whether a file is hidden or still carries a temporary name.
+// The poller never takes such a file.
+func SkipName(name string) bool {
 	lower := strings.ToLower(name)
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "~") || strings.HasSuffix(name, "~") ||
 		strings.HasSuffix(lower, ".tmp") || strings.HasSuffix(lower, ".part")

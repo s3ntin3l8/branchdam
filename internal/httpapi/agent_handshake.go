@@ -13,6 +13,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/inbox"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 )
@@ -193,6 +194,8 @@ type AgentHandshakeOutput struct {
 		// TrashOnDeviceDeletion is agent.trashOnDeviceDeletion: whether
 		// deleting a file on the device trashes its node on the server.
 		TrashOnDeviceDeletion bool `json:"trashOnDeviceDeletion"`
+		// InboxConfigured says whether POST /api/v1/agent/inbox takes files.
+		InboxConfigured bool `json:"inboxConfigured"`
 	}
 }
 
@@ -362,6 +365,7 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	}
 	out.Body.StorageLocations = locs
 	out.Body.IngestTarget = s.agentHandshakeIngestTarget(ctx)
+	_, out.Body.InboxConfigured = inbox.Location(s.guard)
 	if cfg := s.cfg(); cfg != nil {
 		out.Body.TrashOnDeviceDeletion = cfg.Agent.TrashOnDeviceDeletion
 	}

@@ -19,7 +19,9 @@ const DefaultStalePartMaxAge = 24 * time.Hour
 // CleanupStalePartFiles walks every writable physical storage location in
 // guard and removes regular *.part files whose mtime is older than maxAge
 // (defaulting to DefaultStalePartMaxAge when <= 0). All removals route through
-// guard.Remove. Returns the number of removed files.
+// guard.Remove. In the inbox only the server's own ".upload-*.part" files in the
+// root are removed: other programs export their ".part" files there. Returns the
+// number of removed files.
 func CleanupStalePartFiles(ctx context.Context, guard *storage.Guard, maxAge time.Duration, log *slog.Logger) int {
 	if guard == nil {
 		return 0
@@ -35,7 +37,7 @@ func CleanupStalePartFiles(ctx context.Context, guard *storage.Guard, maxAge tim
 	removed := 0
 
 	for _, loc := range guard.Locations() {
-		if loc.IsVirtual || loc.ReadOnly || loc.Inbox {
+		if loc.IsVirtual || loc.ReadOnly {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -57,7 +59,7 @@ func CleanupStalePartFiles(ctx context.Context, guard *storage.Guard, maxAge tim
 				return ctx.Err()
 			}
 			if d.IsDir() {
-				if path != loc.RootPath && (d.Name() == ".trash" || d.Name()[0] == '.') {
+				if path != loc.RootPath && (loc.Inbox || d.Name() == ".trash" || d.Name()[0] == '.') {
 					return filepath.SkipDir
 				}
 				return nil
@@ -66,6 +68,9 @@ func CleanupStalePartFiles(ctx context.Context, guard *storage.Guard, maxAge tim
 				return nil
 			}
 			if !strings.HasSuffix(strings.ToLower(d.Name()), ".part") {
+				return nil
+			}
+			if loc.Inbox && !strings.HasPrefix(d.Name(), ".upload-") {
 				return nil
 			}
 			info, err := d.Info()

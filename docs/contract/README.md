@@ -21,10 +21,12 @@ parameters) of every `/api/v1/agent/*` route, generated from the server's own DT
 | `catalog_snapshot_request` / `catalog_snapshot_response` | `POST /api/v1/agent/catalog-snapshot` |
 | `telemetry_request` / `telemetry_response` | `POST /api/v1/agent/telemetry` |
 | `imports_request` | `PUT /api/v1/agent/imports/{runId}` request body |
+| `inbox_response` | `GET /api/v1/agent/inbox` response |
+| `inbox_upload_request_headers` / `inbox_upload_response` / `inbox_upload_response_deduplicated` | `POST /api/v1/agent/inbox` headers (the body is the raw file) and both responses |
 | `filename_stems` | Not a DTO: hand-written `{fileName, stem}` cases for `naming.Stem` (`internal/naming`). branchdam-agent's byte-for-byte port must return the same stem for every case |
 | `upload_request_headers` / `upload_response` | `POST /api/v1/agent/upload` headers (the body is the raw file) and response |
 
-The fixtures pin bodies and query parameters, plus the upload route's own
+The fixtures pin bodies and query parameters, plus the two upload routes' own
 headers. They do not pin the authentication headers every agent route
 takes (`X-API-Key`, and `X-Timestamp`/`X-Nonce`/`X-Signature` for signed
 requests): those are described in [`docs/agent-api.md`](../agent-api.md),

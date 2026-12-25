@@ -13,13 +13,15 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/inbox"
 )
 
-// The inbox routes (docs/curation.md 5.1). All three, the list included, are
-// for a signed-in admin: never a device, never an assistant.
+// The inbox routes (docs/curation.md 5.1). All three /api/v1/inbox routes, the
+// list included, are for a signed-in admin: never a device, never an
+// assistant. A device has its own two under /api/v1/agent/inbox.
 
 // maxInboxItems bounds one list response. Open items sort first.
 const maxInboxItems = 500
 
 func (s *Server) registerInboxRoutes(api huma.API) {
+	huma.Get(api, "/api/v1/agent/inbox", s.handleAgentListInbox)
 	huma.Get(api, "/api/v1/inbox", s.handleListInbox)
 	huma.Post(api, "/api/v1/inbox/{id}/dismiss", s.handleDismissInboxItem)
 	huma.Post(api, "/api/v1/inbox/{id}/retry", s.handleRetryInboxItem)

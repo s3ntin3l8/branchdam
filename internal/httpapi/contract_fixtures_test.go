@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
+	"github.com/s3ntin3l8/branchdam/internal/inbox"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 )
 
@@ -97,6 +98,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	}
 	hsOut.Body.IngestTarget = &agentIngestTargetDTO{StorageLocationID: 3, FreeBytes: 412316860416, TotalBytes: 1000204886016, LowSpace: false}
 	hsOut.Body.TrashOnDeviceDeletion = true
+	hsOut.Body.InboxConfigured = true
 	fx["handshake_response"] = hsOut.Body
 
 	// Event payloads: the inner JSON each eventType carries, double-encoded
@@ -469,6 +471,54 @@ func contractFixtures(t *testing.T) map[string]any {
 		RelativePath:   "2025/2025-10-16/A001_C002.MOV",
 		LifecycleState: "TRASHED",
 	}
+
+	// Built from agentInboxHeaders by field name, like the upload headers.
+	inboxExamples := map[string]string{
+		"Filename":   "A001_C002_grade.mov",
+		"FileMtime":  "1759990000",
+		"Blake3Hash": fxFullHash,
+	}
+	inboxHeaders := map[string]string{}
+	iv := reflect.ValueOf(agentInboxHeaders)
+	for i := 0; i < iv.NumField(); i++ {
+		field := iv.Type().Field(i).Name
+		ex, ok := inboxExamples[field]
+		if !ok {
+			t.Fatalf("agentInboxHeaders.%s has no example in the contract fixture", field)
+		}
+		inboxHeaders[iv.Field(i).String()] = ex
+	}
+	fx["inbox_upload_request_headers"] = inboxHeaders
+	fx["inbox_upload_response"] = AgentInboxUploadResponse{
+		Status:       inboxStatusReceived,
+		ItemID:       12,
+		State:        inbox.StateWaiting,
+		Blake3Hash:   fxFullHash,
+		BytesWritten: 1048576,
+	}
+	fx["inbox_upload_response_deduplicated"] = AgentInboxUploadResponse{
+		Status:         inboxStatusDeduplicated,
+		ItemID:         12,
+		State:          inbox.StateFiled,
+		Reason:         inbox.ReasonDuplicate,
+		NodeUUID:       fxNodeUUID,
+		LifecycleState: "ACTIVE",
+		Blake3Hash:     fxFullHash,
+		BytesWritten:   1048576,
+	}
+	var inboxList AgentListInboxOutput
+	inboxList.Body.Items = []agentInboxItemDTO{{
+		ItemID:     12,
+		FileName:   "A001_C002_grade.mov",
+		SizeBytes:  1048576,
+		Blake3Hash: fxFullHash,
+		State:      inbox.StateFiled,
+		Reason:     inbox.ReasonDuplicate,
+		NodeUUID:   fxNodeUUID,
+		CreatedAt:  1760000000,
+		UpdatedAt:  1760000010,
+	}}
+	fx["inbox_response"] = inboxList.Body
 	fx["frame_set_paths"] = frameSetPathCases
 	return fx
 }
@@ -589,6 +639,9 @@ var contractZeroOK = map[string]string{
 	"check_content_response_trashed.RelativePath":   "a trashed node's path is not disclosed",
 	"check_content_response_trashed.LifecycleState": "not reported for a trashed node; trashed: true says it",
 	"check_content_response_trashed.IndexingStatus": "not reported for a trashed node",
+	"inbox_upload_response.Reason":                  "a new item has no reason yet",
+	"inbox_upload_response.NodeUUID":                "a new item has no node yet",
+	"inbox_upload_response.LifecycleState":          "set only when the answer is a node",
 	"upload_response.LifecycleState":                "set only on a DEDUPLICATED answer (ACTIVE, HIDDEN or TRASHED); omitted on UPLOADED",
 }
 

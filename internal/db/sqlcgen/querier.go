@@ -1106,6 +1106,8 @@ type Querier interface {
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
+	// A device upload may have recorded the file since the poller listed its
+	// rows; that row stays.
 	InsertInboxItem(ctx context.Context, arg InsertInboxItemParams) error
 	// Lineage is the lowest source: it never replaces a row, and a node already
 	// holding the tag keeps its own row.
@@ -1736,6 +1738,9 @@ type Querier interface {
 	ListImmichPeopleNodes(ctx context.Context) ([]int64, error)
 	// Open items first, so a long FILED history never pushes one out of the page.
 	ListInboxItems(ctx context.Context, limit int64) ([]InboxItem, error)
+	// One device's own items, open ones first.
+	ListInboxItemsByAgent(ctx context.Context, arg ListInboxItemsByAgentParams) ([]ListInboxItemsByAgentRow, error)
+	ListInboxItemsByHash(ctx context.Context, fullHash sql.NullString) ([]InboxItem, error)
 	ListKeysByPairing(ctx context.Context, pairingID int64) ([]DevicePairingKey, error)
 	// The embedded keyword lists of the given nodes (a JSON array of ids).
 	// Values are a JSON array of strings (probe.ParseKeywords).
@@ -2933,7 +2938,9 @@ type Querier interface {
 	RequeueTerminalPreviewClips(ctx context.Context) error
 	// Reset terminal rows with any fingerprint, including dormant nodes.
 	RequeueTerminalThumbnails(ctx context.Context) error
-	// The file changed, so nothing known about the old bytes applies.
+	// The file changed, so nothing known about the old bytes applies, the device
+	// that sent them included. A row that already describes the new file (a device
+	// upload since the poller read it) stays as it is.
 	ResetChangedInboxItem(ctx context.Context, arg ResetChangedInboxItemParams) error
 	// Backs POST /api/v1/edges/{id}/reset-review: hands a human decision
 	// (CONFIRMED/REJECTED) back to the review queue as NEEDS_REVIEW. The
@@ -3296,6 +3303,11 @@ type Querier interface {
 	// Worker write. Never replaces a person's location: the conflict update is
 	// skipped (0 rows) when the existing row is 'user'.
 	UpsertDerivedNodeLocation(ctx context.Context, arg UpsertDerivedNodeLocationParams) (int64, error)
+	// Records a file a paired device uploaded. agent_id must be the authenticated
+	// principal. An open row already at this path describes a file that is gone
+	// (the name was free on disk) or is the poller's own sighting of this one, so
+	// the upload replaces it.
+	UpsertDeviceInboxItem(ctx context.Context, arg UpsertDeviceInboxItemParams) (int64, error)
 	UpsertDuplicateCopy(ctx context.Context, arg UpsertDuplicateCopyParams) error
 	UpsertEmbeddedAssetField(ctx context.Context, arg UpsertEmbeddedAssetFieldParams) error
 	// A file keyword. Outranks auto and lineage, never user, assistant or
