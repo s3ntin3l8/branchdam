@@ -268,7 +268,7 @@ func TestProcessingAgentEventSupersededByRestoreOrMove(t *testing.T) {
 	)
 	for name, tc := range map[string]struct{ eventType, change string }{
 		"move then processed restore":    {agent.EventNodeMoved, processedRestore},
-		"move then older-id restore":     {agent.EventNodeMoved, auditedRestore},
+		"move then audited restore":      {agent.EventNodeMoved, auditedRestore},
 		"delete then out-of-band rebase": {agent.EventNodeDeleted, rebased},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -286,6 +286,27 @@ func TestProcessingAgentEventSupersededByRestoreOrMove(t *testing.T) {
 				t.Fatalf("requeued = %d, want 0", requeued)
 			}
 		})
+	}
+}
+
+// The audit row of a restore queued before the failed move does not overtake
+// it, even when that restore ran after the failure.
+func TestProcessingAgentEventNotSupersededByOlderRestore(t *testing.T) {
+	t.Parallel()
+	f := newProcFixture(t, nil)
+	n := f.node(nil)
+	payload := fmt.Sprintf(`{"nodeUuid":%q,"newFilePath":"/x"}`, n.NodeUuid)
+	f.enqueue("restore", agent.EventNodeRestored, payload)
+	id := f.enqueue("move", agent.EventNodeMoved, payload)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.MarkAgentEventFailed(ctx, sqlcgen.MarkAgentEventFailedParams{ID: id})
+	})
+	f.exec(`UPDATE event_queue SET status = 'PROCESSED', processed_at = unixepoch() + 60 WHERE event_uuid = 'restore'`)
+	f.exec(`INSERT INTO actor_audit (actor_kind, actor_name, event, resource_type, resource_id, details_json, created_at)
+		SELECT 'machine', 'd', 'agent.restore_applied', 'asset', CAST(? AS TEXT), '{}', processed_at
+		FROM event_queue WHERE event_uuid = 'restore'`, n.ID)
+	if requeued := f.retry(fmt.Sprintf(`{"worker":"agentEvents","eventId":%d}`, id)); requeued != 1 {
+		t.Fatalf("requeued = %d, want 1", requeued)
 	}
 }
 

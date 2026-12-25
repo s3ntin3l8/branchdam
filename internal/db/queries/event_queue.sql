@@ -142,6 +142,7 @@ SELECT CAST(COALESCE(
                             AND NOT EXISTS (
                                 SELECT 1 FROM event_queue AS er
                                 WHERE er.id < f.id AND er.status = 'PROCESSED' AND er.agent_id = f.agent_id
+                                  AND er.event_type = 'EVENT_NODE_RESTORED'
                                   AND er.processed_at BETWEEN ar.created_at AND ar.created_at + 1
                                   AND CASE WHEN json_valid(er.payload_json) THEN json_extract(er.payload_json, '$.nodeUuid') END
                                       = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
