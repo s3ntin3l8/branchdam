@@ -1256,6 +1256,12 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 				}
 			}
 		}
+		// The SPA shell and /healthz carry no data and must load without
+		// a session (see isPublicShellRequest).
+		if isPublicShellRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		requireAdmin(next).ServeHTTP(w, r)
 	})
 }

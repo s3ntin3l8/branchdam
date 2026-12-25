@@ -63,6 +63,11 @@ Immich ML service on `127.0.0.1:3976` (`DEMO_ML_PORT`) that answers a few canned
 "ocean", "desert"; `scripts/demo/smartsearch.mjs`). Server code reads time through `internal/clock`
 (`clock.Now` for a stored or shown time, `clock.Real` for deadlines and measurements); lint rejects `time.Now`.
 
+The demo runs in forward-auth mode, so browsing needs no login. `DEMO_AUTH_MODE=local make demo` starts it in
+`auth.mode: local` with a throwaway `BRANCHDAM_SECRET_KEY` instead, to try first-run setup and password login. That
+mode skips the scans and seeded data (they need the forward-auth headers): create the account, then scan the
+locations from the app. `make screenshots` and `make visual-check` need the default mode.
+
 The screenshots and the per-change visual check run in a pinned
 [visual-kit](https://github.com/s3ntin3l8/visual-kit) image (Docker) against that demo; the pages are the scenes in
 `visual/scenes.json`.

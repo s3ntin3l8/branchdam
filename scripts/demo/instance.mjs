@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseDemoNow, serverInstant } from "./clock.mjs";
-import { assertDemo, assertPortsFree, demoEnv } from "./env.mjs";
+import { assertDemo, assertPortsFree, demoAuthMode, demoEnv } from "./env.mjs";
 import { DEMO_HEADERS } from "./headers.mjs";
 import { SEEDED_AT, seedFaces } from "./faces.mjs";
 import { DEMO_CLIP_MODEL, seedSmartSearch, startMlStub } from "./smartsearch.mjs";
@@ -28,6 +29,11 @@ import { webDistStaleReason } from "./webdist.mjs";
  * has Immich and metadata write-back off, and runs with an environment built
  * from scratch; scripts/demo/env.mjs refuses anything that points elsewhere.
  * Auth is forward mode: the demo browser sends the X-Authentik-* headers.
+ *
+ *   DEMO_AUTH_MODE=local make demo   # password login instead, starting at first-run setup
+ *
+ * That mode serves the media files unscanned: the seeding below calls the API with forward-auth
+ * headers, which local mode ignores, and creating a user would skip the setup form.
  */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -479,6 +485,7 @@ async function seedIngestBatches(dbPath) {
 export async function startDemo({ keep = false } = {}) {
   // DEMO_NOW is validated before anything starts; it becomes the server's frozen clock (see clock.mjs).
   const demoNow = process.env.DEMO_NOW?.trim() ? parseDemoNow(process.env.DEMO_NOW) : null;
+  const authMode = demoAuthMode();
   await assertPortsFree([DEMO_PORT, DEMO_ML_PORT]);
   // A fixed path, so asset paths in captures read cleanly and identically on
   // every run. Created exclusively: mkdir(2) is atomic, so of two demos started
@@ -503,7 +510,7 @@ export async function startDemo({ keep = false } = {}) {
     listenAddr: `127.0.0.1:${DEMO_PORT}`,
     database: { path: path.join(dirs.data, "branchdam.db") },
     thumbnails: { cacheDir: path.join(dirs.data, "thumbs") },
-    auth: { mode: "forward" },
+    auth: { mode: authMode },
     agent: { minClientVersion: "1.5.0" },
     immich: { apiUrl: "", exportPath: path.join(dirs.exports, "immich") },
     metadata: { autoInherit: false },
@@ -518,7 +525,12 @@ export async function startDemo({ keep = false } = {}) {
   };
   const configPath = path.join(dirs.data, "config.yaml");
   const binary = path.join(dirs.bin, "branchdam");
-  const env = demoEnv(demoDir, { BRANCHDAM_CONFIG: configPath });
+  // Signs this run's session cookies only; it lives and dies with the scratch database.
+  const throwawayKey = authMode === "local" ? randomBytes(32).toString("base64") : undefined;
+  const env = demoEnv(demoDir, {
+    BRANCHDAM_CONFIG: configPath,
+    ...(throwawayKey && { BRANCHDAM_SECRET_KEY: throwawayKey }),
+  });
   const url = `http://127.0.0.1:${DEMO_PORT}`;
 
   let server;
@@ -546,7 +558,7 @@ export async function startDemo({ keep = false } = {}) {
   };
 
   try {
-    assertDemo(env, cfg, demoDir, { cwd: dirs.run });
+    assertDemo(env, cfg, demoDir, { cwd: dirs.run, authMode, throwawayKey });
     console.log(`[demo] scratch dir ${demoDir}`);
     writeFileSync(configPath, renderConfig(cfg));
     buildServer(binary);
@@ -593,6 +605,7 @@ export async function startDemo({ keep = false } = {}) {
     });
     const serverAlive = { fail: () => serverFailure };
     await waitFor(async () => (await fetch(`${url}/healthz`)).ok, "the server", undefined, serverAlive);
+    if (authMode === "local") return { demoDir, url, api, stop, authMode };
 
     // Scan everything twice: a full scan re-resolves every node, and a parent's
     // own pass doesn't look for children that weren't indexed yet.
@@ -784,7 +797,7 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] smart search: ${JSON.stringify(clip)}`);
     if (demoNow)
       console.log(`[demo] server clock frozen at ${cfg.clock.fixed} (DEMO_NOW ${demoNow.toISOString()})`);
-    return { demoDir, url, api, stop };
+    return { demoDir, url, api, stop, authMode };
   } catch (err) {
     await stop();
     throw err;
@@ -795,11 +808,15 @@ export async function startDemo({ keep = false } = {}) {
 const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
   const demo = await startDemo({ keep: process.argv.includes("--keep") });
+  const login =
+    demo.authMode === "local"
+      ? `[demo] Local-auth mode: create the first account in the browser. The media is not scanned yet.`
+      : `[demo] Forward-auth mode: browsing needs no login. Actions (confirm a link,
+[demo] scan, trash) need the proxy headers, e.g. from a header-injecting extension:
+[demo]   ${Object.entries(DEMO_HEADERS).map(([k, v]) => `${k}: ${v}`).join("\n[demo]   ")}`;
   console.log(`DEMO_READY url=${demo.url}
 [demo] branchDAM demo is up: ${demo.url}
-[demo] Forward-auth mode: browsing needs no login. Actions (confirm a link,
-[demo] scan, trash) need the proxy headers, e.g. from a header-injecting extension:
-[demo]   ${Object.entries(DEMO_HEADERS).map(([k, v]) => `${k}: ${v}`).join("\n[demo]   ")}
+${login}
 [demo] Ctrl-C stops it and deletes all demo data.`);
   const shutdown = async () => {
     await demo.stop();
