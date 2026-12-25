@@ -51,8 +51,14 @@ func TestSweepMissingHonoursWalkVerdict(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	deps, location, paths := scannedLocation(t)
-	// A later pass that saw one unrelated file: both nodes are sweepable.
-	seen := seenFiles{startedAt: mustGetLiveNode(t, deps.DB, paths[0]).LastSeenAt + 1, count: 1}
+	// A later pass that saw one unrelated file: both nodes are sweepable. The
+	// first scan may have stamped them in different seconds, so cut off after
+	// the latest one.
+	var lastSeen int64
+	for _, p := range paths {
+		lastSeen = max(lastSeen, mustGetLiveNode(t, deps.DB, p).LastSeenAt)
+	}
+	seen := seenFiles{startedAt: lastSeen + 1, count: 1}
 
 	sweepMissing(ctx, deps, location, seen, newUncertainPaths(), false)
 	requireLifecycle(t, deps, paths, "ACTIVE")
