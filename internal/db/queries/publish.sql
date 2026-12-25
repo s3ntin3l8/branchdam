@@ -137,3 +137,11 @@ WHERE node_id = sqlc.arg(node_id);
 SELECT node_id, state FROM v_publish_state
 WHERE node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
   AND state <> 'no';
+
+-- name: IsImmichCopy :one
+-- The is_copy rule of ListPublishNodes for one node.
+SELECT CAST(EXISTS (SELECT 1 FROM media_edges c
+                    WHERE c.target_node_id = sqlc.arg(node_id) AND c.resolver = 'immich_export'
+                      AND c.is_active = 1 AND c.review_state <> 'REJECTED')
+            OR EXISTS (SELECT 1 FROM published_copies p
+                       WHERE p.copy_node_id = sqlc.arg(node_id)) AS INTEGER) AS is_copy;

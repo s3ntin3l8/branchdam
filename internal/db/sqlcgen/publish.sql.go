@@ -88,6 +88,22 @@ func (q *Queries) GetPublishOverride(ctx context.Context, nodeID int64) (Publish
 	return i, err
 }
 
+const isImmichCopy = `-- name: IsImmichCopy :one
+SELECT CAST(EXISTS (SELECT 1 FROM media_edges c
+                    WHERE c.target_node_id = ?1 AND c.resolver = 'immich_export'
+                      AND c.is_active = 1 AND c.review_state <> 'REJECTED')
+            OR EXISTS (SELECT 1 FROM published_copies p
+                       WHERE p.copy_node_id = ?1) AS INTEGER) AS is_copy
+`
+
+// The is_copy rule of ListPublishNodes for one node.
+func (q *Queries) IsImmichCopy(ctx context.Context, nodeID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, isImmichCopy, nodeID)
+	var is_copy int64
+	err := row.Scan(&is_copy)
+	return is_copy, err
+}
+
 const listPublishChildIDs = `-- name: ListPublishChildIDs :many
 WITH RECURSIVE versions(node_id, version_id) AS (
     SELECT CAST(value AS INTEGER) AS node_id, CAST(value AS INTEGER) AS version_id

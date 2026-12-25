@@ -50,6 +50,10 @@ func (m *mockLookup) ByPreviousPath(_ context.Context, filePath string) ([]graph
 	return nil, nil
 }
 
+func (m *mockLookup) IsPublishedCopy(context.Context, int64) (bool, error) {
+	return false, nil
+}
+
 func (m *mockLookup) ByFileName(_ context.Context, fileName string) ([]graph.Node, error) {
 	if nodes, ok := m.nodesByFileName[fileName]; ok {
 		return nodes, nil

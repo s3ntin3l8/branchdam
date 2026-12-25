@@ -61,6 +61,7 @@ type querier interface {
 	GetStorageLocationByID(ctx context.Context, id int64) (sqlcgen.StorageLocation, error)
 	ListEdgesByTarget(ctx context.Context, targetNodeID int64) ([]sqlcgen.MediaEdge, error)
 	GetMediaNodeByID(ctx context.Context, id int64) (sqlcgen.MediaNode, error)
+	IsImmichCopy(ctx context.Context, nodeID int64) (int64, error)
 }
 
 // dbLookup implements Lookup against a real *sqlcgen.Queries (i.e.
@@ -229,6 +230,11 @@ func (l *dbLookup) ByFileName(ctx context.Context, fileName string) ([]Node, err
 		)
 	}
 	return toNodes(rows), nil
+}
+
+func (l *dbLookup) IsPublishedCopy(ctx context.Context, nodeID int64) (bool, error) {
+	v, err := l.q.IsImmichCopy(ctx, nodeID)
+	return v != 0, err
 }
 
 func (l *dbLookup) DerivedParents(ctx context.Context, childID int64) ([]Node, error) {
