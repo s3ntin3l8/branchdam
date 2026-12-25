@@ -9,8 +9,6 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
-	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
-	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 )
 
 const oauthProtectedResourcePath = "/.well-known/oauth-protected-resource"
@@ -59,10 +57,7 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		auth.OAuthUnauthorized(w, meta, true)
 		return
 	}
-	row, err := s.db.Reader.GetAttributionUserByExternalUID(r.Context(), sqlcgen.GetAttributionUserByExternalUIDParams{
-		AuthProvider: attributionusers.AuthProviderAuthentik,
-		ExternalUid:  ident.Subject,
-	})
+	user, err := s.oauthAccount(r.Context(), ident)
 	if errors.Is(err, sql.ErrNoRows) {
 		auth.OAuthForbidden(w, meta, false)
 		return
@@ -72,9 +67,9 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		http.Error(w, "authentication required", http.StatusInternalServerError)
 		return
 	}
-	// The row above does not carry idp_admin_lost_at. A disabled user is
+	// oauthAccount does not read idp_admin_lost_at. A disabled user is
 	// refused by accountGate, downstream.
-	status, err := s.db.Reader.GetUserAdminStatus(r.Context(), row.ID)
+	status, err := s.db.Reader.GetUserAdminStatus(r.Context(), user.id)
 	if errors.Is(err, sql.ErrNoRows) {
 		auth.OAuthForbidden(w, meta, false)
 		return
@@ -89,18 +84,14 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		auth.OAuthForbidden(w, meta, true)
 		return
 	}
-	email := ""
-	if row.Email.Valid {
-		email = row.Email.String
-	}
 	p := auth.Principal{
 		Kind:          auth.KindUser,
-		Name:          row.Username,
-		Email:         email,
-		ExternalUID:   row.ExternalUid,
+		Name:          user.username,
+		Email:         user.email,
+		ExternalUID:   user.externalUID,
 		Authenticated: true,
 		AuthProvider:  auth.AuthProviderOAuth,
-		UserID:        row.ID,
+		UserID:        user.id,
 	}
 	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid)
 	next.ServeHTTP(w, r.WithContext(ctx))

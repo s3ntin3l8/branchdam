@@ -326,6 +326,12 @@ func MapOAuthScopes(claims map[string]any, mapping map[string]map[string][]strin
 	return out
 }
 
+// ClaimStrings returns a claim as strings: a string, or the strings of
+// an array. Anything else, or a missing claim, is nil.
+func (i OAuthIdentity) ClaimStrings(name string) []string {
+	return oauthClaimStrings(i.Claims[name])
+}
+
 func oauthClaimStrings(raw any) []string {
 	switch v := raw.(type) {
 	case string:
@@ -375,8 +381,8 @@ func OAuthUnauthorized(w http.ResponseWriter, metadataURL string, invalidToken b
 }
 
 // OAuthForbidden writes 403. insufficientScope is a valid token whose
-// claims map to no mcp:* grant. Otherwise the subject is not an
-// existing forward-auth user, and this server does not create one.
+// claims map to no mcp:* grant. Otherwise the token matches no existing
+// forward-auth user, and this server does not create one.
 func OAuthForbidden(w http.ResponseWriter, metadataURL string, insufficientScope bool) {
 	if insufficientScope {
 		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="mcp:read mcp:review mcp:enrich", resource_metadata="`+metadataURL+`"`)

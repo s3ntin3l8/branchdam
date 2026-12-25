@@ -48,8 +48,9 @@ const AuthProviderLocal = "local"
 const AuthProviderPAT = "pat"
 
 // AuthProviderOAuth marks a Principal authenticated by an OAuth 2.1
-// access token on /mcp. The subject is an existing forward-auth user.
-// The token does not provision a users row, and it is not a PAT.
+// access token on /mcp. UserID is the existing forward-auth or forward-jit
+// row the token matched. It does not provision a users row, and it is not
+// a PAT.
 const AuthProviderOAuth = "oauth"
 
 // Principal is what a request is authenticated as. A machine Principal
