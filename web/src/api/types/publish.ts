@@ -52,6 +52,9 @@ export interface AssetPublish {
   state: PublishState;
   reason: PublishReason;
   rules: PublishRule[];
+  // This file's own manual choice, "" for none.
+  choice: "" | "publish" | "unpublish";
+  pinned: boolean;
 }
 
 export type PublishedCopyState = "PENDING" | "PUBLISHED" | "REMOVING" | "REMOVED" | "CONFLICT" | "FAILED";

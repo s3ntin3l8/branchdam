@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { FacetPicker } from "../../components/FacetPicker";
-import { ORIGIN_OPTIONS } from "../../lib/collectionParams";
+import { ORIGIN_OPTIONS, PUBLISHED_OPTIONS } from "../../lib/collectionParams";
 import {
   MEDIA_TYPE_OPTIONS,
   QUALITY_THRESHOLDS,
@@ -45,7 +45,7 @@ export function FilterField({
   const fieldId = (suffix: string) => `${idPrefix}chip-${editorKey}-${suffix}`;
   const {
     cameraMakeValues, cameraModelValues, graphStatusValues, unlinkedOnly,
-    lifecycleStateValues, storageLocationIdValues, mediaType, pickValues, originValues, deviceValues, minRating, labelValues,
+    lifecycleStateValues, storageLocationIdValues, mediaType, pickValues, originValues, publishedValues, deviceValues, minRating, labelValues,
     fpsValues, hdrValues, colorProfileValues, minQuality, minAltitude, maxAltitude, tag, tagCounts,
     locationValues, personValues, minLength, maxLength, invalidMin, invalidMax, invalidRange,
     facetsData, updateFilters,
@@ -94,6 +94,20 @@ export function FilterField({
         onClose={onClose}
         autoFocus={Boolean(onClose)}
         showZeroCounts
+        inline
+      />
+    );
+  } else if (editorKey === "published") {
+    return (
+      <FacetPicker
+        id={fieldId("published")}
+        label="Publish state"
+        searchPlaceholder="Search publish states…"
+        options={[...PUBLISHED_OPTIONS]}
+        selected={publishedValues}
+        onChange={(next) => updateFilters({ published: next })}
+        onClose={onClose}
+        autoFocus={Boolean(onClose)}
         inline
       />
     );

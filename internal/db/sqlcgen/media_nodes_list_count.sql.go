@@ -68,17 +68,18 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?26 AS TEXT) AS pick_query,
                    CAST(?27 AS TEXT) AS origin_query,
                    CAST(?28 AS TEXT) AS device_query,
-                   CAST(?29 AS INTEGER) AS undescribed,
+                   CAST(?29 AS TEXT) AS published_query,
+                   CAST(?30 AS INTEGER) AS undescribed,
                    CAST(?2 AS TEXT) AS smart_query,
                    CAST(?3 AS TEXT) AS transcript_matches,
-                   CAST(?30 AS INTEGER) AS collection_id,
-                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?32 AS TEXT) AS media_extensions,
-                   CAST(?33 AS TEXT) AS photo_extensions,
-                   CAST(?34 AS TEXT) AS frame_kind,
-                   CAST(?35 AS INTEGER) AS min_duration,
-                   CAST(?36 AS INTEGER) AS max_duration,
-                   CAST(?37 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?31 AS INTEGER) AS collection_id,
+                   CAST(?32 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?33 AS TEXT) AS media_extensions,
+                   CAST(?34 AS TEXT) AS photo_extensions,
+                   CAST(?35 AS TEXT) AS frame_kind,
+                   CAST(?36 AS INTEGER) AS min_duration,
+                   CAST(?37 AS INTEGER) AS max_duration,
+                   CAST(?38 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -221,6 +222,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -310,6 +315,7 @@ type CountMediaNodesSearchParams struct {
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
+	Published                  sql.NullString
 	Undescribed                sql.NullInt64
 	Collection                 sql.NullInt64
 	HandPickedOnly             bool
@@ -369,6 +375,7 @@ func (q *Queries) CountMediaNodesSearch(ctx context.Context, arg CountMediaNodes
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
+		arg.Published,
 		arg.Undescribed,
 		arg.Collection,
 		arg.HandPickedOnly,
@@ -389,13 +396,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?27, '[]')) AS j
+    FROM json_each(coalesce(?28, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?28, '[]')) AS j
+    FROM json_each(coalesce(?29, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT COUNT(*)
@@ -425,17 +432,18 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?23 AS TEXT) AS pick_query,
                    CAST(?24 AS TEXT) AS origin_query,
                    CAST(?25 AS TEXT) AS device_query,
-                   CAST(?26 AS INTEGER) AS undescribed,
-                   CAST(?27 AS TEXT) AS smart_query,
-                   CAST(?28 AS TEXT) AS transcript_matches,
-                   CAST(?29 AS INTEGER) AS collection_id,
-                   CAST(?30 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?31 AS TEXT) AS media_extensions,
-                   CAST(?32 AS TEXT) AS photo_extensions,
-                   CAST(?33 AS TEXT) AS frame_kind,
-                   CAST(?34 AS INTEGER) AS min_duration,
-                   CAST(?35 AS INTEGER) AS max_duration,
-                   CAST(?36 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?26 AS TEXT) AS published_query,
+                   CAST(?27 AS INTEGER) AS undescribed,
+                   CAST(?28 AS TEXT) AS smart_query,
+                   CAST(?29 AS TEXT) AS transcript_matches,
+                   CAST(?30 AS INTEGER) AS collection_id,
+                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?32 AS TEXT) AS media_extensions,
+                   CAST(?33 AS TEXT) AS photo_extensions,
+                   CAST(?34 AS TEXT) AS frame_kind,
+                   CAST(?35 AS INTEGER) AS min_duration,
+                   CAST(?36 AS INTEGER) AS max_duration,
+                   CAST(?37 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -578,6 +586,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -657,6 +669,7 @@ type CountMediaNodesSearchUnstackedParams struct {
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
+	Published                  sql.NullString
 	Undescribed                sql.NullInt64
 	Smart                      sql.NullString
 	Transcript                 sql.NullString
@@ -712,6 +725,7 @@ func (q *Queries) CountMediaNodesSearchUnstacked(ctx context.Context, arg CountM
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
+		arg.Published,
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,

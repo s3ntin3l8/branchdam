@@ -72,6 +72,9 @@ type assetDTO struct {
 	// permanently deleted (node_purges): its bytes are gone and restore
 	// refuses it. Lists never contain purged assets.
 	Purged bool `json:"purged,omitempty"`
+	// PublishState is "yes", "pending" or "conflict" (v_publish_state); omitted
+	// when the file is not published.
+	PublishState string `json:"publishState,omitempty" enum:"yes,pending,conflict"`
 	// QualityScore is the node's combined culling score (0-100, the internal
 	// quality:score metadata row written by the smart-search worker), set by
 	// GET /api/v1/assets and GET /api/v1/assets/{id}; omitted when the node

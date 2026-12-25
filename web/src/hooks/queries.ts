@@ -15,3 +15,4 @@ export * from "./queries/tagRules";
 export * from "./queries/faces";
 export * from "./queries/status";
 export * from "./queries/processing";
+export * from "./queries/publish";

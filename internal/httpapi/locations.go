@@ -551,6 +551,7 @@ type ListLocationPointsInput struct {
 	Pick                 []string      `query:"pick,explode" maxLength:"16"`
 	Origin               []string      `query:"origin,explode" maxLength:"16" enum:"mobile,agent,browser,scan,inbox"`
 	Device               []string      `query:"device,explode" maxLength:"128"`
+	Published            []string      `query:"published,explode" maxLength:"16" enum:"yes,no,pending,conflict"`
 	MinQuality           int64         `query:"minQuality" default:"0" minimum:"0" maximum:"100"`
 	MinAltitude          string        `query:"minAltitude" maxLength:"32"`
 	MaxAltitude          string        `query:"maxAltitude" maxLength:"32"`
@@ -591,6 +592,7 @@ func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
 		Pick:                 in.Pick,
 		Origin:               in.Origin,
 		Device:               in.Device,
+		Published:            in.Published,
 		MinQuality:           in.MinQuality,
 		MinAltitude:          in.MinAltitude,
 		MaxAltitude:          in.MaxAltitude,

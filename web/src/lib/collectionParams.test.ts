@@ -74,6 +74,7 @@ describe("collectionHref", () => {
       minRating: 4,
       pick: "pick",
       origin: "mobile",
+      published: "yes",
       device: "pixel-9",
       minQuality: 73,
       hasMetadataConflicts: true,
