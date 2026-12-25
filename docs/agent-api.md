@@ -93,7 +93,7 @@ The constants live in `internal/apierr`.
 | `CHECKSUM_MISMATCH` | 400 | Uploaded bytes don't match `X-Blake3-Hash`. | Yes, re-send the bytes |
 | `NODE_NOT_FOUND` | 404 | No live node with that UUID (an `ARCHIVED` superseded version or a `TRASHED` node included). | No |
 | `HASH_CONFLICT` | 409 | The node already has a different `fullHash`, or (rebase of an unknown `nodeUuid`) another live node already holds that content; the body then also carries `existingNodeUuid`. | No -- adopt `existingNodeUuid` |
-| `EVENT_UUID_CONFLICT` | 409 | `eventUuid` was already used with a different `eventType`. | No |
+| `EVENT_UUID_CONFLICT` | 409 | `eventUuid` was already used with a different `eventType`, or `eventUuid` already used by another device. | No |
 | `SNAPSHOT_CONFLICT` | 409 | A Resolve snapshot conflicts with existing graph state; nothing changed. | No (fix the snapshot) |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, a catalog snapshot over 50 000 items, or an upload over 50 GB. | No |
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
@@ -331,8 +331,10 @@ succeeded."
 
 **Transport-level Idempotency:** Clients may supply a client-minted `eventUuid` (UUIDv7 recommended).
 When `eventUuid` is provided, `POST /api/v1/agent/events` performs duplicate detection backed by the
-`event_queue.event_uuid` unique constraint. If an event with the same `eventUuid` was already accepted,
-the endpoint returns `202 Accepted` with the existing `eventId` without enqueuing a duplicate row.
+`event_queue.event_uuid` unique constraint. If this device already had an event with the same `eventUuid`
+and `eventType` accepted, the endpoint returns `202 Accepted` with the existing `eventId` without enqueuing
+a duplicate row. A different `eventType`, or an `eventUuid` another device already used, returns
+`409 EVENT_UUID_CONFLICT`.
 If `eventUuid` is omitted (legacy callers), the server mints a new UUIDv7.
 
 **Processing and retries.** `internal/agent.Drainer` applies queued events asynchronously,

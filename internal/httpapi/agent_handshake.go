@@ -108,6 +108,8 @@ func (s *Server) handleAgentEvent(ctx context.Context, in *AgentEventInput) (*Ag
 	if err != nil {
 		// Handle concurrent race: if another request enqueued this eventUUID concurrently,
 		// the UNIQUE constraint fires. Check if it was enqueued by the same agent and return 202 idempotently.
+		// event_uuid is unique across all agents, so a violation with no row for this agent means
+		// another device holds it; retrying can never succeed.
 		if in.Body.EventUUID != "" {
 			if existing, lookupErr := s.db.Reader.GetAgentEventByUUIDAndAgent(ctx, sqlcgen.GetAgentEventByUUIDAndAgentParams{
 				EventUuid: eventUUID,
@@ -119,6 +121,8 @@ func (s *Server) handleAgentEvent(ctx context.Context, in *AgentEventInput) (*Ag
 				out := &AgentEventOutput{}
 				out.Body.EventID = existing.EventUuid
 				return out, nil
+			} else if errors.Is(lookupErr, sql.ErrNoRows) && isUniqueViolation(err) {
+				return nil, apierr.New(http.StatusConflict, apierr.CodeEventConflict, "eventUuid already used by another device")
 			}
 		}
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "enqueue agent event", fmt.Errorf("%w", err))
