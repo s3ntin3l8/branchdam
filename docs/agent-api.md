@@ -3,8 +3,10 @@
 This document is the wire-format reference for branchDAM's `/api/v1/agent/*` endpoints. It
 documents the **normative** REST DTOs (`AgentHandshakeInput`, `AgentEventInput`, etc.) and the
 behavioral caveats that aren't obvious from the code — advisory fields the server ignores,
-idempotency gaps, the Tier-3 rebase exemption. The handlers and their request/response DTOs live in
-`internal/httpapi/routes.go`; the event payload types (`EVENT_*`) in `internal/agent/types.go`.
+idempotency gaps, the Tier-3 rebase exemption. Routes are registered in
+`internal/httpapi/routes.go` and its siblings; handlers and their request/response DTOs live in the
+`internal/httpapi/agent_*.go` files (`handleAgentHandshake` in `agent_handshake.go`); the event
+payload types (`EVENT_*`) are in `internal/agent/types.go`.
 
 For the workstation agent ecosystem overview (offline queue, dual-copy ingest, scan-trigger),
 see [`integrations.md` §5](integrations.md#5-workstation-companion-agent). For the mobile

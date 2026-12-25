@@ -124,13 +124,18 @@ pair devices. `X-Forwarded-Proto` is *not* gated the same way: it selects the
 scheme rather than the destination, and the app sees plain HTTP from Traefik,
 so the public `https://` scheme is only knowable from that header.
 
-The browser side needs no configuration of its own: `BrowserChain` trusts whatever
-`X-Authentik-*` headers arrive, because Traefik's `strip-identity@file → authentik@file` chain
-(§2) is what makes that trust well-founded. branchDAM has no equivalent of runway's
-`TRUSTED_PROXY_IPS` allowlist yet -- the network boundary (branchDAM's container publishes no
-port; only Traefik can reach `:8080` at all, per `compose.yaml`) is the current enforcement
-point. Revisit if branchDAM's network topology ever changes to allow other containers to reach
-it directly.
+In `auth.mode: forward` (the default) the browser side needs no configuration of its own:
+`BrowserChain` trusts whatever `X-Authentik-*` headers arrive, because Traefik's
+`strip-identity@file → authentik@file` chain (§2) is what makes that trust well-founded.
+`http.trustedProxies` is **not** checked against those headers in this mode, so the network
+boundary (branchDAM's container publishes no port; only Traefik can reach `:8080` at all, per
+`compose.yaml`) is still the enforcement point. Revisit if branchDAM's network topology ever
+changes to allow other containers to reach it directly.
+
+In `auth.mode: both` the identity headers are honoured only when the TCP peer is in a non-empty
+`http.trustedProxies` list (`forwardIdentityTrusted`, `internal/httpapi/server.go`). With the
+list unset or empty they are ignored, so forward-auth login is disabled while local login still
+works. See [`local-auth.md`](local-auth.md#1-authmode-which-chain-runs).
 
 A request with **no** `X-Authentik-Username` header at all -- Traefik's `authResponseHeaders`
 misconfigured to drop it, or a direct hit on the port from inside the network boundary above --
@@ -170,8 +175,9 @@ authenticates on `X-API-Key` and has no path-matching logic of its own -- the `P
 dispatch to it happens in `internal/auth.Route` ("the only place that decides which auth chain
 applies to a request", per its own doc comment) and in Traefik's `branchdam-agent` router rule
 (§2), not in `AgentChain`. Neither `Route` nor `AgentChain` reads source IP or cares which
-network the request arrived over, and (per §3) branchDAM has no `TRUSTED_PROXY_IPS`-style
-allowlist to reconfigure per network either way. The security boundary is the per-device key, not the
+network the request arrived over. `http.trustedProxies` (§3) gates browser identity headers in
+`auth.mode: both` (`forwardIdentityTrusted`), not the agent key check, and it names the proxy's
+address, which stays the same however a client reaches Traefik. The security boundary is the per-device key, not the
 network: the same paired-device key that authenticates a request from the LAN
 authenticates one arriving over the tailnet, with the same 401-on-wrong-or-missing-key behavior demonstrated in §5's curl example.
 

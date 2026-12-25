@@ -49,7 +49,7 @@ Three things follow from that:
 | 7 | Tier-2 export auto-detected | Works | `watch: true` (fsnotify, local disk) or `sweep: true` (differential mtime poll, for NFS/SMB) |
 | 8 | Export linked to its source master | Works | Tier 1 (`.dam.json`/`.drp`/`.fcpxml`/`.edl`), Tier 2 (filename stem, `XMP:OriginalDocumentID`), Tier 3 (heuristic spatial-temporal; `panorama_frames` proposes the other source frames of a stitched panorama for review) |
 | 9 | Low-confidence matches routed to the audit queue | Works | `GET /api/v1/edges/audit` (server-side `tier`/`resolver`/`relationshipType`/`minConfidence` filters); a human `CONFIRMED`/`REJECTED` decision is never overridden by a later resolver run -- only an admin can hand it back to the queue, via the audited `POST /api/v1/edges/{id}/reset-review`; confirm/reject decisions are themselves recorded in `actor_audit` (`edge.review_confirmed` / `edge.review_rejected`), as is a manual link's creation (`edge.review_confirmed`, `source: manual`) |
-| 10 | Child export inherits parent EXIF/GPS | Works | `POST /api/v1/assets/{id}/inherit-metadata` — a manual call, not triggered automatically when an export is detected |
+| 10 | Child export inherits parent EXIF/GPS | Works | Automatic by default (`metadata.autoInherit`, default `true`), and it **rewrites the child file in place**. It runs when a parent edge is auto-accepted during a scan, directory watch or upload (`resolveNodeEdges`; inbox filing and the edit sweep do not inherit), when a person confirms or creates the edge (`(*Server).autoInherit`), and when the geotag worker or a manual location re-resolves the child's place. `POST /api/v1/assets/{id}/inherit-metadata` (`handleInheritMetadata`) is the on-demand path. Exclusions: [`configuration.md`, `metadata`](configuration.md#metadata) |
 | 11 | Immich indexes the export | Works, with prerequisites | Requires a new **external** library in Immich; see §6 |
 | 12 | Local scratch pruned once the master is verified | Built, agent-orchestrated (Option 3 / #266) | Ephemeral NLE render caches (`CacheClip/`) and proxies are pruned client-side by `branchdam-agent` once `POST /api/v1/agent/node-status` confirms Tier-3 masters are live and hash-verified. Camera originals on `LocalEditRoot` remain user-governed. Storage metrics are reported via `POST /api/v1/agent/telemetry` |
 | 13 | 30-Day Trash Buffer & Gallery Deletion Sync | Built (`EVENT_NODE_DELETED`) | Each delete carries a scope: `here` is acknowledged and audited, `everywhere` trashes the master and linked Immich exports, triggers a rescan, and applies retention to files moved into `.trash/`. A delete without a scope follows the device's per-pairing default (`ignore`, `trash` or `ask`, set on the Companion pairing page). [Mobile deletion behavior](mobile.md#3-deletion--30-day-trash-buffer) |
@@ -98,8 +98,11 @@ BLAKE3 cost. This closes the "full re-hash of the entire archive on every pass" 
 in §1, but two things are unchanged: the walk itself (a cheap `Lstat` per file, not a hash) still
 covers the whole archive, and the trigger is still manual, not automatic — Tier 3 stays
 deliberately excluded from the always-on background `SweeperSupervisor`
-(`cmd/branchdam/main.go`'s `sweptFromConfig`), since branchDAM never writes to it and the
-motivating cost (re-hashing) is what #226 addresses directly.
+(`cmd/branchdam/main.go`'s `sweptFromConfig` skips it even with `sweep: true`): masters there are
+registered by an operator-triggered scan or an ingest client, and an automatic differential pass
+would only add the `MISSING` sweep, which a manual scan already covers. The motivating cost
+(re-hashing) is what #226 addresses directly. The one Tier-3 opt-in is `sweepEdits: true`, a separate
+edit sweep with no `MISSING` pass.
 
 The recommended way to record a master without an operator-triggered scan is the workstation agent
 (`branchdam-agent ingest -card <path>`), which posts `EVENT_NODE_CREATED` directly over REST.
