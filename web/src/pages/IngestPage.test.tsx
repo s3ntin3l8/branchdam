@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryRouter } from "react-router";
@@ -19,12 +19,16 @@ vi.mock("../api/client", () => ({
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // A data router, because the upload zone's guard uses useBlocker.
-  const router = createMemoryRouter([{ path: "/", element: ui }]);
-  return render(
+  const router = createMemoryRouter([
+    { path: "/", element: ui },
+    { path: "/assets", element: <p>Assets page</p> },
+  ]);
+  render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
+  return { router };
 }
 
 const locations: StorageLocation[] = [
@@ -252,5 +256,27 @@ describe("IngestPage", () => {
     expect(signal!.aborted).toBe(false);
     expect(screen.getByText("Upload Queue (1 files)")).toBeVisible();
     expect(screen.getByRole("button", { name: /cancel upload of clip\.mp4/i })).toBeInTheDocument();
+  });
+
+  it("asks before leaving the route during an upload while the Storage Scan tab is selected", async () => {
+    vi.mocked(api.listStorageLocations).mockResolvedValue({
+      locations: [{ ...locations[1], readOnly: false }],
+    });
+    vi.mocked(api.listProgress).mockResolvedValue({ jobs: [] });
+    vi.mocked(api.uploadFile).mockReset().mockReturnValue(new Promise(() => {}));
+    const { router } = renderWithClient(<IngestPage />);
+
+    await screen.findByRole("option", { name: /archive \(TIER3_MASTER_ARCHIVE\)/ });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "clip.mp4", { type: "video/mp4" }));
+    await userEvent.click(await screen.findByRole("button", { name: /start upload/i }));
+    await waitFor(() => expect(api.uploadFile).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole("tab", { name: /storage scan/i }));
+    await act(() => router.navigate("/assets"));
+
+    expect(await screen.findByRole("dialog", { name: "Leave this page?" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.queryByText("Assets page")).not.toBeInTheDocument();
   });
 });
