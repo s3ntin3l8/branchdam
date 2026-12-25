@@ -314,6 +314,7 @@ Every migration after `00001_init.sql`, in order:
 | `00134_publish_adoption.sql` | `published_copies.adopted` (`INTEGER NOT NULL DEFAULT 0`, 0/1) | An automatic export taken over when publishing was turned on. It stays published unless a reject, a manual unpublish or a trash says otherwise, and its file is not refreshed, until an admin applies the rules to existing exports (`docs/curation.md` 9). Down drops the column |
 | `00135_edit_versions.sql` | `edit_versions` (`node_id` PK, `original_node_id`, `export_name`, `sequence`; unique on the last three; FKs RESTRICT) | Edits filed from the inbox (see "Edit versions") |
 | `00136_published_copy_input_hash.sql` | `published_copies.input_hash` (`TEXT NOT NULL DEFAULT ''`) | What a RAW preview was made from: the RAW file and the metadata written into it. A different value rewrites the preview (`docs/curation.md` 3.3). Down drops the column |
+| `00137_finals.sql` | `media_edges` rebuilt to allow `USED_IN`; table `finals` | A finished film and its clips; see "Finals and `USED_IN`" below. Down drops the `USED_IN` edges and the table |
 
 ### Camera names
 
@@ -1809,8 +1810,8 @@ sends the row back to `WAITING`.
 | `state` | Meaning | `reason` |
 |---|---|---|
 | `WAITING` | Not processed yet, changed since, or retried | NULL |
-| `HELD` | Waits for a person | `no_match`; `several_matches` (listed in `candidates_json`); `missing_capture_data`; `final_manifest` (a video with a `.dam.json` beside it); `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
-| `FILED` | The archive holds the bytes (`filed_node_id`); the inbox file was removed. History: kept, and outside the one-open-row-per-path index | `duplicate`; `edit` |
+| `HELD` | Waits for a person | `no_match`; `several_matches` (listed in `candidates_json`); `missing_capture_data`; `final_manifest` (a render manifest waiting for its video to be filed); `render_missing` (a render manifest with no video here); `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
+| `FILED` | The archive holds the bytes (`filed_node_id`); the inbox file was removed. History: kept, and outside the one-open-row-per-path index | `duplicate`; `edit`; `final` (a film or its manifest) |
 | `DISMISSED` | A person dismissed it; kept until the file changes | NULL |
 | `FAILED` | The server could not finish | `read_error`; `filing_failed` (nothing was filed); `remove_failed` (in the archive, but the inbox file was kept) |
 
@@ -1835,6 +1836,26 @@ FK RESTRICT) records each edit filed from the inbox. `export_name` is the inbox 
 sequence per `(original_node_id, export_name)`. A superseded node's row, and the rows of edits made from it, move
 to the successor. Such a node also keeps the arrival bytes' `ingest_full_hash`, `ingest_fast_hash` and
 `ingest_size_bytes`, so sending the same export again files nothing.
+
+### Finals and `USED_IN` (migration 00137)
+
+`finals` (`node_id` PK, `rendered_at`, `manifest_node_id`, both ids FK RESTRICT) marks a finished film
+(`docs/curation.md` 5.4). `rendered_at` is the render's file time. The same migration rebuilds `media_edges`
+so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (target).
+
+- **Filing:** the inbox files a video that has a `.dam.json` beside it, or one a person files with
+  `{"as": "final"}`, to `finals/yyyy/yyyy-mm-dd/<render name>` (date in UTC) in the writable Tier-3 location
+  with the lowest id, adding `_2`, `_3` on a collision. The manifest goes beside it. Manifests are not treated as
+  duplicates of each other; where identical bytes are already a live node, `manifest_node_id` points at that node.
+- **Links:** the manifest's references are stored in `node_references` on the film. Each one that resolves
+  (with `pathRewrites`) becomes a `USED_IN` edge, resolver `render_manifest`, `AUTO_ACCEPTED` at 1.00. The others
+  stay and link when the clip arrives. A person can add `USED_IN` edges through the edge routes.
+- **Not a version:** no view, publish group, trash or restore cascade, prune query, tag, people or metadata
+  inheritance, or export master path follows `USED_IN`. A resolver never proposes `DERIVED_FROM`,
+  `FINAL_EXPORT`, `PROXY_OF`, `DUPLICATE_OF`, `FRAME_OF` or `CAMERA_PAIR` into a film; a person still can.
+- A successor node copies its predecessor's `finals` row and clip references. `CONFIRMED` and `REJECTED`
+  `USED_IN` edges are copied too.
+- The list and collection filter `final=true` keeps films.
 
 ### Archive re-path journal (migration 00078)
 

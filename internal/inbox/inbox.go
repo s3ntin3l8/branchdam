@@ -47,9 +47,13 @@ const (
 	// ReasonMissingCapture: held, the file names no original and lacks the
 	// capture time or camera model a name match needs.
 	ReasonMissingCapture = "missing_capture_data"
-	// ReasonFinalManifest: held, a video with a render manifest is a
-	// finished film, not an edit.
+	// ReasonFinal: filed under finals/ as a finished film, or its manifest.
+	ReasonFinal = "final"
+	// ReasonFinalManifest: held, a render manifest waiting for its video to
+	// be filed.
 	ReasonFinalManifest = "final_manifest"
+	// ReasonRenderMissing: held, a render manifest whose video is not here.
+	ReasonRenderMissing = "render_missing"
 	// ReasonFilingFailed: failed, filing did not finish; nothing was filed.
 	ReasonFilingFailed = "filing_failed"
 	// ReasonRemoveFailed: failed, the file is archived but still in the inbox.

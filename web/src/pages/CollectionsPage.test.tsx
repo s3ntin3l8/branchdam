@@ -297,6 +297,7 @@ describe("CollectionsPage", () => {
       minQuality: 80,
       hasMetadataConflicts: true,
       editedNotExported: true,
+      final: true,
       minAltitude: "0",
       maxAltitude: "120",
       hdr: "hlg",

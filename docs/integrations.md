@@ -13,6 +13,8 @@ The `.dam.json` manifest is branchDAM's native project manifest format. It allow
 - **Lineage rating:** Resulting edges are classified as **Tier 1 (Deterministic)** with **Confidence 1.00** and relationship `PROJECT_SIDECAR`.
 - **Directionality:** Source references listed in `media_references` become *parents* of the manifest/render node. Listing a rendered deliverable under `role: "export"` asserts the source media are parents of the render.
 
+A manifest beside a video that arrives in the inbox also files that video as a **final** (below).
+
 ### JSON Schema Specification
 ```json
 {
@@ -60,6 +62,22 @@ The workstation agent includes a Python post-render hook for DaVinci Resolve Stu
 [`hooks/resolve/branchdam_render_hook.py`](https://github.com/s3ntin3l8/branchdam-agent/tree/main/hooks/resolve)
 
 When a timeline render completes, the hook queries DaVinci Resolve's scripting API, extracts all media pool clips present in the rendered timeline, and generates `<output_file>.dam.json` alongside the export deliverable.
+
+### Finals: render into the inbox
+
+Set the Resolve render target to the inbox folder (the storage location with `inbox: true`), or to the desktop
+agent's folder, which must upload both the render and its manifest. The render hook writes the manifest beside
+the render, and branchDAM then:
+
+1. files the video under `finals/yyyy/yyyy-mm-dd/` in the archive, dated by the render's file time (UTC), with
+   the manifest beside it;
+2. links each clip the manifest names to the film with `USED_IN` ("Used in" on a clip, "Made from" on the film).
+   Workstation paths go through `pathRewrites`; a clip that is not indexed yet links when it arrives.
+
+Either file may arrive first. A video without a manifest is held: file it with
+`POST /api/v1/inbox/{id}/file` and `{"as": "final"}`. A manifest whose video never arrives stays held as
+`render_missing`. A film is not a version of its clips, so trashing one leaves the others, and a publishing
+collection with `final=true` publishes films only.
 
 ---
 

@@ -110,7 +110,7 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 	// listing.
 	inboxPoller := inbox.NewPoller(database, guard, log, inbox.WithNotify(hub.Broadcast),
 		inbox.WithFiling(pipeline.ScanDeps{
-			Prober: prober, FullHashPolicy: cfg.Workers.FullHashPolicy,
+			Prober: prober, Engine: engine, FullHashPolicy: cfg.Workers.FullHashPolicy,
 			DisablePerceptualHash: !cfg.Workers.PerceptualHash,
 			CaptureZones:          captureZones, CameraNames: cameraNames,
 		}, attributionSvc.SystemUserID()))

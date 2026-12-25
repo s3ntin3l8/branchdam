@@ -231,6 +231,7 @@ function describeQuery(query: CollectionQuery): string {
   if (listOf(query.label).length > 0) parts.push(`label: ${listOf(query.label).join(", ")}`);
   if (query.hasMetadataConflicts) parts.push("has metadata conflicts");
   if (query.editedNotExported) parts.push("edited, not exported");
+  if (query.final) parts.push("finals only");
   if (query.minQuality) parts.push(`quality ≥ ${query.minQuality}`);
   if (query.minAltitude) parts.push(`alt ≥ ${query.minAltitude} m`);
   if (query.maxAltitude) parts.push(`alt ≤ ${query.maxAltitude} m`);

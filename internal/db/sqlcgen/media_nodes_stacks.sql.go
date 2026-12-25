@@ -204,26 +204,27 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?22 AS TEXT) AS fps_query,
                    CAST(?23 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?24 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?25 AS TEXT) AS pick_query,
-                   CAST(?26 AS TEXT) AS origin_query,
-                   CAST(?27 AS TEXT) AS device_query,
-                   CAST(?28 AS TEXT) AS published_query,
-                   CAST(?29 AS INTEGER) AS undescribed,
+                   CAST(?25 AS BOOLEAN) AS final_only,
+                   CAST(?26 AS TEXT) AS pick_query,
+                   CAST(?27 AS TEXT) AS origin_query,
+                   CAST(?28 AS TEXT) AS device_query,
+                   CAST(?29 AS TEXT) AS published_query,
+                   CAST(?30 AS INTEGER) AS undescribed,
                    CAST(?1 AS TEXT) AS smart_query,
                    CAST(?2 AS TEXT) AS transcript_matches,
-                   CAST(?30 AS INTEGER) AS collection_id,
-                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?32 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?33 AS TEXT) AS camera_make_filter,
-                   CAST(?34 AS TEXT) AS camera_model_filter,
-                   CAST(?35 AS TEXT) AS graph_status_filter,
-                   CAST(?36 AS TEXT) AS storage_location_id_filter,
-                   CAST(?37 AS TEXT) AS media_extensions,
-                   CAST(?38 AS TEXT) AS photo_extensions,
-                   CAST(?39 AS TEXT) AS frame_kind,
-                   CAST(?40 AS INTEGER) AS min_duration,
-                   CAST(?41 AS INTEGER) AS max_duration,
-                   CAST(?42 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?31 AS INTEGER) AS collection_id,
+                   CAST(?32 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?33 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?34 AS TEXT) AS camera_make_filter,
+                   CAST(?35 AS TEXT) AS camera_model_filter,
+                   CAST(?36 AS TEXT) AS graph_status_filter,
+                   CAST(?37 AS TEXT) AS storage_location_id_filter,
+                   CAST(?38 AS TEXT) AS media_extensions,
+                   CAST(?39 AS TEXT) AS photo_extensions,
+                   CAST(?40 AS TEXT) AS frame_kind,
+                   CAST(?41 AS INTEGER) AS min_duration,
+                   CAST(?42 AS INTEGER) AS max_duration,
+                   CAST(?43 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -260,7 +261,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?43 OR ?43 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?44 OR ?44 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -369,6 +370,8 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
+  -- final_only keeps finished films (the finals table).
+  AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
   AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
@@ -442,7 +445,7 @@ LIMIT -1
 ),
 walk(root_id, node_id) AS (
     SELECT CAST(r.value AS INTEGER) AS root_id, CAST(r.value AS INTEGER) AS node_id
-    FROM json_each(?44) AS r
+    FROM json_each(?45) AS r
     UNION
     SELECT w.root_id, ve.node_id
     FROM walk AS w
@@ -489,6 +492,7 @@ type ListStackPairsFilteredParams struct {
 	Fps                        sql.NullString
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
+	FinalOnly                  bool
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
@@ -560,6 +564,7 @@ func (q *Queries) ListStackPairsFiltered(ctx context.Context, arg ListStackPairs
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
+		arg.FinalOnly,
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
@@ -641,21 +646,22 @@ CROSS JOIN (SELECT CAST(?3 AS TEXT) AS name_query,
                    CAST(?22 AS TEXT) AS fps_query,
                    CAST(?23 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?24 AS BOOLEAN) AS edited_not_exported,
-                   CAST(?25 AS TEXT) AS pick_query,
-                   CAST(?26 AS TEXT) AS origin_query,
-                   CAST(?27 AS TEXT) AS device_query,
-                   CAST(?28 AS TEXT) AS published_query,
-                   CAST(?29 AS INTEGER) AS undescribed,
+                   CAST(?25 AS BOOLEAN) AS final_only,
+                   CAST(?26 AS TEXT) AS pick_query,
+                   CAST(?27 AS TEXT) AS origin_query,
+                   CAST(?28 AS TEXT) AS device_query,
+                   CAST(?29 AS TEXT) AS published_query,
+                   CAST(?30 AS INTEGER) AS undescribed,
                    CAST(?1 AS TEXT) AS smart_query,
                    CAST(?2 AS TEXT) AS transcript_matches,
-                   CAST(?30 AS INTEGER) AS collection_id,
-                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?32 AS TEXT) AS media_extensions,
-                   CAST(?33 AS TEXT) AS photo_extensions,
-                   CAST(?34 AS TEXT) AS frame_kind,
-                   CAST(?35 AS INTEGER) AS min_duration,
-                   CAST(?36 AS INTEGER) AS max_duration,
-                   CAST(?37 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?31 AS INTEGER) AS collection_id,
+                   CAST(?32 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?33 AS TEXT) AS media_extensions,
+                   CAST(?34 AS TEXT) AS photo_extensions,
+                   CAST(?35 AS TEXT) AS frame_kind,
+                   CAST(?36 AS INTEGER) AS min_duration,
+                   CAST(?37 AS INTEGER) AS max_duration,
+                   CAST(?38 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -784,6 +790,8 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
+  -- final_only keeps finished films (the finals table).
+  AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
   AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef
@@ -857,7 +865,7 @@ LIMIT -1
 ),
 walk(root_id, node_id) AS (
     SELECT CAST(r.value AS INTEGER) AS root_id, CAST(r.value AS INTEGER) AS node_id
-    FROM json_each(?38) AS r
+    FROM json_each(?39) AS r
     UNION
     SELECT w.root_id, ve.node_id
     FROM walk AS w
@@ -904,6 +912,7 @@ type ListStackPairsSearchParams struct {
 	Fps                        sql.NullString
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
+	FinalOnly                  bool
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
@@ -962,6 +971,7 @@ func (q *Queries) ListStackPairsSearch(ctx context.Context, arg ListStackPairsSe
 		arg.Fps,
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
+		arg.FinalOnly,
 		arg.Pick,
 		arg.Origin,
 		arg.Device,

@@ -548,6 +548,7 @@ type ListLocationPointsInput struct {
 	Undescribed          bool          `query:"undescribed"`
 	HasMetadataConflicts bool          `query:"hasMetadataConflicts"`
 	EditedNotExported    bool          `query:"editedNotExported"`
+	Final                bool          `query:"final"`
 	Pick                 []string      `query:"pick,explode" maxLength:"16"`
 	Origin               []string      `query:"origin,explode" maxLength:"16" enum:"mobile,agent,browser,scan,inbox"`
 	Device               []string      `query:"device,explode" maxLength:"128"`
@@ -589,6 +590,7 @@ func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
 		Undescribed:          in.Undescribed,
 		HasMetadataConflicts: in.HasMetadataConflicts,
 		EditedNotExported:    in.EditedNotExported,
+		Final:                in.Final,
 		Pick:                 in.Pick,
 		Origin:               in.Origin,
 		Device:               in.Device,

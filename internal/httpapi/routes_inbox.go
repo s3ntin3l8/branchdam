@@ -152,13 +152,13 @@ func (s *Server) changeInboxItem(ctx context.Context, id int64, event string,
 type FileInboxItemInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		As         string `json:"as" enum:"edit"`
-		OriginalID int64  `json:"originalId" minimum:"1"`
+		As         string `json:"as" enum:"edit,final"`
+		OriginalID int64  `json:"originalId,omitempty" minimum:"1" doc:"Required with as=edit"`
 	}
 }
 
 // handleFileInboxItem files a held item as an edit of the original an admin
-// picked; the lineage edge is then CONFIRMED.
+// picked, whose lineage edge is then CONFIRMED, or a video as a final.
 func (s *Server) handleFileInboxItem(ctx context.Context, in *FileInboxItemInput) (*InboxItemOutput, error) {
 	if err := s.requireInboxAdmin(ctx); err != nil {
 		return nil, err
@@ -166,18 +166,26 @@ func (s *Server) handleFileInboxItem(ctx context.Context, in *FileInboxItemInput
 	if s.inbox == nil {
 		return nil, huma.Error503ServiceUnavailable("the inbox is not running")
 	}
-	if err := s.enrichmentNode(ctx, in.Body.OriginalID); err != nil {
-		return nil, err
+	var err error
+	if in.Body.As == "final" {
+		err = s.inbox.FileFinalByHand(ctx, in.ID)
+	} else {
+		if in.Body.OriginalID == 0 {
+			return nil, huma.Error422UnprocessableEntity("originalId is required with as=edit")
+		}
+		if err := s.enrichmentNode(ctx, in.Body.OriginalID); err != nil {
+			return nil, err
+		}
+		err = s.inbox.FileByHand(ctx, in.ID, in.Body.OriginalID, reviewerName(ctx).String, "human")
 	}
-	reviewer := reviewerName(ctx)
-	err := s.inbox.FileByHand(ctx, in.ID, in.Body.OriginalID, reviewer.String, "human")
 	switch {
 	case errors.Is(err, inbox.ErrItemNotFound):
 		return nil, huma.Error404NotFound(err.Error())
 	case errors.Is(err, inbox.ErrNotHeld), errors.Is(err, inbox.ErrFileChanged), errors.Is(err, inbox.ErrDuplicate),
 		errors.Is(err, inbox.ErrItemChanged):
 		return nil, huma.Error409Conflict(err.Error())
-	case errors.Is(err, inbox.ErrBadOriginal), errors.Is(err, inbox.ErrNotMedia):
+	case errors.Is(err, inbox.ErrBadOriginal), errors.Is(err, inbox.ErrNotMedia),
+		errors.Is(err, inbox.ErrNotVideo), errors.Is(err, inbox.ErrNoArchive):
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, inbox.ErrUnavailable):
 		return nil, huma.Error503ServiceUnavailable(err.Error())
@@ -192,7 +200,10 @@ func (s *Server) handleFileInboxItem(ctx context.Context, in *FileInboxItemInput
 		s.hub.Broadcast()
 	}
 	if s.audit != nil {
-		details := map[string]any{"fileName": item.FileName, "originalId": in.Body.OriginalID, "nodeId": item.FiledNodeID.Int64}
+		details := map[string]any{"fileName": item.FileName, "as": in.Body.As, "nodeId": item.FiledNodeID.Int64}
+		if in.Body.As == "edit" {
+			details["originalId"] = in.Body.OriginalID
+		}
 		if err := s.audit.WriteActorAudit(context.WithoutCancel(ctx), principalFromCtx(ctx), auditPkg.EventInboxFiled,
 			"inbox_item", strconv.FormatInt(in.ID, 10), details); err != nil {
 			return nil, huma.Error500InternalServerError("write audit", err)

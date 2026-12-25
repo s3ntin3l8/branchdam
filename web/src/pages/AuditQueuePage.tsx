@@ -31,6 +31,7 @@ const RELATIONSHIP_TYPES: { value: EdgeAuditEntry["relationshipType"]; label: st
   { value: "DUPLICATE_OF", label: "Duplicate Of" },
   { value: "FRAME_OF", label: "Frame Of" },
   { value: "CAMERA_PAIR", label: "Camera RAW+JPEG" },
+  { value: "USED_IN", label: "Used in" },
 ];
 
 const MIN_CONFIDENCE_OPTIONS = ["0.5", "0.6", "0.7", "0.8", "0.9"];

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -67,17 +66,6 @@ func stemMatches(export, original string) bool {
 	}
 	r, _ := utf8.DecodeRuneInString(rest)
 	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-}
-
-// hasManifest reports whether a video in the inbox has a render manifest
-// beside it: that one is a finished film, not an edit.
-func hasManifest(path string) bool {
-	for _, m := range []string{path + ".dam.json", strings.TrimSuffix(path, filepath.Ext(path)) + ".dam.json"} {
-		if _, err := os.Lstat(m); !errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
-	}
-	return false
 }
 
 // documentIDs are the XMP ids by which the export names what it came from.

@@ -73,6 +73,7 @@ export const FILTER_CHIP_ORDER = [
   "altitude",
   "hasMetadataConflicts",
   "editedNotExported",
+  "final",
   "unlinkedOnly",
   "includeCompanions",
   "undescribed",

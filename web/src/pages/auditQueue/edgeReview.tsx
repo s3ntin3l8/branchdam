@@ -403,6 +403,7 @@ export function ManualLinkModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                 <option value="PROJECT_SIDECAR">PROJECT_SIDECAR</option>
                 <option value="DUPLICATE_OF">DUPLICATE_OF</option>
                 <option value="FRAME_OF">FRAME_OF</option>
+                <option value="USED_IN">USED_IN (clip to film)</option>
               </select>
               {relType === "FRAME_OF" && (
                 <p id="manual-link-frame-hint" className="mt-1 text-xs text-neutral-400">
