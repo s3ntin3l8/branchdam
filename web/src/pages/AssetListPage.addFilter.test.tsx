@@ -283,7 +283,7 @@ describe("AssetListPage + Filter menu and chips", () => {
       "/assets?q=foo&smart=bar&mediaType=video&minDuration=30s&maxDuration=2m" +
       "&capturedFrom=2026-01-01&capturedTo=2026-01-02&addedFrom=2026-01-03&addedTo=2026-01-04" +
       "&location=London&person=Anna&tag=Drone&cameraMake=DJI&cameraModel=NEO2" +
-      "&graphStatus=LINKED&lifecycleState=ACTIVE&storageLocationId=1&pick=pick&origin=mobile&device=pixel-9&minRating=3&label=Red" +
+      "&graphStatus=LINKED&lifecycleState=ACTIVE&storageLocationId=1&pick=pick&published=yes&origin=mobile&device=pixel-9&minRating=3&label=Red" +
       "&fps=24&hdr=none&colorProfile=log&orientation=portrait&minQuality=40" +
       "&minAltitude=100&maxAltitude=500&hasMetadataConflicts=true&editedNotExported=true" +
       "&unlinkedOnly=true&includeCompanions=true&undescribed=true&uploadedByUserId=7";

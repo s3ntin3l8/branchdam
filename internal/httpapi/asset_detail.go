@@ -135,6 +135,11 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			return huma.Error500InternalServerError("get location suggestion", err)
 		}
 		out.Body.LocationSuggestion = hint
+		published := []assetDTO{out.Body.AssetDTO}
+		if err := fillPublishStates(ctx, q, published); err != nil {
+			return huma.Error500InternalServerError("get publish state", err)
+		}
+		out.Body.PublishState = published[0].PublishState
 		scores, err := qualityScores(ctx, q, []int64{node.ID})
 		if err != nil {
 			return huma.Error500InternalServerError("get quality score", err)

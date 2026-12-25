@@ -1,4 +1,4 @@
-import type { AssetMediaType, AssetOrientation, AssetOrigin, AssetPick, VideoColorProfile, VideoHDR } from "./asset-query";
+import type { AssetPublished, AssetMediaType, AssetOrientation, AssetOrigin, AssetPick, VideoColorProfile, VideoHDR } from "./asset-query";
 
 // CollectionQuery is a smart collection's stored filter set: the filter
 // params of GET /api/v1/assets (internal/httpapi validateListParams).
@@ -39,6 +39,7 @@ export interface CollectionQuery {
   pick?: AssetPick | AssetPick[];
   origin?: AssetOrigin | AssetOrigin[];
   device?: string | string[];
+  published?: AssetPublished | AssetPublished[];
   minAltitude?: string;
   maxAltitude?: string;
   hdr?: VideoHDR | VideoHDR[];

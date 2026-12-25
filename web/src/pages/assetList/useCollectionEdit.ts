@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { CollectionQuery } from "../../api/types";
+import type { Collection, CollectionInput, CollectionQuery } from "../../api/types";
 import { collectionHref, collectionQueryFromParams, keepStoredValues } from "../../lib/collectionParams";
-import { useCollections, useUpdateCollection } from "../../hooks/queries";
+import { useCollections, useMe, useUpdateCollection } from "../../hooks/queries";
 
 type SetSearchParams = ReturnType<typeof useSearchParams>[1];
 
@@ -47,7 +47,9 @@ export function useCollectionEdit({
   // while its filters change, so they can be saved back to it. Anyone can
   // type the URL, so it is ignored once the collection turns out not to be
   // the caller's (writes are owner-only).
-  const canSaveTo = ownedCollection?.queryValid === true;
+  // A publishing collection is changed by admins only.
+  const isAdmin = useMe().data?.isAdmin === true;
+  const canSaveTo = ownedCollection?.queryValid === true && (!ownedCollection.publishEnabled || isAdmin);
   const editing =
     collectionId !== undefined &&
     searchParams.get("edit") === "1" &&
@@ -107,6 +109,19 @@ export function useCollectionEdit({
     ownedCollection !== undefined &&
     !pendingSearch &&
     Object.keys(keepStoredValues(collectionQueryFromParams(searchParams, myUserID), ownedCollection.query)).length === 0;
+  // Saving filters on a publishing collection goes through the dry run first.
+  const [pendingPublish, setPendingPublish] = useState<{ id: number; body: CollectionInput; listed: CollectionQuery }>();
+  // Stay put if filters changed or the user went elsewhere while the save was
+  // in flight: leaving would throw that input away.
+  const afterSave = (saved: Collection, listed: CollectionQuery) => {
+    const now = latestParams.current;
+    const unchanged =
+      searchTimerRef.current === null &&
+      now.get("collection") === String(saved.id) &&
+      now.get("edit") === "1" &&
+      JSON.stringify(collectionQueryFromParams(now, myUserID)) === JSON.stringify(listed);
+    if (unchanged) leaveEditMode(saved.id, saved.query);
+  };
   const saveToCollection = () => {
     if (!openCollection) return;
     const params = new URLSearchParams(searchParams);
@@ -118,29 +133,29 @@ export function useCollectionEdit({
       commitSearch(searchInput);
     }
     const listed = collectionQueryFromParams(params, myUserID);
-    updateCollection.mutate(
-      {
-        id: openCollection.id,
-        body: {
-          name: openCollection.name,
-          query: keepStoredValues(listed, openCollection.query),
-          shared: openCollection.shared,
-        },
-      },
-      {
-        onSuccess: (saved) => {
-          // If filters changed or the user went elsewhere while the save was
-          // in flight, stay put: leaving would throw that input away.
-          const now = latestParams.current;
-          const unchanged =
-            searchTimerRef.current === null &&
-            now.get("collection") === String(saved.id) &&
-            now.get("edit") === "1" &&
-            JSON.stringify(collectionQueryFromParams(now, myUserID)) === JSON.stringify(listed);
-          if (unchanged) leaveEditMode(saved.id, saved.query);
-        },
-      },
-    );
+    const id = openCollection.id;
+    const body = {
+      name: openCollection.name,
+      query: keepStoredValues(listed, openCollection.query),
+      shared: openCollection.shared,
+    };
+    if (openCollection.publishEnabled) {
+      updateCollection.reset();
+      setPendingPublish({ id, body, listed });
+      return;
+    }
+    updateCollection.mutate({ id, body }, { onSuccess: (saved) => afterSave(saved, listed) });
+  };
+  const publishConfirm = pendingPublish && {
+    change: { collectionId: pendingPublish.id, query: pendingPublish.body.query },
+    apply: async (token: string) => {
+      const { id, body, listed } = pendingPublish;
+      afterSave(await updateCollection.mutateAsync({ id, body: { ...body, token } }), listed);
+    },
+    close: () => {
+      updateCollection.reset();
+      setPendingPublish(undefined);
+    },
   };
 
   return {
@@ -161,5 +176,6 @@ export function useCollectionEdit({
     leaveEditMode,
     savesNoFilters,
     saveToCollection,
+    publishConfirm,
   };
 }

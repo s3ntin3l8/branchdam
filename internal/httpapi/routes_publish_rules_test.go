@@ -238,6 +238,7 @@ func TestPublishRuleRefusals(t *testing.T) {
 	l := newRuleLib(t)
 	for name, query := range map[string]map[string]any{
 		"smart": {"smart": "a red car"}, "trashed": {"lifecycleState": "TRASHED"},
+		"published": {"published": "yes"},
 	} {
 		id := l.create("admin", "dam-admins", name, query)
 		rec := l.admin(http.MethodPost, "/api/v1/publish/preview",
@@ -339,6 +340,21 @@ func TestPublishRulePreviewWithABrokenRule(t *testing.T) {
 	p = l.preview(id, map[string]any{"enabled": false})
 	assert.Equal(t, int64(2), p.ToUnpublish)
 	rec := l.admin(http.MethodPut, "/api/v1/collections/"+id+"/publish", map[string]any{"enabled": false, "token": p.Token})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	l.applies(p)
+}
+
+// The web's "Photos only" suggestion previews new filters with the switch,
+// saves them, then applies with that preview's token.
+func TestPublishRulePreviewWithFiltersAppliesAfterSaving(t *testing.T) {
+	t.Parallel()
+	l := newRuleLib(t)
+	id := l.create("admin", "dam-admins", "all", map[string]any{})
+	p := l.preview(id, map[string]any{"enabled": true, "query": map[string]any{"mediaType": "photo"}})
+	saved := l.admin(http.MethodPut, "/api/v1/collections/"+id,
+		map[string]any{"name": "all", "query": map[string]any{"mediaType": "photo"}, "shared": true})
+	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+	rec := l.admin(http.MethodPut, "/api/v1/collections/"+id+"/publish", map[string]any{"enabled": true, "token": p.Token})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	l.applies(p)
 }

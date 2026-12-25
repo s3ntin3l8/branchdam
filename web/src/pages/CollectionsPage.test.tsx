@@ -291,6 +291,7 @@ describe("CollectionsPage", () => {
       minRating: 4,
       pick: "pick",
       origin: "mobile",
+      published: "yes",
       device: "pixel-9",
       label: "Red",
       minQuality: 80,

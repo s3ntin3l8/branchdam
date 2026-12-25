@@ -2312,6 +2312,8 @@ type Querier interface {
 	// TestPublishRuleQueryMatchesList keeps the rest identical.
 	ListPublishRuleNodeIDs(ctx context.Context, arg ListPublishRuleNodeIDsParams) ([]int64, error)
 	ListPublishRules(ctx context.Context) ([]ListPublishRulesRow, error)
+	// The publish state of each file among node_ids that is not "no".
+	ListPublishStates(ctx context.Context, nodeIds string) ([]VPublishState, error)
 	// The files that have a copy now, or are getting one.
 	ListPublishedSourceIDs(ctx context.Context) ([]int64, error)
 	// One page of TRASHED, not yet purged nodes after after_id, by id: the

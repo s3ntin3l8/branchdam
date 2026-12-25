@@ -12,6 +12,7 @@ import {
 } from "../api/types";
 import { ASSET_DETAIL_QUERY_KEYS, useUpdateCollectionItems } from "../hooks/queries";
 import AddToCollectionButton from "./AddToCollectionButton";
+import BulkPublishActions from "./BulkPublishActions";
 import Dialog from "./Dialog";
 import { errorMessage } from "../lib/errorMessage";
 
@@ -446,6 +447,13 @@ export default function BulkSelectionBar({
               </button>
             </span>
           ))}
+          <BulkPublishActions
+            selectAllMatching={selectAllMatching}
+            selectedIds={selectedIds}
+            currentFilter={currentFilter}
+            count={effectiveCount}
+            disabledReason={metadataDisabledReason}
+          />
           <AddToCollectionButton
             resolveIds={resolveIds}
             disabledReason={removing ? "A collection removal is in progress." : matchingUnavailableReason}

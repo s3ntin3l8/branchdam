@@ -9,6 +9,7 @@ import {
   mediaTypeFromParams,
   minQualityFromParams,
   originValuesFromParams,
+  publishedValuesFromParams,
   pickValuesFromParams,
   positiveInt,
 } from "./collectionParams";
@@ -67,6 +68,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.editedNotExported) qs.set("editedNotExported", "true");
   appendStringParam(qs, "pick", params.pick);
   appendStringParam(qs, "origin", params.origin);
+  appendStringParam(qs, "published", params.published);
   appendStringParam(qs, "device", params.device, true);
   if (params.minQuality) qs.set("minQuality", String(params.minQuality));
   if (params.minAltitude !== undefined && Number.isFinite(params.minAltitude)) {
@@ -114,6 +116,7 @@ const ASSET_FILTER_KEYS = [
   "editedNotExported",
   "pick",
   "origin",
+  "published",
   "device",
   "minQuality",
   "minAltitude",
@@ -199,6 +202,9 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   const origin = originValuesFromParams(searchParams);
   if (origin.length === 1) filters.origin = origin[0];
   else if (origin.length > 1) filters.origin = origin;
+  const published = publishedValuesFromParams(searchParams);
+  if (published.length === 1) filters.published = published[0];
+  else if (published.length > 1) filters.published = published;
   const device = parseStringListParam(searchParams, "device");
   if (device !== undefined) filters.device = device;
   const minQuality = minQualityFromParams(searchParams);
@@ -276,6 +282,7 @@ export function countAssetFilters(filters: LocationPointFilters): number {
   if (filters.editedNotExported) count++;
   if (filters.pick) count++;
   if (filters.origin) count++;
+  if (filters.published) count++;
   if (filters.device) count++;
   if (filters.minQuality !== undefined) count++;
   if (filters.minAltitude !== undefined) count++;
