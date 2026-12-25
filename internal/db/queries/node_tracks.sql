@@ -32,7 +32,8 @@ ORDER BY t_ms ASC;
 -- is missing or stale. A DJI:TrackSkipped value of the current track stamp
 -- joined with probe_version stands in for DJI:TrackStamp: the embedded stream
 -- is permanently unreadable, and emb_skipped tells the worker not to read it
--- when a stale .srt stamp still nominates the video. When include_unpaired is
+-- when a stale .srt stamp still nominates the video. A DJI:TelemetryError value
+-- of the current track stamp hides the video until its retryAt. When include_unpaired is
 -- 0, only videos with a paired .srt are returned.
 WITH paired AS (
     SELECT v.id,
@@ -97,6 +98,12 @@ SELECT st.id,
        CAST(st.emb_skipped AS INTEGER) AS emb_skipped
 FROM marked st
 WHERE (sqlc.arg('include_unpaired') = 1 OR st.srt_id IS NOT NULL)
+  AND NOT EXISTS (
+      SELECT 1 FROM node_metadata m
+      WHERE m.node_id = st.id AND m.source = 'internal' AND m.key = 'DJI:TelemetryError'
+        AND json_extract(m.value, '$.stamp') = st.track_stamp
+        AND CAST(json_extract(m.value, '$.retryAt') AS INTEGER) > unixepoch()
+  )
   AND (
       (
           st.emb_skipped = 0 AND NOT EXISTS (

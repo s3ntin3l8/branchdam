@@ -246,6 +246,7 @@ func TestOwnGPSBeatsDJI(t *testing.T) {
 	e.edge(video, srt, "PROXY_OF", "AUTO_ACCEPTED", 0.9, "filename_stem", "")
 	e.run()
 	e.writeFile("DJI_0002.srt", sampleSRT(t))
+	pastBackoff(t)
 
 	// A new track must refresh the browser even when EXIF already supplied
 	// the video's pin and no location row changes.

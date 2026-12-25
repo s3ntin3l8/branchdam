@@ -258,7 +258,8 @@ func TestDJIEvidenceAloneLocatesNothing(t *testing.T) {
 		}
 	}
 	// The subtitle was read once and remembered as not telemetry; the
-	// missing file was not marked and will be retried.
+	// missing file was not marked and is retried after its backoff.
+	pastBackoff(t)
 	rows, err := e.db.Reader.ListDJITrackCandidates(context.Background(), sqlcgen.ListDJITrackCandidatesParams{Lim: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -511,10 +512,11 @@ func TestDJITelemetryPerSourceErrorDegrades(t *testing.T) {
 		t.Errorf("second pass = %+v, notifications=%d; want no-op", s2, notifications)
 	}
 
-	// Once .srt for A becomes readable, next pass merges it and stamps DJI:TrackStamp.
+	// Once .srt for A becomes readable, the first pass after the backoff merges it and stamps DJI:TrackStamp.
 	e.writeFile("DJI_0030.srt", []byte(
 		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 25.500 abs_alt: -13.300]\n",
 	))
+	pastBackoff(t)
 	if _, err := w.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -654,7 +656,9 @@ func TestDJITelemetryBudgetCursorAdvancesPastFailures(t *testing.T) {
 	default:
 	}
 
-	// Third Run: cursor wrapped back to 0 so failing candidates are retried.
+	// Third Run: cursor wrapped back to 0 so failing candidates are retried
+	// once their backoff is over.
+	pastBackoff(t)
 	if _, err := w.Run(ctx); err != nil {
 		t.Fatal(err)
 	}

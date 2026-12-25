@@ -85,6 +85,12 @@ marked AS (
 SELECT COUNT(*)
 FROM marked st
 WHERE (?1 = 1 OR st.srt_id IS NOT NULL)
+  AND NOT EXISTS (
+      SELECT 1 FROM node_metadata m
+      WHERE m.node_id = st.id AND m.source = 'internal' AND m.key = 'DJI:TelemetryError'
+        AND json_extract(m.value, '$.stamp') = st.track_stamp
+        AND CAST(json_extract(m.value, '$.retryAt') AS INTEGER) > unixepoch()
+  )
   AND (
       (
           st.emb_skipped = 0 AND NOT EXISTS (
@@ -118,14 +124,18 @@ func (q *Queries) CountDJITrackCandidates(ctx context.Context, arg CountDJITrack
 }
 
 const countDJITrackSkipped = `-- name: CountDJITrackSkipped :one
-SELECT COUNT(*)
+SELECT COUNT(DISTINCT m.node_id)
 FROM node_metadata m
 JOIN media_nodes n ON n.id = m.node_id
-WHERE m.source = 'internal' AND m.key = 'DJI:TrackSkipped'
+WHERE m.source = 'internal' AND m.key IN ('DJI:TrackSkipped', 'DJI:TelemetryError')
+  AND CASE WHEN m.key = 'DJI:TelemetryError'
+           THEN CAST(json_extract(m.value, '$.retryAt') AS INTEGER) > unixepoch()
+           ELSE 1 END
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED', 'MISSING')
 `
 
-// Live videos whose embedded telemetry is permanently skipped.
+// Live videos whose embedded telemetry is permanently skipped, or whose last
+// telemetry read failed and is waiting for a retry.
 func (q *Queries) CountDJITrackSkipped(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countDJITrackSkipped)
 	var count int64
