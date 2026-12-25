@@ -25,8 +25,9 @@ const (
 	// mcpResponseMargin reserves time to encode and write a result after
 	// the tool budget ends.
 	mcpResponseMargin = 15 * time.Second
-	// viewFramesConcurrency is how many contact sheets are built at once
-	// across the server; each one runs a single ffmpeg at a time.
+	// viewFramesConcurrency is how many view_frames and get_frame calls
+	// read video at once across the server; each one runs a single ffmpeg
+	// at a time.
 	viewFramesConcurrency = 2
 	// viewFramesDefaultIntervalMs is the frame interval assumed when ffprobe
 	// reports no frame rate; viewFramesMaxIntervalMs caps a very slow one.
@@ -40,7 +41,8 @@ const (
 // viewFramesShapeDurMs is the stand-in clip length for shape-only validation.
 const viewFramesShapeDurMs = int64(1) << 40
 
-// viewFramesSlots is the server-wide semaphore of contact sheets in flight.
+// viewFramesSlots is the server-wide semaphore of frame calls in flight,
+// shared by view_frames and get_frame.
 var viewFramesSlots = make(chan struct{}, viewFramesConcurrency)
 
 // viewFramesDeadlineKey carries the tool cutoff from the /mcp route. Only
@@ -110,11 +112,7 @@ func planFrameTimes(in mcp.ViewFramesInput, durMs int64) ([]int64, error) {
 // reads it, the same access the face worker uses. At most
 // viewFramesConcurrency sheets are built at once; ffmpeg dies with ctx.
 func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp.FramesResult, error) {
-	deadline, ok := ctx.Value(viewFramesDeadlineKey{}).(time.Time)
-	if !ok {
-		deadline = clock.Real().Add(viewFramesTimeout)
-	}
-	ctx, cancel := context.WithDeadline(ctx, deadline)
+	ctx, cancel := frameCallContext(ctx)
 	defer cancel()
 
 	result, err := b.viewFrames(ctx, in)
@@ -124,100 +122,46 @@ func (b mcpBackend) ViewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 	return result, err
 }
 
+// frameCallContext bounds one view_frames or get_frame call by the cutoff
+// the /mcp route set, queueing for a slot included.
+func frameCallContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Value(viewFramesDeadlineKey{}).(time.Time)
+	if !ok {
+		deadline = clock.Real().Add(viewFramesTimeout)
+	}
+	return context.WithDeadline(ctx, deadline)
+}
+
 func (b mcpBackend) viewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp.FramesResult, error) {
-	if _, err := b.s.handleGetAsset(ctx, &AssetPathInput{ID: in.ID}); err != nil {
-		return mcp.FramesResult{}, err
-	}
-	node, err := b.s.db.Reader.GetMediaNodeByID(ctx, in.ID)
+	node, err := b.videoNode(ctx, "view_frames", in.ID)
 	if err != nil {
-		return mcp.FramesResult{}, fmt.Errorf("get asset: %w", err)
-	}
-	if !mediatype.IsVideo(node.FileExt) {
-		return mcp.FramesResult{}, fmt.Errorf("view_frames supports video assets only; asset %d is a %s", in.ID, mediatype.Kind(node.FileExt))
+		return mcp.FramesResult{}, err
 	}
 	// Reject a malformed request before queueing for a slot; the range
 	// defaults depend on the duration, so validate shape with a long stand-in.
 	if _, err := planFrameTimes(in, viewFramesShapeDurMs); err != nil {
 		return mcp.FramesResult{}, err
 	}
-	if b.s.guard == nil || b.s.prober == nil || !b.s.prober.HasFFmpeg() || !b.s.prober.HasFFProbe() {
-		return mcp.FramesResult{}, errors.New("view_frames is unavailable: ffmpeg and ffprobe are not available on this server")
-	}
-	// Only the node's own file is ever read, and only if it resolves inside a
-	// configured storage location.
-	f, err := b.s.guard.OpenMedia(node.FilePath)
-	if err != nil {
-		return mcp.FramesResult{}, fmt.Errorf("the video file cannot be read: %w", err)
-	}
-	_ = f.Close()
-
-	select {
-	case viewFramesSlots <- struct{}{}:
-		defer func() { <-viewFramesSlots }()
-	case <-ctx.Done():
-		return mcp.FramesResult{}, fmt.Errorf("view_frames: waiting for a free slot: %w", ctx.Err())
-	}
-
-	info, err := b.s.prober.FFProbe(ctx, node.FilePath)
-	if err != nil || info == nil || info.DurationSeconds == nil || *info.DurationSeconds <= 0 {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return mcp.FramesResult{}, fmt.Errorf("view_frames: reading the duration: %w", ctxErr)
-		}
-		return mcp.FramesResult{}, errors.New("the clip's duration could not be read")
-	}
-	// The picture's own length bounds the seeks: a longer audio track or edit
-	// list makes the container duration run past the last video frame.
-	durSec := *info.DurationSeconds
-	if info.VideoDurationSeconds != nil && *info.VideoDurationSeconds < durSec {
-		durSec = *info.VideoDurationSeconds
-	}
-	durMs := int64(durSec * 1000)
-	times, err := planFrameTimes(in, durMs)
+	clip, release, err := b.openClip(ctx, "view_frames", node)
 	if err != nil {
 		return mcp.FramesResult{}, err
 	}
-
-	vf, err := b.frameTransform(ctx, node.ID, node.CameraModel.String)
+	defer release()
+	times, err := planFrameTimes(in, clip.durMs)
 	if err != nil {
 		return mcp.FramesResult{}, err
 	}
-	// Match the sheet's geometry without upscaling small inputs. Scale
-	// after the display transform, before encoding the frame as JPEG.
-	vf = append(vf, fmt.Sprintf("scale='max(1,min(min(iw,%[1]d),trunc(iw*%[1]d/ih)))':'max(1,min(min(ih,%[1]d),trunc(ih*%[1]d/iw)))'", thumbs.SheetCellMaxEdge))
-
-	// One frame interval, from the stream's frame rate: a seek into the last
-	// interval of a clip can land past the last decodable frame, where ffmpeg
-	// writes nothing.
-	intervalMs := int64(viewFramesDefaultIntervalMs)
-	if info.FPS != nil && *info.FPS > 0 {
-		intervalMs = min(max(int64(1000 / *info.FPS), 1), viewFramesMaxIntervalMs)
+	vf, err := b.clipFilters(ctx, node, thumbs.SheetCellMaxEdge)
+	if err != nil {
+		return mcp.FramesResult{}, err
 	}
-	lastSeekMs := max(0, durMs-intervalMs)
 
 	var frames []thumbs.SheetFrame
 	var missed []int64
 	for _, ms := range times {
-		seekMs := min(ms, lastSeekMs)
-		var img image.Image
-		for attempt := 0; attempt <= viewFramesSeekRetries && img == nil; attempt++ {
-			data, err := b.s.prober.ExtractVideoFrameWithTransform(ctx, node.FilePath, float64(seekMs)/1000, vf)
-			if err != nil {
-				return mcp.FramesResult{}, fmt.Errorf("view_frames: extracting frames: %w", err)
-			}
-			if len(data) > 0 {
-				decoded, _, derr := probe.DecodeBounded(bytes.NewReader(data))
-				if derr == nil {
-					img = decoded
-					break
-				}
-				if errors.Is(derr, probe.ErrImageTooLarge) {
-					break // an earlier frame has the same size
-				}
-			}
-			if seekMs == 0 {
-				break
-			}
-			seekMs = max(0, seekMs-intervalMs)
+		img, _, err := clip.frameAt(ctx, ms, vf)
+		if err != nil {
+			return mcp.FramesResult{}, fmt.Errorf("view_frames: extracting frames: %w", err)
 		}
 		if img == nil {
 			missed = append(missed, ms)
@@ -242,6 +186,121 @@ func (b mcpBackend) viewFrames(ctx context.Context, in mcp.ViewFramesInput) (mcp
 		res.Frames[i] = mcp.FrameCell{Index: i, Ms: f.Ms}
 	}
 	return res, nil
+}
+
+// videoNode resolves a frame tool's asset through handleGetAsset like
+// view_asset and refuses anything but a video.
+func (b mcpBackend) videoNode(ctx context.Context, tool string, id int64) (sqlcgen.MediaNode, error) {
+	if _, err := b.s.handleGetAsset(ctx, &AssetPathInput{ID: id}); err != nil {
+		return sqlcgen.MediaNode{}, err
+	}
+	node, err := b.s.db.Reader.GetMediaNodeByID(ctx, id)
+	if err != nil {
+		return sqlcgen.MediaNode{}, fmt.Errorf("get asset: %w", err)
+	}
+	if !mediatype.IsVideo(node.FileExt) {
+		return sqlcgen.MediaNode{}, fmt.Errorf("%s supports video assets only; asset %d is a %s", tool, id, mediatype.Kind(node.FileExt))
+	}
+	return node, nil
+}
+
+// videoClip is a video opened for frame extraction.
+type videoClip struct {
+	prober *probe.Prober
+	path   string
+	// durMs is the picture's duration.
+	durMs int64
+	// intervalMs is one frame interval.
+	intervalMs int64
+}
+
+// openClip checks the node's file through storage.Guard, takes one of the
+// viewFramesSlots and reads the duration. The path comes from the node row
+// alone. The caller must call release once its frames are extracted.
+func (b mcpBackend) openClip(ctx context.Context, tool string, node sqlcgen.MediaNode) (clip videoClip, release func(), err error) {
+	if b.s.guard == nil || b.s.prober == nil || !b.s.prober.HasFFmpeg() || !b.s.prober.HasFFProbe() {
+		return videoClip{}, nil, fmt.Errorf("%s is unavailable: ffmpeg and ffprobe are not available on this server", tool)
+	}
+	// Only the node's own file is ever read, and only if it resolves inside a
+	// configured storage location.
+	f, err := b.s.guard.OpenMedia(node.FilePath)
+	if err != nil {
+		return videoClip{}, nil, fmt.Errorf("the video file cannot be read: %w", err)
+	}
+	_ = f.Close()
+
+	select {
+	case viewFramesSlots <- struct{}{}:
+	case <-ctx.Done():
+		return videoClip{}, nil, fmt.Errorf("%s: waiting for a free slot: %w", tool, ctx.Err())
+	}
+	release = func() { <-viewFramesSlots }
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
+
+	info, err := b.s.prober.FFProbe(ctx, node.FilePath)
+	if err != nil || info == nil || info.DurationSeconds == nil || *info.DurationSeconds <= 0 {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return videoClip{}, nil, fmt.Errorf("%s: reading the duration: %w", tool, ctxErr)
+		}
+		return videoClip{}, nil, errors.New("the clip's duration could not be read")
+	}
+	// The picture's own length bounds the seeks: a longer audio track or edit
+	// list makes the container duration run past the last video frame.
+	durSec := *info.DurationSeconds
+	if info.VideoDurationSeconds != nil && *info.VideoDurationSeconds < durSec {
+		durSec = *info.VideoDurationSeconds
+	}
+	// One frame interval, from the stream's frame rate: a seek into the last
+	// interval of a clip can land past the last decodable frame, where ffmpeg
+	// writes nothing.
+	intervalMs := int64(viewFramesDefaultIntervalMs)
+	if info.FPS != nil && *info.FPS > 0 {
+		intervalMs = min(max(int64(1000 / *info.FPS), 1), viewFramesMaxIntervalMs)
+	}
+	return videoClip{prober: b.s.prober, path: node.FilePath, durMs: int64(durSec * 1000), intervalMs: intervalMs}, release, nil
+}
+
+// clipFilters is the ffmpeg filter chain for one of the node's frames: the
+// display transform, then a downscale to maxEdge on the long edge.
+func (b mcpBackend) clipFilters(ctx context.Context, node sqlcgen.MediaNode, maxEdge int) ([]string, error) {
+	vf, err := b.frameTransform(ctx, node.ID, node.CameraModel.String)
+	if err != nil {
+		return nil, err
+	}
+	// Never upscale small inputs. Scale after the display transform, before
+	// encoding the frame as JPEG.
+	return append(vf, fmt.Sprintf("scale='max(1,min(min(iw,%[1]d),trunc(iw*%[1]d/ih)))':'max(1,min(min(ih,%[1]d),trunc(ih*%[1]d/iw)))'", maxEdge)), nil
+}
+
+// frameAt extracts the frame at ms, stepping back a frame interval at a time
+// from the end of the clip until one decodes. It returns the frame and the
+// time it was read at, or a nil image when none decodes.
+func (c videoClip) frameAt(ctx context.Context, ms int64, vf []string) (image.Image, int64, error) {
+	seekMs := min(ms, max(0, c.durMs-c.intervalMs))
+	for attempt := 0; attempt <= viewFramesSeekRetries; attempt++ {
+		data, err := c.prober.ExtractVideoFrameWithTransform(ctx, c.path, float64(seekMs)/1000, vf)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(data) > 0 {
+			decoded, _, derr := probe.DecodeBounded(bytes.NewReader(data))
+			if derr == nil {
+				return decoded, seekMs, nil
+			}
+			if errors.Is(derr, probe.ErrImageTooLarge) {
+				break // an earlier frame has the same size
+			}
+		}
+		if seekMs == 0 {
+			break
+		}
+		seekMs = max(0, seekMs-c.intervalMs)
+	}
+	return nil, 0, nil
 }
 
 // frameTransform is the display transform the poster path applies to this
