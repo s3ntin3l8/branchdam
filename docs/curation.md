@@ -1,6 +1,6 @@
 # Curate, publish and retire
 
-> **Status: approved design (#871), not implemented yet.** It is the data model, API and settings behind
+> **Status: approved design (#871), partly implemented; publishing cannot be turned on yet.** It is the data model, API and settings behind
 > epic #870. Text marked **Open** still needs the owner's decision. Where this document and a
 > sub-issue of #870 disagree, this document wins.
 

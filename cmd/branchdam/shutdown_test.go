@@ -21,6 +21,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/prune"
+	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/rehash"
 	"github.com/s3ntin3l8/branchdam/internal/reprobe"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
@@ -68,7 +69,7 @@ func TestRunAndCloseJoinsEveryComponentBeforeClosingTheDatabase(t *testing.T) {
 	}
 	svc := services{
 		supervisor: fake("supervisor"), sweeper: fake("sweeper"), scanTracker: fake("scanTracker"),
-		immichSupervisor: fake("immichSupervisor"), drainer: fake("drainer"),
+		immichSupervisor: fake("immichSupervisor"), publishWorker: fake("publishWorker"), drainer: fake("drainer"),
 		inboxPoller: fake("inboxPoller"), trashWorker: fake("trashWorker"),
 		thumbWorker: fake("thumbWorker"), clipWorker: fake("clipWorker"),
 		rehashWorker: fake("rehashWorker"), hashBackfillWorker: fake("hashBackfillWorker"),
@@ -91,7 +92,7 @@ func TestRunAndCloseJoinsEveryComponentBeforeClosingTheDatabase(t *testing.T) {
 	}
 
 	want := []string{
-		"supervisor", "sweeper", "scanTracker", "immichSupervisor", "drainer", "inboxPoller",
+		"supervisor", "sweeper", "scanTracker", "immichSupervisor", "publishWorker", "drainer", "inboxPoller",
 		"trashWorker", "thumbWorker", "clipWorker", "rehashWorker", "hashBackfillWorker",
 		"reprobeWorker", "geotagWorker", "faceWorker", "smartWorker", "transcribeWorker",
 		"summaryWorker", "ocrWorker", "tzBackfillWorker", "captureClockWorker",
@@ -134,7 +135,7 @@ func TestNewServicesCoversEveryStartedComponent(t *testing.T) {
 		&storageDeps{tusStore: &tusupload.Store{}},
 		&ingestDeps{
 			supervisor: &pipeline.WatcherSupervisor{}, sweeper: &pipeline.SweeperSupervisor{},
-			scanTracker: &pipeline.ScanTracker{}, immichSupervisor: &sync.Supervisor{},
+			scanTracker: &pipeline.ScanTracker{}, immichSupervisor: &sync.Supervisor{}, publishWorker: &publish.Worker{},
 			drainer: &agent.Drainer{}, prober: &probe.Prober{},
 			hashPool: &workers.Pool[string]{}, probePool: &workers.Pool[string]{},
 		},

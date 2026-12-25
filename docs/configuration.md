@@ -57,7 +57,8 @@ One domain is intentionally excluded from the registry, not just left for later:
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
   `agent.replayWindowSecs`, `agent.signedMaxBodyBytes`, `agent.skipSignaturePaths`.
-- `never` (display-only): `listenAddr`, `database.path`, `authz.groups`.
+- `never` (display-only): `listenAddr`, `database.path`, `authz.groups`, `publish.enabled` (publishing cannot be
+  turned on yet; `docs/curation.md` 9).
 
 Operator Path Rewrites (`pathRewrites`) are registered with `applyMode: "live"` and `editable: true` — UI overrides take effect immediately for subsequent project file introspection. Reverting the override restores the rules from `config.yaml`.
 

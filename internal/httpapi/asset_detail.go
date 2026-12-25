@@ -343,6 +343,14 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 			return nil, huma.Error409Conflict(fmt.Sprintf("cannot restore asset: asset has been superseded by asset ID %d", node.SupersededBy.Int64))
 		}
 
+		isCopy, err := s.db.Reader.IsPublishedCopyNode(ctx, sql.NullInt64{Int64: node.ID, Valid: true})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("check published copy", err)
+		}
+		if isCopy != 0 {
+			return nil, huma.Error409Conflict("cannot restore a published copy: publish its source instead")
+		}
+
 		if s.guard != nil {
 			exists, err := s.guard.Exists(node.FilePath)
 			if err != nil {

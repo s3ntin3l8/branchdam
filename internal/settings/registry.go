@@ -133,7 +133,7 @@ type Field struct {
 
 // Fields returns every registered field, in registration order.
 func Fields() []Field {
-	groups := [][]Field{immichFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, assetListFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, ocrFields, httpFields, agentFields, authzFields, pathRewriteFields}
+	groups := [][]Field{immichFields, publishFields, serverFields, workersFields, thumbnailsFields, pruningFields, ingestFields, trashFields, metadataFields, mapFields, assetListFields, facesFields, smartSearchFields, graphFields, transcribeFields, llmFields, ocrFields, httpFields, agentFields, authzFields, pathRewriteFields}
 	n := 0
 	for _, g := range groups {
 		n += len(g)

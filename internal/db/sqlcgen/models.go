@@ -645,12 +645,35 @@ type PreviewClipCandidate struct {
 	NodeID int64
 }
 
+type PublishDirty struct {
+	NodeID     int64
+	Generation int64
+	CreatedAt  int64
+}
+
 type PublishOverride struct {
 	NodeID    int64
 	Action    sql.NullString
 	Pinned    int64
 	UserID    int64
 	UpdatedAt int64
+}
+
+type PublishedCopy struct {
+	ID            int64
+	SourceNodeID  int64
+	CopyNodeID    sql.NullInt64
+	Path          string
+	Method        string
+	SourceHash    string
+	SizeBytes     int64
+	MtimeUnix     int64
+	State         string
+	Error         string
+	RetryCount    int64
+	NextRetryUnix int64
+	CreatedAt     int64
+	UpdatedAt     int64
 }
 
 type RemoteSyncState struct {

@@ -177,6 +177,7 @@ type Config struct {
 	Auth      Auth     `yaml:"auth"`
 	Admin     Admin    `yaml:"admin"`
 	Immich    Immich   `yaml:"immich"`
+	Publish   Publish  `yaml:"-"`
 
 	StorageLocations []StorageLocation `yaml:"storageLocations"`
 
@@ -918,6 +919,13 @@ type Immich struct {
 	LibraryID         string `yaml:"libraryId"`
 	ExportPath        string `yaml:"exportPath"`
 	AutoExport        bool   `yaml:"autoExport"`
+}
+
+// Publish configures the publish reconciler (docs/curation.md 4). It is not
+// read from config.yaml: publishing is turned on by activation (9), which
+// does not exist yet, so only tests set it.
+type Publish struct {
+	Enabled bool
 }
 
 // StorageLocation is one row to seed into storage_locations at startup.

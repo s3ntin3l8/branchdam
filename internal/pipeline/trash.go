@@ -379,6 +379,10 @@ func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt in
 		return fmt.Errorf("record trash time: %w", err)
 	}
 	ml.recordTrashed(nodeID)
+	// The publish reconciler removes the copy of a trashed file.
+	if err := q.MarkPublishDirty(ctx, nodeID); err != nil {
+		return fmt.Errorf("mark publish group dirty: %w", err)
+	}
 	return nil
 }
 
@@ -389,6 +393,9 @@ func markUntrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error 
 	}
 	if err := q.ClearNodeTrashed(ctx, nodeID); err != nil {
 		return fmt.Errorf("clear trash time: %w", err)
+	}
+	if err := q.MarkPublishDirty(ctx, nodeID); err != nil {
+		return fmt.Errorf("mark publish group dirty: %w", err)
 	}
 	return nil
 }
@@ -764,6 +771,13 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 			continue
 		}
 		if exp.LifecycleState == "TRASHED" || exp.LifecycleState == "MISSING" {
+			continue
+		}
+		// A published copy is the reconciler's to remove: trashing the
+		// master marks its group dirty.
+		if published, err := q.IsPublishedCopyNode(ctx, sql.NullInt64{Int64: exp.ID, Valid: true}); err != nil {
+			return fmt.Errorf("check published copy %d: %w", exp.ID, err)
+		} else if published != 0 {
 			continue
 		}
 		// Exports share the .trash/ buffer with the master so a restore

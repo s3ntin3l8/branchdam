@@ -1,4 +1,4 @@
-// Mirrors internal/httpapi/routes_publish.go.
+// Mirrors internal/httpapi/routes_publish.go and routes_publish_status.go.
 
 import type { BulkAssetError, BulkAssetFilter } from "./asset-query";
 
@@ -47,4 +47,27 @@ export interface AssetPublish {
   state: PublishState;
   reason: PublishReason;
   rules: PublishRule[];
+}
+
+export type PublishedCopyState = "PENDING" | "PUBLISHED" | "REMOVING" | "REMOVED" | "CONFLICT" | "FAILED";
+
+export interface PublishProblem {
+  nodeId: number;
+  path: string;
+  state: PublishedCopyState;
+  error: string;
+}
+
+export interface PublishStatus {
+  enabled: boolean;
+  counts: {
+    pending: number;
+    published: number;
+    removing: number;
+    removed: number;
+    conflict: number;
+    failed: number;
+  };
+  pendingWork: number;
+  problems: PublishProblem[];
 }

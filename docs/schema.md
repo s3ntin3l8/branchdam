@@ -301,6 +301,7 @@ Every migration after `00001_init.sql`, in order:
 | `00126_downgrade_dormant_legacy_moves.sql` | None (data only) | Applies 00125's `full_hash_provenance` downgrade to the Tier-3 nodes it skipped, those `ARCHIVED`, `TRASHED` or `MISSING`, so restoring one cannot bring back a `SERVER` vouch for a path the server never read. `internal/rehash` re-reads them once they are live. Down is a no-op |
 | `00127_user_idp_admin_confirmed.sql` | `users.idp_admin_confirmed_at` (`INTEGER`, nullable) | Last browser request in which a `source='forward-link'` or `'forward-jit'` user asserted an admin group, written at most once an hour. Once older than `authz.adminConfirmMaxAge`, or NULL, `is_admin` does not count for the user's personal access tokens. Current admins are backfilled with the migration time. Down drops the column |
 | `00128_inbox_lookup_indexes.sql` | `idx_inbox_items_full_hash` and `idx_inbox_items_agent` | Lookups of `inbox_items` by content hash and by device, for device uploads |
+| `00129_published_copies.sql` | `published_copies` (`source_node_id` UNIQUE and `copy_node_id` FK RESTRICT, `path` UNIQUE, `method` `LINK`/`COPY`/`PREVIEW`, `source_hash`, `size_bytes`, `mtime_unix`, `state` `PENDING`/`PUBLISHED`/`REMOVING`/`REMOVED`/`CONFLICT`/`FAILED`, `error`, retry columns) and `publish_dirty` (`node_id`, `created_at`, `generation`) | What the publish reconciler wrote into the exports folder and which groups it still has to look at (`docs/curation.md` 4). Down drops both tables |
 
 ### Camera names
 
