@@ -10,12 +10,12 @@ type CollectionEdit = ReturnType<typeof useCollectionEdit>;
 export function AssetListBulkBar({
   rows,
   filters,
-  ownedCollection,
+  writableCollection,
   collectionLoading,
 }: {
   rows: Rows;
   filters: Filters;
-  ownedCollection: CollectionEdit["ownedCollection"];
+  writableCollection: CollectionEdit["writableCollection"];
   collectionLoading: boolean;
 }) {
   const {
@@ -77,7 +77,7 @@ export function AssetListBulkBar({
       currentFilter={currentBulkFilter}
       collectionLoading={collectionLoading}
       resolveMatchingIds={resolveMatchingIds}
-      ownedCollection={ownedCollection}
+      writableCollection={writableCollection}
       onRemoveFromCollection={() => {
         clearSelection();
         setSectionSelection({ key: "", ids: new Map() });

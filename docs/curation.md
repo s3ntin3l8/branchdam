@@ -133,6 +133,7 @@ A rule is a collection with "Publish to Immich" switched on.
 - **Refused filters (422):**
   - `smart`: results are capped and fail when the ML service is down, which would unpublish files.
   - `lifecycleState`: only `ACTIVE` files are ever published.
+  - `published`: a rule cannot depend on its own result.
 - **Videos** are published only when a rule matches them. The web form suggests photos by default.
 - **Dry run first.** Every change to a rule is previewed (§7.2) and applied only with that preview's token.
 - **Who may edit.** While a collection publishes, any admin who can see it may change it, and its owner

@@ -120,7 +120,7 @@ export interface BulkSelectionBarProps {
   // The open collection has not loaded yet: the filter may still change.
   collectionLoading: boolean;
   resolveMatchingIds: () => Promise<number[]>;
-  ownedCollection?: { id: number; name: string; publishEnabled: boolean };
+  writableCollection?: { id: number; name: string; publishEnabled: boolean };
   onRemoveFromCollection: () => void;
   batchError: { count: number; message: string } | null;
   // A short remark about the selection.
@@ -145,7 +145,7 @@ export default function BulkSelectionBar({
   currentFilter,
   collectionLoading,
   resolveMatchingIds,
-  ownedCollection,
+  writableCollection,
   onRemoveFromCollection,
   batchError,
   note,
@@ -178,7 +178,7 @@ export default function BulkSelectionBar({
   const [confirming, setConfirming] = useState<{ id: number; name: string; nodeIds: number[] }>();
   const isAdmin = useMe().data?.isAdmin === true;
   // Only an admin may change a publishing collection.
-  const removableCollection = ownedCollection && (!ownedCollection.publishEnabled || isAdmin) ? ownedCollection : undefined;
+  const removableCollection = writableCollection && (!writableCollection.publishEnabled || isAdmin) ? writableCollection : undefined;
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
   const canSelectAllMatching = !selectAllMatching && totalMatching !== undefined && totalMatching > selectedCount;

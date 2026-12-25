@@ -192,8 +192,7 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// Anonymous caller: the driver text goes to the log only.
-		s.log.Error("request failed", "detail", "create admin", "err", sanitizeForLog(err.Error()))
-		writeJSONError(w, http.StatusInternalServerError, "create admin")
+		s.writeJSONServerError(w, "create admin", err)
 		return
 	}
 

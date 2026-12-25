@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
 )
 
@@ -73,6 +74,17 @@ func TestPublishedFilter(t *testing.T) {
 	}
 
 	assert.Equal(t, http.StatusUnprocessableEntity, l.admin(http.MethodGet, "/api/v1/assets?published=maybe", nil).Code)
+
+	// search_assets takes the same filter.
+	found, err := mcpBackend{s: l.srv}.SearchAssets(context.Background(), mcp.SearchAssetsInput{
+		AssetFilterInput: mcp.AssetFilterInput{Published: []string{"yes", "conflict"}},
+	})
+	require.NoError(t, err)
+	raw, err := json.Marshal(found)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"total":2`)
+	_, err = listFilters(mcp.AssetFilterInput{Published: []string{"maybe"}})
+	assert.Error(t, err)
 
 	// A collection that does not publish may save the filter, and counts by it.
 	id := l.create("admin", "dam-admins", "online", map[string]any{"published": "yes"})

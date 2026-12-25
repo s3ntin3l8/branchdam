@@ -119,7 +119,7 @@ describe("removing from a publishing collection", () => {
       currentFilter={{}}
       collectionLoading={false}
       batchError={null}
-      ownedCollection={{ ...PUBLISHING, publishEnabled }}
+      writableCollection={{ ...PUBLISHING, publishEnabled }}
       onRemoveFromCollection={onRemoved}
       onSelectAllMatching={() => {}}
       onClearSelection={() => {}}

@@ -59,6 +59,9 @@ export function useUpdateCollectionItems() {
     // token is the publish preview's, for a publishing collection. It confirms
     // one request only, so callers keep such a change within one batch.
     mutationFn: async ({ id, action, nodeIds, token }: { id: number; action: "add" | "remove"; nodeIds: number[]; token?: string }) => {
+      if (token && nodeIds.length > MAX_COLLECTION_ITEM_IDS) {
+        throw new Error(`A confirmed change takes at most ${MAX_COLLECTION_ITEM_IDS} assets.`);
+      }
       let done = 0;
       try {
         while (done < nodeIds.length) {

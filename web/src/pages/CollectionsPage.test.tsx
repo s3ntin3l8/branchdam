@@ -371,4 +371,14 @@ describe("CollectionsPage", () => {
     await waitFor(() => expect(within(theirs).getByRole("button", { name: "Delete" })).toBeInTheDocument());
     expect(within(theirs).queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
   });
+
+  it("lets an admin change another user's publishing collection", async () => {
+    vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: true, attributionUserId: 7 } as never);
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...THEIRS, publishEnabled: true }] });
+    renderPage();
+    const theirs = await screen.findByTestId("collection-2");
+    expect(await within(theirs).findByRole("button", { name: "Rename" })).toBeInTheDocument();
+    expect(within(theirs).getByRole("link", { name: "Edit filters" })).toBeInTheDocument();
+    expect(within(theirs).queryByRole("button", { name: "Stop sharing" })).not.toBeInTheDocument();
+  });
 });

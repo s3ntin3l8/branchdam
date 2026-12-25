@@ -42,14 +42,15 @@ export function useCollectionEdit({
     isFetching: collectionsFetching,
   } = useCollections({ enabled: collectionId !== undefined });
   const openCollection = collectionId ? collectionsData?.collections.find((c) => c.id === collectionId) : undefined;
-  const ownedCollection = myUserID > 0 && openCollection?.ownerUserId === myUserID ? openCollection : undefined;
   // ?edit=1 (the Collections tab's "Edit filters") keeps the collection
   // while its filters change, so they can be saved back to it. Anyone can
   // type the URL, so it is ignored once the collection turns out not to be
-  // the caller's (writes are owner-only).
-  // A publishing collection is changed by admins only.
+  // one the caller may change: their own, or, for a publishing collection,
+  // any one if they are an admin (checkCollectionWriter).
   const isAdmin = useMe().data?.isAdmin === true;
-  const canSaveTo = ownedCollection?.queryValid === true && (!ownedCollection.publishEnabled || isAdmin);
+  const mayWrite = openCollection?.publishEnabled ? isAdmin : myUserID > 0 && openCollection?.ownerUserId === myUserID;
+  const writableCollection = mayWrite ? openCollection : undefined;
+  const canSaveTo = writableCollection?.queryValid === true;
   const editing =
     collectionId !== undefined &&
     searchParams.get("edit") === "1" &&
@@ -106,9 +107,9 @@ export function useCollectionEdit({
   const pendingSearch = searchInput.trim() !== (smart || q).trim();
   const savesNoFilters =
     editing &&
-    ownedCollection !== undefined &&
+    writableCollection !== undefined &&
     !pendingSearch &&
-    Object.keys(keepStoredValues(collectionQueryFromParams(searchParams, myUserID), ownedCollection.query)).length === 0;
+    Object.keys(keepStoredValues(collectionQueryFromParams(searchParams, myUserID), writableCollection.query)).length === 0;
   // Saving filters on a publishing collection goes through the dry run first.
   const [pendingPublish, setPendingPublish] = useState<{ id: number; body: CollectionInput; listed: CollectionQuery }>();
   // Stay put if filters changed or the user went elsewhere while the save was
@@ -164,7 +165,7 @@ export function useCollectionEdit({
     collectionsPending,
     collectionsFetching,
     openCollection,
-    ownedCollection,
+    writableCollection,
     canSaveTo,
     editing,
     forgetCollection,
