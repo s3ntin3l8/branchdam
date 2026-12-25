@@ -41,6 +41,8 @@ export interface ListRetireResponse {
 export interface RetireActionsRequest {
   ids: number[];
   action: RetireAction;
+  // Trash only: report what would happen and change nothing.
+  dryRun?: boolean;
 }
 
 export interface RetireResult {
@@ -48,10 +50,18 @@ export interface RetireResult {
   nodeId?: number;
   ok: boolean;
   error?: string;
+  note?: string;
+}
+
+export interface RetireTrashSummary {
+  files: number;
+  bytes: number;
+  deleteAfter?: number;
 }
 
 export interface RetireActionsResponse {
   succeeded: number;
   failed: number;
   results: RetireResult[];
+  trash?: RetireTrashSummary;
 }

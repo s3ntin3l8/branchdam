@@ -365,6 +365,8 @@ and are never deleted, so no disk space is freed.
 - Only a batch a person confirmed on the review page does this. Every other archive trash (single
   asset, device, automatic) stays logical.
 - On a read-only archive it stays logical too, and the page says that no space is freed.
+- No purge deletes a file that is the only verified copy of a file pruned from local scratch. It stays in
+  `.trash/` and the server log names it.
 - The confirmation states how many files will be deleted, and when.
 - This changes a documented invariant, so it gets its own issue. That issue updates §3 in both copies
   of the skill, which must stay byte-identical: `.claude/skills/branchdam/SKILL.md` and
@@ -416,7 +418,7 @@ publishing collection needs a token too.
 | Route | Purpose |
 |---|---|
 | `GET /retire` | Candidates, filtered by trigger and state |
-| `POST /retire/actions` | `{ids, action}`; action is `keep`, `unpublish` or `trash`. Returns a result per item |
+| `POST /retire/actions` | `{ids, action, dryRun?}`; action is `keep`, `unpublish` or `trash`. Returns a result per item. A `trash` also returns the number of files, their bytes and `deleteAfter`; with `dryRun` it only reports them |
 
 ### 7.5 Agent API
 

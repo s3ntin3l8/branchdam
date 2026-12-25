@@ -45,6 +45,7 @@ func newRetireEnv(t *testing.T, publishing bool) *retireEnv {
 	e.srv = newAuditWiredServer(t, true, true, func(d *Deps) {
 		base := config.Config{Authz: config.Authz{Groups: []string{"dam-admins"}}}
 		base.Publish.Enabled = publishing
+		base.Trash.RetentionDays = 30
 		store, err := settings.NewStore(ctx, d.DB, base, settingsTestKey(t), nil)
 		require.NoError(t, err)
 		d.Settings = store

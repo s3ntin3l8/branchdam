@@ -64,7 +64,7 @@ func TestTrashCompanionCascade_RollbackUndoesDiskAndDB(t *testing.T) {
 	ml := &moveLog{}
 	boom := errors.New("forced failure after companion move")
 	err := env.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		if _, err := trashAssetTx(ctx, q, env.guard, log, parent.ID, false, ml); err != nil {
+		if _, err := trashAssetTx(ctx, q, env.guard, log, parent.ID, false, trashOptions{}, ml); err != nil {
 			return err
 		}
 		return boom

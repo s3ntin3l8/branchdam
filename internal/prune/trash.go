@@ -24,8 +24,18 @@ type TrashPruneResult struct {
 	BytesFreed  int64
 	// NodesPurged counts trashed nodes the reconcile pass marked purged.
 	NodesPurged int
-	Errors      []error
+	// Held lists expired files that were kept on purpose (see TrashHoldFunc).
+	Held   []TrashHeld
+	Errors []error
 }
+
+// TrashHeld is one expired .trash/ copy the purge did not delete.
+type TrashHeld struct{ Path, Reason string }
+
+// TrashHoldFunc reports why the expired .trash/ copy at path must be kept, or
+// "" when it may go -- pipeline.TrashHoldLookup is the production
+// implementation. A non-nil error keeps the file too.
+type TrashHoldFunc func(ctx context.Context, locRoot, path string) (reason string, err error)
 
 // TrashTimeFunc reports when the .trash/ copy at path (inside the storage
 // location rooted at locRoot) was trashed, as recorded in the database --
@@ -48,7 +58,7 @@ type TrashTimeFunc func(ctx context.Context, locRoot, path string) (trashedAt ti
 //
 // Every unlink goes through guard (AGENTS.md invariant 3): a location marked
 // read-only is never purged, even if its .trash/ is physically writable.
-func PurgeTrash(ctx context.Context, guard *storage.Guard, locRootPath string, retentionDays int, now time.Time, trashTimes TrashTimeFunc) (TrashPruneResult, error) {
+func PurgeTrash(ctx context.Context, guard *storage.Guard, locRootPath string, retentionDays int, now time.Time, trashTimes TrashTimeFunc, holds ...TrashHoldFunc) (TrashPruneResult, error) {
 	if retentionDays <= 0 {
 		return TrashPruneResult{}, nil
 	}
@@ -91,6 +101,17 @@ func PurgeTrash(ctx context.Context, guard *storage.Guard, locRootPath string, r
 		}
 
 		if trashedAt.Before(cutoff) {
+			for _, hold := range holds {
+				reason, holdErr := hold(ctx, locRootPath, path)
+				if holdErr != nil {
+					res.Errors = append(res.Errors, holdErr)
+					return nil
+				}
+				if reason != "" {
+					res.Held = append(res.Held, TrashHeld{Path: path, Reason: reason})
+					return nil
+				}
+			}
 			size := info.Size()
 			if err := guard.Remove(path); err != nil {
 				res.Errors = append(res.Errors, err)
@@ -130,7 +151,7 @@ func cleanEmptyDirs(guard *storage.Guard, dir string) {
 }
 
 // PurgeAllTrash runs PurgeTrash across all storage locations in the guard.
-func PurgeAllTrash(ctx context.Context, guard *storage.Guard, retentionDays int, now time.Time, trashTimes TrashTimeFunc) (TrashPruneResult, error) {
+func PurgeAllTrash(ctx context.Context, guard *storage.Guard, retentionDays int, now time.Time, trashTimes TrashTimeFunc, holds ...TrashHoldFunc) (TrashPruneResult, error) {
 	if guard == nil || retentionDays <= 0 {
 		return TrashPruneResult{}, nil
 	}
@@ -142,9 +163,10 @@ func PurgeAllTrash(ctx context.Context, guard *storage.Guard, retentionDays int,
 		if loc.ReadOnly || loc.IsVirtual || loc.Inbox {
 			continue
 		}
-		res, err := PurgeTrash(ctx, guard, loc.RootPath, retentionDays, now, trashTimes)
+		res, err := PurgeTrash(ctx, guard, loc.RootPath, retentionDays, now, trashTimes, holds...)
 		totalRes.FilesPurged += res.FilesPurged
 		totalRes.BytesFreed += res.BytesFreed
+		totalRes.Held = append(totalRes.Held, res.Held...)
 		totalRes.Errors = append(totalRes.Errors, res.Errors...)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			return totalRes, err
@@ -158,6 +180,7 @@ type TrashWorker struct {
 	guard            *storage.Guard
 	getRetentionDays func() int
 	trashTimes       TrashTimeFunc
+	holds            []TrashHoldFunc
 	reconcile        ReconcileFunc
 	log              *slog.Logger
 
@@ -172,6 +195,12 @@ type TrashWorkerOption func(*TrashWorker)
 // trash time (see TrashTimeFunc) instead of by mtime alone.
 func WithTrashTimes(fn TrashTimeFunc) TrashWorkerOption {
 	return func(w *TrashWorker) { w.trashTimes = fn }
+}
+
+// WithTrashHold makes the worker keep the files fn gives a reason for, and
+// log them.
+func WithTrashHold(fn TrashHoldFunc) TrashWorkerOption {
+	return func(w *TrashWorker) { w.holds = append(w.holds, fn) }
 }
 
 // ReconcileFunc marks trashed nodes purged whose trash time is before
@@ -212,7 +241,10 @@ func (w *TrashWorker) PurgeOnce(ctx context.Context) (TrashPruneResult, error) {
 		return TrashPruneResult{}, nil
 	}
 	now := clock.Now().UTC()
-	res, err := PurgeAllTrash(ctx, w.guard, retentionDays, now, w.trashTimes)
+	res, err := PurgeAllTrash(ctx, w.guard, retentionDays, now, w.trashTimes, w.holds...)
+	for _, h := range res.Held {
+		w.log.Warn("trash: expired file kept, not deleted", "path", h.Path, "reason", h.Reason)
+	}
 	if err != nil || w.reconcile == nil {
 		return res, err
 	}

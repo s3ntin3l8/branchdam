@@ -37,7 +37,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 - Reads of media use `Guard.OpenRead`.
 - The only sanctioned `os.*` write paths outside Guard are app state on the `/data` volume: the thumbnail cache (`internal/thumbs`, which still reads source media through `Guard.OpenRead`) and the database.
 - Tier semantics:
-  - Tier 3 (`TIER3_MASTER_ARCHIVE`) is *writable* by default for server-governed ingest. A user or agent **trash** of a Tier-3 or read-only node is still logical only: the row becomes `TRASHED` and the bytes stay where they are (`pipeline/trash.go`).
+  - Tier 3 (`TIER3_MASTER_ARCHIVE`) is *writable* by default for server-governed ingest. A **trash** of a Tier-3 or read-only node is logical only: the row becomes `TRASHED` and the bytes stay where they are (`pipeline/trash.go`). The one exception is a batch a person confirms on the review list (`POST /api/v1/retire/actions`, `trash`): it passes `pipeline.WithArchiveMove()`, which moves a writable archive's files and their companions into its `.trash/`, where the retention purge deletes them. No other caller may pass it (single asset, bulk, device and automatic trashes stay logical), and a read-only location stays logical either way.
   - Virtual locations have no bytes and match by lexical prefix.
   - `Guard.ReloadLocations` refuses locations without a row id (`ID > 0`).
 - `indexer.Walk`/`Watch` use `Lstat` only and never follow symlinks into traversal. Keep it that way.
@@ -75,7 +75,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 
   A missing or wrong provenance row either blocks pruning silently or lets a device authorize deleting the last copy.
 - `prune.Execute` re-runs `Lstat` and checks mtime/size for candidates and Tier-3 ancestors, then re-reads the verified ancestor set on the writer immediately before `Guard.Remove`. If the set changed, it abandons the purge. Never cache the ancestor set across that boundary.
-- The `.trash/` retention purge ages files by `node_trash_times.trashed_at`, not by file mtime. Nothing in that path may turn into an early unlink.
+- The `.trash/` retention purge ages files by `node_trash_times.trashed_at`, not by file mtime. Nothing in that path may turn into an early unlink. No purge (retention or permanent delete) removes the only verified copy of a pruned Tier-1 file (`ListPrunedNodesHeldByCopy`); it keeps the file and reports it.
 
 ## 7. Auth: agent input is untrusted, browser authz is per route
 
