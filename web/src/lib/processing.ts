@@ -12,6 +12,7 @@ export const PROCESSING_WORKERS: ProcessingWorker[] = [
   "hashBackfill",
   "rehash",
   "reprobe",
+  "agentEvents",
 ];
 
 export const PROCESSING_WORKER_LABELS: Record<ProcessingWorker, string> = {
@@ -25,6 +26,7 @@ export const PROCESSING_WORKER_LABELS: Record<ProcessingWorker, string> = {
   hashBackfill: "Hash backfill",
   rehash: "Rehash",
   reprobe: "Probe re-read",
+  agentEvents: "Agent events",
 };
 
 // A retry of most workers resets the attempt count while the item stays

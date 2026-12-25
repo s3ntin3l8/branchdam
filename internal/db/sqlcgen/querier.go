@@ -214,6 +214,7 @@ type Querier interface {
 	// their recorded scan version or sampling differs from the current one.
 	CountFaceScanBacklog(ctx context.Context, arg CountFaceScanBacklogParams) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	CountFailedAgentEvents(ctx context.Context) (int64, error)
 	// Permanently failed rows of one device, reported in its handshake.
 	CountFailedAgentEventsByAgent(ctx context.Context, agentID string) (int64, error)
 	// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
@@ -1184,6 +1185,16 @@ type Querier interface {
 	// re-read changes internal:color_profile or ffprobe:hdr, which picks the
 	// display transform the thumbnail was rendered with.
 	InvalidateThumbnail(ctx context.Context, id int64) error
+	// 1 when a newer change has overtaken a move, delete or restore, so that
+	// applying it now would undo that change: a later PROCESSED event from the
+	// same device for the same node, or a change since the event first failed (the
+	// node created, moved, trashed or restored by /agent/rebase or the web UI).
+	// A change stamped in the same second or the next as an OLDER queued event of
+	// that device and node was made by that event, which the failed one follows,
+	// so it does not count. Other event types are idempotent and never superseded.
+	// The json_valid guards are for rows that failed because their payload is
+	// malformed.
+	IsAgentEventSuperseded(ctx context.Context, id int64) (int64, error)
 	// Whether ListAgentAssets would list this node: the same live predicate
 	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
 	// parent). Gates GET /api/v1/agent/assets/{nodeUuid}/thumbnail so a device
@@ -1643,6 +1654,8 @@ type Querier interface {
 	// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
 	// stills would fill People with duplicate faces.
 	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
+	ListFailedAgentEventIDs(ctx context.Context) ([]int64, error)
+	ListFailedAgentEvents(ctx context.Context, arg ListFailedAgentEventsParams) ([]ListFailedAgentEventsRow, error)
 	ListFailedClip(ctx context.Context, arg ListFailedClipParams) ([]ListFailedClipRow, error)
 	ListFailedFace(ctx context.Context, arg ListFailedFaceParams) ([]ListFailedFaceRow, error)
 	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
@@ -2986,6 +2999,9 @@ type Querier interface {
 	// removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
 	// is a JSON array of camera names; '[]' leaves nothing out.
 	RequeueColorProfileThumbnails(ctx context.Context, arg RequeueColorProfileThumbnailsParams) (int64, error)
+	// Puts one FAILED row back to PENDING with a fresh retry budget. Callers
+	// check IsAgentEventSuperseded first, in the same transaction.
+	RequeueFailedAgentEvent(ctx context.Context, id int64) (int64, error)
 	RequeueSkippedHEICClipScans(ctx context.Context) (int64, error)
 	// HEIC/HEIF files a worker skipped as undecodable (db.SyncStillDecoder).
 	// Clearing the stamp makes the row a scan candidate again and keeps whatever

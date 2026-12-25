@@ -139,7 +139,8 @@ export type ProcessingWorker =
   | "previewClips"
   | "hashBackfill"
   | "rehash"
-  | "reprobe";
+  | "reprobe"
+  | "agentEvents";
 
 export interface ProcessingFailure {
   worker: ProcessingWorker;
@@ -150,6 +151,12 @@ export interface ProcessingFailure {
   attempts: number;
   // Unix seconds; null where no time is stored.
   lastAttemptAt: number | null;
+  // Set for agentEvents only, whose items have no asset (assetId 0, path "").
+  eventId?: number;
+  agentId?: string;
+  eventType?: string;
+  // A later event overtook this one, so a retry leaves it.
+  superseded?: boolean;
 }
 
 export interface ProcessingFailuresParams {
@@ -169,8 +176,10 @@ export interface ProcessingFailuresResponse {
 
 export interface ProcessingRetryInput {
   worker: ProcessingWorker;
-  // Omitted: all of the worker's failed items.
+  // Omitted, with eventId: all of the worker's failed items.
   assetId?: number;
+  // agentEvents only.
+  eventId?: number;
 }
 
 export interface ProcessingRetryResponse {

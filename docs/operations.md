@@ -30,6 +30,16 @@ makes it a candidate again at once. Only the first failure of a file is logged a
 wait; the worker takes them up on its next pass (up to 10 minutes later when it is idle). A file whose size
 or mtime on disk no longer match its node is not a failure: it is left to the next scan.
 
+**Failed agent events.** An event from a paired device that fails for good (a fatal error on the first
+attempt, or 20 failed attempts) changes nothing in the library, and the device is not told. It is listed on
+the Processing page under "Agent events" with its event type, device and error. After correcting the cause,
+**Retry** (one event) or **Retry all** puts it back in the queue with a fresh retry budget; the drainer takes
+it up on its next pass. A move, delete or restore that a newer change to the same node has overtaken (a later
+processed event from the same device, or the node being created, moved, trashed or restored since, by an
+`/agent/rebase` or in the web UI) is shown as
+"Superseded by a later event" and stays failed, so that a retry cannot undo the newer change. The drainer
+checks again before applying a re-queued event.
+
 A manual scan (`POST /api/v1/scan`) runs as its own tracked goroutine (`pipeline.ScanTracker`)
 independent of the above; it's what the Ingest Jobs page shows.
 

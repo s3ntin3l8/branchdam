@@ -19,7 +19,7 @@ import (
 )
 
 type ProcessingFailuresInput struct {
-	Worker  string `query:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,previewClips,hashBackfill,rehash,reprobe"`
+	Worker  string `query:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,previewClips,hashBackfill,rehash,reprobe,agentEvents"`
 	AssetID int64  `query:"assetId" minimum:"1"`
 	Limit   int64  `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	Offset  int64  `query:"offset" default:"0" minimum:"0"`
@@ -35,6 +35,13 @@ type processingFailureOut struct {
 	Attempts int64  `json:"attempts"`
 	// LastAttemptAt is unix seconds, null where no time is stored.
 	LastAttemptAt *int64 `json:"lastAttemptAt"`
+	// The fields below are set for agentEvents only, whose items have no
+	// asset (assetId 0, path "").
+	EventID   int64  `json:"eventId,omitempty"`
+	AgentID   string `json:"agentId,omitempty"`
+	EventType string `json:"eventType,omitempty"`
+	// Superseded: a later event overtook this one, so a retry leaves it.
+	Superseded bool `json:"superseded,omitempty"`
 }
 
 type ProcessingFailuresOutput struct {
@@ -61,8 +68,10 @@ type ProcessingHashStatusOutput struct {
 
 type ProcessingRetryInput struct {
 	Body struct {
-		Worker  string `json:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,previewClips,hashBackfill,rehash,reprobe"`
+		Worker  string `json:"worker" enum:"transcription,ocr,smartSearch,faces,summaries,thumbnails,previewClips,hashBackfill,rehash,reprobe,agentEvents"`
 		AssetID int64  `json:"assetId,omitempty" minimum:"1"`
+		// EventID picks one agent event (worker agentEvents only).
+		EventID int64 `json:"eventId,omitempty" minimum:"1"`
 	}
 }
 
@@ -135,6 +144,16 @@ func (s *Server) handleProcessingFailures(ctx context.Context, in *ProcessingFai
 			if room == 0 {
 				continue
 			}
+			if worker == db.WorkerAgentEvents {
+				// matching is 0 under an asset filter, so none get here.
+				rows, err := failedAgentEvents(ctx, q, room, offset)
+				if err != nil {
+					return err
+				}
+				offset = 0
+				out.Body.Items = append(out.Body.Items, rows...)
+				continue
+			}
 			items, err := db.ListFailed(ctx, q, worker, node, scope, room, offset)
 			if err != nil {
 				return err
@@ -160,10 +179,35 @@ func (s *Server) handleProcessingFailures(ctx context.Context, in *ProcessingFai
 	return out, nil
 }
 
+func failedAgentEvents(ctx context.Context, q *sqlcgen.Queries, limit, offset int64) ([]processingFailureOut, error) {
+	rows, err := q.ListFailedAgentEvents(ctx, sqlcgen.ListFailedAgentEventsParams{Lim: limit, Off: offset})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]processingFailureOut, len(rows))
+	for i, r := range rows {
+		superseded, err := q.IsAgentEventSuperseded(ctx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = processingFailureOut{
+			Worker: db.WorkerAgentEvents, Error: r.ErrorLog.String,
+			// retry_count counts the deferrals before the final attempt.
+			Attempts: r.RetryCount + 1,
+			EventID:  r.ID, AgentID: r.AgentID, EventType: r.EventType,
+			Superseded: superseded != 0,
+		}
+		if r.ProcessedAt.Valid {
+			out[i].LastAttemptAt = &r.ProcessedAt.Int64
+		}
+	}
+	return out, nil
+}
+
 // handleProcessingRetry serves POST /api/v1/processing/retry: re-queues one
 // worker's failed items and wakes the worker. Thumbnails, preview clips, hash
-// backfill, rehash and reprobe have no wake-up and pick the rows up on their next
-// interval.
+// backfill, rehash, reprobe and agent events have no wake-up and pick the rows
+// up on their next interval.
 func (s *Server) handleProcessingRetry(ctx context.Context, in *ProcessingRetryInput) (*ProcessingRetryOutput, error) {
 	if err := s.requireSettingsAdmin(ctx); err != nil {
 		return nil, err
@@ -171,7 +215,14 @@ func (s *Server) handleProcessingRetry(ctx context.Context, in *ProcessingRetryI
 	if s.audit == nil {
 		return nil, huma.Error503ServiceUnavailable("processing retry requires an audit service")
 	}
-	worker, assetID := in.Body.Worker, in.Body.AssetID
+	worker, assetID, eventID := in.Body.Worker, in.Body.AssetID, in.Body.EventID
+	// Either mismatch would otherwise be ignored and re-queue everything.
+	if worker == db.WorkerAgentEvents && assetID != 0 {
+		return nil, huma.Error422UnprocessableEntity("agent events have no assetId; use eventId")
+	}
+	if worker != db.WorkerAgentEvents && eventID != 0 {
+		return nil, huma.Error422UnprocessableEntity("eventId applies to agentEvents only")
+	}
 	resourceID := worker
 	entry, err := s.audit.PrepareActorAudit(ctx, principalFromCtx(ctx), audit.EventProcessingRetried, "processing", resourceID, nil)
 	if err != nil {
@@ -181,7 +232,13 @@ func (s *Server) handleProcessingRetry(ctx context.Context, in *ProcessingRetryI
 	scope := s.failedScope()
 	out := &ProcessingRetryOutput{}
 	if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		requeued, err := db.RetryFailedTx(ctx, q, worker, nullAssetID(assetID), scope)
+		var requeued int64
+		var err error
+		if eventID != 0 {
+			requeued, err = db.RequeueFailedAgentEventsTx(ctx, q, sql.NullInt64{Int64: eventID, Valid: true})
+		} else {
+			requeued, err = db.RetryFailedTx(ctx, q, worker, nullAssetID(assetID), scope)
+		}
 		if err != nil {
 			return err
 		}
@@ -189,8 +246,9 @@ func (s *Server) handleProcessingRetry(ctx context.Context, in *ProcessingRetryI
 		details, err := json.Marshal(struct {
 			Worker   string `json:"worker"`
 			AssetID  int64  `json:"assetId,omitempty"`
+			EventID  int64  `json:"eventId,omitempty"`
 			Requeued int64  `json:"requeued"`
-		}{worker, assetID, requeued})
+		}{worker, assetID, eventID, requeued})
 		if err != nil {
 			return err
 		}

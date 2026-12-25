@@ -21,6 +21,10 @@ var (
 	// existing full_hash with a different value. A content hash identifies
 	// the bytes; it is set once and never re-asserted by an agent.
 	ErrHashConflict = errors.New("agent: refusing to overwrite an existing full_hash with a different value")
+
+	// ErrSupersededEvent is fatal: a re-queued event that a newer change has
+	// overtaken would undo that change if applied.
+	ErrSupersededEvent = errors.New("agent: superseded by a newer change to this node")
 )
 
 var (

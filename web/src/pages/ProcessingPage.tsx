@@ -133,14 +133,17 @@ export default function ProcessingPage() {
     );
   }
 
-  const retrying = (w: ProcessingWorker, assetId?: number) =>
-    retry.isPending && retry.variables?.worker === w && retry.variables?.assetId === assetId;
+  const retrying = (w: ProcessingWorker, assetId?: number, eventId?: number) =>
+    retry.isPending &&
+    retry.variables?.worker === w &&
+    retry.variables?.assetId === assetId &&
+    retry.variables?.eventId === eventId;
 
   return (
     <div className="space-y-6 p-6">
       <div>
         <h1 className="text-xl font-semibold text-neutral-100">Processing</h1>
-        <p className="mt-0.5 text-xs text-neutral-400">Background processing per worker, and the files that failed.</p>
+        <p className="mt-0.5 text-xs text-neutral-400">Background processing per worker, and the items that failed.</p>
       </div>
 
       <section aria-labelledby="processing-workers-heading">
@@ -283,7 +286,7 @@ export default function ProcessingPage() {
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="border-b border-neutral-800 text-neutral-400">
                   <tr>
-                    <th className="py-2 pr-4">Asset</th>
+                    <th className="py-2 pr-4">Item</th>
                     <th className="py-2 pr-4">Worker</th>
                     <th className="py-2 pr-4">Error</th>
                     <th className="py-2 pr-4">Attempts</th>
@@ -294,34 +297,50 @@ export default function ProcessingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-900">
-                  {items.map((item) => (
-                    <tr key={`${item.worker}:${item.assetId}`} className="align-top hover:bg-neutral-900/50">
-                      <td className="max-w-xs break-all py-2 pr-4 text-xs">
-                        <Link to={`/assets/${item.assetId}`} className="text-indigo-400 hover:underline">
-                          {item.path}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap py-2 pr-4 text-xs text-neutral-300">
-                        {PROCESSING_WORKER_LABELS[item.worker]}
-                      </td>
-                      <td className="max-w-sm break-words py-2 pr-4 text-xs text-red-400">{item.error}</td>
-                      <td className="py-2 pr-4 text-xs text-neutral-300">{processingAttemptsLabel(item)}</td>
-                      <td className="whitespace-nowrap py-2 pr-4 font-mono text-xs text-neutral-400">
-                        {item.lastAttemptAt === null ? "—" : new Date(item.lastAttemptAt * 1000).toLocaleString()}
-                      </td>
-                      <td className="py-2 text-right">
-                        <button
-                          type="button"
-                          aria-label={`Retry ${PROCESSING_WORKER_LABELS[item.worker]} for ${item.path}`}
-                          onClick={() => retry.mutate({ worker: item.worker, assetId: item.assetId })}
-                          disabled={retry.isPending}
-                          className={buttonClass}
-                        >
-                          {retrying(item.worker, item.assetId) ? "Retrying…" : "Retry"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {items.map((item) => {
+                    const isEvent = item.worker === "agentEvents";
+                    const assetId = isEvent ? undefined : item.assetId;
+                    const name = isEvent ? `${item.eventType} from ${item.agentId}` : item.path;
+                    return (
+                      <tr
+                        key={`${item.worker}:${item.eventId ?? item.assetId}`}
+                        className="align-top hover:bg-neutral-900/50"
+                      >
+                        <td className="max-w-xs break-all py-2 pr-4 text-xs">
+                          {isEvent ? (
+                            <span className="text-neutral-200">{name}</span>
+                          ) : (
+                            <Link to={`/assets/${item.assetId}`} className="text-indigo-400 hover:underline">
+                              {name}
+                            </Link>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap py-2 pr-4 text-xs text-neutral-300">
+                          {PROCESSING_WORKER_LABELS[item.worker]}
+                        </td>
+                        <td className="max-w-sm break-words py-2 pr-4 text-xs text-red-400">{item.error}</td>
+                        <td className="py-2 pr-4 text-xs text-neutral-300">{processingAttemptsLabel(item)}</td>
+                        <td className="whitespace-nowrap py-2 pr-4 font-mono text-xs text-neutral-400">
+                          {item.lastAttemptAt === null ? "—" : new Date(item.lastAttemptAt * 1000).toLocaleString()}
+                        </td>
+                        <td className="py-2 text-right">
+                          {item.superseded ? (
+                            <span className="text-xs text-neutral-400">Superseded by a later event</span>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Retry ${PROCESSING_WORKER_LABELS[item.worker]} for ${name}`}
+                              onClick={() => retry.mutate({ worker: item.worker, assetId, eventId: item.eventId })}
+                              disabled={retry.isPending}
+                              className={buttonClass}
+                            >
+                              {retrying(item.worker, assetId, item.eventId) ? "Retrying…" : "Retry"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

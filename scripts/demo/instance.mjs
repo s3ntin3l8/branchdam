@@ -291,6 +291,27 @@ async function seedOcrFailure(dbPath) {
   }
 }
 
+// One permanently failed agent event, so the Processing page shows that kind of
+// row too. The drainer never picks a FAILED row up again by itself.
+async function seedAgentEventFailure(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    db.prepare(
+      "INSERT INTO event_queue (event_uuid, agent_id, event_type, payload_json, status, error_log, created_at, processed_at) VALUES (?, ?, 'EVENT_NODE_CREATED', '{}', 'FAILED', ?, ?, ?)",
+    ).run(
+      "01890000-0000-7000-8000-000000000001",
+      "workstation-demo",
+      "constraint failed: UNIQUE constraint failed: media_nodes.file_path (2067)",
+      SEEDED_AT,
+      SEEDED_AT,
+    );
+  } finally {
+    db.close();
+  }
+}
+
 // Two paired phones for Storage health's Phones card: one that reports (queued uploads, waiting for
 // Wi-Fi) and one marked PHONE that has paired and uploaded but never sent telemetry. Also seeds a
 // paired workstation with scratch telemetry (so Storage health shows its label) and an unreported
@@ -650,6 +671,7 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
+    await seedAgentEventFailure(cfg.database.path);
     await seedCatalogEdits(cfg.database.path);
     await seedIngestBatches(cfg.database.path);
     await seedPhones(cfg.database.path, uploadUnix);
