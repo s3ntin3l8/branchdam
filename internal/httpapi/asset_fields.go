@@ -2,8 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"strings"
+
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -131,10 +132,12 @@ func (s *Server) handlePutAssetField(ctx context.Context, in *PutAssetFieldInput
 				return err
 			}
 			cleared = n > 0
-		} else if _, err := q.UpsertUserAssetField(ctx, sqlcgen.UpsertUserAssetFieldParams{
-			NodeID: in.ID, Field: in.Field, Value: value,
-			UserID: sql.NullInt64{Int64: actor.UserID, Valid: true},
-		}); err != nil {
+			if cleared {
+				if err := dirty.MarkTx(ctx, q, in.ID); err != nil {
+					return err
+				}
+			}
+		} else if err := applyBulkFieldTx(ctx, q, in.ID, in.Field, value, actor.UserID); err != nil {
 			return err
 		}
 		var err error

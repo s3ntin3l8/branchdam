@@ -43,6 +43,7 @@ export function buildFilterMenuGroups(filters: Filters): MenuGroup[] {
         { key: "pick", label: "Pick/reject flag", meta: pickMeta },
         { key: "minRating", label: "Rating" },
         { key: "label", label: "Colour label" },
+        { key: "published", label: "Publish state" },
         ...(smartAvailable ? [{ key: "minQuality", label: "Minimum quality" }] : []),
       ],
     },

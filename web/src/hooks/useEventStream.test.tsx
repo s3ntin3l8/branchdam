@@ -93,6 +93,7 @@ describe("useEventStream", () => {
     const keys = spy.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toEqual([
       ["progress"],
+      ["publish-status"],
       ["assets"],
       ["assets", "infinite"],
       ["asset-metadata"],
@@ -119,6 +120,7 @@ describe("useEventStream", () => {
       ["asset-processing-failures"],
       ["asset-enrichment"],
       ["asset-frames"],
+      ["asset-publish"],
       ["audit-entries"],
       ["companion-pairings"],
       ["users"],
@@ -194,7 +196,7 @@ describe("useEventStream", () => {
     });
 
     // One invalidation batch despite several progress nudges.
-    expect(spy).toHaveBeenCalledTimes(65);
+    expect(spy).toHaveBeenCalledTimes(67);
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(["unlinked-count"]));
     expect(keys).toContain(JSON.stringify(["asset-facets"]));

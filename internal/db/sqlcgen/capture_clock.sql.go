@@ -94,24 +94,29 @@ WHERE id IN (
       AND e.tier = 3 AND e.resolver = 'heuristic_spatial_temporal'
       AND (c.captured_at_corrected_unix - p.captured_at_corrected_unix BETWEEN -2 AND 2) IS NOT TRUE
 )
-RETURNING target_node_id
+RETURNING source_node_id, target_node_id
 `
+
+type ExpireMisalignedCaptureEdgesRow struct {
+	SourceNodeID int64
+	TargetNodeID int64
+}
 
 // Wait until both endpoints reflect their desired offsets. A later batch
 // will visit the other endpoint if it has yet to be projected.
-func (q *Queries) ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error) {
+func (q *Queries) ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]ExpireMisalignedCaptureEdgesRow, error) {
 	rows, err := q.db.QueryContext(ctx, expireMisalignedCaptureEdges, affectedNodeID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []ExpireMisalignedCaptureEdgesRow{}
 	for rows.Next() {
-		var target_node_id int64
-		if err := rows.Scan(&target_node_id); err != nil {
+		var i ExpireMisalignedCaptureEdgesRow
+		if err := rows.Scan(&i.SourceNodeID, &i.TargetNodeID); err != nil {
 			return nil, err
 		}
-		items = append(items, target_node_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

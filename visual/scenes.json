@@ -818,6 +818,24 @@
       "settle": "[data-testid=\"person-6\"]"
     },
     {
+      "name": "asset-publish",
+      "path": "/assets?q=DSC01101_edit",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "table >> text=DSC01101_edit.jpg" }],
+      "settle": "section[aria-label=\"Publishing\"]:has-text(\"Published by the collection\"):has-text(\"Publishing is off\")",
+      "target": "section[aria-label=\"Publishing\"]",
+      "padding": 16
+    },
+    {
+      "name": "collections-publish-preview",
+      "path": "/collections",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "li:has-text(\"Dolomites trip\") [role=\"switch\"]" }],
+      "settle": "[role=\"dialog\"]:has-text(\"will appear in Immich\"):has-text(\"Publishing is off\")",
+      "target": "[role=\"dialog\"]",
+      "padding": 16
+    },
+    {
       "name": "collections",
       "path": "/collections",
       "tags": ["presentation", "check", "audit"],

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
@@ -61,6 +63,9 @@ type Drainer struct {
 	engine        *graph.Engine
 	immichScanner ImmichScanner
 	cameraNames   func() *cameramodel.Names
+	// resolveRebase replaces resolveRebaseTarget when set; only tests set it,
+	// to block a resolve the way a stale mount would.
+	resolveRebase func(path string) (storage.Location, string, error)
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -247,8 +252,21 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 		evCtx, moves := pipeline.WithMoveLog(ctx)
 		hooks := &afterCommitHooks{}
 		evCtx = context.WithValue(evCtx, afterCommitKey{}, hooks)
+		// Guard and filesystem calls happen here, before the writer is held.
+		target := d.resolveEventTarget(ev)
 		processErr := d.db.InTx(evCtx, func(q *sqlcgen.Queries) error {
-			id, err := d.applyEvent(evCtx, q, ev)
+			// A re-queued event is old: newer changes may have arrived,
+			// before the requeue or while it waited for another attempt.
+			if ev.FirstFailedAt.Valid {
+				superseded, err := q.IsAgentEventSuperseded(evCtx, ev.ID)
+				if err != nil {
+					return fmt.Errorf("check superseded event: %w", err)
+				}
+				if superseded != 0 {
+					return ErrSupersededEvent
+				}
+			}
+			id, err := d.applyEvent(evCtx, q, ev, target)
 			if err != nil {
 				return err
 			}
@@ -310,6 +328,7 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 			errors.Is(processErr, ErrCrossAgentCollision) ||
 			errors.Is(processErr, ErrNotNodeOwner) ||
 			errors.Is(processErr, ErrHashConflict) ||
+			errors.Is(processErr, ErrSupersededEvent) ||
 			strings.Contains(processErr.Error(), "constraint failed")
 
 		attempts := int(ev.RetryCount) + 1
@@ -351,10 +370,9 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 	// Nudge once per batch, not per event -- sse.Hub.Broadcast is already a
 	// coalescing signal (internal/sse's own doc comment), so per-event
 	// calls would be harmless but wasteful. Only fires when the batch
-	// actually changed visible state (Processed > 0): a FAILED event
-	// changes nothing in media_nodes/media_edges, so nudging on
-	// failures-only would trigger a client refetch for no reason.
-	if d.nudge != nil && stats.Processed > 0 {
+	// changed visible state: a processed event, or a FAILED one, which the
+	// Processing page lists. A deferred retry changes nothing.
+	if d.nudge != nil && (stats.Processed > 0 || stats.Failed > 0) {
 		d.nudge()
 	}
 
@@ -418,22 +436,22 @@ func (d *Drainer) DrainAll(ctx context.Context) (DrainStats, error) {
 // no-op, a move/delete, or a rebase of an already-known node). The
 // caller (ProcessPending) uses that ID to resolve lineage edges through
 // graph.Engine after this transaction commits.
-func (d *Drainer) applyEvent(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) (int64, error) {
+func (d *Drainer) applyEvent(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow, target eventTarget) (int64, error) {
 	switch ev.EventType {
 	case EventNodeCreated:
-		return d.applyNodeCreated(ctx, q, ev)
+		return d.applyNodeCreated(ctx, q, ev, target)
 	case EventEdgeAttached:
 		return d.applyEdgeAttached(ctx, q, ev)
 	case EventNodeMoved:
-		return 0, d.applyNodeMoved(ctx, q, ev)
+		return 0, d.applyNodeMoved(ctx, q, ev, target)
 	case EventNodeDeleted:
 		return 0, d.applyNodeDeleted(ctx, q, ev)
 	case EventNodeRestored:
 		return 0, d.applyNodeRestored(ctx, q, ev)
 	case EventPathRebased:
-		return d.applyPathRebased(ctx, q, ev)
+		return d.applyPathRebased(ctx, q, ev, target)
 	case EventVirtualNodeCreated:
-		return d.applyVirtualNodeCreated(ctx, q, ev)
+		return d.applyVirtualNodeCreated(ctx, q, ev, target)
 	default:
 		return 0, fmt.Errorf("%w: %s", ErrUnknownEventType, ev.EventType)
 	}
@@ -454,7 +472,7 @@ func (d *Drainer) resolveAgentUserID(ctx context.Context, q *sqlcgen.Queries, ag
 	return pairing.UserID.Int64
 }
 
-func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) (int64, error) {
+func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow, target eventTarget) (int64, error) {
 	var p NodeCreatedPayload
 	if err := json.Unmarshal([]byte(ev.PayloadJson), &p); err != nil {
 		return 0, fmt.Errorf("%w: unmarshal node created: %v", ErrMalformedPayload, err)
@@ -508,7 +526,7 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	if d.guard == nil {
 		return 0, fmt.Errorf("agent: storage guard not configured, deferring node create for %q", p.FilePath)
 	}
-	loc, cleanPath, err := d.guard.ResolveUntrusted(p.FilePath)
+	loc, cleanPath, err := target.loc, target.cleanPath, target.err
 	if err != nil {
 		return 0, fmt.Errorf("%w: file path %q is not usable: %v", ErrMalformedPayload, p.FilePath, err)
 	}
@@ -645,6 +663,9 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	}
 	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node origin: %w", err)
+	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
 	}
 	// The device asserted this hash; it authorises nothing until
 	// internal/rehash re-reads the file (#505).
@@ -870,7 +891,11 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 		EvidenceJson:     evidenceJSON,
 		ReviewState:      reviewState,
 	})
-	if err != nil {
+	if err == nil {
+		if err := dirty.MarkTx(ctx, q, sourceID, targetID); err != nil {
+			return 0, err
+		}
+	} else {
 		// SQLite UNIQUE constraint violation -> already exists, treat as idempotent success.
 		if !isDuplicateEdgeError(err) {
 			return 0, fmt.Errorf("insert media edge: %w", err)
@@ -895,7 +920,7 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 	return 0, nil
 }
 
-func (d *Drainer) applyNodeMoved(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) error {
+func (d *Drainer) applyNodeMoved(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow, target eventTarget) error {
 	var p NodeMovedPayload
 	if err := json.Unmarshal([]byte(ev.PayloadJson), &p); err != nil {
 		return fmt.Errorf("%w: unmarshal node moved: %v", ErrMalformedPayload, err)
@@ -948,7 +973,7 @@ func (d *Drainer) applyNodeMoved(ctx context.Context, q *sqlcgen.Queries, ev sql
 	if d.guard == nil {
 		return fmt.Errorf("agent: storage guard not configured, deferring node move for %q", p.NewFilePath)
 	}
-	loc, cleanPath, err := resolveRebaseTarget(d.guard, p.NewFilePath)
+	loc, cleanPath, err := target.loc, target.cleanPath, target.err
 	if err != nil {
 		return err
 	}
@@ -1222,7 +1247,7 @@ func addAfterCommit(ctx context.Context, fn func(context.Context)) {
 // applyPathRebased returns the freshly inserted node's ID when NodeUUID was
 // unknown (see applyEvent's doc comment) -- 0 when it rebased an existing
 // node instead.
-func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) (int64, error) {
+func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow, target eventTarget) (int64, error) {
 	var p PathRebasedPayload
 	if err := json.Unmarshal([]byte(ev.PayloadJson), &p); err != nil {
 		return 0, fmt.Errorf("%w: unmarshal path rebased: %v", ErrMalformedPayload, err)
@@ -1234,7 +1259,7 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 		return 0, fmt.Errorf("%w: missing targetFilePath in path rebased payload", ErrMalformedPayload)
 	}
 
-	// Resolve an alias before validating the target: an aliased UUID's
+	// Look up an alias before applying the target's verdict: an aliased UUID's
 	// rebase changes nothing, so it is acknowledged whatever the target is
 	// (handleAgentRebase answers it the same way, ALIASED). Validating
 	// first would refuse it as a read-only or not-yet-present target and
@@ -1260,7 +1285,7 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 	if d.guard == nil {
 		return 0, fmt.Errorf("agent: storage guard not configured, deferring path rebase for %q", p.TargetFilePath)
 	}
-	loc, cleanPath, err := resolveRebaseTarget(d.guard, p.TargetFilePath)
+	loc, cleanPath, err := target.loc, target.cleanPath, target.err
 	if err != nil {
 		return 0, err
 	}
@@ -1384,42 +1409,10 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
 		return 0, fmt.Errorf("record full_hash provenance: %w", err)
 	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
+	}
 	return inserted.ID, nil
-}
-
-// resolveRebaseTarget resolves path via guard and applies the Tier-3
-// exemption decided in issue #167: a target resolving to a writable
-// location is allowed unconditionally; a target resolving to a read-only
-// tier is refused *unless* it is specifically TIER3_MASTER_ARCHIVE and the
-// file already exists there (checked via guard.Exists, a pure stat -- see
-// its doc comment for why this never performs a write against the
-// archive). Tier 3 is writable by default; `readOnly: true` is opt-in for
-// archive-only deployments. This is the spec §9-required
-// "LOCAL_STAGING -> CENTRAL_TIER3" scenario: once the workstation agent has
-// copied the bytes into the archive itself, the server may record that
-// location, but branchDAM's own code still never writes, renames, or deletes
-// a Tier-3 file when read-only. Any other read-only tier has no such exemption
-// and stays hard-refused. The returned path is the canonical spelling of path
-// (storage.Guard.ResolveUntrusted), the only one a caller may store.
-func resolveRebaseTarget(guard *storage.Guard, path string) (storage.Location, string, error) {
-	loc, cleanPath, err := guard.ResolveUntrusted(path)
-	if err != nil {
-		return storage.Location{}, "", fmt.Errorf("%w: rebase target %q is not usable: %v", ErrMalformedPayload, path, err)
-	}
-	if !loc.ReadOnly && loc.Tier != "TIER3_MASTER_ARCHIVE" {
-		return loc, cleanPath, nil
-	}
-	if loc.Tier != "TIER3_MASTER_ARCHIVE" {
-		return storage.Location{}, "", fmt.Errorf("%w: rebase target %q resolves to read-only tier %s", ErrReadOnlyRebase, path, loc.Tier)
-	}
-	exists, err := guard.Exists(cleanPath)
-	if err != nil {
-		return storage.Location{}, "", fmt.Errorf("%w: checking whether rebase target %q already exists: %v", ErrMalformedPayload, path, err)
-	}
-	if !exists {
-		return storage.Location{}, "", fmt.Errorf("%w: rebase target %q resolves to read-only tier %s and no file exists there yet -- the bytes must already be copied into the archive before the server can rebase the record", ErrArchiveFileNotYetPresent, path, loc.Tier)
-	}
-	return loc, cleanPath, nil
 }
 
 // extractPathAgentSegment returns the <agentID> segment of a virtual path
@@ -1449,7 +1442,7 @@ func extractPathAgentSegment(filePath, rootPath string) (string, bool) {
 // timeline, Premiere sequence, FCPXML bundle) rather than a physical file.
 // The node uses a virtual storage location (is_virtual=1) and a scheme-based
 // FilePath that the Guard resolves lexically without filesystem I/O.
-func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow) (int64, error) {
+func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev sqlcgen.ListPendingAgentEventsRow, target eventTarget) (int64, error) {
 	var p VirtualNodeCreated
 	if err := json.Unmarshal([]byte(ev.PayloadJson), &p); err != nil {
 		return 0, fmt.Errorf("%w: unmarshal virtual node created: %v", ErrMalformedPayload, err)
@@ -1471,11 +1464,12 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 	// Resolve storage location from the virtual path. The path uses a
 	// conventional absolute prefix (e.g. "/virtual/resolve/<agentID>/My%20Documentary")
 	// that the Guard resolves lexically via an is_virtual storage location
-	// -- no stat call.
+	// -- no stat call. A non-virtual path does hit the filesystem, so it is
+	// resolved before the transaction like every other one.
 	if d.guard == nil {
 		return 0, fmt.Errorf("agent: storage guard not configured, deferring virtual node create for %q", p.FilePath)
 	}
-	loc, cleanPath, err := d.guard.ResolveUntrusted(p.FilePath)
+	loc, cleanPath, err := target.loc, target.cleanPath, target.err
 	if err != nil {
 		return 0, fmt.Errorf("%w: virtual path %q does not resolve to any known storage location: %v", ErrMalformedPayload, p.FilePath, err)
 	}
@@ -1574,6 +1568,9 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 	}
 	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node origin: %w", err)
+	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
 	}
 
 	// Persist EvidenceJSON as node_metadata overflow if provided.

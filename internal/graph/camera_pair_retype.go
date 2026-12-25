@@ -9,6 +9,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -186,6 +188,11 @@ func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActive
 		if err != nil {
 			return false, fmt.Errorf("retype edge %d to CAMERA_PAIR: %w", e.ID, err)
 		}
+		if n > 0 {
+			if err := dirty.MarkTx(ctx, q, src, tgt); err != nil {
+				return false, err
+			}
+		}
 		return n > 0, nil
 	}
 	n, err := q.DeactivateSupersededCameraPairSource(ctx, e.ID)
@@ -201,6 +208,9 @@ func retypeOneEdge(ctx context.Context, q *sqlcgen.Queries, e sqlcgen.ListActive
 		}); err != nil {
 			return false, fmt.Errorf("revive CAMERA_PAIR edge %d: %w", existing.ID, err)
 		}
+	}
+	if err := dirty.MarkTx(ctx, q, src, tgt); err != nil {
+		return false, err
 	}
 	return true, nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/httpapi"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
@@ -134,7 +135,8 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	publishWorker := publish.NewWorker(database, guard, log,
 		func() bool { return settingsStore.Effective().Publish.Enabled },
 		func() string { return settingsStore.Effective().Immich.ExportPath },
-		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast))
+		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast),
+		publish.WithRules(httpapi.NewPublishRuleFilter(database)))
 	publishWorker.Start(ctx)
 
 	watched := watchedFromConfig(cfg.StorageLocations)

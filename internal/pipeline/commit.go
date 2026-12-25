@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
@@ -117,6 +119,11 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 		// that something else changed meanwhile.
 		if inPlaceRewrites.overlaps(r.Path, r.rewriteMark) {
 			stats.Touched++
+			if existing.LifecycleState == "MISSING" {
+				if err := dirty.MarkTx(ctx, q, existing.ID); err != nil {
+					return err
+				}
+			}
 			return q.TouchMediaNode(ctx, sqlcgen.TouchMediaNodeParams{ID: existing.ID, MtimeUnix: existing.MtimeUnix})
 		}
 		// r read a file the server wrote and could not record: refresh the
@@ -171,6 +178,11 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 				}
 			}
 			stats.Touched++
+			if existing.LifecycleState == "MISSING" {
+				if err := dirty.MarkTx(ctx, q, existing.ID); err != nil {
+					return err
+				}
+			}
 			if err := q.TouchMediaNode(ctx, sqlcgen.TouchMediaNodeParams{
 				ID:        existing.ID,
 				MtimeUnix: r.ModTime.Unix(),
@@ -274,6 +286,9 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 			if err := q.ArchiveMediaNode(ctx, existing.ID); err != nil {
 				return fmt.Errorf("archive superseded node: %w", err)
 			}
+			if err := dirty.MarkTx(ctx, q, existing.ID); err != nil {
+				return err
+			}
 			stats.VersionCollisions++
 			return nil
 		}
@@ -351,6 +366,9 @@ func commitContentChange(ctx context.Context, q *sqlcgen.Queries, locationID int
 	} else if skip {
 		if err := q.ArchiveMediaNode(ctx, existing.ID); err != nil {
 			return fmt.Errorf("archive superseded node: %w", err)
+		}
+		if err := dirty.MarkTx(ctx, q, existing.ID); err != nil {
+			return err
 		}
 		stats.VersionCollisions++
 		return nil
@@ -535,6 +553,9 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			}
 			if rows != 1 {
 				continue // refused: not a move
+			}
+			if err := dirty.MarkTx(ctx, q, missing.ID); err != nil {
+				return err
 			}
 			stats.Moved++
 			if err := db.RecordNodePathHistory(ctx, q, missing.ID, missing.FilePath, r.Path, db.PathOriginScan, fullHashMatched(missing.FullHash, r.FullHash)); err != nil {
@@ -816,6 +837,9 @@ func insertNewNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r 
 	}
 	if err := recordNodeOrigin(ctx, q, node.ID, r, predecessorID); err != nil {
 		return sqlcgen.MediaNode{}, fmt.Errorf("record node origin: %w", err)
+	}
+	if err := dirty.MarkTx(ctx, q, node.ID); err != nil {
+		return sqlcgen.MediaNode{}, err
 	}
 	if err := persistAllMetadata(ctx, q, node.ID, r, log); err != nil {
 		return sqlcgen.MediaNode{}, err

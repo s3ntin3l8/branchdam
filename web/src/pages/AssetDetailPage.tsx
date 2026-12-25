@@ -19,6 +19,7 @@ import AssetEnrichmentStatus from "../components/AssetEnrichmentStatus";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
 import AssetCompanionsPanel from "../components/AssetCompanionsPanel";
 import AssetProcessingPanel from "../components/AssetProcessingPanel";
+import AssetPublishPanel from "../components/AssetPublishPanel";
 import AssetFieldsPanel from "../components/AssetFieldsPanel";
 import AssetLocationPanel from "../components/AssetLocationPanel";
 import AssetTagsPanel from "../components/AssetTagsPanel";
@@ -219,6 +220,8 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
       <AssetProcessingPanel assetId={asset.id} />
 
       <AssetCatalogEdits asset={asset} />
+
+      <AssetPublishPanel key={asset.id} assetId={asset.id} publishState={asset.publishState} />
 
       <AssetFieldsPanel assetId={asset.id} />
 

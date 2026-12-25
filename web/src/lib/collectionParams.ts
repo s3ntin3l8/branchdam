@@ -1,4 +1,4 @@
-import type { AssetMediaType, AssetOrientation, AssetOrigin, AssetPick, CollectionQuery, VideoColorProfile, VideoHDR } from "../api/types";
+import type { AssetMediaType, AssetOrientation, AssetPublished, AssetOrigin, AssetPick, CollectionQuery, VideoColorProfile, VideoHDR } from "../api/types";
 import { localDayStart } from "./fileMetadata";
 
 // The asset list page keeps its filters in the URL as strings; a smart
@@ -86,6 +86,18 @@ export function pickValuesFromParams(params: URLSearchParams): AssetPick[] {
   return out;
 }
 
+export const PUBLISHED_OPTIONS: readonly { value: AssetPublished; label: string }[] = [
+  { value: "yes", label: "Published" },
+  { value: "pending", label: "Pending" },
+  { value: "conflict", label: "Conflict" },
+  { value: "no", label: "Not published" },
+];
+
+export function publishedValuesFromParams(params: URLSearchParams): AssetPublished[] {
+  const raw = params.getAll("published");
+  return PUBLISHED_OPTIONS.map((o) => o.value).filter((v) => raw.includes(v));
+}
+
 export const ORIGIN_OPTIONS: readonly { value: AssetOrigin; label: string }[] = [
   { value: "mobile", label: "Phone" },
   { value: "agent", label: "Desktop agent" },
@@ -163,6 +175,8 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (pick !== undefined) query.pick = pick;
   const origin = collapseValues(originValuesFromParams(params));
   if (origin !== undefined) query.origin = origin;
+  const published = collapseValues(publishedValuesFromParams(params));
+  if (published !== undefined) query.published = published;
   const uploadedBy = params.get("myUploads") === "true" && myUserId > 0 ? myUserId : positiveInt(params.get("uploadedByUserId"));
   if (uploadedBy) query.uploadedByUserId = uploadedBy;
   // The page's capture days are inclusive local dates; the API (and so the
@@ -249,6 +263,7 @@ export function collectionSearchParams(id: number, query: CollectionQuery): URLS
   if (query.editedNotExported) params.set("editedNotExported", "true");
   appendValue(params, "pick", query.pick);
   appendValue(params, "origin", query.origin);
+  appendValue(params, "published", query.published);
   if (query.uploadedByUserId) params.set("uploadedByUserId", String(query.uploadedByUserId));
   const { from, to } = collectionCaptureDays(query);
   if (from) params.set("capturedFrom", localDay(from));

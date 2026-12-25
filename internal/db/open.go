@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
@@ -126,6 +127,20 @@ type DB struct {
 	backupMu  sync.Mutex // held for the length of one Backup
 
 	version versionWatch
+
+	onCommit atomic.Pointer[func()]
+}
+
+// OnCommit sets the one function InTx and InTxResult call after a successful
+// commit, outside the transaction. It must not block. It has a single consumer
+// (publish.Worker.Start): a second call replaces the first function, which
+// stays installed for the life of the DB.
+func (d *DB) OnCommit(fn func()) { d.onCommit.Store(&fn) }
+
+func (d *DB) committed() {
+	if fn := d.onCommit.Load(); fn != nil {
+		(*fn)()
+	}
 }
 
 // Open opens both pools against the same SQLite file at path, applies pending
@@ -266,6 +281,7 @@ func (d *DB) InTx(ctx context.Context, fn func(*sqlcgen.Queries) error) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	d.committed()
 	return nil
 }
 
@@ -306,6 +322,7 @@ func (d *DB) InTxResult(ctx context.Context, fn func(*sqlcgen.Queries) (int64, e
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit transaction: %w", err)
 	}
+	d.committed()
 	return res, nil
 }
 

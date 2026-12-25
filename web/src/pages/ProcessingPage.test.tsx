@@ -33,6 +33,7 @@ const counts: ProcessingFailuresResponse["counts"] = {
   hashBackfill: 0,
   rehash: 0,
   reprobe: 0,
+  agentEvents: 0,
 };
 
 const items: ProcessingFailure[] = [
@@ -104,6 +105,31 @@ describe("ProcessingPage", () => {
     const queued = screen.getByRole("link", { name: "/archive/b.arw" }).closest("tr")!;
     expect(within(queued).getByText("Queued")).toBeInTheDocument();
     expect(api.listProcessingFailures).toHaveBeenCalledWith({ worker: undefined, limit: 50, offset: 0 });
+  });
+
+  it("lists failed agent events and retries one by its event id", async () => {
+    const event: ProcessingFailure = {
+      worker: "agentEvents", assetId: 0, path: "", error: "constraint failed", attempts: 1,
+      lastAttemptAt: 1790000000, eventId: 42, agentId: "laptop", eventType: "EVENT_NODE_CREATED",
+    };
+    const stale: ProcessingFailure = { ...event, eventId: 43, eventType: "EVENT_NODE_MOVED", superseded: true };
+    vi.mocked(api.listProcessingFailures).mockResolvedValue({
+      items: [event, stale], total: 2, counts: { ...counts, agentEvents: 2 },
+    });
+    renderPage();
+    const button = await screen.findByRole("button", {
+      name: "Retry Agent events for EVENT_NODE_CREATED from laptop",
+    });
+    const row = button.closest("tr")!;
+    expect(within(row).getByText("constraint failed")).toBeInTheDocument();
+    expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+    const staleRow = screen.getByText("EVENT_NODE_MOVED from laptop").closest("tr")!;
+    expect(within(staleRow).getByText("Superseded by a later event")).toBeInTheDocument();
+    expect(within(staleRow).queryByRole("button")).not.toBeInTheDocument();
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(api.retryProcessing).toHaveBeenCalledWith({ worker: "agentEvents", assetId: undefined, eventId: 42 }),
+    );
   });
 
   it("shows only the figures the status routes return", async () => {

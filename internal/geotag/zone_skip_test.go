@@ -37,7 +37,7 @@ func (e *env) zonePhoto(at time.Time, timeSource, tzSource string, uploader int6
 			return err
 		}
 		if uploader != 0 {
-			if err := q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: id, UploadedByUserID: sql.NullInt64{Int64: uploader, Valid: true}}); err != nil {
+			if _, err := q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: id, UploadedByUserID: sql.NullInt64{Int64: uploader, Valid: true}}); err != nil {
 				return err
 			}
 		}

@@ -12,6 +12,7 @@ RETURNING *;
 -- One collection by id if the caller (?2) owns it or it is shared.
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
+       s.publish_enabled AS publish_enabled,
        u.username AS owner_name,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
@@ -31,6 +32,7 @@ WHERE s.id = ?1 AND (s.user_id = ?2 OR s.shared = 1);
 -- The caller's own collections plus every shared one, by name then id.
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
+       s.publish_enabled AS publish_enabled,
        u.username AS owner_name,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id

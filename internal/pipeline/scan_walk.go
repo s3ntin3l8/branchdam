@@ -236,7 +236,7 @@ func (r *scanRun) visit(ctx, readCtx context.Context, rec indexer.Record) error 
 				r.submit(ctx, readCtx, rec, true)
 				return nil
 			}
-			r.touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix())
+			r.touchBatch.add(ctx, node.ID, rec.Path, rec.ModTime.Unix(), node.LifecycleState == "MISSING")
 			return nil
 		}
 	}

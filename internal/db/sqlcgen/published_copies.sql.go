@@ -41,6 +41,16 @@ func (q *Queries) AdoptPublishedNode(ctx context.Context, arg AdoptPublishedNode
 	return err
 }
 
+const clearAllPublishDirty = `-- name: ClearAllPublishDirty :exec
+DELETE FROM publish_dirty
+`
+
+// While publishing is off nothing reads the marks.
+func (q *Queries) ClearAllPublishDirty(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearAllPublishDirty)
+	return err
+}
+
 const clearPublishDirty = `-- name: ClearPublishDirty :exec
 DELETE FROM publish_dirty
 WHERE node_id = ?1 AND generation = ?2

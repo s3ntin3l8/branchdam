@@ -103,4 +103,4 @@ WHERE id IN (
       AND e.tier = 3 AND e.resolver = 'heuristic_spatial_temporal'
       AND (c.captured_at_corrected_unix - p.captured_at_corrected_unix BETWEEN -2 AND 2) IS NOT TRUE
 )
-RETURNING target_node_id;
+RETURNING source_node_id, target_node_id;

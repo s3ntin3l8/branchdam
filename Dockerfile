@@ -89,6 +89,7 @@ RUN mkdir -p /data && chown nonroot:nonroot /data
 COPY --from=build /out/branchdam /usr/local/bin/branchdam
 EXPOSE 8080
 USER nonroot:nonroot
+# -healthcheck probes GET /readyz (writer, reader, storage), not just liveness.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["/usr/local/bin/branchdam", "-healthcheck", "-config", "/config/config.yaml"]
 ENTRYPOINT ["/usr/local/bin/branchdam"]

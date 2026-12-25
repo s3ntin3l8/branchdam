@@ -291,6 +291,27 @@ async function seedOcrFailure(dbPath) {
   }
 }
 
+// One permanently failed agent event, so the Processing page shows that kind of
+// row too. The drainer never picks a FAILED row up again by itself.
+async function seedAgentEventFailure(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    db.prepare(
+      "INSERT INTO event_queue (event_uuid, agent_id, event_type, payload_json, status, error_log, created_at, processed_at) VALUES (?, ?, 'EVENT_NODE_CREATED', '{}', 'FAILED', ?, ?, ?)",
+    ).run(
+      "01890000-0000-7000-8000-000000000001",
+      "workstation-demo",
+      "constraint failed: UNIQUE constraint failed: media_nodes.file_path (2067)",
+      SEEDED_AT,
+      SEEDED_AT,
+    );
+  } finally {
+    db.close();
+  }
+}
+
 // Two paired phones for Storage health's Phones card: one that reports (queued uploads, waiting for
 // Wi-Fi) and one marked PHONE that has paired and uploaded but never sent telemetry. Also seeds a
 // paired workstation with scratch telemetry (so Storage health shows its label) and an unreported
@@ -378,6 +399,38 @@ async function seedIdpAdminLost(dbPath) {
          auth_provider, external_uid, last_seen_at, idp_admin_lost_at)
        VALUES ('nora', 'nora@example.com', 1, 'forward-jit', ?1, 'forward:nora', 'forward-jit', 'nora', ?1, ?1)`,
     ).run(SEEDED_AT);
+  } finally {
+    db.close();
+  }
+}
+
+// Publish states for the list badges and the asset's Publishing panel. Publishing stays off in the demo,
+// so the reconciler never runs and these copies are rows only: one published by a rule, one published,
+// one in conflict. The pending one is a manual choice made through the API (see startDemo).
+async function seedPublishedCopies(dbPath, exportPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    // The visual base uses this demo harness too. Older server builds may predate the table.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'published_copies'").get()) return;
+    const findNode = db.prepare(
+      "SELECT id FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
+    );
+    const insert = db.prepare(
+      `INSERT INTO published_copies (source_node_id, path, method, state, error, created_at, updated_at)
+       VALUES (?, ?, 'LINK', ?, ?, ?, ?)`,
+    );
+    for (const [file, state, error] of [
+      ["DSC01101_edit.jpg", "PUBLISHED", ""],
+      // Among the newest rows, so the asset list's first screen shows the badges.
+      ["PANO_0001.JPG", "PUBLISHED", ""],
+      ["TIMELAPSE_0001.JPG", "CONFLICT", "the file in exports was changed"],
+    ]) {
+      const rows = findNode.all(file);
+      if (rows.length !== 1) throw new Error(`demo publishing: ${rows.length} live assets named ${file}, want 1`);
+      insert.run(rows[0].id, path.join(exportPath, file), state, error, SEEDED_AT, SEEDED_AT);
+    }
   } finally {
     db.close();
   }
@@ -650,6 +703,7 @@ export async function startDemo({ keep = false } = {}) {
     console.log(`[demo] faces: ${JSON.stringify(faces)}`);
     await seedTranscripts(cfg.database.path);
     await seedOcrFailure(cfg.database.path);
+    await seedAgentEventFailure(cfg.database.path);
     await seedCatalogEdits(cfg.database.path);
     await seedIngestBatches(cfg.database.path);
     await seedPhones(cfg.database.path, uploadUnix);
@@ -677,6 +731,31 @@ export async function startDemo({ keep = false } = {}) {
         // Ignore 404/405 when running against a server build that predates collections or their items route.
         if (err.status !== 404 && err.status !== 405) throw err;
       }
+    }
+    await seedPublishedCopies(cfg.database.path, cfg.immich.exportPath);
+    // A publish rule switched on the way an admin does it (dry run, then apply), and one manual
+    // choice the idle reconciler leaves pending.
+    try {
+      const rule = await api("/api/v1/collections", {
+        method: "POST",
+        body: JSON.stringify({ name: "Immich picks", query: { q: "DSC01101_edit" }, shared: true }),
+      });
+      const preview = await api("/api/v1/publish/preview", {
+        method: "POST",
+        body: JSON.stringify({ collectionId: rule.id, enabled: true }),
+      });
+      await api(`/api/v1/collections/${rule.id}/publish`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled: true, token: preview.token }),
+      });
+      const [chosen] = assetsOf(await api("/api/v1/assets?q=DSC01201_proxy&limit=5&stack=false")).filter(
+        (a) => a.fileName === "DSC01201_proxy.mp4",
+      );
+      if (!chosen) throw new Error("the demo asset DSC01201_proxy.mp4 to publish was not indexed");
+      await api("/api/v1/publish/overrides", { method: "POST", body: JSON.stringify({ ids: [chosen.id], action: "publish" }) });
+    } catch (err) {
+      // Ignore 404/405 when running against a server build that predates publishing.
+      if (err.status !== 404 && err.status !== 405) throw err;
     }
     // Saved filters for the Assets page filter row (assets-saved-filters scene).
     for (const body of [

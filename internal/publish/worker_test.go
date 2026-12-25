@@ -89,6 +89,11 @@ func (f *fixture) worker() *publish.Worker {
 // source writes a file into the archive and its node.
 func (f *fixture) source(rel, content string) sqlcgen.MediaNode {
 	f.t.Helper()
+	return f.sourceExt(rel, content, "jpg")
+}
+
+func (f *fixture) sourceExt(rel, content, ext string) sqlcgen.MediaNode {
+	f.t.Helper()
 	path := filepath.Join(f.archive, rel)
 	require.NoError(f.t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(f.t, os.WriteFile(path, []byte(content), 0o644))
@@ -101,7 +106,7 @@ func (f *fixture) source(rel, content string) sqlcgen.MediaNode {
 		}
 		node, err = q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
 			NodeUuid: uuid.String(), StorageLocationID: f.archID, FilePath: path, FileName: filepath.Base(path),
-			FileExt: "jpg", SizeBytes: int64(len(content)), MtimeUnix: shot,
+			FileExt: ext, SizeBytes: int64(len(content)), MtimeUnix: shot,
 			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
 			CapturedAtUnix: sql.NullInt64{Int64: shot, Valid: true},
 		})
@@ -249,8 +254,12 @@ func TestWorkerDisabledWritesNothing(t *testing.T) {
 	assert.Empty(t, f.files())
 	_, err := f.db.Reader.GetPublishedCopyBySource(context.Background(), src.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	assert.EqualValues(t, 1, f.dirty())
+	assert.Zero(t, f.dirty(), "marks do not pile up")
 	assert.Zero(t, f.scans)
+
+	f.enabled = true
+	f.pass()
+	assert.Len(t, f.files(), 1, "the dropped mark is found again")
 }
 
 func TestWorkerNameCollisions(t *testing.T) {
