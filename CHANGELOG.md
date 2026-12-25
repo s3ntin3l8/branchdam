@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.45.0](https://github.com/s3ntin3l8/branchdam/compare/v0.44.0...v0.45.0) (2026-12-25)
+
+
+### Features
+
+* **api:** admin metrics endpoint with per-worker backlog and failure gauges ([e45b5ed](https://github.com/s3ntin3l8/branchdam/commit/e45b5ed1f74c99530cf8ebabe2f52a444a350496))
+* **api:** find edits and XMP changes saved straight into the archive ([3baa061](https://github.com/s3ntin3l8/branchdam/commit/3baa0613ffe7b3256990b480f4461945b4bcff48))
+* **api:** review list for rejected and used clips, with guards ([5e50be0](https://github.com/s3ntin3l8/branchdam/commit/5e50be0b1c065f584a03f5b6449b021baaa147f5))
+* **graph:** file finished films as finals, linked to their clips ([5429b4b](https://github.com/s3ntin3l8/branchdam/commit/5429b4bc75acfdd63ed0322911320dd76805e9d4))
+* **mcp:** let get_asset return only the parts asked for ([1ee4d43](https://github.com/s3ntin3l8/branchdam/commit/1ee4d432adecfcfb15ddd89f49f89310f1c8b569))
+* **mcp:** return one clean video frame at a chosen time ([6c6f4e7](https://github.com/s3ntin3l8/branchdam/commit/6c6f4e74a911810f6142ecb5561e5a3dab47301e))
+* **sync:** publish RAW-only photos from their embedded preview ([9bb5b24](https://github.com/s3ntin3l8/branchdam/commit/9bb5b24d65c3152f7c6cb0f87e8ad05cc86ed3d9))
+* **sync:** turn publishing on and replace the automatic export ([708d5f8](https://github.com/s3ntin3l8/branchdam/commit/708d5f8dc9113820a0489dc3fac4d2f334e3704b))
+* **upload:** file edits next to their original as _edit_N ([52ad47b](https://github.com/s3ntin3l8/branchdam/commit/52ad47b31b555ff2f1d048e8b7e249a4e4072fe9))
+* **web:** confirm item changes on publishing collections ([608b687](https://github.com/s3ntin3l8/branchdam/commit/608b687fb76fa66d6f762d27d9573ccd0719c6e1))
+* **web:** page to turn publishing on, with a preview ([44ad361](https://github.com/s3ntin3l8/branchdam/commit/44ad361ea08ed847ef2801f195a4535eb646352f))
+
+
+### Bug Fixes
+
+* **api:** back off and time-limit geotag's embedded telemetry reads ([6d25505](https://github.com/s3ntin3l8/branchdam/commit/6d255053ee66bb3abf33181a94a13f2513bd29f9))
+* **api:** record a per-file engine timeout or 5xx as FAILED in the media workers ([b45c9f9](https://github.com/s3ntin3l8/branchdam/commit/b45c9f9310362972c17435720c4a0b8134413233))
+* **auth:** serve the SPA shell and /healthz to anonymous requests in local and both mode ([312e5bf](https://github.com/s3ntin3l8/branchdam/commit/312e5bf2d776d0f9444e8f8176460b6734cc99d0))
+* **auth:** serve the SPA shell to sessions waiting for the MFA challenge ([3acbb90](https://github.com/s3ntin3l8/branchdam/commit/3acbb90e097bd2fb371a08b4df8d6cf00cf92c83))
+* **graph:** link a heuristic child indexed before its parent ([234e20a](https://github.com/s3ntin3l8/branchdam/commit/234e20a3efa36fc790db84c3588ab64ffc556d5a))
+* **upload:** restore hasManifest so main compiles again ([#1771](https://github.com/s3ntin3l8/branchdam/issues/1771)) ([903621c](https://github.com/s3ntin3l8/branchdam/commit/903621c33a1220c26ae7f6cbd33a038d5cca4faf))
+
 ## [0.44.0](https://github.com/s3ntin3l8/branchdam/compare/v0.43.0...v0.44.0) (2026-12-25)
 
 
