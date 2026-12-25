@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { api, ApiError } from "../../api/client";
 import type { PublishPreview, PublishPreviewSet, PublishStatus } from "../../api/types";
 import { useSettings } from "../../hooks/queries";
@@ -45,8 +45,11 @@ function Activation() {
   const settings = useSettings();
   const refresh = useRefreshPublishing();
   const autoExport = settings.data?.fields.find((f) => f.key === "immich.autoExport")?.value === true;
-  // A preview list links back with the rule choice it was made with.
-  const backFrom = useLocation().state as { photosRule?: boolean } | null;
+  // The rule choice lives in the history state: a preview list links back with
+  // it, and the browser's Back button returns to the entry that holds it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const backFrom = location.state as { photosRule?: boolean } | null;
   const [wantsRule, setWantsRule] = useState(backFrom?.photosRule ?? true);
   const photosRule = autoExport && wantsRule;
   const [confirming, setConfirming] = useState(false);
@@ -92,6 +95,11 @@ function Activation() {
               disabled={preview.isPending || activate.isPending}
               onChange={(e) => {
                 setWantsRule(e.target.checked);
+                void navigate(location, {
+                  replace: true,
+                  preventScrollReset: true,
+                  state: { photosRule: e.target.checked },
+                });
                 setChanged(false);
                 preview.reset();
                 activate.reset();

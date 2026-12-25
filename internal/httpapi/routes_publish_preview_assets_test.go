@@ -19,9 +19,13 @@ func previewListPath(set, token string, photosRule bool, offset int) string {
 	return "/api/v1/publish/preview/assets?" + q.Encode()
 }
 
-func (l *ruleLib) previewList(set, token string, photosRule bool, offset int) (ids []int64, total int64) {
+func (l *ruleLib) previewList(set, token string, photosRule bool, offset int, limit ...string) (ids []int64, total int64) {
 	l.t.Helper()
-	rec := l.admin(http.MethodGet, previewListPath(set, token, photosRule, offset), nil)
+	path := previewListPath(set, token, photosRule, offset)
+	if len(limit) > 0 {
+		path += "&limit=" + limit[0]
+	}
+	rec := l.admin(http.MethodGet, path, nil)
 	require.Equal(l.t, http.StatusOK, rec.Code, rec.Body.String())
 	var body struct {
 		Assets []assetDTO `json:"assets"`
@@ -71,6 +75,13 @@ func TestPublishPreviewAssetsMatchCounts(t *testing.T) {
 	assert.ElementsMatch(t, []int64{removed.ID, l.photos[0]}, ids)
 	ids, _ = l.previewList("published", p.Token, true, 0)
 	assert.Equal(t, []int64{l.photos[1]}, ids)
+
+	// Pages are newest first, and the total stays that of the whole set.
+	for offset, want := range [][]int64{{removed.ID}, {l.photos[0]}, nil} {
+		ids, total := l.previewList("rejected", p.Token, true, offset, "1")
+		assert.Equal(t, want, ids, offset)
+		assert.Equal(t, int64(2), total, offset)
+	}
 
 	// The rule choice is part of the preview.
 	rec := l.admin(http.MethodGet, previewListPath("published", p.Token, false, 0), nil)
