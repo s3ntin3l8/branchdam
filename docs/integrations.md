@@ -104,8 +104,10 @@ Project files reference media using host workstation paths (e.g. Windows `D:\Foo
    ```
    - Converts backslashes to forward slashes.
    - Evaluates prefix replacements in order.
-3. **Previous-Path History (`node_path_history`):** If steps 1 and 2 miss, searches live nodes whose recorded path history contains the rewritten path, then the raw path. For each candidate path, matches when exactly one live node (other than the project file itself) is found, or logs a warning if multiple live nodes previously lived at that path; if either candidate path was ambiguous and neither yielded a unique match, skips the reference instead of falling back to basename matching. A live node currently at the exact path always wins (step 1 stays first).
+3. **Previous-Path History (`node_path_history`):** If steps 1 and 2 miss, searches live nodes whose recorded path history contains the rewritten path, then the raw path. For each candidate path, matches when exactly one live node (other than the project file itself) is found, or logs a warning if multiple live nodes previously lived at that path; if either candidate path was ambiguous and neither yielded a unique match, skips the reference instead of falling back to basename matching. A live node currently at the exact path wins (step 1 stays first), except a published copy for a render manifest.
 4. **Basename Fallback:** If previous-path lookup yields no match, searches live nodes by exact file name and matches only when there is exactly one candidate (other than the project file itself).
+
+**Published copies** (the target of an active, not rejected `immich_export` edge, or a `published_copies.copy_node_id`) usually share their source's file name. For a render manifest (`render_manifest`), a copy is never a candidate in any step. For project files (`project_sidecar`) and evidence references (`evidence_reference`), steps 3 and 4 drop copies when a file that is not a copy also matches, while an exact path or a match made only of copies still resolves.
 
 ---
 
