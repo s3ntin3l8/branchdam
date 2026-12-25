@@ -300,6 +300,7 @@ Every migration after `00001_init.sql`, in order:
 | `00125_node_path_history_origin.sql` | `node_path_history.origin` and `.verified` (both nullable, see `node_path_history` below) | Backfills `origin = 'repath'`, `verified = 1` on rows within 5 minutes before a `repath.applied` event of their location, unless that window holds more rows than the run moved; a node a device created (`node_creators`) is never attributed, since only such a node can have been moved by a device. Then sets `full_hash_provenance` of live Tier-3 nodes back to `AGENT` (`was_server = 1`, re-hash bookkeeping reset) when a path change newer than the row has origin NULL or `agent`; `full_hash` is untouched and `internal/rehash` re-reads the file. Startup logs the count. Down drops the columns; the downgrade stays |
 | `00126_downgrade_dormant_legacy_moves.sql` | None (data only) | Applies 00125's `full_hash_provenance` downgrade to the Tier-3 nodes it skipped, those `ARCHIVED`, `TRASHED` or `MISSING`, so restoring one cannot bring back a `SERVER` vouch for a path the server never read. `internal/rehash` re-reads them once they are live. Down is a no-op |
 | `00127_user_idp_admin_confirmed.sql` | `users.idp_admin_confirmed_at` (`INTEGER`, nullable) | Last browser request in which a `source='forward-link'` or `'forward-jit'` user asserted an admin group, written at most once an hour. Once older than `authz.adminConfirmMaxAge`, or NULL, `is_admin` does not count for the user's personal access tokens. Current admins are backfilled with the migration time. Down drops the column |
+| `00128_inbox_lookup_indexes.sql` | `idx_inbox_items_full_hash` and `idx_inbox_items_agent` | Lookups of `inbox_items` by content hash and by device, for device uploads |
 
 ### Camera names
 
@@ -1779,7 +1780,7 @@ set, which is quadratic. With `stack=false`, dedicated unstacked queries skip th
 CTE and query `media_nodes` directly (preserving early `LIMIT` termination on the default
 `id DESC` sort).
 
-### Inbox (migration 00122)
+### Inbox (migrations 00122, 00128)
 
 `inbox_items` holds one row per file `internal/inbox` sees in the `inbox: true` location. `size_bytes` and
 `mtime_ns` are the last observation: a file is processed once a second poll sees the same values, and a change
@@ -1794,8 +1795,10 @@ sends the row back to `WAITING`.
 | `FAILED` | The server could not finish | `read_error`; `remove_failed` (matched, but the inbox file was kept) |
 
 The row of a `WAITING`, `HELD` or `FAILED` file that disappears is deleted, the one exception to rows never being
-deleted: it describes a file that was never ingested. `candidates_json`, `origin_kind` other than `share` and
-`agent_id` are for later steps (`docs/curation.md` 5).
+deleted: it describes a file that was never ingested. A device upload sets `agent_id` to the authenticated
+pairing and `origin_kind` to `agent` or `mobile`; a file dropped into the folder is `share` with no device.
+`candidates_json` is for later steps (`docs/curation.md` 5). `full_hash` and `(agent_id, state, id)` are
+indexed for the upload's lookups.
 
 ### Archive re-path journal (migration 00078)
 

@@ -17,15 +17,59 @@ FROM inbox_items
 WHERE id = ?1;
 
 -- name: InsertInboxItem :exec
+-- A device upload may have recorded the file since the poller listed its
+-- rows; that row stays.
 INSERT INTO inbox_items (file_name, path, size_bytes, mtime_ns)
-VALUES (?1, ?2, ?3, ?4);
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT DO NOTHING;
+
+-- name: UpsertDeviceInboxItem :one
+-- Records a file a paired device uploaded. agent_id must be the authenticated
+-- principal. An open row already at this path describes a file that is gone
+-- (the name was free on disk) or is the poller's own sighting of this one, so
+-- the upload replaces it.
+INSERT INTO inbox_items (file_name, path, origin_kind, agent_id, size_bytes, mtime_ns, full_hash)
+VALUES (
+    sqlc.arg(file_name),
+    sqlc.arg(path),
+    COALESCE((SELECT CASE k.kind WHEN 'PHONE' THEN 'mobile' ELSE 'agent' END
+              FROM device_pairing_kind k WHERE k.agent_id = CAST(sqlc.arg(agent_id) AS TEXT)), 'agent'),
+    CAST(sqlc.arg(agent_id) AS TEXT),
+    sqlc.arg(size_bytes),
+    sqlc.arg(mtime_ns),
+    sqlc.arg(full_hash)
+)
+ON CONFLICT (path) WHERE state <> 'FILED' DO UPDATE SET
+    file_name = excluded.file_name, origin_kind = excluded.origin_kind, agent_id = excluded.agent_id,
+    size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, full_hash = excluded.full_hash,
+    state = 'WAITING', reason = NULL, candidates_json = NULL, filed_node_id = NULL,
+    created_at = unixepoch(), updated_at = unixepoch()
+RETURNING id;
+
+-- name: ListInboxItemsByHash :many
+SELECT id, file_name, path, origin_kind, agent_id, size_bytes, mtime_ns, full_hash, state, reason, candidates_json, filed_node_id, created_at, updated_at
+FROM inbox_items
+WHERE full_hash = ?1
+ORDER BY id DESC;
+
+-- name: ListInboxItemsByAgent :many
+-- One device's own items, open ones first.
+SELECT i.id, i.file_name, i.size_bytes, i.full_hash, i.state, i.reason, n.node_uuid, i.created_at, i.updated_at
+FROM inbox_items i
+LEFT JOIN media_nodes n ON n.id = i.filed_node_id
+WHERE i.agent_id = CAST(sqlc.arg(agent_id) AS TEXT)
+ORDER BY i.state = 'FILED', i.id DESC
+LIMIT sqlc.arg(max_rows);
 
 -- name: ResetChangedInboxItem :exec
--- The file changed, so nothing known about the old bytes applies.
+-- The file changed, so nothing known about the old bytes applies, the device
+-- that sent them included. A row that already describes the new file (a device
+-- upload since the poller read it) stays as it is.
 UPDATE inbox_items
 SET size_bytes = ?2, mtime_ns = ?3, state = 'WAITING', reason = NULL, full_hash = NULL,
-    candidates_json = NULL, filed_node_id = NULL, updated_at = unixepoch()
-WHERE id = ?1 AND state <> 'FILED';
+    candidates_json = NULL, filed_node_id = NULL, origin_kind = 'share', agent_id = NULL,
+    updated_at = unixepoch()
+WHERE id = ?1 AND state <> 'FILED' AND (size_bytes <> ?2 OR mtime_ns <> ?3);
 
 -- name: SettleInboxItem :execrows
 -- Records the outcome of processing a WAITING item. The size and mtime guard
@@ -64,7 +108,8 @@ WHERE id = ?1 AND state IN ('WAITING', 'HELD', 'FAILED');
 -- disk before it removes anything. An ingest_full_hash match does not count when
 -- another node records the hash as its own (migration 00097 guessed some ingest
 -- hashes from such copies) or when a device only asserted it.
-SELECT n.id, n.file_path, n.size_bytes, n.mtime_unix, n.full_hash, n.ingest_full_hash, n.ingest_size_bytes
+SELECT n.id, n.node_uuid, n.lifecycle_state, n.file_path, n.size_bytes, n.mtime_unix, n.full_hash,
+       n.ingest_full_hash, n.ingest_size_bytes
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE (n.full_hash = ?1 OR (n.ingest_full_hash = ?1

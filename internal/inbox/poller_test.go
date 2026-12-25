@@ -415,7 +415,7 @@ func TestRemoveFiledPutsBackAFileThatIsTheArchiveCopy(t *testing.T) {
 	e := newEnv(t)
 	path := filepath.Join(e.box, "a.mov")
 	write(t, path, "one")
-	box, _ := location(e.guard)
+	box, _ := Location(e.guard)
 	// The archive path stops opening once the inbox file is moved, as it
 	// would if both named one file through two mounts.
 	info := lstat(t, path)
@@ -440,7 +440,7 @@ func TestRemoveFiledKeepsAFileWhenEitherSideChanged(t *testing.T) {
 			info, proof := lstat(t, path), lstat(t, master)
 			changed := map[string]string{"box": path, "archive": master}[change]
 			write(t, changed, "a newer export")
-			box, _ := location(e.guard)
+			box, _ := Location(e.guard)
 			if err := e.p.removeFiled(box, sqlcgen.InboxItem{ID: 1, Path: path}, info, master, proof); err == nil {
 				t.Fatal("want an error")
 			}
@@ -465,7 +465,7 @@ func TestPutBackDoesNotReplaceANewFile(t *testing.T) {
 			path := filepath.Join(e.box, "a.mov")
 			aside := filepath.Join(e.box, ".filing-1")
 			recovered := filepath.Join(e.box, "recovered-1-a.mov")
-			box, _ := location(e.guard)
+			box, _ := Location(e.guard)
 			item := sqlcgen.InboxItem{ID: 1, Path: path, FileName: "a.mov"}
 			check := func(want map[string]string) {
 				t.Helper()

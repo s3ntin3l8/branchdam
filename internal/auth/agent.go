@@ -220,7 +220,8 @@ func AgentChainWithConfig(cfg AgentConfig, log *slog.Logger) func(http.Handler) 
 			// The API key check above always runs. Signature validation is
 			// skipped only for endpoints the agent client cannot satisfy the
 			// canonical-string contract for (see defaultSkipSignaturePaths).
-			requireSignature := cfg.SignedRequests && !matchesAnyPath(r.URL.Path, skipPaths)
+			requireSignature := cfg.SignedRequests && !matchesAnyPath(r.URL.Path, skipPaths) &&
+				!isUnsignedInboxStream(r, skipPaths)
 
 			if requireSignature {
 				tsStr := r.Header.Get(timestampHeader)
@@ -321,6 +322,15 @@ func AgentChainWithConfig(cfg AgentConfig, log *slog.Logger) func(http.Handler) 
 			next.ServeHTTP(w, r.WithContext(withPrincipal(r.Context(), principal)))
 		})
 	}
+}
+
+// isUnsignedInboxStream reports whether r is the inbox upload and the
+// single-request upload is exempt. Both bodies are the media stream, which no
+// client can sign, so a skip list written before the inbox route existed
+// covers it too. GET on the same path keeps its signature.
+func isUnsignedInboxStream(r *http.Request, skipPaths []string) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/api/v1/agent/inbox" &&
+		matchesAnyPath("/api/v1/agent/upload", skipPaths)
 }
 
 // matchesAnyPath reports whether path matches any prefix in patterns. An

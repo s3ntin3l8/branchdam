@@ -101,7 +101,7 @@ func (p *Poller) Wait() { p.wg.Wait() }
 // Poll makes one pass over the inbox. A missing or unreachable folder changes
 // nothing.
 func (p *Poller) Poll(ctx context.Context) error {
-	box, ok := location(p.guard)
+	box, ok := Location(p.guard)
 	if !ok {
 		return nil
 	}
@@ -131,7 +131,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if skipName(e.Name()) {
+		if SkipName(e.Name()) {
 			continue
 		}
 		path := filepath.Join(box.RootPath, e.Name())
@@ -193,6 +193,11 @@ func (p *Poller) Poll(ctx context.Context) error {
 		if present[path] || item.State == StateDismissed {
 			continue
 		}
+		// A device upload may have placed this file after the folder was
+		// listed; closing its row would lose which device sent it.
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && p.inInbox(box, path) {
+			continue
+		}
 		if err := p.db.InTx(ctx, func(q *sqlcgen.Queries) error { return q.CloseInboxItem(ctx, item.ID) }); err != nil {
 			return err
 		}
@@ -250,8 +255,8 @@ func (c ctxReader) Read(b []byte) (int, error) {
 
 // hashOpen opens path through the guard and hashes it. The returned info is
 // the opened file's.
-func (p *Poller) hashOpen(ctx context.Context, path string) (string, fs.FileInfo, error) {
-	f, err := p.guard.OpenRead(path)
+func hashOpen(ctx context.Context, guard *storage.Guard, path string) (string, fs.FileInfo, error) {
+	f, err := guard.OpenRead(path)
 	if err != nil {
 		return "", nil, err
 	}
@@ -271,7 +276,7 @@ func (p *Poller) hashOpen(ctx context.Context, path string) (string, fs.FileInfo
 // changed. A file that changed or vanished while being read is left for the
 // next pass.
 func (p *Poller) process(ctx context.Context, box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo) (bool, error) {
-	hash, opened, err := p.hashOpen(ctx, item.Path)
+	hash, opened, err := hashOpen(ctx, p.guard, item.Path)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
@@ -291,7 +296,7 @@ func (p *Poller) process(ctx context.Context, box storage.Location, item sqlcgen
 		return false, err
 	}
 	for _, n := range nodes {
-		proof, ok := p.proveArchived(ctx, n, hash, info)
+		proof, ok := ProveArchived(ctx, p.guard, n, hash, info)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
@@ -312,7 +317,7 @@ func (p *Poller) match(ctx context.Context, item sqlcgen.InboxItem, hash string)
 	return p.settle(ctx, item, StateHeld, ReasonNoMatch, hash)
 }
 
-// proveArchived reads the node's file and reports whether it shows the archive
+// ProveArchived reads the node's file and reports whether it shows the archive
 // holds the content hash names. The row alone is not enough: a device may have
 // asserted the hash, or the file may be gone or damaged.
 //
@@ -323,19 +328,24 @@ func (p *Poller) match(ctx context.Context, item sqlcgen.InboxItem, hash string)
 //
 // A file that is the inbox file itself (a hard link or a second mount of the
 // same folder) proves nothing, as removing one removes the other.
-func (p *Poller) proveArchived(ctx context.Context, n sqlcgen.ListArchiveNodesByContentHashRow, hash string, box fs.FileInfo) (fs.FileInfo, bool) {
-	loc, err := p.guard.Resolve(n.FilePath)
-	if err != nil || loc.IsVirtual || loc.Tier != "TIER3_MASTER_ARCHIVE" || p.guard.IsReserved(n.FilePath) {
+//
+// box describes the inbox file. It is nil when there is none yet, and then
+// only the first case can prove anything.
+func ProveArchived(ctx context.Context, guard *storage.Guard, n sqlcgen.ListArchiveNodesByContentHashRow,
+	hash string, box fs.FileInfo,
+) (fs.FileInfo, bool) {
+	loc, err := guard.Resolve(n.FilePath)
+	if err != nil || loc.IsVirtual || loc.Tier != "TIER3_MASTER_ARCHIVE" || guard.IsReserved(n.FilePath) {
 		return nil, false
 	}
-	current, info, err := p.hashOpen(ctx, n.FilePath)
+	current, info, err := hashOpen(ctx, guard, n.FilePath)
 	if err != nil || os.SameFile(info, box) {
 		return nil, false
 	}
 	if current == hash {
 		return info, true
 	}
-	rewritten := n.IngestFullHash != nil && *n.IngestFullHash == hash &&
+	rewritten := box != nil && n.IngestFullHash != nil && *n.IngestFullHash == hash &&
 		n.IngestSizeBytes.Valid && n.IngestSizeBytes.Int64 == box.Size()
 	if !rewritten {
 		return nil, false

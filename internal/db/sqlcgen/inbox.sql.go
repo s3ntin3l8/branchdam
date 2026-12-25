@@ -79,6 +79,7 @@ func (q *Queries) GetInboxItem(ctx context.Context, id int64) (InboxItem, error)
 const insertInboxItem = `-- name: InsertInboxItem :exec
 INSERT INTO inbox_items (file_name, path, size_bytes, mtime_ns)
 VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT DO NOTHING
 `
 
 type InsertInboxItemParams struct {
@@ -88,6 +89,8 @@ type InsertInboxItemParams struct {
 	MtimeNs   int64
 }
 
+// A device upload may have recorded the file since the poller listed its
+// rows; that row stays.
 func (q *Queries) InsertInboxItem(ctx context.Context, arg InsertInboxItemParams) error {
 	_, err := q.db.ExecContext(ctx, insertInboxItem,
 		arg.FileName,
@@ -99,7 +102,8 @@ func (q *Queries) InsertInboxItem(ctx context.Context, arg InsertInboxItemParams
 }
 
 const listArchiveNodesByContentHash = `-- name: ListArchiveNodesByContentHash :many
-SELECT n.id, n.file_path, n.size_bytes, n.mtime_unix, n.full_hash, n.ingest_full_hash, n.ingest_size_bytes
+SELECT n.id, n.node_uuid, n.lifecycle_state, n.file_path, n.size_bytes, n.mtime_unix, n.full_hash,
+       n.ingest_full_hash, n.ingest_size_bytes
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE (n.full_hash = ?1 OR (n.ingest_full_hash = ?1
@@ -112,6 +116,8 @@ ORDER BY n.full_hash IS ?1 DESC, n.id
 
 type ListArchiveNodesByContentHashRow struct {
 	ID              int64
+	NodeUuid        string
+	LifecycleState  string
 	FilePath        string
 	SizeBytes       int64
 	MtimeUnix       int64
@@ -136,6 +142,8 @@ func (q *Queries) ListArchiveNodesByContentHash(ctx context.Context, fullHash *s
 		var i ListArchiveNodesByContentHashRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.NodeUuid,
+			&i.LifecycleState,
 			&i.FilePath,
 			&i.SizeBytes,
 			&i.MtimeUnix,
@@ -166,6 +174,111 @@ LIMIT ?1
 // Open items first, so a long FILED history never pushes one out of the page.
 func (q *Queries) ListInboxItems(ctx context.Context, limit int64) ([]InboxItem, error) {
 	rows, err := q.db.QueryContext(ctx, listInboxItems, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InboxItem{}
+	for rows.Next() {
+		var i InboxItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.FileName,
+			&i.Path,
+			&i.OriginKind,
+			&i.AgentID,
+			&i.SizeBytes,
+			&i.MtimeNs,
+			&i.FullHash,
+			&i.State,
+			&i.Reason,
+			&i.CandidatesJson,
+			&i.FiledNodeID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInboxItemsByAgent = `-- name: ListInboxItemsByAgent :many
+SELECT i.id, i.file_name, i.size_bytes, i.full_hash, i.state, i.reason, n.node_uuid, i.created_at, i.updated_at
+FROM inbox_items i
+LEFT JOIN media_nodes n ON n.id = i.filed_node_id
+WHERE i.agent_id = CAST(?1 AS TEXT)
+ORDER BY i.state = 'FILED', i.id DESC
+LIMIT ?2
+`
+
+type ListInboxItemsByAgentParams struct {
+	AgentID string
+	MaxRows int64
+}
+
+type ListInboxItemsByAgentRow struct {
+	ID        int64
+	FileName  string
+	SizeBytes int64
+	FullHash  sql.NullString
+	State     string
+	Reason    sql.NullString
+	NodeUuid  sql.NullString
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+// One device's own items, open ones first.
+func (q *Queries) ListInboxItemsByAgent(ctx context.Context, arg ListInboxItemsByAgentParams) ([]ListInboxItemsByAgentRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxItemsByAgent, arg.AgentID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInboxItemsByAgentRow{}
+	for rows.Next() {
+		var i ListInboxItemsByAgentRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FileName,
+			&i.SizeBytes,
+			&i.FullHash,
+			&i.State,
+			&i.Reason,
+			&i.NodeUuid,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInboxItemsByHash = `-- name: ListInboxItemsByHash :many
+SELECT id, file_name, path, origin_kind, agent_id, size_bytes, mtime_ns, full_hash, state, reason, candidates_json, filed_node_id, created_at, updated_at
+FROM inbox_items
+WHERE full_hash = ?1
+ORDER BY id DESC
+`
+
+func (q *Queries) ListInboxItemsByHash(ctx context.Context, fullHash sql.NullString) ([]InboxItem, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxItemsByHash, fullHash)
 	if err != nil {
 		return nil, err
 	}
@@ -266,8 +379,9 @@ func (q *Queries) MarkInboxRemoveFailed(ctx context.Context, arg MarkInboxRemove
 const resetChangedInboxItem = `-- name: ResetChangedInboxItem :exec
 UPDATE inbox_items
 SET size_bytes = ?2, mtime_ns = ?3, state = 'WAITING', reason = NULL, full_hash = NULL,
-    candidates_json = NULL, filed_node_id = NULL, updated_at = unixepoch()
-WHERE id = ?1 AND state <> 'FILED'
+    candidates_json = NULL, filed_node_id = NULL, origin_kind = 'share', agent_id = NULL,
+    updated_at = unixepoch()
+WHERE id = ?1 AND state <> 'FILED' AND (size_bytes <> ?2 OR mtime_ns <> ?3)
 `
 
 type ResetChangedInboxItemParams struct {
@@ -276,7 +390,9 @@ type ResetChangedInboxItemParams struct {
 	MtimeNs   int64
 }
 
-// The file changed, so nothing known about the old bytes applies.
+// The file changed, so nothing known about the old bytes applies, the device
+// that sent them included. A row that already describes the new file (a device
+// upload since the poller read it) stays as it is.
 func (q *Queries) ResetChangedInboxItem(ctx context.Context, arg ResetChangedInboxItemParams) error {
 	_, err := q.db.ExecContext(ctx, resetChangedInboxItem, arg.ID, arg.SizeBytes, arg.MtimeNs)
 	return err
@@ -331,4 +447,51 @@ func (q *Queries) SettleInboxItem(ctx context.Context, arg SettleInboxItemParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const upsertDeviceInboxItem = `-- name: UpsertDeviceInboxItem :one
+INSERT INTO inbox_items (file_name, path, origin_kind, agent_id, size_bytes, mtime_ns, full_hash)
+VALUES (
+    ?1,
+    ?2,
+    COALESCE((SELECT CASE k.kind WHEN 'PHONE' THEN 'mobile' ELSE 'agent' END
+              FROM device_pairing_kind k WHERE k.agent_id = CAST(?3 AS TEXT)), 'agent'),
+    CAST(?3 AS TEXT),
+    ?4,
+    ?5,
+    ?6
+)
+ON CONFLICT (path) WHERE state <> 'FILED' DO UPDATE SET
+    file_name = excluded.file_name, origin_kind = excluded.origin_kind, agent_id = excluded.agent_id,
+    size_bytes = excluded.size_bytes, mtime_ns = excluded.mtime_ns, full_hash = excluded.full_hash,
+    state = 'WAITING', reason = NULL, candidates_json = NULL, filed_node_id = NULL,
+    created_at = unixepoch(), updated_at = unixepoch()
+RETURNING id
+`
+
+type UpsertDeviceInboxItemParams struct {
+	FileName  string
+	Path      string
+	AgentID   string
+	SizeBytes int64
+	MtimeNs   int64
+	FullHash  sql.NullString
+}
+
+// Records a file a paired device uploaded. agent_id must be the authenticated
+// principal. An open row already at this path describes a file that is gone
+// (the name was free on disk) or is the poller's own sighting of this one, so
+// the upload replaces it.
+func (q *Queries) UpsertDeviceInboxItem(ctx context.Context, arg UpsertDeviceInboxItemParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, upsertDeviceInboxItem,
+		arg.FileName,
+		arg.Path,
+		arg.AgentID,
+		arg.SizeBytes,
+		arg.MtimeNs,
+		arg.FullHash,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }

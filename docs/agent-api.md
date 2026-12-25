@@ -47,7 +47,7 @@ with the raw key. Keying with the raw API key exposes nothing new: the key is al
 tampering, not the key's secrecy (use TLS for that).
 
 Paths in `agent.skipSignaturePaths` (default: `/api/v1/agent/upload`, whose body is the binary
-stream) skip the signature check; the API key check always runs. A missing, stale, replayed or
+stream; `POST /api/v1/agent/inbox` is exempt whenever that path is) skip the signature check; the API key check always runs. A missing, stale, replayed or
 mismatched signature returns `401 invalid or missing signature` (`AUTH_INVALID_SIGNATURE`); a signed
 body over `agent.signedMaxBodyBytes` returns `413` (`PAYLOAD_TOO_LARGE`).
 
@@ -97,6 +97,7 @@ The constants live in `internal/apierr`.
 | `SNAPSHOT_CONFLICT` | 409 | A Resolve snapshot conflicts with existing graph state; nothing changed. | No (fix the snapshot) |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, a catalog snapshot over 50 000 items, or an upload over 50 GB. | No |
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
+| `INBOX_NOT_CONFIGURED` | 409 | `POST /api/v1/agent/inbox` on a server with no inbox location (or whose folder is missing). The handshake's `inboxConfigured` reports the configured location, not the folder. | No, until the operator configures an inbox |
 | `STORAGE_FULL` | 507 | The server is out of disk space or quota: a write of `POST /api/v1/agent/upload`, a tus `PATCH`, the final ingest or staging hit `ENOSPC`/`EDQUOT`, or a tus create declared an `Upload-Length` that does not fit, with a 1 GiB margin, in both the ingest target and the `/data` staging volume. Nothing half-written stays live. On tus routes the plain-text body is `STORAGE_FULL: ...`. | No, until space is freed (check the handshake's `ingestTarget`) |
 | `STORAGE_NOT_CONFIGURED` | 409, 500, 503 | The server lacks storage configuration the request needs (no storage guard, no virtual location, no writable location). | Yes, later (server-side fix) |
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure (database, key lookup, a failed stat of a rebase target, ...). | Yes |
@@ -205,9 +206,13 @@ compatibility and ignored: the server identifies the key from the request's `X-A
     {"id": 3, "name": "Master Archive", "tier": "TIER3_MASTER_ARCHIVE", "rootPath": "/data/archive", "readOnly": false}
   ],
   "ingestTarget": {"storageLocationId": 3, "freeBytes": 412316860416, "totalBytes": 1000204886016, "lowSpace": false},
-  "trashOnDeviceDeletion": false
+  "trashOnDeviceDeletion": false,
+  "inboxConfigured": true
 }
 ```
+
+`inboxConfigured` is `true` when the server has an inbox location, so
+[`POST /api/v1/agent/inbox`](#42-inbox-apiv1agentinbox) takes files.
 
 `serverId` (always set) is a random UUID created once per server database. It survives restarts
 and upgrades and is part of a database backup, so a restored server keeps its id. The same id
@@ -952,6 +957,67 @@ asset: it is never listed, indexed or pruned until its final `PATCH` ingests it.
 a time, so a client stuck in a create/retry loop cannot fill the volume. A further `POST` while 8 are
 open is `429 ERR_TOO_MANY_UPLOADS` (see [tus error codes](#resumable-tus-upload-error-codes)); finishing (`PATCH` to the full length), `DELETE` or expiry frees
 the slot, and a retry after any of those succeeds.
+
+---
+
+## 4.2. Inbox (`/api/v1/agent/inbox`)
+
+A device away from the network share sends finished exports and films into the server's inbox
+([curation.md](curation.md#75-agent-api)). The server then treats them like files dropped into the
+folder. The device is the one the API key belongs to; no header or body field names it, and it is
+stored on the item with its kind (`agent` or `mobile`).
+
+### Upload (`POST /api/v1/agent/inbox`)
+
+The body is the raw file, one file per request. It is not resumable. Like
+`POST /api/v1/agent/upload` it is not signed: it skips `agent.signedRequests` whenever that route
+does. Body reads and the response follow the upload timeouts of section 4.
+
+| Header | |
+|---|---|
+| `X-Filename` | Required. The original base name. A path, `..`, a control character, a name over 240 bytes, or a hidden or temporary name (`.x`, `~x`, `x~`, `*.tmp`, `*.part`) is `400 VALIDATION_FAILED`; a camera housekeeping file is `422 ERR_SKIPPED_FILE`. |
+| `X-File-Mtime` | Required. The file's mtime in Unix seconds, kept on the inbox file. |
+| `X-Blake3-Hash` | Optional. The body must match it (`400 CHECKSUM_MISMATCH`). Content the server already has can then be answered before the body is read. |
+
+The file is staged under a temporary name the server does not take, verified, then moved into
+place. It never replaces a file: if the name is taken it is stored as `name_1.ext`, `name_2.ext`,
+... (`render.mov.dam.json` becomes `render_1.mov.dam.json`), while the item keeps the original
+`fileName`. `.dam.json` manifests are accepted like any file. An interrupted upload leaves no
+item. The limit is 50 GiB (`413 PAYLOAD_TOO_LARGE`); a `Content-Length` that does not fit the
+inbox volume with a 1 GiB margin is `507 STORAGE_FULL`.
+
+`201` creates an item:
+
+```json
+{"status": "RECEIVED", "itemId": 12, "state": "WAITING", "blake3Hash": "…", "bytesWritten": 1048576}
+```
+
+`200` with `X-Dedup: true` means the server already had these bytes, and nothing new was stored
+(`bytesWritten` is `0` when the body was not read):
+
+- They wait in the inbox: `itemId`, `state` and `reason` of that item, the caller's own if it has
+  one. If only another device (or the share) sent them, the id is not in the caller's list.
+- A library file provably holds them: `state` `FILED` with `nodeUuid` and `lifecycleState`;
+  `itemId` only when the caller has a filed item for that node. A node whose file is gone or
+  damaged does not count, and the upload is taken.
+- Only a trashed node records them: the same answer with `lifecycleState` `TRASHED`. Re-sending
+  trashed content does not bring it back.
+
+### List (`GET /api/v1/agent/inbox`)
+
+The calling device's own items (at most 500, open ones first, newest first), so it can show held
+files. It is a signed request when `agent.signedRequests` is on.
+
+```json
+{"items": [{"itemId": 12, "fileName": "IMG_1.jpg", "sizeBytes": 1048576, "blake3Hash": "…",
+  "state": "HELD", "reason": "no_match", "createdAt": 1760000000, "updatedAt": 1760000010}]}
+```
+
+`state` is `WAITING`, `HELD`, `FILED`, `DISMISSED` or `FAILED`; `reason` is `no_match`,
+`duplicate_unverified`, `duplicate`, `read_error` or `remove_failed`, and may gain values. A
+`FILED` item has the `nodeUuid` it was filed against. An item whose file is removed from the inbox
+without being filed disappears from the list, unless it is `DISMISSED`. A file that is
+overwritten in the folder is no longer the device's, and leaves its list too.
 
 ---
 

@@ -90,6 +90,9 @@ const (
 	// fit. Not a bug and not worth burning retries on: retry once the
 	// operator has freed space. 507.
 	CodeStorageFull = "STORAGE_FULL"
+	// CodeInboxNotConfigured: no storage location is marked as the inbox
+	// (or its folder is missing), so the server takes no inbox upload. 409.
+	CodeInboxNotConfigured = "INBOX_NOT_CONFIGURED"
 	// CodeInternal: an unexpected server-side failure. 500.
 	CodeInternal = "INTERNAL_ERROR"
 	// CodeSkippedFile: an upload was rejected because the filename is a

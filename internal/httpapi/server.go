@@ -303,13 +303,16 @@ type Server struct {
 	// frameSetLocks serialise the first frame of a new timelapse or panorama
 	// set, from the directory lookup to its commit (joinFrameSet).
 	frameSetLocks frameSetLocks
-	hub           *sse.Hub
-	sseSlot       *limiter
-	ssePerKey     *keyedLimiter
-	sseCache      ssePayloadCache
-	imports       *importRegistry
-	spa           fs.FS
-	version       string
+	// inboxPlaceMu makes "is this content already waiting?" and the
+	// placement of an inbox upload one step.
+	inboxPlaceMu sync.Mutex
+	hub          *sse.Hub
+	sseSlot      *limiter
+	ssePerKey    *keyedLimiter
+	sseCache     ssePayloadCache
+	imports      *importRegistry
+	spa          fs.FS
+	version      string
 	// spaBuildId is the identifier the vite branchdamBuildStamp plugin
 	// wrote into web/dist/BUILD_ID at build time (see web/vite.config.ts).
 	// Empty when the embedded bundle is the ci-prebuild.sh stub, which
@@ -761,6 +764,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerLocalAuthRoutes(mux)
 	// Agent streaming upload accepts raw octet stream with custom headers
 	mux.HandleFunc("POST /api/v1/agent/upload", s.handleAgentUpload)
+	// One file streamed into the inbox by a paired device.
+	mux.HandleFunc("POST /api/v1/agent/inbox", s.handleAgentInboxUpload)
 	// Web browser multipart upload
 	mux.HandleFunc("POST /api/v1/upload", s.handleWebUpload)
 	// Admin LUT .cube upload
