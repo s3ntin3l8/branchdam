@@ -214,28 +214,65 @@ func (s *Service) SystemUserSafe() (Attribution, error) {
 }
 
 // localNameSuffix separates a proxy username from the uid in the stored
-// name of a forward-auth row whose username belongs to a local account.
+// name of a forward-auth row whose username belongs to another account.
 // ListForwardIdentityRows (account_gate.sql) repeats the literal.
 const localNameSuffix = "@authentik:"
 
-// forwardUsername is the users.username to store for a forward-auth
-// identity. users.username is UNIQUE, so beside a local account of the
-// same name the identity is stored as "<name>@authentik:<uid>" and keeps a
-// row of its own: it can be disabled separately and never shares the local
-// account's admin status. Any other holder of the name is left to the
-// UNIQUE constraint.
-func forwardUsername(ctx context.Context, q *sqlcgen.Queries, p auth.Principal) (string, error) {
+// sourceForwardJIT is users.source of a row internal/auth/users
+// provisioned by forward-JIT in auth.mode "both".
+const sourceForwardJIT = "forward-jit"
+
+// forwardAccount picks the users row of a forward-auth identity. A non-zero
+// reuseID is an existing row to attribute to; otherwise username is what to
+// store on the identity's own ('authentik', uid) row.
+//
+// users.username is UNIQUE, so beside a local account or a forward-jit row
+// of the same name the identity is stored as "<name>@authentik:<uid>" and
+// keeps a row of its own: it can be disabled separately and never shares
+// the other account's admin status or ownership. The exception is a
+// forward-jit row with the same username and email, which is how forward-JIT
+// itself recognises the person: that identity is that account. With an email
+// this wins over a row of its own, so that one request without it does not
+// move the person off the account for good. Two empty emails prove less, so
+// they only count for an identity with no row yet. Any other holder of the
+// name is left to the UNIQUE constraint.
+func forwardAccount(ctx context.Context, q *sqlcgen.Queries, p auth.Principal) (username string, reuseID int64, err error) {
 	holder, err := q.GetUserByUsername(ctx, p.Name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return p.Name, nil
+		return p.Name, 0, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("look up username holder: %w", err)
+		return "", 0, fmt.Errorf("look up username holder: %w", err)
 	}
-	if holder.Source != AuthProviderLocal {
-		return p.Name, nil
+	if holder.Source != AuthProviderLocal && holder.Source != sourceForwardJIT {
+		return p.Name, 0, nil
 	}
-	return p.Name + localNameSuffix + p.ExternalUID, nil
+	suffixed := p.Name + localNameSuffix + p.ExternalUID
+	if holder.Source == AuthProviderLocal {
+		return suffixed, 0, nil
+	}
+	sameEmail := holder.Email.String == p.Email
+	if sameEmail && p.Email != "" {
+		return p.Name, holder.ID, nil
+	}
+	own, err := q.GetAttributionUserByExternalUID(ctx, sqlcgen.GetAttributionUserByExternalUIDParams{
+		AuthProvider: AuthProviderAuthentik,
+		ExternalUid:  p.ExternalUID,
+	})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if sameEmail {
+			return p.Name, holder.ID, nil
+		}
+		return suffixed, 0, nil
+	case err != nil:
+		return "", 0, fmt.Errorf("look up own row: %w", err)
+	case own.ID == holder.ID:
+		// A forward-jit row from before 00020 is keyed like this identity.
+		return p.Name, 0, nil
+	default:
+		return suffixed, 0, nil
+	}
 }
 
 // ResolveOrCreate turns a request Principal into a stable users.id.
@@ -244,8 +281,10 @@ func forwardUsername(ctx context.Context, q *sqlcgen.Queries, p auth.Principal) 
 // browser path through BrowserChain), this:
 //
 //  1. INSERTs ON CONFLICT DO NOTHING on (auth_provider, external_uid),
-//     returning the row id either way. Beside a local account of the same
-//     username the stored name is suffixed (see forwardUsername).
+//     returning the row id either way. Beside a local or forward-jit
+//     account of the same username the stored name is suffixed, or the
+//     forward-jit row of the same person is used instead (see
+//     forwardAccount).
 //  2. UPDATEs the denormalized username/email and bumps last_seen_at so
 //     a username rename or email change shows up on the next request
 //     without a separate background refresh job. is_admin is synced in
@@ -313,27 +352,39 @@ func (s *Service) ResolveOrCreate(ctx context.Context, p auth.Principal) (Attrib
 
 	var out Attribution
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		username, err := forwardUsername(ctx, q, p)
+		email := sql.NullString{String: p.Email, Valid: p.Email != ""}
+		username, id, err := forwardAccount(ctx, q, p)
 		if err != nil {
 			return err
 		}
-		id, err := q.CreateAttributionUser(ctx, sqlcgen.CreateAttributionUserParams{
-			AuthProvider: AuthProviderAuthentik,
-			ExternalUid:  p.ExternalUID,
-			Username:     username,
-			Email:        sql.NullString{String: p.Email, Valid: p.Email != ""},
-			IsAdmin:      boolToInt64(isAdmin),
-		})
-		if err != nil {
-			return fmt.Errorf("create attribution user: %w", err)
-		}
-		if err := q.RefreshAttributionUserSeenWithAdmin(ctx, sqlcgen.RefreshAttributionUserSeenWithAdminParams{
-			ID:       id,
-			Username: username,
-			Email:    sql.NullString{String: p.Email, Valid: p.Email != ""},
-			IsAdmin:  boolToInt64(isAdmin),
-		}); err != nil {
-			return fmt.Errorf("refresh attribution user: %w", err)
+		if id != 0 {
+			// A forward-jit row: its is_admin is not authz.groups' to set.
+			if err := q.RefreshAttributionUserSeen(ctx, sqlcgen.RefreshAttributionUserSeenParams{
+				ID:       id,
+				Username: username,
+				Email:    email,
+			}); err != nil {
+				return fmt.Errorf("refresh forward-jit user: %w", err)
+			}
+		} else {
+			id, err = q.CreateAttributionUser(ctx, sqlcgen.CreateAttributionUserParams{
+				AuthProvider: AuthProviderAuthentik,
+				ExternalUid:  p.ExternalUID,
+				Username:     username,
+				Email:        email,
+				IsAdmin:      boolToInt64(isAdmin),
+			})
+			if err != nil {
+				return fmt.Errorf("create attribution user: %w", err)
+			}
+			if err := q.RefreshAttributionUserSeenWithAdmin(ctx, sqlcgen.RefreshAttributionUserSeenWithAdminParams{
+				ID:       id,
+				Username: username,
+				Email:    email,
+				IsAdmin:  boolToInt64(isAdmin),
+			}); err != nil {
+				return fmt.Errorf("refresh attribution user: %w", err)
+			}
 		}
 		row, err := q.GetAttributionUserByID(ctx, id)
 		if err != nil {
