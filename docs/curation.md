@@ -236,7 +236,7 @@ Each file has an `inbox_items` row:
 | State | Meaning |
 |---|---|
 | `WAITING` | Still being written, or being processed |
-| `HELD` | Needs a person: no match, several matches, or a video without a manifest |
+| `HELD` | Needs a person: no match, several matches, too many candidates to list, or a video without a manifest |
 | `FILED` | In the archive |
 | `DISMISSED` | A person said not to file it; the file stays in the inbox |
 | `FAILED` | Error, with a reason; retryable |
@@ -258,6 +258,8 @@ A manifest that arrives after its render re-evaluates the held video.
 - **Matching:** XMP document ids first, then filename stem plus capture time plus camera model.
   A free suffix after the original's full stem is allowed (`IMG_1_bw` matches `IMG_1`), because
   capture time and camera must match too. Exactly one candidate is needed. branchDAM never guesses.
+  A candidate query that fills its page (500 rows) is held too: the originals among those rows are
+  listed (`several_matches`), or the reason is `too_many_candidates` when there are none.
 - **Why a stem match may auto-accept here:** the stem resolver caps index-suffix matches below
   auto-accept (skill §5, #132), because a stem alone is weak evidence. `edit_inbox` does not lift
   that cap. It is a separate resolver that accepts a stem match only when capture time **and**

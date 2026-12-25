@@ -33,6 +33,9 @@ const (
 	matchXMP    = "xmp_document_id"
 	matchStem   = "stem_capture_time_camera"
 	matchManual = "chosen_by_person"
+	// matchCapped marks a list from a full candidate page. It is never filed
+	// on its own, as a row that was cut off may match too.
+	matchCapped = "candidate_cap"
 )
 
 // maxListedCandidates bounds candidates_json.
@@ -119,6 +122,13 @@ func (p *Poller) originals(ctx context.Context, ids []int64, exportExt string) (
 	return out, nil
 }
 
+// cappedOriginals lists, for a person to choose from, the originals among the
+// rows of a full candidate page. The reason holds the file when none is one.
+func (p *Poller) cappedOriginals(ctx context.Context, ids []int64, exportExt string) ([]original, string, string, error) {
+	found, err := p.originals(ctx, ids, exportExt)
+	return found, matchCapped, ReasonTooManyCandidates, err
+}
+
 // findOriginals returns the possible originals of the inbox file at path, how
 // they were found, and the reason to hold it when there is none.
 func (p *Poller) findOriginals(ctx context.Context, name, path string,
@@ -143,12 +153,12 @@ func (p *Poller) findOriginals(ctx context.Context, name, path string,
 		if err != nil {
 			return nil, "", "", err
 		}
-		if int64(len(rows)) >= p.candidateCap {
-			return nil, "", ReasonSeveralMatches, nil
-		}
 		matched := make([]int64, 0, len(rows))
 		for _, r := range rows {
 			matched = append(matched, r.ID)
+		}
+		if int64(len(rows)) >= p.candidateCap {
+			return p.cappedOriginals(ctx, matched, ext)
 		}
 		found, err := p.originals(ctx, matched, ext)
 		if err != nil || len(found) > 0 {
@@ -173,15 +183,14 @@ func (p *Poller) findOriginals(ctx context.Context, name, path string,
 	if err != nil {
 		return nil, "", "", err
 	}
-	// A full page may have cut off a second match, so none is certain.
-	if int64(len(rows)) >= p.candidateCap {
-		return nil, "", ReasonSeveralMatches, nil
-	}
 	var matched []int64
 	for _, r := range rows {
 		if stemMatches(name, r.FileName) {
 			matched = append(matched, r.ID)
 		}
+	}
+	if int64(len(rows)) >= p.candidateCap {
+		return p.cappedOriginals(ctx, matched, ext)
 	}
 	found, err := p.originals(ctx, matched, ext)
 	return found, matchStem, ReasonNoMatch, err

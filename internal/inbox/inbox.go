@@ -44,6 +44,9 @@ const (
 	ReasonEdit = "edit"
 	// ReasonSeveralMatches: held, more than one file could be the original.
 	ReasonSeveralMatches = "several_matches"
+	// ReasonTooManyCandidates: held, the candidate query filled its page and
+	// none of the rows it read can be listed.
+	ReasonTooManyCandidates = "too_many_candidates"
 	// ReasonMissingCapture: held, the file names no original and lacks the
 	// capture time or camera model a name match needs.
 	ReasonMissingCapture = "missing_capture_data"
