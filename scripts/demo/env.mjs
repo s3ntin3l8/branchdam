@@ -11,6 +11,10 @@ import path from "node:path";
  * `config.yaml`: it writes its own config into a scratch directory, starts the
  * server with an environment built from scratch, and refuses to start if the
  * environment or the config could reach anything outside that directory.
+ *
+ * `DEMO_AUTH_MODE=local` is the one opt-in exception: the config says
+ * `auth.mode: local` and the environment carries a BRANCHDAM_SECRET_KEY that
+ * this run generated. Any other secret key is still refused.
  */
 
 const PASSTHROUGH = ["PATH", "LANG", "LC_ALL", "TERM", "TZ"];
@@ -19,6 +23,15 @@ const SECRET_KEY = /(SECRETS?|PASSWORDS?|_KEYS?|_TOKENS?|_PATS?)$|ENCRYPTION/;
 const PATH_KEY = /(_DIR|_PATH|_FILE|_CONFIG)$/;
 /** The default port of a real local branchDAM; a demo must never take it. */
 const RESERVED_PORTS = new Set(["8080"]);
+
+const AUTH_MODES = new Set(["forward", "local"]);
+
+/** The demo's auth mode from DEMO_AUTH_MODE: forward unless set. */
+export function demoAuthMode(value = process.env.DEMO_AUTH_MODE) {
+  const mode = value?.trim() || "forward";
+  if (!AUTH_MODES.has(mode)) throw new Error(`DEMO_AUTH_MODE must be forward or local, not ${JSON.stringify(value)}`);
+  return mode;
+}
 
 /** A clean environment for a demo child process. */
 export function demoEnv(demoDir, vars = {}, parent = process.env) {
@@ -34,12 +47,13 @@ const inside = (dir, p) => {
 };
 
 /** Problems with a demo child's environment (empty when it is safe). */
-export function demoEnvProblems(env, demoDir) {
+export function demoEnvProblems(env, demoDir, { throwawayKey } = {}) {
   const problems = [];
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) continue;
     if (key.startsWith("MULLION_")) problems.push(`${key} must not reach the demo`);
-    if (SECRET_KEY.test(key)) problems.push(`${key} looks like a real secret; the demo never sets it`);
+    const generated = key === "BRANCHDAM_SECRET_KEY" && throwawayKey !== undefined && value === throwawayKey;
+    if (SECRET_KEY.test(key) && !generated) problems.push(`${key} looks like a real secret; the demo never sets it`);
     if (PATH_KEY.test(key) && path.isAbsolute(value) && !inside(demoDir, value))
       problems.push(`${key}=${value} is outside the demo dir`);
   }
@@ -49,7 +63,7 @@ export function demoEnvProblems(env, demoDir) {
 }
 
 /** Problems with the generated server config (empty when it is safe). */
-export function demoConfigProblems(cfg, demoDir) {
+export function demoConfigProblems(cfg, demoDir, { authMode = "forward" } = {}) {
   const problems = [];
   const mustBeInside = (label, p) => {
     if (!p || !path.isAbsolute(p) || !inside(demoDir, p)) problems.push(`${label} must be inside the demo dir`);
@@ -72,15 +86,19 @@ export function demoConfigProblems(cfg, demoDir) {
     else if (RESERVED_PORTS.has(m[1]) || Number(m[1]) < 1024 || Number(m[1]) > 65535 || m[1] === port)
       problems.push(`faces.mlUrl port ${m[1]} must be a free unprivileged port other than the server's`);
   }
-  if (cfg.auth?.mode !== "forward") problems.push("auth.mode must be forward (headers from the demo browser)");
+  if (!AUTH_MODES.has(authMode) || cfg.auth?.mode !== authMode)
+    problems.push("auth.mode must be forward (headers from the demo browser) unless DEMO_AUTH_MODE=local");
   if (cfg.metadata?.autoInherit !== false)
     problems.push("metadata.autoInherit must be false (no writes into media files)");
   for (const loc of cfg.storageLocations ?? []) mustBeInside(`storage location ${loc.name}`, loc.rootPath);
   return problems;
 }
 
-export function assertDemo(env, cfg, demoDir, { cwd } = {}) {
-  const problems = [...demoEnvProblems(env, demoDir), ...demoConfigProblems(cfg, demoDir)];
+export function assertDemo(env, cfg, demoDir, { cwd, authMode, throwawayKey } = {}) {
+  const problems = [
+    ...demoEnvProblems(env, demoDir, { throwawayKey }),
+    ...demoConfigProblems(cfg, demoDir, { authMode }),
+  ];
   if (cwd && existsSync(path.join(cwd, "config.yaml")))
     problems.push(`${cwd} contains a config.yaml the server could pick up`);
   if (problems.length > 0)

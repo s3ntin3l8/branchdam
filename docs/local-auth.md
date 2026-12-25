@@ -48,6 +48,12 @@ including a different case such as `Both` — is a startup error
 (`config validation: auth.mode "Both" is not valid: ...`); it used to
 fall back to `forward` silently.
 
+**What loads without a session** (`local` and `both`): `GET`/`HEAD` of the web app itself (the
+page, its client-side routes such as `/login`, and its build files) and of `/healthz`, so a fresh
+browser reaches the login or first-run setup form. `/readyz` needs no credentials either. Everything
+under `/api/v1` needs a session or another credential, apart from the setup, login, logout and
+password-reset endpoints the forms call.
+
 ## 2. Required env: `BRANCHDAM_SECRET_KEY`
 
 When `auth.mode` is `local` or `both`, the server **refuses to boot**

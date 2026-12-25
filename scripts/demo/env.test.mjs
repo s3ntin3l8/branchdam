@@ -5,7 +5,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { assertDemo, assertPortsFree, demoConfigProblems, demoEnv, demoEnvProblems } from "./env.mjs";
+import { assertDemo, assertPortsFree, demoAuthMode, demoConfigProblems, demoEnv, demoEnvProblems } from "./env.mjs";
 import { spawn } from "node:child_process";
 import { assetsOf, hasExited, renderConfig, retryOnConflict, stopChild, waitFor } from "./instance.mjs";
 
@@ -45,6 +45,28 @@ describe("demoEnv", () => {
     assert.ok(env.BRANCHDAM_CONFIG.startsWith(demoDir));
     assert.deepEqual(demoEnvProblems(env, demoDir), []);
     assert.deepEqual(demoConfigProblems(safeConfig(), demoDir), []);
+  });
+});
+
+describe("DEMO_AUTH_MODE=local", () => {
+  const throwawayKey = "generated-for-this-run"; // pragma: allowlist secret
+  const localConfig = () => ({ ...safeConfig(), auth: { mode: "local" } });
+  const localEnv = (key) => ({ ...safeEnv(), BRANCHDAM_SECRET_KEY: key });
+
+  it("is opt-in and accepts only forward or local", () => {
+    assert.equal(demoAuthMode(""), "forward");
+    assert.equal(demoAuthMode("local"), "local");
+    assert.throws(() => demoAuthMode("both"), /DEMO_AUTH_MODE/);
+  });
+
+  it("allows local auth with the generated key", () => {
+    assertDemo(localEnv(throwawayKey), localConfig(), demoDir, { authMode: "local", throwawayKey });
+  });
+
+  it("refuses any other secret key", () => {
+    const opts = { authMode: "local", throwawayKey };
+    assert.throws(() => assertDemo(localEnv("real"), localConfig(), demoDir, opts), /BRANCHDAM_SECRET_KEY/);
+    assert.throws(() => assertDemo(localEnv(throwawayKey), safeConfig(), demoDir), /BRANCHDAM_SECRET_KEY/);
   });
 });
 
