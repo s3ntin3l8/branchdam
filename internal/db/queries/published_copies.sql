@@ -66,17 +66,20 @@ INSERT INTO published_copies (
     source_node_id, path, method, source_hash, size_bytes, mtime_unix,
     state, error, retry_count, next_retry_unix
 ) VALUES (
-    sqlc.arg(source_node_id), sqlc.arg(path), 'LINK', sqlc.arg(source_hash),
+    sqlc.arg(source_node_id), sqlc.arg(path), sqlc.arg(method), sqlc.arg(source_hash),
     sqlc.arg(size_bytes), sqlc.arg(mtime_unix), sqlc.arg(state), sqlc.arg(error),
     sqlc.arg(retry_count), sqlc.arg(next_retry_unix)
 )
 RETURNING *;
 
 -- name: SetPublishedCopyPending :exec
--- What is about to be written, recorded before the file exists.
+-- What is about to be written, recorded before the file exists. For a
+-- preview the hash, size and mtime are those of the written file, and
+-- input_hash says what it was made from.
 UPDATE published_copies
 SET state = 'PENDING', source_hash = sqlc.arg(source_hash), size_bytes = sqlc.arg(size_bytes),
-    mtime_unix = sqlc.arg(mtime_unix), error = '', updated_at = unixepoch()
+    mtime_unix = sqlc.arg(mtime_unix), input_hash = sqlc.arg(input_hash), error = '',
+    updated_at = unixepoch()
 WHERE id = sqlc.arg(id);
 
 -- name: SetPublishedCopyPublished :exec

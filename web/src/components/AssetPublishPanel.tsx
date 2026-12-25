@@ -35,6 +35,7 @@ export default function AssetPublishPanel({ assetId, publishState }: { assetId: 
       {isAdmin && (
         <>
           {data && <p className="text-neutral-400">{publishReasonText(data)}</p>}
+          {data?.detail && data.reason !== "awaiting_export" && <p className="text-amber-300">{data.detail}</p>}
           {isError && (
             <p role="alert" className="text-red-400">
               Could not load the publish state: {errorMessage(error)}

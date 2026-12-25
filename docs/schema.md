@@ -313,6 +313,7 @@ Every migration after `00001_init.sql`, in order:
 | `00133_publish_state_view.sql` | View `v_publish_state` (`node_id`, `state` `yes`/`no`/`pending`/`conflict`) over `published_copies`, `publish_overrides` and `publish_dirty` | The publish state behind the asset list's published filter and badge (`docs/curation.md` 7.1). A file with no row is `no`. Down drops the view |
 | `00134_publish_adoption.sql` | `published_copies.adopted` (`INTEGER NOT NULL DEFAULT 0`, 0/1) | An automatic export taken over when publishing was turned on. It stays published unless a reject, a manual unpublish or a trash says otherwise, and its file is not refreshed, until an admin applies the rules to existing exports (`docs/curation.md` 9). Down drops the column |
 | `00135_edit_versions.sql` | `edit_versions` (`node_id` PK, `original_node_id`, `export_name`, `sequence`; unique on the last three; FKs RESTRICT) | Edits filed from the inbox (see "Edit versions") |
+| `00136_published_copy_input_hash.sql` | `published_copies.input_hash` (`TEXT NOT NULL DEFAULT ''`) | What a RAW preview was made from: the RAW file and the metadata written into it. A different value rewrites the preview (`docs/curation.md` 3.3). Down drops the column |
 
 ### Camera names
 

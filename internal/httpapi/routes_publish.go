@@ -68,12 +68,14 @@ type publishRuleDTO struct {
 type publishStateDTO struct {
 	NodeID int64            `json:"nodeId"`
 	State  string           `json:"state" enum:"published,not_published"`
-	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,adopted,not_selected,replaced_by_edit,raw,older_edit_version,not_active,companion,published_copy,rule_error"`
+	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,adopted,not_selected,replaced_by_edit,raw,older_edit_version,not_active,companion,published_copy,rule_error,awaiting_export"`
 	Rules  []publishRuleDTO `json:"rules"`
 	// Choice is this file's own manual choice, "" when it has none; Pinned
 	// keeps the original published beside its edits.
 	Choice string `json:"choice" enum:",publish,unpublish"`
 	Pinned bool   `json:"pinned"`
+	// Detail says why a RAW's preview is not published, or was not updated.
+	Detail string `json:"detail,omitempty"`
 }
 
 type AssetPublishInput struct {
@@ -104,6 +106,7 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 	}
 	var group publish.Group
 	var rules []publish.RuleDef
+	var row sqlcgen.PublishedCopy
 	// One snapshot: the group is read in several queries.
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
@@ -112,6 +115,13 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 			return err
 		}
 		rules, err = publish.LoadRules(ctx, q)
+		if err != nil {
+			return err
+		}
+		row, err = q.GetPublishedCopyBySource(ctx, in.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return err
 	})
 	if errors.Is(err, publish.ErrGroupTooLarge) {
@@ -135,11 +145,7 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 	published := decision.Published
 	if outcome.Held[in.ID] {
 		// The reconciler leaves the file as it is, so report what is there.
-		row, err := s.db.Reader.GetPublishedCopyBySource(ctx, in.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, huma.Error500InternalServerError("load published copy", err)
-		}
-		published = err == nil && row.State == publish.StatePublished
+		published = row.State == publish.StatePublished
 		dto.Reason = publishReasonRuleError
 	}
 	if published {
@@ -151,6 +157,12 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 	}
 	dto.Choice = strings.ToLower(override.Action.String)
 	dto.Pinned = override.Pinned == 1
+	if decision.Published && !outcome.Held[in.ID] && row.Method == publish.MethodPreview && row.Error != "" {
+		dto.Detail = row.Error
+		if row.State == publish.StateRemoved && publish.IsAwaitingExport(row.Error) {
+			dto.State, dto.Reason = publishStateNotPublished, string(publish.ReasonAwaitingExport)
+		}
+	}
 	for _, r := range outcome.Rules[in.ID] {
 		dto.Rules = append(dto.Rules, publishRuleDTO{ID: r.ID, Name: r.Name})
 	}

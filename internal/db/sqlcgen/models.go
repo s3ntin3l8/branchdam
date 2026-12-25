@@ -684,6 +684,7 @@ type PublishedCopy struct {
 	CreatedAt     int64
 	UpdatedAt     int64
 	Adopted       int64
+	InputHash     string
 }
 
 type RemoteSyncState struct {

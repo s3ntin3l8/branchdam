@@ -43,7 +43,8 @@ export type PublishReason =
   | "companion"
   | "published_copy"
   // A rule that could change the decision cannot run; state is what is published.
-  | "rule_error";
+  | "rule_error"
+  | "awaiting_export";
 
 export interface PublishRule {
   id: number;
@@ -58,6 +59,7 @@ export interface AssetPublish {
   // This file's own manual choice, "" for none.
   choice: "" | "publish" | "unpublish";
   pinned: boolean;
+  detail?: string;
 }
 
 export type PublishedCopyState = "PENDING" | "PUBLISHED" | "REMOVING" | "REMOVED" | "CONFLICT" | "FAILED";

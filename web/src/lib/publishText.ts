@@ -15,10 +15,13 @@ const REASONS: Record<Exclude<PublishReason, "rule">, string> = {
   companion: "Companion files are not published",
   published_copy: "This is the copy in Immich's folder",
   rule_error: "A collection's filters cannot run, so this file stays as it is",
+  awaiting_export: "Awaiting export: the RAW's preview cannot be used",
 };
 
 // publishReasonText says in plain words why a file is or is not published.
-export function publishReasonText({ reason, rules }: Pick<AssetPublish, "reason" | "rules">): string {
+export function publishReasonText({ reason, rules, detail }: Pick<AssetPublish, "reason" | "rules" | "detail">): string {
+  // The server's detail says what is wrong with this RAW's preview.
+  if (reason === "awaiting_export" && detail) return detail.charAt(0).toUpperCase() + detail.slice(1);
   if (reason !== "rule") return REASONS[reason];
   const names = rules.map((r) => r.name).join(", ");
   return rules.length === 1 ? `Published by the collection ${names}` : `Published by the collections ${names}`;

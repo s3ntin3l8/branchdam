@@ -129,6 +129,20 @@ describe("publish controls", () => {
     expect(api.setPublishOverrides).toHaveBeenCalledWith({ ids: [1], action: "unpublish" });
   });
 
+  it("says why a RAW is awaiting export", async () => {
+    vi.mocked(api.getAssetPublish).mockResolvedValue({
+      nodeId: 1,
+      state: "not_published",
+      reason: "awaiting_export",
+      rules: [],
+      choice: "",
+      pinned: false,
+      detail: "awaiting export: the RAW has no embedded preview",
+    });
+    renderWithClient(<AssetPublishPanel assetId={1} publishState={undefined} />);
+    expect(await screen.findByText("Awaiting export: the RAW has no embedded preview")).toBeInTheDocument();
+  });
+
   it("shows a non-admin the state and no controls", async () => {
     asAdmin(false);
     renderWithClient(

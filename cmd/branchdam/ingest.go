@@ -136,7 +136,8 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 		func() bool { return settingsStore.Effective().Publish.Enabled },
 		func() string { return settingsStore.Effective().Immich.ExportPath },
 		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast),
-		publish.WithRules(httpapi.NewPublishRuleFilter(database)))
+		publish.WithRules(httpapi.NewPublishRuleFilter(database)),
+		publish.WithPreviews(prober, func() int { return settingsStore.Effective().Publish.MinPreviewEdge }))
 	publishWorker.Start(ctx)
 
 	watched := watchedFromConfig(cfg.StorageLocations)

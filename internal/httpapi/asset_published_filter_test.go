@@ -21,7 +21,7 @@ func TestPublishedFilter(t *testing.T) {
 	require.NoError(t, l.srv.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
 		for id, state := range map[int64]string{published: publish.StatePublished, conflict: publish.StateConflict} {
 			if _, err := q.ReservePublishedCopy(context.Background(), sqlcgen.ReservePublishedCopyParams{
-				SourceNodeID: id, Path: l.exports + "/" + state, State: state,
+				SourceNodeID: id, Path: l.exports + "/" + state, Method: "LINK", State: state,
 			}); err != nil {
 				return err
 			}

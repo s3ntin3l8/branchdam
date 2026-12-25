@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/publish"
 )
 
 // publishLibrary seeds an original with two edits.
@@ -188,4 +189,50 @@ func TestPublishRefusals(t *testing.T) {
 
 	_, err = srv.db.Reader.GetPublishOverride(context.Background(), original)
 	require.Error(t, err, "nothing was written")
+}
+
+func TestPublishStateOfARawPreview(t *testing.T) {
+	t.Parallel()
+	srv, original, _, _ := publishLibrary(t)
+	ctx := context.Background()
+	var raw, rowID int64
+	require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		node, err := q.GetMediaNodeByID(ctx, original)
+		if err != nil {
+			return err
+		}
+		uuid, err := clock.NewV7()
+		if err != nil {
+			return err
+		}
+		inserted, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: uuid.String(), StorageLocationID: node.StorageLocationID, FilePath: "/lib/b.dng", FileName: "b.dng", FileExt: "dng",
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		raw = inserted.ID
+		row, err := q.ReservePublishedCopy(ctx, sqlcgen.ReservePublishedCopyParams{
+			SourceNodeID: raw, Path: "/exports/b.jpg", Method: publish.MethodPreview, State: publish.StatePending,
+		})
+		rowID = row.ID
+		return err
+	}))
+	setPublish(t, srv, "publish", raw)
+	setRow := func(state, msg string) {
+		require.NoError(t, srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			return q.SetPublishedCopyState(ctx, sqlcgen.SetPublishedCopyStateParams{ID: rowID, State: state, Error: msg})
+		}))
+	}
+
+	const awaiting = "awaiting export: the RAW has no embedded preview"
+	setRow(publish.StateRemoved, awaiting)
+	assertPublish(t, srv, raw, "not_published", "awaiting_export")
+	assert.Equal(t, awaiting, publishOf(t, srv, raw).Detail)
+
+	const failed = "cannot publish a RAW preview: exiftool is not installed"
+	setRow(publish.StateFailed, failed)
+	assertPublish(t, srv, raw, "published", "manual_publish")
+	assert.Equal(t, failed, publishOf(t, srv, raw).Detail)
 }
