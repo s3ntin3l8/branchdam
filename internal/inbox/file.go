@@ -379,6 +379,12 @@ func (p *Poller) fileEdit(ctx context.Context, in filing, o original, how string
 		name := manifestNameFor(filepath.Base(target), in.item.FileName, manifest.item.FileName)
 		path := filepath.Join(filepath.Dir(target), name)
 		if err := p.guard.MoveNoReplace(stagedManifest, path, p.log, p.moveOps); err != nil {
+			// A link whose old name could not be dropped left this file
+			// there anyway: remove it with the rest.
+			mine, serr := os.Lstat(stagedManifest)
+			if now, terr := os.Lstat(path); serr == nil && terr == nil && os.SameFile(mine, now) {
+				manifestTarget = path
+			}
 			return fmt.Errorf("move manifest into place: %w", err)
 		}
 		manifestTarget = path

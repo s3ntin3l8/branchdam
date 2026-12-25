@@ -7,9 +7,11 @@ import (
 	"image"
 	"image/jpeg"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -136,9 +138,20 @@ func TestMoveToArchiveRoute(t *testing.T) {
 	assert.True(t, publishOf(t, l.srv, render).MoveFinal, "a video can be a final")
 	assert.Empty(t, publishOf(t, l.srv, original).Move)
 
-	// As final, with its manifest.
-	code, body = l.move(render, `{"as":"final"}`, "dam-admins")
+	// As final, with its manifest. Filing outlasts the server's write
+	// timeout, so the route clears it.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/assets/"+strconv.FormatInt(render, 10)+"/move-to-archive",
+		strings.NewReader(`{"as":"final"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Authentik-Username", "someone")
+	req.Header.Set("X-Authentik-Groups", "dam-admins")
+	rec := httptest.NewRecorder()
+	w := &deadlineRecordingWriter{ResponseWriter: rec}
+	l.srv.Handler().ServeHTTP(w, req)
+	code, body = rec.Code, rec.Body.String()
 	require.Equal(t, http.StatusOK, code, body)
+	require.NotEmpty(t, w.deadlines, "the route did not touch the write deadline")
+	assert.True(t, w.deadlines[len(w.deadlines)-1].IsZero(), "write deadline = %v", w.deadlines)
 	var out struct{ NodeID int64 }
 	require.NoError(t, json.Unmarshal([]byte(body), &out))
 	film, err := l.srv.db.Reader.GetMediaNodeByID(context.Background(), out.NodeID)

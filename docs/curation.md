@@ -291,7 +291,8 @@ hook already writes the manifest beside the render. The agent folder must upload
 **Renders already in exports** stay untouched until an admin chooses "Move to archive" on the asset
 page (`POST /assets/{id}/move-to-archive`), which files one as a final or as an edit of a chosen
 original. It works on a live photo or video in a writable exports location that publishing does not
-manage, needs `publish.enabled`, and answers 409 otherwise.
+manage, needs `publish.enabled`, and answers 409 otherwise. A RAW file is not a render: it is published
+as a JPEG preview, so it cannot be moved.
 
 - **Filing** is that of finals (§5.4) and edits (§5.3): stage, verify, move into place, commit. A
   `.dam.json` beside the render is taken along.

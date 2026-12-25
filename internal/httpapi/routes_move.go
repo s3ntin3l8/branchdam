@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -28,6 +30,15 @@ type MoveToArchiveInput struct {
 		As         string `json:"as" enum:"edit,final"`
 		OriginalID int64  `json:"originalId,omitempty" minimum:"1" doc:"Required with as=edit"`
 	}
+}
+
+// Resolve clears the server's write deadline: copying and tagging a film takes
+// longer than http.writeTimeoutSecs, and the response follows the filing.
+func (*MoveToArchiveInput) Resolve(hctx huma.Context) []error {
+	if rw, ok := hctx.BodyWriter().(http.ResponseWriter); ok {
+		_ = http.NewResponseController(rw).SetWriteDeadline(time.Time{})
+	}
+	return nil
 }
 
 type MoveToArchiveOutput struct {

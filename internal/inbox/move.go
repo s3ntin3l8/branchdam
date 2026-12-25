@@ -54,6 +54,10 @@ func (p *Poller) Movable(ctx context.Context, nodeID int64) (sqlcgen.MediaNode, 
 	}
 	if ext := filepath.Ext(node.FileName); !mediatype.IsImage(ext) && (!mediatype.IsVideo(ext) || strings.EqualFold(ext, ".lrf")) {
 		return node, notMovable("only a photo or video can be moved")
+	} else if mediatype.IsRaw(ext) {
+		// Publishing shows a RAW as a JPEG preview, so the new copy could
+		// never be compared with the filed bytes and the move would not end.
+		return node, notMovable("a RAW file is not a render")
 	}
 	managed, err := p.db.Reader.IsPublishedCopyNode(ctx, sql.NullInt64{Int64: nodeID, Valid: true})
 	if err != nil {

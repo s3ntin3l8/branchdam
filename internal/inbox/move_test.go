@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -356,6 +357,38 @@ func TestMoveFailedFilingWithManifest(t *testing.T) {
 	}
 }
 
+// A manifest move that reports an error after the file arrived at its new name,
+// as a link whose old name cannot be dropped does, leaves nothing behind.
+func TestMoveAsEditManifestLeftByFailedMove(t *testing.T) {
+	e := newMoveEnv(t)
+	e.photo(t, filepath.Join(e.archive, "A001.mp4"))
+	original := e.scan(t, filepath.Join(e.archive, "A001.mp4"))
+	path := filepath.Join(e.exports, "trip.mp4")
+	e.photo(t, path)
+	write(t, path+".dam.json", `{"version":"1","project_name":"trip","files":["A001.mp4"]}`)
+	render := e.index(t, path)
+	archived := e.tree(t, e.archive)
+	failed := false
+	e.p.moveOps = storage.MoveOps{
+		RenameNoReplace: func(string, string) error { return syscall.ENOSYS },
+		Link: func(from, to string) error {
+			err := os.Link(from, to)
+			if err != nil || !strings.HasSuffix(to, manifestSuffix) {
+				return err
+			}
+			failed = true
+			// Any other error would fall back to a rename.
+			return fs.ErrExist
+		},
+	}
+	if _, err := e.move(t, render.ID, original.ID); err == nil || !failed {
+		t.Fatalf("err = %v, step reached = %v", err, failed)
+	}
+	if left := e.tree(t, e.archive); !slices.Equal(left, archived) {
+		t.Fatalf("archive = %v, want %v", left, archived)
+	}
+}
+
 // tree lists the files under dir, hidden ones included.
 func (e *moveEnv) tree(t *testing.T, dir string) []string {
 	t.Helper()
@@ -489,6 +522,11 @@ func TestMoveRefusals(t *testing.T) {
 	cut := e.exported(t, "cut.mp4", "a cut")
 	if _, err := e.move(t, cut.ID, photo.ID); !errors.Is(err, ErrBadOriginal) {
 		t.Fatalf("video under a photo = %v", err)
+	}
+	// A RAW would be published as a preview, so its move could never end.
+	raw := e.exported(t, "DSC_0001.dng", "sensor data")
+	if _, err := e.move(t, raw.ID, photo.ID); !errors.Is(err, ErrNotMovable) {
+		t.Fatalf("raw = %v", err)
 	}
 	// A managed copy.
 	render := e.exported(t, "trip.mp4", "the film")
