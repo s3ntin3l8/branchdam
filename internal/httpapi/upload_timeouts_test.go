@@ -46,6 +46,8 @@ func uploadTimeoutServer(t *testing.T, http2 bool) (*httptest.Server, string) {
 }
 
 // uploadTimeoutServerClosedBy closes the server when closer finishes, not t.
+// With an ancestor closer, the server keeps listening after t's cleanups have
+// closed its DB and removed its archive, so ts must not be used once t returns.
 func uploadTimeoutServerClosedBy(t, closer *testing.T, http2 bool) (*httptest.Server, string) {
 	t.Helper()
 	srv, database, _, _, _, _ := serverWithGuard(t)
