@@ -511,11 +511,14 @@ func validatePruneConfig(cfgs []config.StorageLocation) error {
 // Unlike watchedFromConfig's rationale (continuous ingest is for working tiers),
 // Tier 3 is the master archive -- the differential sweep there would only
 // ever drive the MISSING sweep (which a manual POST /api/v1/scan already
-// covers), so we never sweep it automatically.
+// covers), so we never sweep it automatically. `sweepEdits` is the one Tier-3
+// opt-in: resolveSweptLocations marks it for the edit sweep instead, which
+// has no MISSING sweep.
 func sweptFromConfig(cfgs []config.StorageLocation) []config.StorageLocation {
 	out := make([]config.StorageLocation, 0, len(cfgs))
 	for _, c := range cfgs {
-		if c.Sweep && !c.Inbox && c.Tier != "TIER3_MASTER_ARCHIVE" && !c.IsVirtual() {
+		archive := c.Tier == "TIER3_MASTER_ARCHIVE"
+		if !c.Inbox && !c.IsVirtual() && ((c.Sweep && !archive) || (c.SweepEdits && archive)) {
 			out = append(out, c)
 		}
 	}
@@ -537,6 +540,7 @@ func resolveSweptLocations(ctx context.Context, database *db.DB, cfgs []config.S
 				ID: row.ID, Name: row.Name, RootPath: row.RootPath, Tier: row.Tier, ReadOnly: row.ReadOnly != 0,
 			},
 			Interval: time.Duration(c.SweepIntervalSecs) * time.Second,
+			Edits:    c.Tier == "TIER3_MASTER_ARCHIVE",
 		})
 	}
 	return out, nil

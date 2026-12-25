@@ -422,27 +422,12 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		if err := q.SetInboxNodeOrigin(ctx, sqlcgen.SetInboxNodeOriginParams{NodeID: node.ID, AgentID: item.AgentID}); err != nil {
 			return err
 		}
-		cycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{ChildNodeID: node.ID, ParentNodeID: o.ID})
-		if err != nil {
-			return err
-		}
-		if cycle {
-			return errors.New("the lineage edge would close a cycle")
-		}
-		if err := q.SetEditInboxEdge(ctx, sqlcgen.SetEditInboxEdgeParams{
+		if err := linkEdit(ctx, q, sqlcgen.SetEditInboxEdgeParams{
 			SourceNodeID: o.ID, TargetNodeID: node.ID, Confidence: confidence, EvidenceJson: string(evidence),
 			ReviewState:  state,
 			ReviewedBy:   sql.NullString{String: by.by, Valid: by.by != ""},
 			ReviewSource: sql.NullString{String: by.source, Valid: by.source != ""},
 		}); err != nil {
-			return err
-		}
-		if err := q.UpdateMediaNodeGraphStatus(ctx, sqlcgen.UpdateMediaNodeGraphStatusParams{
-			ID: node.ID, GraphStatus: "LINKED",
-		}); err != nil {
-			return err
-		}
-		if err := dirty.MarkTx(ctx, q, o.ID, node.ID); err != nil {
 			return err
 		}
 		rows, err := q.FileInboxItem(ctx, sqlcgen.FileInboxItemParams{
@@ -460,4 +445,27 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		return p.fault("commit")
 	})
 	return nodeID, err
+}
+
+// linkEdit writes the lineage edge from an original to its edit and marks
+// both for the publish worker.
+func linkEdit(ctx context.Context, q *sqlcgen.Queries, edge sqlcgen.SetEditInboxEdgeParams) error {
+	cycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
+		ChildNodeID: edge.TargetNodeID, ParentNodeID: edge.SourceNodeID,
+	})
+	if err != nil {
+		return err
+	}
+	if cycle {
+		return errors.New("the lineage edge would close a cycle")
+	}
+	if err := q.SetEditInboxEdge(ctx, edge); err != nil {
+		return err
+	}
+	if err := q.UpdateMediaNodeGraphStatus(ctx, sqlcgen.UpdateMediaNodeGraphStatusParams{
+		ID: edge.TargetNodeID, GraphStatus: "LINKED",
+	}); err != nil {
+		return err
+	}
+	return dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID)
 }

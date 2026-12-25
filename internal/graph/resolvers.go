@@ -120,6 +120,12 @@ func inferRelationship(childFileName, childExt, parentExt string) string {
 	return "DERIVED_FROM"
 }
 
+// IsProxyName reports whether child is named or formatted as a proxy of a
+// parent with parentExt, so it is that file's proxy and not an edit of it.
+func IsProxyName(childFileName, childExt, parentExt string) bool {
+	return inferRelationship(childFileName, childExt, parentExt) == "PROXY_OF"
+}
+
 // cameraPairWindow is the largest capture-time gap between the RAW and the
 // JPEG/HEIC a camera writes for one shutter release.
 const cameraPairWindow = time.Second
@@ -127,12 +133,12 @@ const cameraPairWindow = time.Second
 // cameraPairStillExts are the stills a camera writes next to its RAW.
 var cameraPairStillExts = map[string]bool{"jpg": true, "jpeg": true, "heic": true, "heif": true}
 
-// isCameraPair reports whether parent and child are the two originals of one
+// IsCameraPair reports whether parent and child are the two originals of one
 // in-camera RAW+JPEG shot: a still RAW and a jpg/jpeg/heic/heif in the same
 // directory with no index or role suffix on either name, the same non-empty
 // camera model, capture times within a second, and no photo editor named in the child's own tags (an editor's output is an
 // export, not a camera original).
-func isCameraPair(child, parent Node) bool {
+func IsCameraPair(child, parent Node) bool {
 	if !mediatype.IsRaw(parent.FileExt) ||
 		!cameraPairStillExts[strings.ToLower(strings.TrimPrefix(child.FileExt, "."))] {
 		return false
@@ -159,11 +165,11 @@ func isCameraPair(child, parent Node) bool {
 }
 
 // inferNodeRelationship is inferRelationship plus the in-camera RAW+JPEG case:
-// a pair that isCameraPair is CAMERA_PAIR, not the FINAL_EXPORT or DERIVED_FROM
+// a pair that IsCameraPair is CAMERA_PAIR, not the FINAL_EXPORT or DERIVED_FROM
 // the extensions alone give. The bool reports that CAMERA_PAIR applied.
 func inferNodeRelationship(child, parent Node) (string, bool) {
 	rel := inferRelationship(child.FileName, child.FileExt, parent.FileExt)
-	if rel != "PROXY_OF" && isCameraPair(child, parent) {
+	if rel != "PROXY_OF" && IsCameraPair(child, parent) {
 		return "CAMERA_PAIR", true
 	}
 	return rel, false
@@ -474,7 +480,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 			proxySwapped = true
 		} else if !isProxy(parent) && !isProxy(child) && parentKind == naming.SuffixRole && childKind == naming.SuffixNone {
 			childNode, parentNode = parent, child
-		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && (isExportExt(parent.FileExt) || isCameraPair(parent, child)) {
+		} else if !isProxy(parent) && !isProxy(child) && (childKind != naming.SuffixRole || parentKind == naming.SuffixRole) && mediatype.IsRaw(child.FileExt) && (isExportExt(parent.FileExt) || IsCameraPair(parent, child)) {
 			childNode, parentNode = parent, child
 			rawSwapped = true
 		}

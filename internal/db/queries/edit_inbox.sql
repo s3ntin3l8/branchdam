@@ -27,7 +27,7 @@ ORDER BY n.id
 LIMIT sqlc.arg(max_rows);
 
 -- name: GetEditOriginal :one
-SELECT n.id, n.node_uuid, n.file_path, n.file_name, n.file_ext
+SELECT n.id, n.node_uuid, n.file_path, n.file_name, n.file_ext, n.mtime_unix
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.id = sqlc.arg(id)

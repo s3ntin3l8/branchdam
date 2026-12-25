@@ -30,7 +30,7 @@ func (q *Queries) GetCameraPairSource(ctx context.Context, nodeID int64) (int64,
 }
 
 const getEditOriginal = `-- name: GetEditOriginal :one
-SELECT n.id, n.node_uuid, n.file_path, n.file_name, n.file_ext
+SELECT n.id, n.node_uuid, n.file_path, n.file_name, n.file_ext, n.mtime_unix
 FROM media_nodes n
 JOIN storage_locations s ON s.id = n.storage_location_id
 WHERE n.id = ?1
@@ -39,11 +39,12 @@ WHERE n.id = ?1
 `
 
 type GetEditOriginalRow struct {
-	ID       int64
-	NodeUuid string
-	FilePath string
-	FileName string
-	FileExt  string
+	ID        int64
+	NodeUuid  string
+	FilePath  string
+	FileName  string
+	FileExt   string
+	MtimeUnix int64
 }
 
 func (q *Queries) GetEditOriginal(ctx context.Context, id int64) (GetEditOriginalRow, error) {
@@ -55,6 +56,7 @@ func (q *Queries) GetEditOriginal(ctx context.Context, id int64) (GetEditOrigina
 		&i.FilePath,
 		&i.FileName,
 		&i.FileExt,
+		&i.MtimeUnix,
 	)
 	return i, err
 }

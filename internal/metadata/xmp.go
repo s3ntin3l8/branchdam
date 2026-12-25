@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
@@ -292,6 +293,16 @@ func ParseOwnership(doc []byte) (Ownership, bool) {
 		return Ownership{}, false
 	}
 	return declaredOwnership(doc), true
+}
+
+// WrittenByBranchdam reports whether doc is wholly the sidecar write-back's
+// own work: unchanged since branchDAM wrote it (ParseOwnership), a write-back
+// document rather than an export, and in branchDAM's own packet wrapper. A
+// document merged into another tool's sidecar keeps that tool's wrapper and
+// is not, since it can carry an edit branchDAM has not read.
+func WrittenByBranchdam(doc []byte) bool {
+	_, ok := ParseOwnership(doc)
+	return ok && ownedFieldsRE.Match(doc) && bytes.Contains(doc, []byte(`x:xmptk="branchDAM"`))
 }
 
 // ratingInteger returns value as an XMP rating (an integer) when it is one.
