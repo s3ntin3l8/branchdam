@@ -19,6 +19,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -366,6 +367,13 @@ func adoptNodeTx(ctx context.Context, q *sqlcgen.Queries, id int64, info os.File
 		ID: id, SizeBytes: info.Size(), MtimeUnix: info.ModTime().Unix(), FastHash: &fast,
 	}); err != nil {
 		return fmt.Errorf("adopt copy node: %w", err)
+	}
+	// An "unavailable" marker would keep the new bytes from ever getting a
+	// perceptual hash.
+	if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{
+		NodeID: id, Source: "internal", Key: probe.PHashSourceMetadataKey,
+	}); err != nil {
+		return fmt.Errorf("clear copy phash source: %w", err)
 	}
 	if err := q.InvalidateThumbnail(ctx, id); err != nil {
 		return fmt.Errorf("invalidate copy thumbnail: %w", err)

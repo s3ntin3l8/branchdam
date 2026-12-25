@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
@@ -401,7 +402,21 @@ func TestWorkerRedoesDerivedDataOfAReplacedCopy(t *testing.T) {
 	f.pass()
 	id := f.row(src.ID).CopyNodeID.Int64
 	require.NoError(t, f.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
-		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{ID: id, ThumbState: "READY"})
+		ctx := context.Background()
+		require.NoError(t, q.SetThumbState(ctx, sqlcgen.SetThumbStateParams{ID: id, ThumbState: "READY"}))
+		require.NoError(t, q.UpdateMediaNodePHash(ctx, sqlcgen.UpdateMediaNodePHashParams{
+			ID: id, Phash: sql.NullInt64{Int64: 1, Valid: true},
+		}))
+		require.NoError(t, q.UpdateMediaNodeProbeFingerprint(ctx, sqlcgen.UpdateMediaNodeProbeFingerprintParams{
+			ID: id, ProbeFingerprint: "old",
+		}))
+		_, err := q.SetPreviewClipState(ctx, sqlcgen.SetPreviewClipStateParams{
+			ID: id, State: "READY", Version: "1", Attempts: 1, FromState: f.node(id).PreviewClipState,
+		})
+		require.NoError(t, err)
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: id, Source: "internal", Key: probe.PHashSourceMetadataKey, Value: probe.PHashSourceUnavailable,
+		})
 	}))
 
 	tmp := src.FilePath + ".tmp"
@@ -410,7 +425,17 @@ func TestWorkerRedoesDerivedDataOfAReplacedCopy(t *testing.T) {
 	require.NoError(t, f.w.Pass(context.Background(), true))
 
 	assert.Equal(t, id, f.row(src.ID).CopyNodeID.Int64)
-	assert.Equal(t, "PENDING", f.node(id).ThumbState)
+	node := f.node(id)
+	assert.Equal(t, "PENDING", node.ThumbState)
+	assert.False(t, node.Phash.Valid)
+	assert.Equal(t, "NONE", node.PreviewClipState)
+	assert.Empty(t, node.PreviewClipVersion)
+	assert.Zero(t, node.PreviewClipAttempts)
+	assert.Empty(t, node.ProbeFingerprint)
+	_, err := f.db.Reader.GetNodeMetadataValue(context.Background(), sqlcgen.GetNodeMetadataValueParams{
+		NodeID: id, Source: "internal", Key: probe.PHashSourceMetadataKey,
+	})
+	assert.ErrorIs(t, err, sql.ErrNoRows)
 }
 
 // TestWorkerReplacesARewriteTheSampledHashMisses: same size and mtime, and
