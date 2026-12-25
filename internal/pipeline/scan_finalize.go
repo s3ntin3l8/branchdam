@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -45,6 +46,7 @@ func sweepMissing(ctx context.Context, deps ScanDeps, location storage.Location,
 	}
 
 	if !seen.interrupted && ctx.Err() == nil {
+		seen.copies.keepSkipped(seen.skipped)
 		if marked, err := seen.copies.markMissing(ctx, deps.DB); err != nil {
 			log.Error("pipeline: mark unseen duplicate copies missing", "jobID", seen.jobID, "err", err)
 		} else if marked > 0 && deps.Nudge != nil {
@@ -77,7 +79,11 @@ func sweepMissing(ctx context.Context, deps ScanDeps, location storage.Location,
 		if err != nil {
 			return err
 		}
+		keepIDs := []int64{}
 		for _, row := range unseenRows {
+			if seen.skipped.covers(row.FilePath) {
+				keepIDs = append(keepIDs, row.ID)
+			}
 			if mediatype.IsHousekeepingFile(row.FileName) {
 				keepActive = append(keepActive, row.FilePath)
 			}
@@ -91,10 +97,12 @@ func sweepMissing(ctx context.Context, deps ScanDeps, location storage.Location,
 			keepActive = []string{""}
 		}
 		jsonKeepActive, _ := json.Marshal(keepActive)
+		jsonKeepIDs, _ := json.Marshal(keepIDs)
 		swept, err = q.MarkUnseenNodesMissing(ctx, sqlcgen.MarkUnseenNodesMissingParams{
 			StorageLocationID: location.ID,
 			LastSeenAt:        seen.startedAt,
 			KeepActivePaths:   string(jsonKeepActive),
+			KeepIds:           string(jsonKeepIDs),
 		})
 		return err
 	}); err != nil {
@@ -189,6 +197,17 @@ func finalizeJob(ctx context.Context, r *scanRun, walkErr error, sweep sweepOutc
 	//                 at the next boot.
 	interruptedByShutdown := r.interrupted.Load() || errors.Is(ctx.Err(), context.Canceled)
 
+	var warnings []string
+	// #225: only set when there were prior ACTIVE nodes this pass would
+	// otherwise have swept -- a genuinely empty, never-before-seen location
+	// gets a plain COMPLETED.
+	if sweep.warningNeeded {
+		warnings = append(warnings, fmt.Sprintf("MISSING sweep skipped: scan saw zero files under %s (possible unmounted or misconfigured storage location) -- no nodes were marked MISSING this pass", r.location.RootPath))
+	}
+	if w := r.skipped.warning(); w != "" {
+		warnings = append(warnings, w)
+	}
+
 	// CompleteScanJob/CancelScanJob runs in its own transaction, after the
 	// sweep: the two are deliberately not atomic. A crash between them
 	// leaves the job RUNNING with already-swept nodes -- status-only rows,
@@ -200,20 +219,14 @@ func finalizeJob(ctx context.Context, r *scanRun, walkErr error, sweep sweepOutc
 		switch {
 		case interruptedByShutdown:
 			return q.CancelScanJob(context.WithoutCancel(ctx), jobID)
-		case sweep.warningNeeded:
-			// #225: distinguishable, on the job row itself, from a walkErr
-			// abort -- this scan reaches COMPLETED (it did complete, cleanly),
-			// not FAILED, but last_error still carries a note an operator can
-			// see without cross-referencing server logs. Only reached when
-			// there were prior ACTIVE nodes this pass would otherwise have
-			// swept -- a genuinely empty, never-before-seen location gets a
-			// plain COMPLETED with no warning (the default case below).
+		case len(warnings) > 0:
+			// Distinguishable, on the job row itself, from a walkErr abort --
+			// this scan reaches COMPLETED (it did complete, cleanly), not
+			// FAILED, but last_error still carries a note an operator can see
+			// without cross-referencing server logs.
 			return q.CompleteScanJobWithWarning(context.WithoutCancel(ctx), sqlcgen.CompleteScanJobWithWarningParams{
-				ID: jobID,
-				LastError: sql.NullString{
-					String: fmt.Sprintf("MISSING sweep skipped: scan saw zero files under %s (possible unmounted or misconfigured storage location) -- no nodes were marked MISSING this pass", r.location.RootPath),
-					Valid:  true,
-				},
+				ID:        jobID,
+				LastError: sql.NullString{String: strings.Join(warnings, "; "), Valid: true},
 			})
 		default:
 			return q.CompleteScanJob(context.WithoutCancel(ctx), jobID)

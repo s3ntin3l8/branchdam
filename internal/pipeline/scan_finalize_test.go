@@ -68,13 +68,13 @@ func TestSweepMissingHonoursWalkVerdict(t *testing.T) {
 func TestRunScanWalkErrorLeavesActiveNodesActive(t *testing.T) {
 	t.Parallel()
 	deps, location, paths := scannedLocation(t)
-	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, onSkip func(string, bool, error)) error {
 		if err := indexer.Walk(ctx, root, func(rec indexer.Record) error {
 			if rec.Path != paths[0] {
 				return nil
 			}
 			return onFile(rec)
-		}); err != nil {
+		}, onSkip); err != nil {
 			return err
 		}
 		return errors.New("simulated mid-walk failure")

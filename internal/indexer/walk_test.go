@@ -31,7 +31,7 @@ func TestWalkFindsAllFiles(t *testing.T) {
 	err := Walk(context.Background(), root, func(r Record) error {
 		got = append(got, r)
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestWalkReportsSymlinksWithoutFollowing(t *testing.T) {
 			}
 		}
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestWalkRespectsContextCancellation(t *testing.T) {
 
 	err := Walk(ctx, root, func(r Record) error {
 		return nil
-	})
+	}, nil)
 	if err == nil {
 		t.Fatal("Walk with an already-cancelled context succeeded, want an error")
 	}
@@ -126,7 +126,7 @@ func TestWalkReturnsBeforeHashingCompletes(t *testing.T) {
 			},
 		})
 		return nil
-	})
+	}, nil)
 	walkDur := time.Since(walkStart)
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
@@ -165,7 +165,7 @@ func TestWalkSkipsDotFilesAndTrash(t *testing.T) {
 	err := Walk(context.Background(), root, func(r Record) error {
 		paths = append(paths, filepath.Base(r.Path))
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -200,10 +200,15 @@ func TestWalkSkipsUnreadableSubdirectory(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 	writeFixtureFile(t, filepath.Join(root, "zzz-after.txt"), "x")
 
-	var seen []string
+	var seen, skipped []string
 	err := Walk(context.Background(), root, func(r Record) error {
 		seen = append(seen, filepath.Base(r.Path))
 		return nil
+	}, func(path string, isDir bool, err error) {
+		if !isDir || err == nil {
+			t.Errorf("onSkip(%q, %v, %v), want a directory with its error", path, isDir, err)
+		}
+		skipped = append(skipped, path)
 	})
 	if err != nil {
 		t.Fatalf("Walk aborted on an unreadable subdirectory: %v", err)
@@ -211,10 +216,13 @@ func TestWalkSkipsUnreadableSubdirectory(t *testing.T) {
 	if len(seen) != 2 {
 		t.Fatalf("seen = %v, want before.txt and zzz-after.txt", seen)
 	}
+	if len(skipped) != 1 || skipped[0] != locked {
+		t.Fatalf("skipped = %v, want [%s]", skipped, locked)
+	}
 }
 
 func TestWalkStillFailsWhenRootIsMissing(t *testing.T) {
-	err := Walk(context.Background(), filepath.Join(t.TempDir(), "does-not-exist"), func(Record) error { return nil })
+	err := Walk(context.Background(), filepath.Join(t.TempDir(), "does-not-exist"), func(Record) error { return nil }, nil)
 	if err == nil {
 		t.Fatal("Walk of a missing root must return an error, not silently report an empty tree")
 	}
@@ -230,7 +238,7 @@ func TestWalkSkipsPartFiles(t *testing.T) {
 	err := Walk(context.Background(), root, func(r Record) error {
 		paths = append(paths, filepath.Base(r.Path))
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -254,7 +262,7 @@ func TestWalkSkipsHousekeepingFiles(t *testing.T) {
 	err := Walk(context.Background(), root, func(r Record) error {
 		paths = append(paths, filepath.Base(r.Path))
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}

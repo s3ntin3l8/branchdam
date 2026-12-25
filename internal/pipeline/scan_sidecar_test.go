@@ -143,7 +143,7 @@ func TestSidecarEdgeRetriedAfterLateMediaCommit(t *testing.T) {
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
 	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil))
 
-	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		sidecarInfo, err := os.Stat(damJSONPath)
 		if err != nil {
 			return err
@@ -280,7 +280,7 @@ func TestSidecarPartialResolutionRetriedWithoutDoubleCounting(t *testing.T) {
 		return onFile(indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()})
 	}
 
-	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		// Batch 1: media A alone.
 		if err := emit(onFile, mediaAPath); err != nil {
 			return err

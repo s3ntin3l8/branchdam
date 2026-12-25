@@ -86,7 +86,7 @@ func TestDrainAndCommitRunsConcurrentlyWithWalk(t *testing.T) {
 	jobIDCh := make(chan int64, 1)
 	// Taken here: Timeout may call t.Fatal, which the walk goroutine must not.
 	gateTimeout := testutil.Timeout(t, 15*time.Second)
-	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		for i, p := range paths {
 			info, err := os.Lstat(p)
 			if err != nil {
@@ -220,7 +220,7 @@ func TestScanFinishesWhenPoolShutsDownMidWalk(t *testing.T) {
 		Tracker:        tracker,
 		Shutdown:       shutdown,
 	}
-	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		for i, p := range paths {
 			info, err := os.Lstat(p)
 			if err != nil {
@@ -342,7 +342,7 @@ func TestQueueFullBackpressureStillCompletes(t *testing.T) {
 		// Shutdown deliberately left nil: this scenario is pure backpressure,
 		// never shutdown.
 	}
-	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		for _, p := range paths {
 			info, err := os.Lstat(p)
 			if err != nil {
@@ -434,7 +434,7 @@ func TestScanWithFailedFileCompletesEvenIfShutdownSignalsAtTheEnd(t *testing.T) 
 	locationID := seedPipelineLocation(t, database, resolvedRoot)
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
 
-	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		// Emit a good file that succeeds
 		goodPath := filepath.Join(resolvedRoot, "good.txt")
 		info, err := os.Lstat(goodPath)
@@ -510,7 +510,7 @@ func TestScanInterruptedMidScanWithPriorFailedFileCancels(t *testing.T) {
 		Shutdown:       shutdown,
 	}
 
-	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(_ context.Context, _ string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		// 1. A missing file that fails indexing
 		if err := onFile(indexer.Record{Path: filepath.Join(resolvedRoot, "missing.txt"), Size: 10, ModTime: time.Now()}); err != nil {
 			return err

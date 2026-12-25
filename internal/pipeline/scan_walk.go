@@ -50,6 +50,9 @@ type scanRun struct {
 	// onFile serially and the refresh runs after it returns, so it needs no
 	// lock.
 	changedSidecars []string
+	// skipped is what the walk could not read. Like copySweep, it belongs to
+	// the walk goroutine until the walk stage is done.
+	skipped skippedPaths
 }
 
 func newScanRun(ctx context.Context, deps ScanDeps, location storage.Location, jobID, startedAt int64, differential bool) *scanRun {
@@ -83,6 +86,8 @@ type seenFiles struct {
 	startedAt int64
 	count     int32
 	copies    duplicateSweep
+	// skipped is what the walk could not read, so did not see.
+	skipped skippedPaths
 	// interrupted reports that shutdown cut some of the walk's work short.
 	interrupted bool
 }
@@ -167,7 +172,7 @@ func walkStage(ctx context.Context, r *scanRun) *walkHandle {
 
 		walkErr := walkFn(ctx, r.location.RootPath, func(rec indexer.Record) error {
 			return r.visit(ctx, readCtx, rec)
-		})
+		}, r.skipped.add)
 		if walkErr == nil {
 			r.refreshSidecarOwners(ctx, readCtx)
 		}
@@ -187,6 +192,7 @@ func walkStage(ctx context.Context, r *scanRun) *walkHandle {
 				startedAt:   r.startedAt,
 				count:       r.filesSeen.Load(),
 				copies:      r.copySweep,
+				skipped:     r.skipped,
 				interrupted: r.interrupted.Load(),
 			},
 			uncertain: r.uncertain,

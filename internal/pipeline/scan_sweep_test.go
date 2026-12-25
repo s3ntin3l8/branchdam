@@ -529,7 +529,7 @@ func TestScanAbortedPartwayLeavesAllNodesActive(t *testing.T) {
 		t.Fatalf("pre-conditions broken: a.txt = %q, want ACTIVE", got.LifecycleState)
 	}
 
-	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		return fmt.Errorf("simulated mid-walk failure")
 	}
 	jobID2, err := RunScan(ctx, deps, loc)
@@ -600,7 +600,7 @@ func TestScanSweepExcludesFailedPaths(t *testing.T) {
 	// is genuinely absent from this pass's walk, so its stale last_seen_at is
 	// exactly what the sweep is supposed to catch.
 	aPath := filepath.Join(resolvedRoot, "a.txt")
-	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error) error {
+	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		return onFile(indexer.Record{Path: aPath, Size: 1 << 30, ModTime: time.Now()})
 	}
 	jobID2, err := RunScan(ctx, deps, loc)
