@@ -8,7 +8,7 @@ import (
 )
 
 // healthURL turns a server listen address (":8080", "0.0.0.0:8080",
-// "1.2.3.4:9000") into a loopback /healthz URL the in-container HEALTHCHECK
+// "1.2.3.4:9000") into a loopback /readyz URL the in-container HEALTHCHECK
 // can probe.
 func healthURL(listenAddr string) string {
 	host, port, err := net.SplitHostPort(listenAddr)
@@ -18,10 +18,10 @@ func healthURL(listenAddr string) string {
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
-	return "http://" + net.JoinHostPort(host, port) + "/healthz"
+	return "http://" + net.JoinHostPort(host, port) + "/readyz"
 }
 
-// runHealthcheck probes the local /healthz and returns a process exit code
+// runHealthcheck probes the local /readyz and returns a process exit code
 // (0 healthy, 1 otherwise).
 func runHealthcheck(listenAddr string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

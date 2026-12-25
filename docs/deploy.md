@@ -166,11 +166,21 @@ docker compose up -d
 docker compose ps              # wait for STATUS to read (healthy), not just Up
 ```
 
+The container's `(healthy)` status comes from `GET /readyz`, which answers 200 only while the
+database can be read, the single writer connection can be acquired and at least one storage
+location is active; otherwise it answers 503 and names the failing checks. `GET /healthz` is
+liveness only: 200 whenever the process is serving HTTP. `/readyz` needs no branchDAM
+credentials in any `auth.mode`. Traefik's Docker provider does not route to an unhealthy container, so a failing
+`/readyz` takes the app off Traefik after the healthcheck's retries.
+
 Through Traefik, from outside the container:
 
 ```sh
 curl -s https://dam.yourdomain.example/healthz
 # → ok
+
+curl -s https://dam.yourdomain.example/readyz
+# → {"status":"ok","checks":{"reader":"ok","storage":"ok","writer":"ok"}}
 
 curl -s https://dam.yourdomain.example/api/v1/me | jq
 # → {"kind":"user","name":"you","email":"...","groups":[...]}
@@ -349,7 +359,7 @@ network.
 ## 10. Done when
 
 - [ ] `docker compose ps` shows `(healthy)`.
-- [ ] `/healthz` and `/api/v1/me` both return correctly through Traefik.
+- [ ] `/readyz` and `/api/v1/me` both return correctly through Traefik.
 - [ ] The agent path returns `401` without a key and `200` with one.
 - [ ] A scan against the fixture directory completes and produces assets you can see in the SPA.
 - [ ] Every configured storage location shows active on the Storage Health page.

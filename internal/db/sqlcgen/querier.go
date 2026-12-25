@@ -141,6 +141,7 @@ type Querier interface {
 	// Carries a superseded node's items to its successor, in every collection.
 	// A row the successor already has is kept.
 	CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error
+	CountActiveStorageLocations(ctx context.Context) (int64, error)
 	// Counterpart to ListActorAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
@@ -2718,6 +2719,9 @@ type Querier interface {
 	// candidate with the exact same direction and FINAL_EXPORT type so it can
 	// still refresh that edge.
 	PairHasBlockingFinalExport(ctx context.Context, arg PairHasBlockingFinalExportParams) (bool, error)
+	// Queries behind GET /readyz. Keep them trivial: the writer check holds the
+	// single writer connection for as long as PingDatabase takes.
+	PingDatabase(ctx context.Context) (int64, error)
 	// Bootstrap-specific variant of PromoteUserToAdmin: sets is_admin = 1
 	// AND clears disabled_at for the ansible-bootstrap service account.
 	// Reactivation is correct HERE and only here: the operator re-running

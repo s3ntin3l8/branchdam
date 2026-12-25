@@ -658,9 +658,32 @@ unsafe.
 
 ## Troubleshooting
 
+### `/readyz` and `/healthz`
+
+`GET /healthz` is liveness: it answers 200 `ok` whenever the process is serving HTTP. `GET /readyz`
+is readiness, and is what the container `HEALTHCHECK` (`branchdam -healthcheck`) calls. `/readyz`
+needs no credentials. It answers within about 2 seconds, with 200 or 503 and one entry per check:
+
+```sh
+docker compose exec branchdam /usr/local/bin/branchdam -healthcheck -config /config/config.yaml; echo $?
+curl -s https://dam.yourdomain.example/readyz
+# → {"status":"unavailable","checks":{"reader":"ok","storage":"ok","writer":"failed"}}
+```
+
+| Failing check | Meaning | What to look at |
+|---|---|---|
+| `reader` | The database did not answer a read in time. | The `/data` volume. |
+| `writer` | The single writer connection could not be acquired, so writes are waiting. | A long write in progress (a manual database backup holds the writer until it finishes), a stall on the `/data` volume, or another process holding the database lock. |
+| `storage` | No storage location is active. | The Storage Health page and `storageLocations` in `config.yaml`. |
+
+The response never carries error text; the log line `readiness check failed` does. The writer check
+writes nothing, so a full disk or a database that fails only on write can still pass it. The storage
+check reads the database only and never touches a mount.
+
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Container never reaches `(healthy)` | `/healthz` unreachable inside the container, or a startup error before the server binds | `docker compose logs branchdam` — a config load, migration, or storage guard error exits the process before `listening` is ever logged. `/healthz` itself needs no auth headers, so a healthy process should always pass its own HEALTHCHECK. |
+| Container never reaches `(healthy)` | A startup error before the server binds, or `/readyz` answering 503 | `docker compose logs branchdam` — a config load, migration, or storage guard error exits the process before `listening` is ever logged. If the process is up, look for `readiness check failed`, which names the check and its error. |
+| Container turns `(unhealthy)` while running, or Traefik stops routing to it | A `/readyz` check is failing | See [`/readyz` and `/healthz`](#readyz-and-healthz) above. |
 | Storage Health shows a location inactive | `storageLocations[].rootPath` in `config.yaml` doesn't match the compose volume's mount target, or the host path doesn't exist | Check the tier table in `deploy.md` §4; `storage.LoadGuard` skips an unresolvable mount rather than failing startup, and `deactivateStorageLocations` marks it inactive — this is silent by design (M6), so check this page after every config change. |
 | `GET /api/v1/me` returns an empty `name` | Authentik's outpost `authResponseHeaders` doesn't list `X-Authentik-Username` (or the other identity headers), so Traefik strips it even though the outpost set it | `forward-auth.md` §4. |
 | A write returns `403 authentication required` | No `X-Authentik-Username` header reached branchDAM at all — misconfigured `authResponseHeaders`, or a request that reached `:8080` without going through the `authentik@file` middleware | Confirm the request hit the `branchdam` router, not `branchdam-agent` (path prefix `/api/v1/agent` routes differently) or a direct hit on the port. |
