@@ -239,7 +239,7 @@ type Backend interface {
 	SearchAssets(ctx context.Context, in SearchAssetsInput) (any, error)
 	GroupAssets(ctx context.Context, in GroupAssetsInput) (any, error)
 	ListFacets(ctx context.Context) (any, error)
-	GetAsset(ctx context.Context, id int64) (any, error)
+	GetAsset(ctx context.Context, id int64, include []string) (any, error)
 	GetTranscript(ctx context.Context, in GetTranscriptInput) (any, error)
 	FindSimilar(ctx context.Context, in FindSimilarInput) (any, error)
 	FindMoments(ctx context.Context, in FindMomentsInput) (Moments, error)
