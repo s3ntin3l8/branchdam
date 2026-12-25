@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,6 +35,11 @@ func getReady(t *testing.T, h http.Handler) (int, readinessResponse) {
 	t.Helper()
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	return decodeReady(t, rr)
+}
+
+func decodeReady(t *testing.T, rr *httptest.ResponseRecorder) (int, readinessResponse) {
+	t.Helper()
 	var body readinessResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body), rr.Body.String())
 	return rr.Code, body
@@ -73,9 +79,24 @@ func TestReadyzWriterHeld(t *testing.T) {
 		assert.NoError(t, <-done)
 	}()
 
+	// Served off the test goroutine, so a handler that ignores its deadline
+	// fails here and not at the package timeout.
+	limit := testutil.Timeout(t, 2*readinessTimeout)
+	served := make(chan *httptest.ResponseRecorder, 1)
 	start := clock.Real()
-	code, body := getReady(t, handler)
-	assert.Less(t, clock.Real().Sub(start), testutil.Timeout(t, 2*readinessTimeout))
+	go func() {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		served <- rr
+	}()
+	var rr *httptest.ResponseRecorder
+	select {
+	case rr = <-served:
+	case <-time.After(limit):
+		t.Fatalf("GET /readyz did not answer within %s", limit)
+	}
+	assert.Less(t, clock.Real().Sub(start), limit)
+	code, body := decodeReady(t, rr)
 	assert.Equal(t, http.StatusServiceUnavailable, code)
 	assert.Equal(t, readinessResponse{Status: "unavailable", Checks: map[string]string{
 		"reader": "ok", "writer": "failed", "storage": "ok",
