@@ -442,8 +442,8 @@ func TestInheritMetadataDryRunWritesNothing(t *testing.T) {
 	if body.Inherited["EXIF:Make"] != "SONY" {
 		t.Errorf("planned EXIF:Make = %q, want SONY (body %s)", body.Inherited["EXIF:Make"], rr.Body.String())
 	}
-	if body.Inherited["XMP-xmpMM:DerivedFrom"] != "uuid-parent" {
-		t.Errorf("planned XMP-xmpMM:DerivedFrom = %q, want uuid-parent", body.Inherited["XMP-xmpMM:DerivedFrom"])
+	if body.Inherited["XMP-xmpMM:DerivedFromDocumentID"] != "uuid-parent" {
+		t.Errorf("planned XMP-xmpMM:DerivedFromDocumentID = %q, want uuid-parent", body.Inherited["XMP-xmpMM:DerivedFromDocumentID"])
 	}
 	if body.ParentID != parent.ID || body.ParentFileName != "parent.jpg" {
 		t.Errorf("parent = (%d, %q), want (%d, parent.jpg)", body.ParentID, body.ParentFileName, parent.ID)
@@ -598,8 +598,8 @@ func TestInheritMetadataRefreshesNodeStateAfterWrite(t *testing.T) {
 	if body.Inherited["EXIF:Make"] != "SONY" {
 		t.Errorf("inherited EXIF:Make = %q, want SONY", body.Inherited["EXIF:Make"])
 	}
-	if body.Inherited["XMP-xmpMM:DerivedFrom"] != "uuid-refresh-parent" {
-		t.Errorf("inherited XMP-xmpMM:DerivedFrom = %q, want uuid-refresh-parent", body.Inherited["XMP-xmpMM:DerivedFrom"])
+	if body.Inherited["XMP-xmpMM:DerivedFromDocumentID"] != "uuid-refresh-parent" {
+		t.Errorf("inherited XMP-xmpMM:DerivedFromDocumentID = %q, want uuid-refresh-parent", body.Inherited["XMP-xmpMM:DerivedFromDocumentID"])
 	}
 
 	wantHash, wantSize, wantMtime := fastHashOf(t, childPath)
@@ -752,8 +752,8 @@ func TestInheritMetadataPrefersValidParentOverHigherConfidenceTier3(t *testing.T
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal response: %v", err)
 	}
-	if body.Inherited["XMP-xmpMM:DerivedFrom"] != "uuid-valid-parent" {
-		t.Errorf("inherited XMP-xmpMM:DerivedFrom = %q, want uuid-valid-parent (not the Tier-3 competitor)", body.Inherited["XMP-xmpMM:DerivedFrom"])
+	if body.Inherited["XMP-xmpMM:DerivedFromDocumentID"] != "uuid-valid-parent" {
+		t.Errorf("inherited XMP-xmpMM:DerivedFromDocumentID = %q, want uuid-valid-parent (not the Tier-3 competitor)", body.Inherited["XMP-xmpMM:DerivedFromDocumentID"])
 	}
 	if body.Inherited["EXIF:Make"] != "SONY" {
 		t.Errorf("inherited EXIF:Make = %q, want SONY", body.Inherited["EXIF:Make"])

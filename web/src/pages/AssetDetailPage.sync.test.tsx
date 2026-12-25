@@ -64,7 +64,7 @@ describe("AssetDetailPage inherit-metadata control", () => {
     "EXIF:Make": "SONY",
     "EXIF:LensModel": "FE 24-70mm F2.8 GM",
     "XMP-dc:Identifier": "uuid-child",
-    "XMP-xmpMM:DerivedFrom": "uuid-parent",
+    "XMP-xmpMM:DerivedFromDocumentID": "uuid-parent",
   };
 
   // The endpoint rewrites the file in place: the button must only ask the

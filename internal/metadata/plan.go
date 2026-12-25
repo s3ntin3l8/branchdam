@@ -145,7 +145,7 @@ type TagSet struct {
 	LensModel          string
 	SerialNumber       string
 	Identifier         string // XMP-dc:Identifier -- always the node's OWN node_uuid
-	DerivedFrom        string // XMP-xmpMM:DerivedFrom -- the parent's node_uuid
+	DerivedFrom        string // XMP-xmpMM:DerivedFromDocumentID -- the parent's node_uuid
 
 	// Place is where this node was shot: the city, region and country the
 	// geocoder resolved for its coordinates (node_locations). It is the
@@ -170,7 +170,8 @@ type TagSet struct {
 //     taken as a whole from one source, never field by field. A field the
 //     child's file already carries is never overwritten.
 //   - XMP-dc:Identifier is always the child's node_uuid (identity).
-//   - XMP-xmpMM:DerivedFrom is always the parent's node_uuid.
+//   - XMP-xmpMM:DerivedFromDocumentID is always the parent's node_uuid.
+//     (XMP-xmpMM:DerivedFrom itself is a structure exiftool cannot set.)
 //   - A tag is only emitted when its source value is non-empty.
 //
 // Returns the tag->value map ready for exiftool's -TAG=value syntax. Returns
@@ -249,7 +250,7 @@ func Plan(parent, child TagSet) map[string]string {
 		tags["XMP-dc:Identifier"] = child.Identifier
 	}
 	if child.DerivedFrom != "" {
-		tags["XMP-xmpMM:DerivedFrom"] = child.DerivedFrom
+		tags["XMP-xmpMM:DerivedFromDocumentID"] = child.DerivedFrom
 	}
 
 	return tags
