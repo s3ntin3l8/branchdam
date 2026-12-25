@@ -30,8 +30,9 @@ const (
 )
 
 // ruleRefusedFilters are the filters a rule cannot use: smart results are
-// capped and need the ML service, and only ACTIVE files are ever published.
-var ruleRefusedFilters = []string{"smart", "lifecycleState"}
+// capped and need the ML service, only ACTIVE files are ever published, and a
+// rule cannot depend on its own result (published).
+var ruleRefusedFilters = []string{"smart", "lifecycleState", "published"}
 
 // NewPublishRuleFilter returns how the publish reconciler runs a rule: the
 // same filtering as the asset list, limited to the given ids.
@@ -78,7 +79,7 @@ func publishRuleParams(f assetFilters, nodeIDs string) sqlcgen.ListPublishRuleNo
 		MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 		LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 		StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-		CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+		CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 	}
 }
 

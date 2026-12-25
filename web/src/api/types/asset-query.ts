@@ -7,6 +7,9 @@ export type AssetPick = "pick" | "reject";
 // Where an asset's file came from (node_origins.kind).
 export type AssetOrigin = "mobile" | "agent" | "browser" | "scan" | "inbox";
 
+// The publish state the list filters by (v_publish_state).
+export type AssetPublished = "yes" | "no" | "pending" | "conflict";
+
 export interface AssetQueryParams {
   // false lists every version as its own row; the server's default folds
   // them under their original. A view setting, like sort.
@@ -76,6 +79,8 @@ export interface AssetQueryParams {
   // device keeps assets created by any of these paired devices (agent ids).
   origin?: AssetOrigin | AssetOrigin[];
   device?: string | string[];
+  // published keeps assets whose publish state is any of these.
+  published?: AssetPublished | AssetPublished[];
   // minQuality (1-100) keeps assets whose quality score (computed by the
   // smart-search worker) is at least this; unscored assets never match.
   minQuality?: number;

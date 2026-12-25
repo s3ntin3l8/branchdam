@@ -63,6 +63,7 @@ type BulkAssetFilter struct {
 	Pick                 stringList `json:"pick,omitempty"`
 	Origin               stringList `json:"origin,omitempty"`
 	Device               stringList `json:"device,omitempty"`
+	Published            stringList `json:"published,omitempty"`
 	MinQuality           int64      `json:"minQuality,omitempty" minimum:"0" maximum:"100"`
 	MinAltitude          *float64   `json:"minAltitude,omitempty"`
 	MaxAltitude          *float64   `json:"maxAltitude,omitempty"`
@@ -344,6 +345,7 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		Pick:                 filter.Pick,
 		Origin:               filter.Origin,
 		Device:               filter.Device,
+		Published:            filter.Published,
 		MinQuality:           filter.MinQuality,
 		HDR:                  filter.HDR,
 		ColorProfile:         filter.ColorProfile,
