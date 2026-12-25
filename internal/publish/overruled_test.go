@@ -14,17 +14,23 @@ func TestOverruled(t *testing.T) {
 	row := func(source int64, state string, reviewed int64) sqlcgen.ListPublishParentEdgesRow {
 		return sqlcgen.ListPublishParentEdgesRow{
 			SourceNodeID: source, TargetNodeID: 2, EdgeTargetID: 2,
-			ReviewState: state, Reviewed: reviewed,
+			RelationshipType: "DERIVED_FROM", ReviewState: state, Reviewed: reviewed,
 		}
+	}
+	export := func(r sqlcgen.ListPublishParentEdgesRow) sqlcgen.ListPublishParentEdgesRow {
+		r.RelationshipType = "FINAL_EXPORT"
+		return r
 	}
 	for name, tc := range map[string]struct {
 		edge, rejection sqlcgen.ListPublishParentEdgesRow
 		want            bool
 	}{
-		"resolver link":      {row(3, "AUTO_ACCEPTED", 0), row(1, "REJECTED", 10), true},
-		"older confirmation": {row(1, "CONFIRMED", 10), row(3, "REJECTED", 20), true},
-		"newer confirmation": {row(3, "CONFIRMED", 20), row(1, "REJECTED", 10), false},
-		"same versions":      {row(1, "CONFIRMED", 10), row(1, "REJECTED", 20), false},
+		"resolver link":                      {row(3, "AUTO_ACCEPTED", 0), row(1, "REJECTED", 10), true},
+		"older confirmation":                 {row(1, "CONFIRMED", 10), row(3, "REJECTED", 20), true},
+		"newer confirmation":                 {row(3, "CONFIRMED", 20), row(1, "REJECTED", 10), false},
+		"same versions, other type":          {row(1, "CONFIRMED", 10), export(row(1, "REJECTED", 20)), false},
+		"other version, other type":          {row(1, "CONFIRMED", 10), export(row(3, "REJECTED", 20)), false},
+		"resolver link, rejected other type": {row(3, "AUTO_ACCEPTED", 0), export(row(1, "REJECTED", 10)), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rows := []sqlcgen.ListPublishParentEdgesRow{tc.edge, tc.rejection}

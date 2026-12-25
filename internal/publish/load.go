@@ -174,16 +174,16 @@ func (l *loader) current(ctx context.Context, ids []int64) ([]int64, error) {
 	return slices.Compact(out), nil
 }
 
-// overruled reports whether a person's rejection of the same two files, given
-// on another version of them, drops the accepted edge e: it always drops a
-// resolver's link, and a confirmation older than the rejection.
+// overruled reports whether a person's rejection of the same relationship
+// between the same two files, given on another version of them, drops the
+// accepted edge e: it always drops a resolver's link, and a confirmation older
+// than the rejection. An edge is unique per versions and type, so a matching
+// rejection is never on e's own versions.
 func (l *loader) overruled(e sqlcgen.ListPublishParentEdgesRow, source int64, all []sqlcgen.ListPublishParentEdgesRow, current map[int64]int64) bool {
 	for _, r := range all {
-		if r.ReviewState != "REJECTED" || r.TargetNodeID != e.TargetNodeID || current[r.SourceNodeID] != source {
+		if r.ReviewState != "REJECTED" || r.RelationshipType != e.RelationshipType ||
+			r.TargetNodeID != e.TargetNodeID || current[r.SourceNodeID] != source {
 			continue
-		}
-		if r.SourceNodeID == e.SourceNodeID && r.EdgeTargetID == e.EdgeTargetID {
-			continue // another relationship type on these very versions
 		}
 		if e.ReviewState == "AUTO_ACCEPTED" || r.Reviewed > e.Reviewed {
 			return true
@@ -217,17 +217,15 @@ func (l *loader) ancestors(ctx context.Context, ids []int64) error {
 		}
 		// current maps each edge's source to the version that exists now.
 		current := make(map[int64]int64, len(edges))
-		sources := make([]int64, 0, len(edges))
 		for _, e := range edges {
 			ids, err := l.current(ctx, []int64{e.SourceNodeID})
 			if err != nil {
 				return err
 			}
 			current[e.SourceNodeID] = ids[0]
-			sources = append(sources, ids[0])
 		}
-		slices.Sort(sources)
-		sources = slices.Compact(sources)
+		// Only a parent is walked further; a dropped edge's source is not.
+		var sources []int64
 		for _, e := range edges {
 			source := current[e.SourceNodeID]
 			if e.ReviewState == "REJECTED" || source == e.TargetNodeID || l.overruled(e, source, edges, current) {
@@ -236,9 +234,11 @@ func (l *loader) ancestors(ctx context.Context, ids []int64) error {
 			if p, ok := l.nodes[source]; ok && l.eligible(p) {
 				e.SourceNodeID = source
 				l.parents[e.TargetNodeID] = append(l.parents[e.TargetNodeID], e)
+				sources = append(sources, source)
 			}
 		}
-		frontier = sources
+		slices.Sort(sources)
+		frontier = slices.Compact(sources)
 	}
 	return nil
 }
