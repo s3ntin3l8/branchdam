@@ -18,13 +18,15 @@ import { SmartSearchModelField, smartSearchModelError } from "./SmartSearchModel
 
 // The registry's Field.Validate enum choices (internal/settings/registry_*.go)
 // aren't part of the wire DTO -- there's no generated client here (see
-// AGENTS.md), so this mirrors the server's two oneOf(...) validators by
+// AGENTS.md), so this mirrors the server's oneOf(...) validators by
 // hand, same as api/types.ts itself. If a validator's allowed values ever
 // change, this map needs updating alongside it; a mismatch only means a
 // stale dropdown, since the server is still the one that enforces the rule.
 const SELECT_OPTIONS: Record<string, string[]> = {
   logLevel: ["debug", "info", "warn", "error"],
   "workers.fullHashPolicy": ["always", "tier3_and_collision", "never"],
+  "retire.onReject": ["ignore", "review", "trash"],
+  "retire.onUsedInFinal": ["ignore", "review", "hide_and_review"],
   "assetList.defaultView": ["table", "grid"],
   "assetList.defaultSections": ["day", "month", "year", "place", "camera", "none"],
 };

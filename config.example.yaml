@@ -64,6 +64,13 @@ trash:
   # 0 disables automatic purge.
   retentionDays: 30
 
+retire:
+  # What the review list does while publishing is on (docs/curation.md 6 and 8.2).
+  # onReject: ignore (hidden in Immich, not listed), review (default) or trash.
+  onReject: review
+  # onUsedInFinal: ignore, review (default) or hide_and_review.
+  onUsedInFinal: review
+
 ingest:
   # Centralized naming template for server-ingested media (POST /api/v1/agent/upload).
   namingTemplate: "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}"

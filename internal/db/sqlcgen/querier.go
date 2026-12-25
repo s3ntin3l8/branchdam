@@ -1569,7 +1569,8 @@ type Querier interface {
 	// of the current track stamp hides the video until its retryAt. When include_unpaired is
 	// 0, only videos with a paired .srt are returned.
 	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
-	// What a person kept or unpublished, which the pass must not list again.
+	// What a person kept or unpublished, which the pass must not list again, and
+	// every withdrawn or trashed row: a file listed before is not trashed by itself.
 	ListDecidedRetireCandidates(ctx context.Context) ([]RetireCandidate, error)
 	// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
 	// the default, when a trustworthy first-hand geotagged neighbour sits within

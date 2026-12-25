@@ -172,7 +172,12 @@ SELECT n.id, n.file_ext,
                       AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
        CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
        CAST(EXISTS (SELECT 1 FROM published_copies a
-                    WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted
+                    WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted,
+       CAST(EXISTS (SELECT 1 FROM retire_candidates r
+                    WHERE r.node_id IN (SELECT n.id UNION
+                                        SELECT p.id FROM media_nodes p WHERE p.superseded_by = n.id)
+                      AND r.state = 'OPEN' AND r."trigger" = 'USED_IN_FINAL'
+                      AND json_extract(r.evidence_json, '$.hide') = 1) AS INTEGER) AS in_review
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 LEFT JOIN edit_versions v ON v.node_id = n.id
@@ -196,6 +201,7 @@ type ListPublishNodesRow struct {
 	IsFrame      int64
 	IsTrashed    int64
 	Adopted      int64
+	InReview     int64
 }
 
 // publish_overrides and the reads that load a publish group
@@ -227,6 +233,7 @@ func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListP
 			&i.IsFrame,
 			&i.IsTrashed,
 			&i.Adopted,
+			&i.InReview,
 		); err != nil {
 			return nil, err
 		}

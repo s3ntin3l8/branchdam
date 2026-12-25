@@ -1,18 +1,22 @@
 // Package retire keeps the review list of files that could leave Immich or
-// the archive (docs/curation.md 6). It only lists: every action is a person's,
-// through POST /api/v1/retire/actions, and nothing here touches a file.
+// the archive (docs/curation.md 6). Actions are a person's, through POST
+// /api/v1/retire/actions. The one exception is retire.onReject=trash, which
+// trashes a newly listed reject that passes every guard (trash.go).
 package retire
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // The triggers a candidate is listed for. TriggerDeviceDelete rows are
@@ -39,6 +43,9 @@ type Evidence struct {
 	// Lapsed marks a kept or unpublished reject whose flag has been cleared
 	// since, so the next reject is listed again.
 	Lapsed bool `json:"lapsed,omitempty"`
+	// Hide keeps a used clip out of Immich while the candidate is open. It is
+	// set when the candidate is listed, so a later setting change leaves it.
+	Hide bool `json:"hide,omitempty"`
 }
 
 // ParseEvidence reads a stored evidence_json. A value that cannot be read is
@@ -134,21 +141,26 @@ func (f *Facts) UsedInFinal(id int64) bool {
 	return slices.ContainsFunc(f.uses[id], func(p sqlcgen.ListUsedInPairsRow) bool { return p.Trashed == 0 })
 }
 
+// usedInFinalOr is UsedInFinal, counting the films in gone as still there.
+func (f *Facts) usedInFinalOr(id int64, gone []int64) bool {
+	return slices.ContainsFunc(f.uses[id], func(p sqlcgen.ListUsedInPairsRow) bool {
+		return p.Trashed == 0 || slices.Contains(gone, p.FinalID)
+	})
+}
+
 // AnyUsedInFinal reports whether one of the files just trashed is in a film.
 // A film the same trash took still counts.
 func (f *Facts) AnyUsedInFinal(trashed []int64) bool {
-	return slices.ContainsFunc(trashed, func(id int64) bool {
-		return slices.ContainsFunc(f.uses[id], func(p sqlcgen.ListUsedInPairsRow) bool {
-			return p.Trashed == 0 || slices.Contains(trashed, p.FinalID)
-		})
-	})
+	return slices.ContainsFunc(trashed, func(id int64) bool { return f.usedInFinalOr(id, trashed) })
 }
 
 // qualifyingFinals are the films that list the clip as used, or none when a
 // condition of docs/curation.md 6.2 fails.
-func (f *Facts) qualifyingFinals(id int64) []int64 {
+// A clip hidden for review is not published because of the listing itself, so
+// hidden drops that condition.
+func (f *Facts) qualifyingFinals(id int64, hidden bool) []int64 {
 	n, ok := f.listable(id)
-	if !ok || n.Published == 0 || mediatype.IsRaw(n.FileExt) || mediatype.IsCameraRawVideo(n.FileExt) ||
+	if !ok || (n.Published == 0 && !hidden) || mediatype.IsRaw(n.FileExt) || mediatype.IsCameraRawVideo(n.FileExt) ||
 		n.Picked != 0 || n.Rated != 0 || n.Pinned != 0 || n.Choice == "PUBLISH" {
 		return nil
 	}
@@ -162,15 +174,16 @@ func (f *Facts) qualifyingFinals(id int64) []int64 {
 }
 
 // Reason reports whether the file still belongs on the list for trigger, and
-// on what evidence. It is false for a trigger this package does not decide.
-func (f *Facts) Reason(trigger string, id int64) (Evidence, bool) {
+// on what evidence. prior is the open candidate's evidence, or empty for a file
+// not listed yet. It is false for a trigger this package does not decide.
+func (f *Facts) Reason(trigger string, id int64, prior Evidence) (Evidence, bool) {
 	switch trigger {
 	case TriggerRejected:
 		n, ok := f.listable(id)
 		return Evidence{}, ok && n.Rejected != 0
 	case TriggerUsedInFinal:
-		finals := f.qualifyingFinals(id)
-		return Evidence{FinalNodeIDs: finals}, len(finals) > 0
+		finals := f.qualifyingFinals(id, prior.Hide)
+		return Evidence{FinalNodeIDs: finals, Hide: prior.Hide}, len(finals) > 0
 	}
 	return Evidence{}, false
 }
@@ -181,35 +194,61 @@ type key struct {
 }
 
 type plan struct {
-	withdraw []int64
+	withdraw []sqlcgen.RetireCandidate
 	evidence []sqlcgen.SetRetireEvidenceParams
 	insert   []sqlcgen.InsertRetireCandidateParams
+	// trash holds the newly listed rejects to trash, and listed every file
+	// that was on the list before, which is never trashed automatically.
+	trash  []int64
+	listed map[int64]bool
 }
 
 func (p plan) empty() bool { return len(p.withdraw)+len(p.evidence)+len(p.insert) == 0 }
 
+// Config is what one pass does about new candidates (docs/curation.md 8.2).
+type Config struct {
+	OnReject, OnUsedInFinal string
+	// RemoveFromDevices queues device removals for what an automatic trash
+	// takes, as trash.removeFromDevicesDefault does for any server trash.
+	RemoveFromDevices bool
+	Guard             *storage.Guard
+	Log               *slog.Logger
+}
+
+// Result is what a pass did.
+type Result struct {
+	Changed bool
+	// Trashed holds the rejected files the pass trashed, for the audit log.
+	Trashed []int64
+}
+
 // Sync brings the open candidates in step with the data: it lists what is
-// newly rejected or used and withdraws what no longer is. It writes only when
-// something differs, and reports whether it did. The caller runs it only
-// while publishing is on.
-func Sync(ctx context.Context, database *db.DB) (bool, error) {
+// newly rejected or used and withdraws what no longer is, or what cfg now
+// ignores. It writes only when something differs. With OnReject trash it then
+// trashes the newly listed rejects that pass every guard. The caller runs it
+// only while publishing is on.
+func Sync(ctx context.Context, database *db.DB, cfg Config) (Result, error) {
 	var p plan
 	if err := database.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
-		p, err = makePlan(ctx, q)
+		p, err = makePlan(ctx, q, cfg)
 		return err
 	}); err != nil || p.empty() {
-		return false, err
+		return Result{}, err
 	}
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		// Again on the writer: the data may have moved since.
 		var err error
-		if p, err = makePlan(ctx, q); err != nil {
+		if p, err = makePlan(ctx, q, cfg); err != nil {
 			return err
 		}
-		for _, id := range p.withdraw {
-			if _, err := q.ResolveRetireCandidate(ctx, sqlcgen.ResolveRetireCandidateParams{ID: id, State: StateWithdrawn}); err != nil {
-				return fmt.Errorf("withdraw candidate %d: %w", id, err)
+		for _, c := range p.withdraw {
+			if _, err := q.ResolveRetireCandidate(ctx, sqlcgen.ResolveRetireCandidateParams{ID: c.ID, State: StateWithdrawn}); err != nil {
+				return fmt.Errorf("withdraw candidate %d: %w", c.ID, err)
+			}
+			// A clip hidden for review shows again.
+			if err := q.MarkPublishDirty(ctx, c.NodeID); err != nil {
+				return err
 			}
 		}
 		for _, e := range p.evidence {
@@ -221,14 +260,24 @@ func Sync(ctx context.Context, database *db.DB) (bool, error) {
 			if err := q.InsertRetireCandidate(ctx, i); err != nil {
 				return fmt.Errorf("list node %d: %w", i.NodeID, err)
 			}
+			if ParseEvidence(i.EvidenceJson).Hide {
+				if err := q.MarkPublishDirty(ctx, i.NodeID); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
-	return err == nil && !p.empty(), err
+	if err != nil || p.empty() {
+		return Result{}, err
+	}
+	res := Result{Changed: true}
+	res.Trashed = trashNew(ctx, database, cfg, p)
+	return res, nil
 }
 
-func makePlan(ctx context.Context, q *sqlcgen.Queries) (plan, error) {
-	var p plan
+func makePlan(ctx context.Context, q *sqlcgen.Queries, cfg Config) (plan, error) {
+	p := plan{listed: map[int64]bool{}}
 	rejected, err := q.ListRejectedNodeIDs(ctx)
 	if err != nil {
 		return p, fmt.Errorf("list rejected: %w", err)
@@ -241,11 +290,14 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries) (plan, error) {
 	if err != nil {
 		return p, fmt.Errorf("list decided candidates: %w", err)
 	}
-	// A decision, and a film already seen, count for later versions too.
+	// A decision, a listing and a film already seen count for later versions too.
 	var older []int64
 	for _, c := range decided {
 		older = append(older, c.NodeID)
 		older = append(older, ParseEvidence(c.EvidenceJson).FinalNodeIDs...)
+	}
+	for _, c := range open {
+		older = append(older, c.NodeID)
 	}
 	slices.Sort(older)
 	chain, err := q.ListNodeSuccessors(ctx, jsonIDs(slices.Compact(older)))
@@ -266,14 +318,43 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries) (plan, error) {
 		return p, err
 	}
 
+	stillRejected := func(node int64) bool {
+		return slices.ContainsFunc(versions[node], func(id int64) bool {
+			n := facts.nodes[id]
+			return n.SuccessorID == 0 && n.Rejected != 0
+		})
+	}
+
 	listed := map[key]bool{}
+	add := func(id int64, trigger string, evidence Evidence) {
+		p.insert = append(p.insert, sqlcgen.InsertRetireCandidateParams{NodeID: id, TriggerName: trigger, EvidenceJson: evidence.String()})
+	}
 	for _, c := range open {
+		for _, id := range versions[c.NodeID] {
+			p.listed[id] = true
+		}
 		if c.Trigger == TriggerDeviceDelete {
 			continue
 		}
-		evidence, ok := facts.Reason(c.Trigger, c.NodeID)
-		if !ok {
-			p.withdraw = append(p.withdraw, c.ID)
+		prior := ParseEvidence(c.EvidenceJson)
+		evidence, ok := facts.Reason(c.Trigger, c.NodeID, prior)
+		if !ok || (c.Trigger == TriggerRejected && cfg.OnReject == config.RetireIgnore) ||
+			(c.Trigger == TriggerUsedInFinal && cfg.OnUsedInFinal == config.RetireIgnore) {
+			p.withdraw = append(p.withdraw, c)
+			// A flag cleared with the withdrawal makes the next reject new.
+			if c.Trigger == TriggerRejected && !stillRejected(c.NodeID) {
+				prior.Lapsed = true
+				p.evidence = append(p.evidence, sqlcgen.SetRetireEvidenceParams{ID: c.ID, EvidenceJson: prior.String()})
+			}
+			// A hidden clip that was re-saved stays hidden.
+			if prior.Hide && cfg.OnUsedInFinal != config.RetireIgnore {
+				for _, v := range versions[c.NodeID] {
+					if next, ok := facts.Reason(c.Trigger, v, prior); ok && v != c.NodeID && !listed[key{v, c.Trigger}] {
+						listed[key{v, c.Trigger}] = true
+						add(v, c.Trigger, next)
+					}
+				}
+			}
 			continue
 		}
 		listed[key{c.NodeID, c.Trigger}] = true
@@ -291,20 +372,23 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries) (plan, error) {
 			if evidence.Lapsed {
 				continue
 			}
-			stillRejected := slices.ContainsFunc(versions[c.NodeID], func(id int64) bool {
-				n := facts.nodes[id]
-				return n.SuccessorID == 0 && n.Rejected != 0
-			})
-			if !stillRejected {
+			if !stillRejected(c.NodeID) {
 				evidence.Lapsed = true
 				p.evidence = append(p.evidence, sqlcgen.SetRetireEvidenceParams{ID: c.ID, EvidenceJson: evidence.String()})
 				continue
 			}
+			decidedByPerson := c.State == StateKept || c.State == StateUnpublished
 			for _, id := range versions[c.NodeID] {
-				keptReject[id] = true
+				p.listed[id] = true
+				keptReject[id] = keptReject[id] || decidedByPerson
 			}
 		case TriggerUsedInFinal:
 			for _, id := range versions[c.NodeID] {
+				p.listed[id] = true
+				// A withdrawn clip is listed again for the same films.
+				if c.State == StateWithdrawn {
+					continue
+				}
 				if seenFinals[id] == nil {
 					seenFinals[id] = map[int64]bool{}
 				}
@@ -317,12 +401,15 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries) (plan, error) {
 		}
 	}
 
-	add := func(id int64, trigger string, evidence Evidence) {
-		p.insert = append(p.insert, sqlcgen.InsertRetireCandidateParams{NodeID: id, TriggerName: trigger, EvidenceJson: evidence.String()})
-	}
 	for _, id := range rejected {
-		if evidence, ok := facts.Reason(TriggerRejected, id); ok && !listed[key{id, TriggerRejected}] && !keptReject[id] {
+		if cfg.OnReject == config.RetireIgnore {
+			break
+		}
+		if evidence, ok := facts.Reason(TriggerRejected, id, Evidence{}); ok && !listed[key{id, TriggerRejected}] && !keptReject[id] {
 			add(id, TriggerRejected, evidence)
+			if cfg.OnReject == config.RetireTrash && !p.listed[id] {
+				p.trash = append(p.trash, id)
+			}
 		}
 	}
 	clips := make([]int64, 0, len(facts.uses))
@@ -331,12 +418,16 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries) (plan, error) {
 	}
 	slices.Sort(clips) // candidate ids must not depend on map order
 	for _, id := range clips {
-		evidence, ok := facts.Reason(TriggerUsedInFinal, id)
+		if cfg.OnUsedInFinal == config.RetireIgnore {
+			break
+		}
+		evidence, ok := facts.Reason(TriggerUsedInFinal, id, Evidence{})
 		if !ok || listed[key{id, TriggerUsedInFinal}] {
 			continue
 		}
 		seen := seenFinals[id]
 		if slices.ContainsFunc(evidence.FinalNodeIDs, func(final int64) bool { return !seen[final] }) {
+			evidence.Hide = cfg.OnUsedInFinal == config.RetireHideAndReview
 			add(id, TriggerUsedInFinal, evidence)
 		}
 	}

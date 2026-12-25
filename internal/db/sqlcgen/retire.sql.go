@@ -106,10 +106,14 @@ func (q *Queries) ListCameraPairPartners(ctx context.Context, nodeIds string) ([
 }
 
 const listDecidedRetireCandidates = `-- name: ListDecidedRetireCandidates :many
-SELECT id, node_id, "trigger", evidence_json, state, resolved_by, resolved_at, created_at, updated_at FROM retire_candidates WHERE state IN ('KEPT', 'UNPUBLISHED') ORDER BY id
+SELECT id, node_id, "trigger", evidence_json, state, resolved_by, resolved_at, created_at, updated_at FROM retire_candidates
+WHERE state IN ('KEPT', 'UNPUBLISHED', 'WITHDRAWN')
+   OR ("trigger" = 'REJECTED' AND state = 'TRASHED')
+ORDER BY id
 `
 
-// What a person kept or unpublished, which the pass must not list again.
+// What a person kept or unpublished, which the pass must not list again, and
+// every withdrawn or trashed row: a file listed before is not trashed by itself.
 func (q *Queries) ListDecidedRetireCandidates(ctx context.Context) ([]RetireCandidate, error) {
 	rows, err := q.db.QueryContext(ctx, listDecidedRetireCandidates)
 	if err != nil {

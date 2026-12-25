@@ -38,6 +38,7 @@ export type PublishReason =
   | "not_selected"
   | "replaced_by_edit"
   | "older_edit_version"
+  | "in_review"
   | "raw"
   | "not_active"
   | "companion"

@@ -469,7 +469,10 @@ same transaction, as collection items are today.
 | `storageLocations[].inbox` | `false` | Marks the inbox location |
 | `immich.autoExport` | unchanged | Used only until activation, then removed (§9) |
 
-`retire.onReject = trash` obeys §6.4, skips files used in a final, and is a logical trash (§6.5).
+`retire.onReject = trash` obeys §6.4, skips files used in a final, and is a logical trash (§6.5). It runs when a file
+is first listed: a file listed before, or restored from the trash, stays for review until its flag is cleared. A
+manually published file is listed for review too. `hide_and_review` is recorded on the candidate when it is listed, so
+a later change of the setting does not show or hide entries already open.
 Device deletes are set per device on the Companion pairing page.
 
 ## 9. Turning it on

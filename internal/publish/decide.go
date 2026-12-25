@@ -17,7 +17,9 @@ const (
 	ReasonRule                Reason = "rule"
 	// An automatic export adopted when publishing was turned on, kept until
 	// the rules are applied to existing exports.
-	ReasonAdopted     Reason = "adopted"
+	ReasonAdopted Reason = "adopted"
+	// A used clip hidden while it waits on the review list.
+	ReasonInReview    Reason = "in_review"
 	ReasonNotSelected Reason = "not_selected"
 	// The signals publish the file, but what a group shows leaves it out.
 	ReasonReplacedByEdit Reason = "replaced_by_edit"
@@ -69,6 +71,9 @@ type Member struct {
 	// trash, a reject or a manual unpublish removes it.
 	Adopted bool
 	Trashed bool
+	// InReview hides a used clip while its review is open; only a manual
+	// publish overrides it.
+	InReview bool
 }
 
 // Match is one publish rule matching one member.
@@ -189,10 +194,17 @@ func Decide(members []Member, matches []Match) Result {
 			res.Files[i].Published, res.Files[i].Reason = false, ReasonReplacedByEdit
 		}
 	}
+	// A clip hidden for review. Applied after the edit rules, so a hidden
+	// edit still replaces its original and older versions.
+	for i, m := range members {
+		if m.InReview && res.Files[i].Published && m.Action != ActionPublish {
+			res.Files[i].Published, res.Files[i].Reason = false, ReasonInReview
+		}
+	}
 	// The motion half of a Live Photo follows its still. A RAW still stands
 	// for its camera JPEG.
 	for i, m := range members {
-		if m.MotionOf == 0 || excluded(m) != "" {
+		if m.MotionOf == 0 || excluded(m) != "" || res.Files[i].Reason == ReasonInReview {
 			continue
 		}
 		j, ok := index[m.MotionOf]
@@ -223,7 +235,7 @@ func Decide(members []Member, matches []Match) Result {
 // it out: only a person's choice, a reject or a trash overrides adoption.
 func keepsAdopted(m Member, r Reason) bool {
 	switch r {
-	case ReasonManualUnpublish, ReasonOriginalUnpublished, ReasonRejected:
+	case ReasonManualUnpublish, ReasonOriginalUnpublished, ReasonRejected, ReasonInReview:
 		return false
 	}
 	return !m.Trashed
