@@ -20,7 +20,8 @@
 - [ ] golangci-lint (v2.x — `.golangci.yml` is `version: "2"`; CI pins v2.14.0 — see CONTRIBUTING.md)
 - [ ] Frontend changes: `cd web && npm run lint && npm run typecheck && npm run test && npm run build`
 - [ ] Migrations/queries (`internal/db/migrations/*.sql`, `internal/db/queries/*.sql`):
-      ran `sqlc generate` and committed `internal/db/sqlcgen/` in this PR
+      ran `sqlc generate` and committed `internal/db/sqlcgen/` in this PR; a new migration also updates
+      `internal/db/migrations/LATEST`
 - [ ] Route DTO changes (`internal/httpapi/routes.go`): hand-updated `web/src/api/types.ts`
       and `web/src/api/client.ts`
 - [ ] Filesystem writes go through `storage.Guard` — no new `os.Create`/`WriteFile`/`MkdirAll`/

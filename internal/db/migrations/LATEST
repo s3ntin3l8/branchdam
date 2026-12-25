@@ -1,0 +1,6 @@
+# The newest migration. This line changes with every new migration, so that two
+# pull requests that each add one conflict in git. On a conflict: rename your
+# migration to the next number after the one on main (never renumber that one),
+# update what refers to the old number, put your file's name here (without .sql),
+# and run `sqlc generate`.
+00133_publish_state_view
