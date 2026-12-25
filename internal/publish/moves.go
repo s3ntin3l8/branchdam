@@ -166,9 +166,9 @@ func (w *Worker) sameAsCopied(path string, info os.FileInfo, size, mtimeNs int64
 	return now == hash, nil
 }
 
-// verifyMoveCopies reads both copies in full. The archive file must hold the
-// bytes that were filed, or those the server has since recorded for it, and
-// the published file the same bytes.
+// verifyMoveCopies reads both copies in full. Each must hold exactly the bytes
+// that were filed: a hash recorded for the archive node since then vouches for
+// nothing, as a rewritten copy gets one too.
 func (w *Worker) verifyMoveCopies(m sqlcgen.ArchiveMove, node sqlcgen.MediaNode, row sqlcgen.PublishedCopy) (archived, published os.FileInfo, err error) {
 	loc, err := w.guard.Resolve(node.FilePath)
 	if err != nil {
@@ -195,15 +195,15 @@ func (w *Worker) verifyMoveCopies(m sqlcgen.ArchiveMove, node sqlcgen.MediaNode,
 	if err != nil {
 		return nil, nil, err
 	}
-	if archiveHash != m.ArchiveHash && (node.FullHash == nil || *node.FullHash != archiveHash) {
+	if archiveHash != m.ArchiveHash {
 		return nil, nil, fmt.Errorf("the archive copy %s does not hold the bytes that were filed", node.FilePath)
 	}
 	published, publishedHash, err := read(row.Path)
 	if err != nil {
 		return nil, nil, err
 	}
-	if publishedHash != archiveHash {
-		return nil, nil, fmt.Errorf("the published copy %s does not hold the bytes of the archive file", row.Path)
+	if publishedHash != m.ArchiveHash {
+		return nil, nil, fmt.Errorf("the published copy %s does not hold the bytes that were filed", row.Path)
 	}
 	return archived, published, nil
 }

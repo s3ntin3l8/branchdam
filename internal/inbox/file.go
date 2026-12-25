@@ -363,6 +363,9 @@ func (p *Poller) fileEdit(ctx context.Context, in filing, o original, how string
 	if err != nil {
 		return fmt.Errorf("index: %w", err)
 	}
+	if err := p.fault("index"); err != nil {
+		return err
+	}
 
 	var manifestResult *pipeline.Result
 	if manifest.info != nil {
@@ -370,12 +373,18 @@ func (p *Poller) fileEdit(ctx context.Context, in filing, o original, how string
 		if err := p.stageBytes(stagedManifest, manifest.data); err != nil {
 			return fmt.Errorf("stage manifest: %w", err)
 		}
+		if err := p.fault("manifest-stage"); err != nil {
+			return err
+		}
 		name := manifestNameFor(filepath.Base(target), in.item.FileName, manifest.item.FileName)
 		path := filepath.Join(filepath.Dir(target), name)
 		if err := p.guard.MoveNoReplace(stagedManifest, path, p.log, p.moveOps); err != nil {
 			return fmt.Errorf("move manifest into place: %w", err)
 		}
 		manifestTarget = path
+		if err := p.fault("manifest-move"); err != nil {
+			return err
+		}
 		info, err := os.Lstat(path)
 		if err != nil {
 			return err
@@ -385,6 +394,9 @@ func (p *Poller) fileEdit(ctx context.Context, in filing, o original, how string
 			pipeline.WithPrecomputedFullHash(manifest.hash))
 		if err != nil {
 			return fmt.Errorf("index manifest: %w", err)
+		}
+		if err := p.fault("manifest-index"); err != nil {
+			return err
 		}
 	}
 

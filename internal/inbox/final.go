@@ -415,12 +415,18 @@ func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManife
 	if synced != hash {
 		return ErrFileChanged
 	}
+	if err := p.fault("hash"); err != nil {
+		return err
+	}
 	var stagedManifest string
 	if manifest.info != nil {
 		stagedManifest = filepath.Join(dir, manifest.stageName)
 		unrecorded = append(unrecorded, stagedManifest)
 		if err := p.stageBytes(stagedManifest, manifest.data); err != nil {
 			return fmt.Errorf("stage manifest: %w", err)
+		}
+		if err := p.fault("manifest-stage"); err != nil {
+			return err
 		}
 	}
 
@@ -436,7 +442,9 @@ func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManife
 	if err != nil {
 		return err
 	}
-	move := func(from, name string) (string, fs.FileInfo, pipeline.Result, error) {
+	// step prefixes the fault seams: "" for the film, "manifest-" for its
+	// manifest.
+	move := func(from, name, step string) (string, fs.FileInfo, pipeline.Result, error) {
 		target := filepath.Join(dir, name)
 		if err := p.guard.MoveNoReplace(from, target, p.log, p.moveOps); err != nil {
 			// A link whose old name could not be dropped left this file
@@ -448,6 +456,9 @@ func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManife
 			return "", nil, pipeline.Result{}, fmt.Errorf("move into place: %w", err)
 		}
 		unrecorded = append(unrecorded, target)
+		if err := p.fault(step + "move"); err != nil {
+			return "", nil, pipeline.Result{}, err
+		}
 		placed, err := os.Lstat(target)
 		if err != nil {
 			return "", nil, pipeline.Result{}, err
@@ -462,9 +473,12 @@ func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManife
 		if err != nil {
 			return "", nil, pipeline.Result{}, fmt.Errorf("index: %w", err)
 		}
+		if err := p.fault(step + "index"); err != nil {
+			return "", nil, pipeline.Result{}, err
+		}
 		return target, placed, *result, nil
 	}
-	target, placed, result, err := move(staged, videoName)
+	target, placed, result, err := move(staged, videoName, "")
 	if err != nil {
 		return err
 	}
@@ -472,7 +486,7 @@ func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManife
 	var manifestPlaced fs.FileInfo
 	var manifestResult pipeline.Result
 	if manifest.info != nil {
-		manifestTarget, manifestPlaced, manifestResult, err = move(stagedManifest, manifestName)
+		manifestTarget, manifestPlaced, manifestResult, err = move(stagedManifest, manifestName, "manifest-")
 		if err != nil {
 			return err
 		}

@@ -69,6 +69,8 @@ export interface AssetPublish {
   move?: "available" | "pending";
   // Why an earlier move left the file in exports.
   moveNote?: string;
+  // An available move may file it as a final (a video).
+  moveFinal?: boolean;
 }
 
 export type PublishedCopyState = "PENDING" | "PUBLISHED" | "REMOVING" | "REMOVED" | "CONFLICT" | "FAILED";

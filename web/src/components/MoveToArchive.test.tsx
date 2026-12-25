@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: true } as never);
   vi.mocked(api.getPublishStatus).mockResolvedValue({ enabled: true } as never);
-  vi.mocked(api.getAssetPublish).mockResolvedValue({ ...STATE, move: "available" });
+  vi.mocked(api.getAssetPublish).mockResolvedValue({ ...STATE, move: "available", moveFinal: true });
   vi.mocked(api.moveToArchive).mockResolvedValue({ nodeId: 9 });
 });
 
@@ -89,6 +89,14 @@ describe("Move to archive", () => {
     await user.click(dialog.getByRole("button", { name: "Move" }));
     expect(api.moveToArchive).toHaveBeenCalledWith(1, { as: "edit", originalId: 5 });
     expect(await dialog.findByRole("alert")).toHaveTextContent("Could not move the file");
+  });
+
+  it("offers only an edit for a still", async () => {
+    vi.mocked(api.getAssetPublish).mockResolvedValue({ ...STATE, move: "available" });
+    const { dialog } = await open();
+    expect(dialog.queryByRole("radio", { name: /Final/ })).not.toBeInTheDocument();
+    expect(dialog.getByRole("radio", { name: "Edit of an original" })).toBeChecked();
+    expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
   });
 
   it("is disabled while publishing is off", async () => {

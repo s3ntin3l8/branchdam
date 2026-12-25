@@ -61,7 +61,7 @@ export default function AssetPublishPanel({ assetId, publishState }: { assetId: 
           </div>
           <p className="text-neutral-400">Pin keeps the original visible next to its edits.</p>
           {data?.moveNote && <p className="text-amber-300">Moving it to the archive: {data.moveNote}.</p>}
-          {data?.move && <MoveToArchive assetId={assetId} state={data.move} publishingOff={off} />}
+          {data?.move && <MoveToArchive assetId={assetId} state={data.move} canBeFinal={data.moveFinal === true} publishingOff={off} />}
           {(apply.isError || failure) && (
             <p role="alert" className="text-red-400">
               Could not save: {apply.isError ? errorMessage(apply.error) : failure}

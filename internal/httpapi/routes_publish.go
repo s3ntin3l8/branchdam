@@ -86,6 +86,9 @@ type publishStateDTO struct {
 	// removed. MoveNote says why an earlier move left the file there.
 	Move     string `json:"move,omitempty" enum:"available,pending"`
 	MoveNote string `json:"moveNote,omitempty"`
+	// MoveFinal says an available move may file it as a final: only a video
+	// can be one.
+	MoveFinal bool `json:"moveFinal,omitempty"`
 }
 
 type AssetPublishInput struct {
@@ -182,7 +185,7 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 		dto.AwaitingExport = edit.HasExport == 0
 		dto.Outdated = edit.HasExport != 0 && edit.SettingsAt > edit.ExportedAt
 	}
-	if dto.Move, dto.MoveNote, err = s.moveState(ctx, in.ID); err != nil {
+	if dto.Move, dto.MoveNote, dto.MoveFinal, err = s.moveState(ctx, in.ID); err != nil {
 		return nil, huma.Error500InternalServerError("check move to archive", err)
 	}
 	for _, r := range outcome.Rules[in.ID] {

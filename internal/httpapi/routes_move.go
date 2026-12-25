@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/inbox"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // "Move to archive" (docs/curation.md 5.4), for a signed-in admin: never a
@@ -92,26 +94,27 @@ func (s *Server) handleMoveToArchive(ctx context.Context, in *MoveToArchiveInput
 }
 
 // moveState says whether the asset can be moved to the archive, or waits to
-// leave exports, and why a move left it there.
-func (s *Server) moveState(ctx context.Context, id int64) (state, note string, err error) {
+// leave exports, and why a move left it there. final says an available one may
+// be filed as a final.
+func (s *Server) moveState(ctx context.Context, id int64) (state, note string, final bool, err error) {
 	if s.inbox == nil {
-		return "", "", nil
+		return "", "", false, nil
 	}
 	move, err := s.db.Reader.GetLatestArchiveMove(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", "", err
+		return "", "", false, err
 	}
 	if move.State == "KEPT" {
 		note = move.Note
 	}
-	switch _, err := s.inbox.Movable(ctx, id); {
+	switch node, err := s.inbox.Movable(ctx, id); {
 	case err == nil:
-		return moveAvailable, note, nil
+		return moveAvailable, note, mediatype.IsVideo(filepath.Ext(node.FileName)), nil
 	case errors.Is(err, inbox.ErrMovePending):
-		return movePending, "", nil
+		return movePending, "", false, nil
 	case errors.Is(err, inbox.ErrNotMovable), errors.Is(err, inbox.ErrNodeNotFound):
-		return "", "", nil
+		return "", "", false, nil
 	default:
-		return "", "", err
+		return "", "", false, err
 	}
 }

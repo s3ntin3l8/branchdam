@@ -133,6 +133,7 @@ func TestMoveToArchiveRoute(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, code, body)
 	assert.Contains(t, body, "not in an exports location")
 	assert.Equal(t, moveAvailable, publishOf(t, l.srv, render).Move)
+	assert.True(t, publishOf(t, l.srv, render).MoveFinal, "a video can be a final")
 	assert.Empty(t, publishOf(t, l.srv, original).Move)
 
 	// As final, with its manifest.

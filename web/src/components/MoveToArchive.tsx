@@ -15,10 +15,12 @@ const buttonClass =
 export default function MoveToArchive({
   assetId,
   state,
+  canBeFinal,
   publishingOff,
 }: {
   assetId: number;
   state: "available" | "pending";
+  canBeFinal: boolean;
   publishingOff: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -45,6 +47,7 @@ export default function MoveToArchive({
       {open && (
         <MoveDialog
           move={move}
+          canBeFinal={canBeFinal}
           onClose={() => {
             move.reset();
             setOpen(false);
@@ -55,8 +58,16 @@ export default function MoveToArchive({
   );
 }
 
-function MoveDialog({ move, onClose }: { move: ReturnType<typeof useMoveToArchive>; onClose: () => void }) {
-  const [as, setAs] = useState<"final" | "edit">("final");
+function MoveDialog({
+  move,
+  canBeFinal,
+  onClose,
+}: {
+  move: ReturnType<typeof useMoveToArchive>;
+  canBeFinal: boolean;
+  onClose: () => void;
+}) {
+  const [as, setAs] = useState<"final" | "edit">(canBeFinal ? "final" : "edit");
   const [original, setOriginal] = useState<Asset | null>(null);
   const [picking, setPicking] = useState(false);
   const ready = as === "final" || original !== null;
@@ -76,10 +87,12 @@ function MoveDialog({ move, onClose }: { move: ReturnType<typeof useMoveToArchiv
           </p>
           <fieldset className="space-y-2" disabled={move.isPending}>
             <legend className="mb-1 font-medium text-neutral-100">File it as</legend>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="move-as" checked={as === "final"} onChange={() => setAs("final")} />
-              Final (a finished film)
-            </label>
+            {canBeFinal && (
+              <label className="flex items-center gap-2">
+                <input type="radio" name="move-as" checked={as === "final"} onChange={() => setAs("final")} />
+                Final (a finished film)
+              </label>
+            )}
             <label className="flex items-center gap-2">
               <input type="radio" name="move-as" checked={as === "edit"} onChange={() => setAs("edit")} />
               Edit of an original

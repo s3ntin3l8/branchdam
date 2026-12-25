@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
@@ -301,6 +304,73 @@ func TestMoveFailedFilingLeavesExportsFile(t *testing.T) {
 	}
 }
 
+// A render with a manifest, filed as a final and as an edit: whichever step
+// fails, the archive keeps nothing of it and exports keeps both files.
+func TestMoveFailedFilingWithManifest(t *testing.T) {
+	shared := []string{
+		"copy", "hash", "manifest-stage", "index", "manifest-move", "manifest-index", "rename", "commit",
+	}
+	for as, steps := range map[string][]string{"final": shared, "edit": append([]string{"tags"}, shared...)} {
+		for _, step := range steps {
+			t.Run(as+" "+step, func(t *testing.T) {
+				e := newMoveEnv(t)
+				var original sqlcgen.MediaNode
+				path := filepath.Join(e.exports, "trip.mp4")
+				if as == "edit" {
+					// exiftool writes the edit's lineage tags, so the video
+					// has to be a file it can write.
+					e.photo(t, filepath.Join(e.archive, "A001.mp4"))
+					original = e.scan(t, filepath.Join(e.archive, "A001.mp4"))
+					e.photo(t, path)
+				} else {
+					write(t, path, "the film")
+				}
+				manifest := path + ".dam.json"
+				write(t, manifest, `{"version":"1","project_name":"trip","files":["A001.mp4"]}`)
+				render := e.index(t, path)
+				film, described := content(t, path), content(t, manifest)
+				archived := e.tree(t, e.archive)
+				failed := false
+				e.p.failStep = func(s string) error {
+					if s == step {
+						failed = true
+						return errors.New("boom")
+					}
+					return nil
+				}
+				if _, err := e.move(t, render.ID, original.ID); err == nil || !failed {
+					t.Fatalf("err = %v, step reached = %v", err, failed)
+				}
+				e.pass(t)
+				if content(t, path) != film || content(t, manifest) != described {
+					t.Fatal("the exports files changed")
+				}
+				if left := e.tree(t, e.archive); !slices.Equal(left, archived) {
+					t.Fatalf("archive = %v, want %v", left, archived)
+				}
+				if _, err := e.db.Reader.GetLatestArchiveMove(context.Background(), render.ID); !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("move recorded: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// tree lists the files under dir, hidden ones included.
+func (e *moveEnv) tree(t *testing.T, dir string) []string {
+	t.Helper()
+	var files []string
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
 func TestMoveKeepsExportsFile(t *testing.T) {
 	setup := func(t *testing.T) (*moveEnv, sqlcgen.MediaNode, int64) {
 		e := newMoveEnv(t)
@@ -341,6 +411,32 @@ func TestMoveKeepsExportsFile(t *testing.T) {
 		e.pass(t)
 		if !exists(render.FilePath) {
 			t.Fatal("removed although the archive copy differs")
+		}
+	})
+	t.Run("archive copy rewritten and recorded", func(t *testing.T) {
+		e, render, copyID := setup(t)
+		node := e.node(t, copyID)
+		write(t, node.FilePath, "another film")
+		// What a rescan or the hash backfill records.
+		hash, err := hashing.FullHash(strings.NewReader("another film"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+			return q.UpdateMediaNodeFullHash(context.Background(), sqlcgen.UpdateMediaNodeFullHashParams{
+				ID: copyID, FullHash: &hash,
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.pass(t)
+		e.pass(t)
+		row := e.copyOf(t, copyID)
+		if row.State != publish.StatePublished || content(t, row.Path) != "another film" {
+			t.Fatalf("copy = %+v", row)
+		}
+		if content(t, render.FilePath) != "the film" || e.moveRow(t, render.ID).State != "PENDING" {
+			t.Fatal("removed although neither copy holds the filed bytes")
 		}
 	})
 	t.Run("archive copy trashed", func(t *testing.T) {
