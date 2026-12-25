@@ -23,3 +23,8 @@ export function publishReasonText({ reason, rules }: Pick<AssetPublish, "reason"
 }
 
 export const PUBLISHING_OFF_NOTE = "Publishing is off: nothing changes in Immich until it is turned on.";
+
+// Each applied request changes what the next preview would show, so a change
+// to a publishing collection has to fit one request.
+export const publishingLimitText = (max: number) =>
+  `A publishing collection takes at most ${max} assets at a time. Select fewer and try again.`;

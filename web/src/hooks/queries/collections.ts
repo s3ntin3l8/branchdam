@@ -51,17 +51,19 @@ export function useUpdateCollection() {
 }
 
 // The collection items endpoint accepts at most 500 ids per request.
-const MAX_COLLECTION_ITEM_IDS = 500;
+export const MAX_COLLECTION_ITEM_IDS = 500;
 
 export function useUpdateCollectionItems() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, action, nodeIds }: { id: number; action: "add" | "remove"; nodeIds: number[] }) => {
+    // token is the publish preview's, for a publishing collection. It confirms
+    // one request only, so callers keep such a change within one batch.
+    mutationFn: async ({ id, action, nodeIds, token }: { id: number; action: "add" | "remove"; nodeIds: number[]; token?: string }) => {
       let done = 0;
       try {
         while (done < nodeIds.length) {
           const batch = nodeIds.slice(done, done + MAX_COLLECTION_ITEM_IDS);
-          await api.updateCollectionItems(id, { [action]: batch });
+          await api.updateCollectionItems(id, { [action]: batch, ...(token ? { token } : {}) });
           done += batch.length;
         }
       } catch (error) {
