@@ -253,6 +253,23 @@ func TestPublishRuleRefusals(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, l.req(http.MethodPost, "/api/v1/publish/preview",
 		map[string]any{"collectionId": json.Number(id), "enabled": true}, "bob", "viewers").Code)
 	l.enable(id)
+	private := l.req(http.MethodPost, "/api/v1/collections",
+		map[string]any{"name": "private", "query": map[string]any{"mediaType": "video"}}, "admin", "dam-admins")
+	require.Equal(t, http.StatusOK, private.Code, private.Body.String())
+	var dto collectionDTO
+	require.NoError(t, json.Unmarshal(private.Body.Bytes(), &dto))
+	require.False(t, dto.Shared)
+	privateID := strconv.FormatInt(dto.ID, 10)
+	p := l.preview(privateID, map[string]any{"enabled": true})
+	enabled := l.admin(http.MethodPut, "/api/v1/collections/"+privateID+"/publish",
+		map[string]any{"enabled": true, "token": p.Token})
+	require.Equal(t, http.StatusOK, enabled.Code, enabled.Body.String())
+	require.NoError(t, json.Unmarshal(enabled.Body.Bytes(), &dto))
+	assert.True(t, dto.Shared, "enabling shares")
+	assert.True(t, dto.PublishEnabled)
+	off := l.preview(privateID, map[string]any{"enabled": false})
+	require.Equal(t, http.StatusOK, l.admin(http.MethodPut, "/api/v1/collections/"+privateID+"/publish",
+		map[string]any{"enabled": false, "token": off.Token}).Code)
 	rename := map[string]any{"name": "renamed", "query": map[string]any{"mediaType": "photo"}, "shared": true}
 	assert.Equal(t, http.StatusForbidden, l.req(http.MethodPut, path, rename, "bob", "viewers").Code)
 	assert.Equal(t, http.StatusForbidden, l.req(http.MethodPost, path+"/items",
@@ -306,6 +323,11 @@ func TestPublishRulePreviewWithABrokenRule(t *testing.T) {
 		})
 		return err
 	}))
+
+	// The held files report their copies, not a decision without the rule.
+	require.NoError(t, l.worker.Pass(context.Background(), true))
+	assertPublish(t, l.srv, l.photos[0], publishStatePublished, publishReasonRuleError)
+	assertPublish(t, l.srv, l.clips[0], publishStateNotPublished, publishReasonRuleError)
 
 	// Switching another rule on: its matches that have no copy yet are counted.
 	l.file("d.mp4")

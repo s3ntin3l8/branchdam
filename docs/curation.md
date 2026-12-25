@@ -143,6 +143,7 @@ A rule is a collection with "Publish to Immich" switched on.
 - A changed rule is evaluated over the whole library once.
 - A daily full pass catches signals that do not mark groups dirty, such as faces, places and transcripts.
 - If a rule query fails, the group stays dirty and its published files stay as they are.
+  `GET /assets/{id}/publish` gives such a file the reason `rule_error` and the state that is published.
 
 ## 4. The reconciler
 

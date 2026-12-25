@@ -38,7 +38,9 @@ export type PublishReason =
   | "raw"
   | "not_active"
   | "companion"
-  | "published_copy";
+  | "published_copy"
+  // A rule that could change the decision cannot run; state is what is published.
+  | "rule_error";
 
 export interface PublishRule {
   id: number;

@@ -25,6 +25,10 @@ const (
 
 	publishStatePublished    = "published"
 	publishStateNotPublished = "not_published"
+
+	// publishReasonRuleError is the reason of a held file: a rule that could
+	// change its decision cannot run.
+	publishReasonRuleError = "rule_error"
 )
 
 func (s *Server) registerPublishRoutes(api huma.API) {
@@ -63,7 +67,7 @@ type publishRuleDTO struct {
 type publishStateDTO struct {
 	NodeID int64            `json:"nodeId"`
 	State  string           `json:"state" enum:"published,not_published"`
-	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,not_selected,replaced_by_edit,raw,not_active,companion,published_copy"`
+	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,not_selected,replaced_by_edit,raw,not_active,companion,published_copy,rule_error"`
 	Rules  []publishRuleDTO `json:"rules"`
 }
 
@@ -123,7 +127,17 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 		NodeID: in.ID, State: publishStateNotPublished, Reason: string(decision.Reason),
 		Rules: make([]publishRuleDTO, 0, len(outcome.Rules[in.ID])),
 	}
-	if decision.Published {
+	published := decision.Published
+	if outcome.Held[in.ID] {
+		// The reconciler leaves the file as it is, so report what is there.
+		row, err := s.db.Reader.GetPublishedCopyBySource(ctx, in.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error500InternalServerError("load published copy", err)
+		}
+		published = err == nil && row.State == publish.StatePublished
+		dto.Reason = publishReasonRuleError
+	}
+	if published {
 		dto.State = publishStatePublished
 	}
 	for _, r := range outcome.Rules[in.ID] {
