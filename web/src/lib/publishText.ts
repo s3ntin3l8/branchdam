@@ -6,6 +6,7 @@ const REASONS: Record<Exclude<PublishReason, "rule">, string> = {
   original_unpublished: "Hidden: the original was unpublished",
   rejected: "Hidden: rejected",
   original_published: "Published with its original",
+  adopted: "Kept from before publishing was turned on",
   not_selected: "No one published it and no collection selects it",
   replaced_by_edit: "Hidden: an edit is shown in its place",
   raw: "A RAW file is never published itself",

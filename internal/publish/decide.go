@@ -13,7 +13,10 @@ const (
 	ReasonRejected            Reason = "rejected"
 	ReasonOriginalPublished   Reason = "original_published"
 	ReasonRule                Reason = "rule"
-	ReasonNotSelected         Reason = "not_selected"
+	// An automatic export adopted when publishing was turned on, kept until
+	// the rules are applied to existing exports.
+	ReasonAdopted     Reason = "adopted"
+	ReasonNotSelected Reason = "not_selected"
 	// The signals publish the file, but what a group shows leaves it out.
 	ReasonReplacedByEdit Reason = "replaced_by_edit"
 	ReasonRaw            Reason = "raw"
@@ -49,6 +52,10 @@ type Member struct {
 	Action    Action
 	Pinned    bool
 	Rejected  bool
+	// Adopted keeps a file published that nothing else publishes. Only a
+	// trash, a reject or a manual unpublish removes it.
+	Adopted bool
+	Trashed bool
 }
 
 // Match is one publish rule matching one member.
@@ -167,7 +174,23 @@ func Decide(members []Member, matches []Match) Result {
 		}
 		res.Files[i].Published, res.Files[i].Reason = still.Published, still.Reason
 	}
+	// Last, so an adopted export never counts as a shown edit.
+	for i, m := range members {
+		if m.Adopted && !res.Files[i].Published && keepsAdopted(m, res.Files[i].Reason) {
+			res.Files[i].Published, res.Files[i].Reason = true, ReasonAdopted
+		}
+	}
 	return res
+}
+
+// keepsAdopted reports whether an adopted export stays although r would leave
+// it out: only a person's choice, a reject or a trash overrides adoption.
+func keepsAdopted(m Member, r Reason) bool {
+	switch r {
+	case ReasonManualUnpublish, ReasonOriginalUnpublished, ReasonRejected:
+		return false
+	}
+	return !m.Trashed
 }
 
 // excluded is the reason a file takes no part in publishing, or "".

@@ -193,6 +193,16 @@ func SetOf(g Group) *Set {
 	return s
 }
 
+// SetAdopted marks the files that have, or are to have, an adopted copy: ids
+// in the set get the mark, all others lose it. Used to preview a change.
+func (s *Set) SetAdopted(ids map[int64]bool) {
+	for _, g := range s.groups {
+		for i := range g.Members {
+			g.Members[i].Adopted = ids[g.Members[i].ID]
+		}
+	}
+}
+
 // Outcome is the decisions over a Set.
 type Outcome struct {
 	Decisions map[int64]Decision

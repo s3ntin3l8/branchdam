@@ -19,7 +19,10 @@ SELECT n.id, n.file_ext,
        CAST(EXISTS (SELECT 1 FROM media_edges fr
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
-                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame
+                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
+       CAST(EXISTS (SELECT 1 FROM published_copies a
+                    WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))

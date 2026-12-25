@@ -57,8 +57,8 @@ One domain is intentionally excluded from the registry, not just left for later:
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
   `http.writeTimeoutSecs`, `http.exposeOpenAPI`, `http.trustedProxies`, `agent.signedRequests`,
   `agent.replayWindowSecs`, `agent.signedMaxBodyBytes`, `agent.skipSignaturePaths`.
-- `never` (display-only): `listenAddr`, `database.path`, `authz.groups`, `publish.enabled` (publishing cannot be
-  turned on yet; `docs/curation.md` 9).
+- `never` (display-only): `listenAddr`, `database.path`, `authz.groups`, `publish.enabled` (set once by
+  `POST /api/v1/publish/activate`, `docs/curation.md` 9).
 
 Operator Path Rewrites (`pathRewrites`) are registered with `applyMode: "live"` and `editable: true` — UI overrides take effect immediately for subsequent project file introspection. Reverting the override restores the rules from `config.yaml`.
 
@@ -425,7 +425,7 @@ worker. No restart of the branchDAM process itself is needed for an Immich chang
 | `libraryId` | string | — | Immich external-library ID to trigger scans against. **Also disables the worker if empty or unresolved** — an empty library ID would otherwise call `POST /api/libraries//scan` and 404 forever, retrying until the per-row retry bound trips and the row is stuck `PUSH_FAILED` with no recovery short of a config fix. branchDAM refuses to start the worker rather than run one that can only fail. |
 | `exportPath` | string | `/storage/exports/immich` | Container path where Immich's external-library mount indexes; the worker enqueues live nodes under this path. |
 | `libraryPathPrefix` | string | empty | Absolute external-library mount path as seen by Immich. Empty uses `exportPath`. People imports replace this prefix with `exportPath` to find branchDAM nodes; relative prefixes are rejected by settings and disable the worker at startup. |
-| `autoExport` | bool | `true` | Automatically export eligible new uploads into the `immich/` subdirectory of a writable Tier 2 exports location. Set to `false` to skip automatic exports on subsequent uploads. |
+| `autoExport` | bool | `true` | Automatically export eligible new uploads into the `immich/` subdirectory of a writable Tier 2 exports location. Set to `false` to skip automatic exports on subsequent uploads. Replaced once publishing is turned on: uploads then export nothing themselves, and the setting is read-only (`docs/curation.md` 9). |
 
 When a hardlink fails and branchDAM falls back to copying the file, it logs a warning with the
 configured exports root. A byte copy uses additional disk space, for example when the archive and

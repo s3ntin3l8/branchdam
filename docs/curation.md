@@ -1,6 +1,6 @@
 # Curate, publish and retire
 
-> **Status: approved design (#871), partly implemented; publishing cannot be turned on yet.** It is the data model, API and settings behind
+> **Status: approved design (#871), partly implemented; publishing is turned on through the API, the web page for it is pending (#1546).** It is the data model, API and settings behind
 > epic #870. Text marked **Open** still needs the owner's decision. Where this document and a
 > sub-issue of #870 disagree, this document wins.
 
@@ -380,9 +380,10 @@ from Immich. Trashing still needs an admin.
 
 | Route | Purpose |
 |---|---|
-| `POST /publish/preview` | Body: the proposed rule change `{collectionId, enabled?, query?, add?, remove?}` (activation: #877). Returns `{toPublish, toUnpublish, byReason, token}` |
+| `POST /publish/preview` | Body: exactly one of a rule change `{collectionId, enabled?, query?, add?, remove?}`, `{activate: {photosRule?}}` or `{applyRules: true}`. Returns `{toPublish, toUnpublish, byReason, token}`; an activation preview adds `activation: {rejected, adopted, photosRuleOffered}` |
 | `PUT /collections/{id}/publish` | `{enabled, token}` |
-| `POST /publish/activate` | `{token}`: turns publishing on (§9) |
+| `POST /publish/activate` | `{token, photosRule?}`: turns publishing on (§9). 409 if it is on |
+| `POST /publish/apply-rules` | `{token}`: applies the rules to adopted exports (§9) |
 
 The token covers the proposed change and the resulting file set. If the library has changed so that the set
 differs, applying returns 409 and the person previews again. Editing the filters or items of a
@@ -427,7 +428,7 @@ Every foreign key is `RESTRICT`. No triggers, no `CASCADE`.
 |---|---|
 | `node_origins` | `node_id` PK, `kind`, `agent_id`, `created_at` |
 | `publish_overrides` | `node_id` PK, `action` (`PUBLISH`, `UNPUBLISH`, NULL), `pinned`, `user_id`, `updated_at` |
-| `published_copies` | `id`, `source_node_id`, `copy_node_id`, `path` UNIQUE, `method` (`LINK`, `COPY`, `PREVIEW`), `source_hash`, `size_bytes`, `mtime_unix`, `state` (`PENDING`, `PUBLISHED`, `REMOVING`, `REMOVED`, `CONFLICT`, `FAILED`), `error`, retry columns |
+| `published_copies` | `id`, `source_node_id`, `copy_node_id`, `adopted`, `path` UNIQUE, `method` (`LINK`, `COPY`, `PREVIEW`), `source_hash`, `size_bytes`, `mtime_unix`, `state` (`PENDING`, `PUBLISHED`, `REMOVING`, `REMOVED`, `CONFLICT`, `FAILED`), `error`, retry columns |
 | `publish_dirty` | `node_id` PK, `created_at` |
 | `inbox_items` | `id`, `file_name`, `path`, `origin_kind`, `agent_id`, `full_hash`, `state`, `reason`, `candidates_json`, `filed_node_id` |
 | `edit_versions` | `node_id` PK, `original_node_id`, `export_name`, `sequence`; UNIQUE (`original_node_id`, `export_name`, `sequence`) |
@@ -474,6 +475,21 @@ These can be many: one real catalog had 484 rejects among 998 images.
   published and kept, whatever the rules say, until an admin chooses "Apply rules to existing
   exports", with its own dry run.
 - **Every other file in exports** stays unmanaged.
+
+**What adoption keeps.** "Kept, whatever the rules say" covers a file nothing selects and one an
+edit would replace. A reject, a manual unpublish or a trash still removes it, and restoring brings
+it back. While adopted, the file is not rewritten even if its original was. Only exports of a live
+original are adopted: one whose original is already trashed or missing may be the only copy, so it
+stays unmanaged. A rewritten original is followed to its latest version, and of two exports of one
+file only one is adopted. Activation fails, changing nothing, if an export cannot be read or none
+of them is on disk.
+
+**What is verified.** An export is adopted as a copy only if it is a hardlink of its original or
+holds the original's bytes (now, or as they arrived). Otherwise its row is a `CONFLICT`, and the
+file is never removed or overwritten.
+
+**Never both writers.** Activation waits for uploads that are exporting, holds new ones, and
+commits the setting, the adopted rows and the photos rule in one transaction. It writes no file.
 
 ## 10. Order of work
 

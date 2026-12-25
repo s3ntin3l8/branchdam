@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -343,6 +344,13 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 	}
 	writes := make([]write, 0, len(set))
 
+	// applyMu also covers ActivatePublishing, so this cannot go stale.
+	for _, key := range slices.AppendSeq(slices.Clone(unset), maps.Keys(set)) {
+		if reason := ReplacedReason(s.Effective(), key); reason != "" {
+			return fmt.Errorf("%w: %w: %q (%s)", ErrInvalidInput, ErrNotEditable, key, reason)
+		}
+	}
+
 	for key, value := range set {
 		field, ok := Lookup(key)
 		if !ok {
@@ -384,8 +392,13 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 	}
 
 	for _, key := range unset {
-		if _, ok := Lookup(key); !ok {
+		field, ok := Lookup(key)
+		if !ok {
 			return fmt.Errorf("%w: %w: %q", ErrInvalidInput, ErrUnknownField, key)
+		}
+		// publish.enabled has a row, written by ActivatePublishing alone.
+		if !field.Editable {
+			return fmt.Errorf("%w: %w: %q (%s)", ErrInvalidInput, ErrNotEditable, key, field.ReadOnlyReason)
 		}
 	}
 

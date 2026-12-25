@@ -270,19 +270,24 @@ func publishError(what string, err error) error {
 
 type PublishPreviewInput struct {
 	Body struct {
-		CollectionID int64          `json:"collectionId" minimum:"1"`
-		Enabled      *bool          `json:"enabled,omitempty" doc:"switch the rule on or off; omitted keeps it"`
-		Query        map[string]any `json:"query,omitempty" doc:"new filters; omitted keeps them"`
-		Add          []int64        `json:"add,omitempty" maxItems:"500" doc:"node ids to include"`
-		Remove       []int64        `json:"remove,omitempty" maxItems:"500" doc:"node ids to exclude"`
+		CollectionID int64 `json:"collectionId,omitempty" minimum:"1" doc:"rule to change; give this, activate or applyRules"`
+		// Activate previews turning publishing on, ApplyRules applying the
+		// rules to adopted exports.
+		Activate   *publishActivation `json:"activate,omitempty"`
+		ApplyRules bool               `json:"applyRules,omitempty"`
+		Enabled    *bool              `json:"enabled,omitempty" doc:"switch the rule on or off; omitted keeps it"`
+		Query      map[string]any     `json:"query,omitempty" doc:"new filters; omitted keeps them"`
+		Add        []int64            `json:"add,omitempty" maxItems:"500" doc:"node ids to include"`
+		Remove     []int64            `json:"remove,omitempty" maxItems:"500" doc:"node ids to exclude"`
 	}
 }
 
 type publishPreviewDTO struct {
-	ToPublish   int64            `json:"toPublish"`
-	ToUnpublish int64            `json:"toUnpublish"`
-	ByReason    map[string]int64 `json:"byReason"`
-	Token       string           `json:"token"`
+	ToPublish   int64                 `json:"toPublish"`
+	ToUnpublish int64                 `json:"toUnpublish"`
+	ByReason    map[string]int64      `json:"byReason"`
+	Token       string                `json:"token"`
+	Activation  *publishActivationDTO `json:"activation,omitempty"`
 }
 
 type PublishPreviewOutput struct {
@@ -300,12 +305,29 @@ type CollectionPublishInput struct {
 func (s *Server) registerPublishRuleRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/publish/preview", s.handlePublishPreview)
 	huma.Put(api, "/api/v1/collections/{id}/publish", s.handleCollectionPublish)
+	s.registerPublishActivationRoutes(api)
 }
 
 func (s *Server) handlePublishPreview(ctx context.Context, in *PublishPreviewInput) (*PublishPreviewOutput, error) {
 	userID, err := s.requirePublishAdmin(ctx)
 	if err != nil {
 		return nil, err
+	}
+	kinds := 0
+	for _, given := range []bool{in.Body.CollectionID != 0, in.Body.Activate != nil, in.Body.ApplyRules} {
+		if given {
+			kinds++
+		}
+	}
+	ruleFields := in.Body.Enabled != nil || in.Body.Query != nil || len(in.Body.Add) > 0 || len(in.Body.Remove) > 0
+	if kinds != 1 || (ruleFields && in.Body.CollectionID == 0) {
+		return nil, huma.Error422UnprocessableEntity("give exactly one of collectionId, activate or applyRules; the rule fields go with collectionId")
+	}
+	if in.Body.Activate != nil {
+		return s.previewActivationOutput(ctx, *in.Body.Activate, userID)
+	}
+	if in.Body.ApplyRules {
+		return s.previewApplyRulesOutput(ctx)
 	}
 	change := ruleChange{enabled: in.Body.Enabled, add: uniqueNodeIDs(in.Body.Add), remove: uniqueNodeIDs(in.Body.Remove)}
 	if err := checkItemChange(change.add, change.remove); err != nil {

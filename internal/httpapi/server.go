@@ -292,15 +292,18 @@ type LocalAuthDeps struct {
 type Server struct {
 	cfgProvider   configProvider
 	settingsStore *settings.Store // nil unless Deps.Settings was supplied
-	log           *slog.Logger
-	db            *db.DB
-	guard         *storage.Guard
-	prober        *probe.Prober
-	pool          *workers.Pool[string]
-	probePool     *workers.Pool[string]
-	dedup         *workers.Deduper[string]
-	readLimiter   *pipeline.ReadLimiter
-	engine        *graph.Engine
+	// exportGate keeps the automatic export and publish activation apart:
+	// each export holds it shared, activation exclusively.
+	exportGate  sync.RWMutex
+	log         *slog.Logger
+	db          *db.DB
+	guard       *storage.Guard
+	prober      *probe.Prober
+	pool        *workers.Pool[string]
+	probePool   *workers.Pool[string]
+	dedup       *workers.Deduper[string]
+	readLimiter *pipeline.ReadLimiter
+	engine      *graph.Engine
 	// frameSetLocks serialise the first frame of a new timelapse or panorama
 	// set, from the directory lookup to its commit (joinFrameSet).
 	frameSetLocks frameSetLocks

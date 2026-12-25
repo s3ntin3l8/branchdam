@@ -676,6 +676,7 @@ type PublishedCopy struct {
 	NextRetryUnix int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	Adopted       int64
 }
 
 type RemoteSyncState struct {

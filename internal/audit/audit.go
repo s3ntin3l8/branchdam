@@ -139,6 +139,10 @@ const (
 	EventCollectionItemsChanged = "collection.items_changed"
 	// EventCollectionPublishChanged is a publish rule switched on or off.
 	EventCollectionPublishChanged = "collection.publish_changed"
+	// EventPublishActivated is publishing being turned on.
+	EventPublishActivated = "publish.activated"
+	// EventPublishRulesApplied is the rules being applied to adopted exports.
+	EventPublishRulesApplied = "publish.rules_applied"
 	// A person accepting or turning down a proposed location (POST
 	// /api/v1/location-suggestions/{id}/confirm and /reject). The
 	// details carry the suggestion id, the point and the clip it came

@@ -33,6 +33,8 @@ export type PublishReason =
   | "rejected"
   | "original_published"
   | "rule"
+  // An automatic export kept from before publishing was turned on.
+  | "adopted"
   | "not_selected"
   | "replaced_by_edit"
   | "raw"
@@ -80,9 +82,12 @@ export interface PublishStatus {
   problems: PublishProblem[];
 }
 
-// The body of POST /api/v1/publish/preview; an omitted field is left as it is.
+// The body of POST /api/v1/publish/preview: exactly one of collectionId,
+// activate or applyRules. An omitted rule field is left as it is.
 export interface PublishPreviewInput {
-  collectionId: number;
+  collectionId?: number;
+  activate?: { photosRule?: boolean };
+  applyRules?: boolean;
   enabled?: boolean;
   query?: CollectionQuery;
   add?: number[];
@@ -93,6 +98,22 @@ export interface PublishPreview {
   toPublish: number;
   toUnpublish: number;
   byReason: Partial<Record<PublishReason, number>>;
+  token: string;
+  // Only on an activation preview.
+  activation?: {
+    // Files a reject hides.
+    rejected: number;
+    adopted: number;
+    photosRuleOffered: boolean;
+  };
+}
+
+export interface PublishActivateInput {
+  photosRule?: boolean;
+  token: string;
+}
+
+export interface PublishApplyRulesInput {
   token: string;
 }
 

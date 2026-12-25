@@ -120,6 +120,11 @@ func (w *Worker) publishExisting(ctx context.Context, row sqlcgen.PublishedCopy,
 	if foreign(row) {
 		return w.foreignConflict(ctx, row)
 	}
+	// An adopted export stays exactly as it is, even where the archive file
+	// was rewritten since: it is refreshed once the rules apply to it.
+	if row.Adopted == 1 && row.State == StatePublished {
+		return w.clearError(ctx, row)
+	}
 	srcInfo, err := lstatFile(node.FilePath)
 	if err != nil {
 		return w.fail(ctx, row, err)
