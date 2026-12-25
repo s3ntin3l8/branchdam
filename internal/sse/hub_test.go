@@ -59,3 +59,22 @@ func TestHubGeneration(t *testing.T) {
 		t.Fatalf("after 2 Broadcasts Generation = %d, want 2", gen)
 	}
 }
+
+func TestBroadcastExceptSkipsOnlyThatSubscriber(t *testing.T) {
+	h := New()
+	own, unsubOwn := h.Subscribe()
+	defer unsubOwn()
+	other, unsubOther := h.Subscribe()
+	defer unsubOther()
+
+	h.BroadcastExcept(own)
+	if len(own) != 0 || len(other) != 1 || h.Generation() != 1 {
+		t.Fatalf("own=%d other=%d generation=%d, want 0 1 1", len(own), len(other), h.Generation())
+	}
+	// A nudge already pending from someone else survives.
+	h.Broadcast()
+	h.BroadcastExcept(own)
+	if len(own) != 1 {
+		t.Fatalf("own=%d, want 1", len(own))
+	}
+}

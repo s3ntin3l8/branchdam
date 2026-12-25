@@ -1127,6 +1127,13 @@ is one row per `(node_id, tag)`, and a higher source wins:
   union; `source_node_id` is the originating node (lowest id on a tie).
   Tags never copy up.
 
+The people/tag loop (`internal/sync`) refreshes lineage rows, and lineage
+people, after library changes, at most once every 10 seconds (the first pass
+after start is immediate). It reads first and applies afterwards: the
+difference is computed on the reader, and the writer is taken only when it is
+non-empty. The write re-derives the affected rows inside its transaction, so
+a change committed since the read is not undone.
+
 Projected rows (`embedded`, `lineage`, `auto`) are attributed to the
 system user. A projection never overwrites a higher source; when the
 winning row goes away (an assistant revert or MCP `untag_assets`, a

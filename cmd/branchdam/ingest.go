@@ -128,7 +128,7 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	// startup can't be missed.
 	immichSupervisor := sync.NewSupervisor(database, log)
 	peopleEvents, peopleUnsubscribe := hub.Subscribe()
-	immichSupervisor.SetPeopleEvents(peopleEvents, hub.Broadcast)
+	immichSupervisor.SetPeopleEvents(peopleEvents, func() { hub.BroadcastExcept(peopleEvents) })
 	immichSupervisor.Start(ctx, cfg)
 	settingsStore.Subscribe(immichSupervisor.Reload)
 

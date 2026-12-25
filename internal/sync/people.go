@@ -19,7 +19,9 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/tags"
 )
 
-// SetPeopleEvents connects edge-change notifications and UI refreshes before Start.
+// SetPeopleEvents connects edge-change notifications and UI refreshes before
+// Start. notify must not send back on events (sse.Hub.BroadcastExcept), or
+// every change the loop makes schedules another pass.
 func (sv *Supervisor) SetPeopleEvents(events <-chan struct{}, notify func()) {
 	sv.peopleEvents, sv.peopleNotify = events, notify
 }
@@ -61,41 +63,74 @@ func (sv *Supervisor) TriggerPeopleSync() bool {
 	return true
 }
 
+// defaultPeopleMinGap is the shortest time between two lineage passes: during
+// a scan the SSE hub fires for every file, and a pass reads the whole graph.
+const defaultPeopleMinGap = 10 * time.Second
+
+// SetPeopleMinGap overrides the time between two lineage passes (tests). Call
+// it before Start.
+func (sv *Supervisor) SetPeopleMinGap(d time.Duration) { sv.peopleMinGap = d }
+
 func (sv *Supervisor) peopleLoop(ctx context.Context) {
 	defer sv.peopleWG.Done()
 	timer := time.NewTicker(6 * time.Hour)
 	defer timer.Stop()
-	// Coalesce scan/edge events. Lineage nomination writes only differences.
-	debounce := time.NewTicker(time.Second)
-	defer debounce.Stop()
-	dirty := true
+	// Coalesce scan/edge events: an event runs a pass at once when the last
+	// one is at least peopleMinGap old, otherwise when the cooldown ends.
+	// Lineage nomination writes only differences.
+	minGap := sv.peopleMinGap
+	if minGap <= 0 {
+		minGap = defaultPeopleMinGap
+	}
+	cooldown := time.NewTimer(minGap)
+	defer cooldown.Stop()
+	cooling, dirty := false, false
 	// The first pass also backfills embedded tags for every node: files
 	// indexed before the tag projection existed carry keywords but no rows.
 	backfilled := false
+	pass := func() {
+		sv.peoplePasses.Add(1)
+		if err := sv.refreshPeopleLineage(ctx); err != nil && ctx.Err() == nil {
+			sv.log.Warn("sync: people lineage", "err", err)
+		}
+		if err := sv.refreshTagLineage(ctx, !backfilled); err != nil {
+			if ctx.Err() == nil {
+				sv.log.Warn("sync: tag lineage", "err", err)
+			}
+		} else {
+			backfilled = true
+		}
+		cooling, dirty = true, false
+		cooldown.Reset(minGap)
+	}
+	// request runs a pass now, or when the cooldown ends.
+	request := func() {
+		if cooling {
+			dirty = true
+		} else {
+			pass()
+		}
+	}
+	pass()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-sv.peopleEvents:
-			dirty = true
-		case <-debounce.C:
+			request()
+		case <-cooldown.C:
+			cooling = false
 			if dirty {
-				dirty = false
-				if err := sv.refreshPeopleLineage(ctx); err != nil && ctx.Err() == nil {
-					sv.log.Warn("sync: people lineage", "err", err)
-				}
-				if err := sv.refreshTagLineage(ctx, !backfilled); err != nil {
-					if ctx.Err() == nil {
-						sv.log.Warn("sync: tag lineage", "err", err)
-					}
-				} else {
-					backfilled = true
-				}
+				pass()
 			}
+		// The import's own notify skips this loop, and one that failed or was
+		// cancelled may have committed batches without refreshing lineage.
 		case <-timer.C:
 			sv.importPeopleTick(ctx)
+			request()
 		case <-sv.peopleKick:
 			sv.importPeopleTick(ctx)
+			request()
 		}
 	}
 }
@@ -287,6 +322,9 @@ func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, exp
 	return peopleImport{len(imported), len(unmatched)}, nil
 }
 
+// refreshPeopleLineageTx applies every people difference. Each statement
+// derives its rows from the current state, so it is safe after a stale
+// PeopleRefreshPending answer.
 func refreshPeopleLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 	removed, err := q.DeleteStalePeopleLineage(ctx)
 	if err != nil {
@@ -300,28 +338,47 @@ func refreshPeopleLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, erro
 	// same node (or that Immich now dropped) is re-projected here, so the
 	// node is never left without the name until the next face change.
 	facesChanged, err := faces.RefreshPeopleTx(ctx, q)
-	return removed+added > 0 || facesChanged, err
+	if err != nil {
+		return false, err
+	}
+	// The face pass may have just removed a row that held another name's
+	// place (a stale faces_proxy row over an own face, or either over a
+	// lineage name). The loop does not wake itself, so settle that now.
+	if facesChanged {
+		n, err := q.InsertPeopleLineage(ctx)
+		if err != nil {
+			return false, err
+		}
+		added += n
+		if _, err := faces.RefreshPeopleTx(ctx, q); err != nil {
+			return false, err
+		}
+	}
+	return removed+added > 0 || facesChanged, nil
 }
 
+// refreshPeopleLineage asks on the reader whether anything differs and takes
+// the writer only when it does.
 func (sv *Supervisor) refreshPeopleLineage(ctx context.Context) error {
+	pending, err := sv.database.Reader.PeopleRefreshPending(ctx)
+	if err != nil || pending == 0 {
+		return err
+	}
 	var changed bool
-	err := sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) { changed, err = refreshPeopleLineageTx(ctx, q); return err })
+	err = sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) { changed, err = refreshPeopleLineageTx(ctx, q); return err })
 	if err == nil && changed && sv.peopleNotify != nil {
 		sv.peopleNotify()
 	}
 	return err
 }
 
-// refreshTagLineageTx re-derives every lineage tag (internal/tags): tags
-// follow active, accepted edges down from master to proxies and exports.
-func refreshTagLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
-	return tags.RefreshLineageTx(ctx, q)
-}
-
-// refreshTagLineage runs refreshTagLineageTx. withEmbedded first re-derives
-// the embedded (file keyword) tags of every node that carries keywords, the
-// one-time backfill after start, one writer transaction per batch so the
-// single writer is never held for the whole library.
+// refreshTagLineage re-derives every lineage tag (internal/tags): tags follow
+// active, accepted edges down from master to proxies and exports. The diff is
+// computed on the reader; the writer is taken only to apply a non-empty one.
+// withEmbedded first re-derives the embedded (file keyword) tags of every node
+// that carries keywords, the one-time backfill after start, one writer
+// transaction per batch so the single writer is never held for the whole
+// library.
 func (sv *Supervisor) refreshTagLineage(ctx context.Context, withEmbedded bool) error {
 	var changed bool
 	if withEmbedded {
@@ -342,14 +399,25 @@ func (sv *Supervisor) refreshTagLineage(ctx context.Context, withEmbedded bool) 
 			changed = changed || c
 		}
 	}
-	err := sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
-		var c bool
-		c, err = refreshTagLineageTx(ctx, q)
-		changed = changed || c
+	var diff tags.LineageDiff
+	if err := sv.database.ReadTx(ctx, func(q *sqlcgen.Queries) (err error) {
+		diff, err = tags.ComputeLineageDiff(ctx, q)
 		return err
-	})
-	if err == nil && changed && sv.peopleNotify != nil {
+	}); err != nil {
+		return err
+	}
+	if !diff.Empty() {
+		if err := sv.database.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+			var c bool
+			c, err = tags.ApplyLineageDiffTx(ctx, q, diff)
+			changed = changed || c
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if changed && sv.peopleNotify != nil {
 		sv.peopleNotify()
 	}
-	return err
+	return nil
 }

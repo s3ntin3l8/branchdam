@@ -41,11 +41,19 @@ func (h *Hub) Subscribe() (<-chan struct{}, func()) {
 
 // Broadcast nudges every connected client (non-blocking; coalesces) and
 // increments the broadcast generation counter for subscriber cache invalidation.
-func (h *Hub) Broadcast() {
+func (h *Hub) Broadcast() { h.BroadcastExcept(nil) }
+
+// BroadcastExcept is Broadcast without a nudge to skip, a channel Subscribe
+// returned, so a subscriber can announce its own change without waking itself.
+// A nudge someone else already left pending on skip stays.
+func (h *Hub) BroadcastExcept(skip <-chan struct{}) {
 	h.mu.Lock()
 	h.generation++
 	defer h.mu.Unlock()
 	for ch := range h.clients {
+		if (<-chan struct{})(ch) == skip {
+			continue
+		}
 		select {
 		case ch <- struct{}{}:
 		default: // a nudge is already pending

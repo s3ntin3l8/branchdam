@@ -140,6 +140,7 @@ func TestPeopleLineageFollowsEdgeReviews(t *testing.T) {
 	supervisor := immichsync.NewSupervisor(database, nil)
 	// Keep worker output separate so its own refresh cannot mask a missing write-site nudge.
 	supervisor.SetPeopleEvents(events, nil)
+	supervisor.SetPeopleMinGap(10 * time.Millisecond)
 	supervisor.Start(ctx, &config.Config{})
 	defer func() { cancel(); supervisor.Wait() }()
 	assertInherited := func(want bool) {
