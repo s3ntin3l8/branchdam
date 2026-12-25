@@ -1,10 +1,10 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { MAPBOX_TERRAIN_DEM } from "./mapbox";
 
-export const TERRAIN_SOURCE = "bdam-terrain-dem";
+const TERRAIN_SOURCE = "bdam-terrain-dem";
 // MapLibre advises a separate source for the hillshade, so terrain and shading each get their own tiles.
-export const HILLSHADE_SOURCE = "bdam-hillshade-dem";
-export const HILLSHADE_LAYER = "bdam-hillshade";
+const HILLSHADE_SOURCE = "bdam-hillshade-dem";
+const HILLSHADE_LAYER = "bdam-hillshade";
 
 /**
  * Turns 3D terrain on or off. On: a raster-DEM source (Terrarium encoding)

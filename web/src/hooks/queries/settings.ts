@@ -10,10 +10,6 @@ export function useConfig() {
   return useQuery({ queryKey: ["config"], queryFn: api.config });
 }
 
-export function usePathRewrites() {
-  return useQuery({ queryKey: ["path-rewrites"], queryFn: api.listPathRewrites });
-}
-
 export function useStorageLocations() {
   return useQuery({ queryKey: ["storage-locations"], queryFn: api.listStorageLocations });
 }
@@ -27,10 +23,9 @@ export function useSettings(options: { enabled?: boolean } = {}) {
 // invalidates every query whose data could depend on it -- mirroring
 // invalidateEdgeReviewQueries's "the write's blast radius, not just the
 // resource that was written" shape below.
-export function invalidateSettingsQueries(queryClient: QueryClient) {
+function invalidateSettingsQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ["settings"] });
   void queryClient.invalidateQueries({ queryKey: ["config"] });
-  void queryClient.invalidateQueries({ queryKey: ["path-rewrites"] });
   void queryClient.invalidateQueries({ queryKey: ["storage-locations"] });
   void queryClient.invalidateQueries({ queryKey: ["storage-health"] });
 }

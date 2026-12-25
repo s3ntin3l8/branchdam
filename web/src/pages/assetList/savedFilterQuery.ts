@@ -1,5 +1,5 @@
 // View settings stay with the user's session rather than a saved filter.
-export const VIEW_SETTING_KEYS = ["sort", "sections", "view", "rowHeight", "stack"] as const;
+const VIEW_SETTING_KEYS = ["sort", "sections", "view", "rowHeight", "stack"] as const;
 
 const NON_FILTER_KEYS = new Set<string>([...VIEW_SETTING_KEYS, "page", "offset", "limit", "collection", "edit"]);
 

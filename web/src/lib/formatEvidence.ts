@@ -16,7 +16,7 @@ export interface EvidenceRow {
   value: string;
 }
 
-export interface EvidenceGroup {
+interface EvidenceGroup {
   key: string;
   label: string;
   rows: EvidenceRow[];
@@ -29,7 +29,7 @@ export type FormattedEvidence =
   // Top-level scalars stay flat; top-level objects become one group each.
   | { kind: "structured"; flat: EvidenceRow[]; groups: EvidenceGroup[] };
 
-export const RESOLVER_LABELS: Readonly<Record<string, string>> = {
+const RESOLVER_LABELS: Readonly<Record<string, string>> = {
   xmp_original_document_id: "XMP document ID",
   filename_stem: "Filename stem",
   heuristic_spatial_temporal: "Spatial-temporal heuristic",
@@ -37,7 +37,7 @@ export const RESOLVER_LABELS: Readonly<Record<string, string>> = {
   clip_similarity: "Visually similar (CLIP)",
 };
 
-export const SIGNAL_LABELS: Readonly<Record<string, string>> = {
+const SIGNAL_LABELS: Readonly<Record<string, string>> = {
   // xmp_original_document_id
   child_original_document_id: "Child original document ID",
   parent_document_id: "Parent document ID",

@@ -5,7 +5,7 @@ import type { Asset, AssetFrame } from "../api/types";
 import { useReducedMotion } from "../lib/useReducedMotion";
 
 // The most frames the peek loads of one set (docs/asset-list.md, "Peek").
-export const PEEK_FRAMES = 60;
+const PEEK_FRAMES = 60;
 // The frames endpoint's largest page.
 const PAGE_SIZE = 500;
 
@@ -17,7 +17,7 @@ const INTERVAL_MS = {
 
 // sampleIndices picks at most PEEK_FRAMES of total frames, evenly spaced and
 // with the first and the last.
-export function sampleIndices(total: number): number[] {
+function sampleIndices(total: number): number[] {
   const count = Math.min(total, PEEK_FRAMES);
   return Array.from({ length: count }, (_, i) => (count === 1 ? 0 : Math.round((i * (total - 1)) / (count - 1))));
 }

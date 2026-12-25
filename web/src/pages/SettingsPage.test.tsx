@@ -16,7 +16,6 @@ vi.mock("../api/client", async (importOriginal) => {
     ApiError: actual.ApiError,
     api: {
       config: vi.fn(),
-      listPathRewrites: vi.fn(),
       getSettings: vi.fn(),
       previewNamingTemplate: vi.fn(),
       putSettings: vi.fn(),
@@ -185,7 +184,6 @@ describe("SettingsPage", () => {
   // a non-empty string is what an operator sees in production.
   it("renders the SPA build id line with the inlined build value", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient("/settings/server");
@@ -208,7 +206,6 @@ describe("SettingsPage", () => {
       // not the inlined value.
       spaBuildId: clientValue ? `${clientValue}-mismatch-test` : "0.26.0",
     });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient("/settings/server");
@@ -227,7 +224,6 @@ describe("SettingsPage", () => {
       version: "v1.2.3",
       spaBuildId: clientValue || "0.26.0",
     });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient("/settings/server");
@@ -249,7 +245,6 @@ describe("SettingsPage", () => {
       version: "v1.2.3",
       spaBuildId: cleanBase, // clean
     });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient("/settings/server");
@@ -260,7 +255,6 @@ describe("SettingsPage", () => {
 
   it("renders server version and path rewrites table", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     const { unmount } = renderWithClient("/settings/server");
@@ -276,7 +270,6 @@ describe("SettingsPage", () => {
 
   it("groups fields and shows provenance chips", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     const { unmount } = renderWithClient("/settings/connections");
@@ -291,7 +284,6 @@ describe("SettingsPage", () => {
 
   it("shows the pending-restart banner listing the affected keys", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ pendingRestart: ["workers.hashWorkers"] }));
 
     renderWithClient("/settings/server");
@@ -302,7 +294,6 @@ describe("SettingsPage", () => {
 
   it("shows a secrets-unavailable banner when the server has no encryption key", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ secretsAvailable: false }));
 
     renderWithClient("/settings/server");
@@ -313,7 +304,6 @@ describe("SettingsPage", () => {
 
   it("never renders a secret's value and disables Save until a new one is typed", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient();
@@ -325,7 +315,6 @@ describe("SettingsPage", () => {
 
   it("shows a read-only reason and no Save button for a non-editable field", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient("/settings/server");
@@ -336,7 +325,6 @@ describe("SettingsPage", () => {
 
   it("gives a read-only row a plain label and every <label for> a real control", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     // Non-editable string and stringList fields render a ReadOnlyValue,
@@ -364,7 +352,6 @@ describe("SettingsPage", () => {
 
   it("does not claim there are no path rewrites while settings load or after a failed load", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     // Still loading: the fetch never settles.
     vi.mocked(api.getSettings).mockReturnValue(new Promise(() => {}));
     const { unmount } = renderWithClient();
@@ -382,7 +369,6 @@ describe("SettingsPage", () => {
 
   it("renders the Appearance category with a theme switcher (no server round-trip)", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient("/settings/appearance");
@@ -401,7 +387,6 @@ describe("SettingsPage", () => {
   it("saves a map preset's tile URL and attribution in one PUT", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     const mapResponse = settingsResponse({
       fields: [
         field({
@@ -438,7 +423,6 @@ describe("SettingsPage", () => {
   it("saves an edited field via PUT {set} and refetches on success", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
@@ -463,7 +447,6 @@ describe("SettingsPage", () => {
     // resynced to the newly-saved server value.
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     const updated = settingsResponse({
       fields: settingsResponse().fields.map((f) =>
         f.key === "immich.apiUrl" ? { ...f, value: "http://immich.example:2283" } : f
@@ -488,7 +471,6 @@ describe("SettingsPage", () => {
   it("restores the Save button on a failed save so the edit can be retried without retyping", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.putSettings).mockRejectedValue(new ApiError(422, "field \"immich.apiUrl\": must be a string"));
 
@@ -510,7 +492,6 @@ describe("SettingsPage", () => {
     // pins the explicit clear-on-save-click path added for that case.
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
@@ -528,7 +509,6 @@ describe("SettingsPage", () => {
   it("fills a generatable secret field's draft with a fresh value and enables Save", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(
       settingsResponse({
         fields: [
@@ -560,7 +540,6 @@ describe("SettingsPage", () => {
 
   it("does not show a Generate button for a non-generatable secret field", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient();
@@ -571,7 +550,6 @@ describe("SettingsPage", () => {
 
   it("disables secret editing when secrets storage is unavailable", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse({ secretsAvailable: false }));
 
     renderWithClient();
@@ -583,7 +561,6 @@ describe("SettingsPage", () => {
   it("reverts an overridden field via PUT {unset}", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
@@ -599,7 +576,6 @@ describe("SettingsPage", () => {
 
   it("shows an admin-required message on a 403 response", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockRejectedValue(new ApiError(403, "admin authorization required"));
 
     renderWithClient();
@@ -609,7 +585,6 @@ describe("SettingsPage", () => {
 
   it("shows the thumbnail status card under the Thumbnails settings group", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue({
       ...settingsResponse(),
       fields: [field({ key: "thumbnails.enabled", group: "Thumbnails", label: "Thumbnails Enabled", type: "bool", value: true })],
@@ -623,7 +598,6 @@ describe("SettingsPage", () => {
   it("queues failed thumbnails from Processing & performance and reports the count", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.retryFailedThumbnails)
       .mockResolvedValueOnce({ requeued: 2 })
@@ -642,7 +616,6 @@ describe("SettingsPage", () => {
   it("requires a confirm step before firing the restart request", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.postRestart).mockClear();
     vi.mocked(api.postRestart).mockResolvedValue({ ok: true });
@@ -661,7 +634,6 @@ describe("SettingsPage", () => {
   it("fires the restart request and shows a restarting note after confirming", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.postRestart).mockClear();
     vi.mocked(api.postRestart).mockResolvedValue({ ok: true });
@@ -679,7 +651,6 @@ describe("SettingsPage", () => {
 
   it("renders safely when pendingRestart is null and authz.groups is empty or null", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue(null as unknown as []);
     const responseWithNulls: SettingsResponse = {
       fields: [
         field({
@@ -711,7 +682,6 @@ describe("SettingsPage", () => {
   it("supports adding, editing, deleting, saving, and reverting path rewrites", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.putSettings).mockResolvedValue({ fields: [], pendingRestart: [], secretsAvailable: true });
     vi.mocked(api.getSettings).mockResolvedValue(
       settingsResponse({
@@ -783,7 +753,6 @@ describe("SettingsPage", () => {
   it("edits the smart search model with the curated select and never saves an invalid custom name", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     const response = settingsResponse({
       fields: [
         field({
@@ -822,7 +791,6 @@ describe("SettingsPage", () => {
   it("closes the custom model input once a curated name typed into it is saved", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     const modelField = (value: string) =>
       settingsResponse({
         fields: [
@@ -866,7 +834,6 @@ describe("SettingsPage", () => {
 
   it("renders fields in the Metadata & lineage group on its own page", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(
       settingsResponse({
         fields: [
@@ -912,7 +879,6 @@ describe("SettingsPage: list editing, saved state and links", () => {
   it("edits a stringList setting and saves it as an array", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(proxies());
     vi.mocked(api.putSettings).mockResolvedValue(proxies());
     renderWithClient("/settings/server");
@@ -935,7 +901,6 @@ describe("SettingsPage: list editing, saved state and links", () => {
   it("shows a failed save next to the field that failed", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(proxies());
     vi.mocked(api.putSettings).mockRejectedValue(new ApiError(422, "entry 0 is not an IP or CIDR"));
     renderWithClient("/settings/server");
@@ -952,7 +917,6 @@ describe("SettingsPage: list editing, saved state and links", () => {
 
   it("links to Companion Pairing with a router link, not a full page load", async () => {
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const router = createMemoryRouter(
@@ -977,7 +941,6 @@ describe("SettingsPage: list editing, saved state and links", () => {
   it("edits and saves camera clock offsets", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue({
       ...settingsResponse(),
       fields: [
@@ -1102,7 +1065,6 @@ describe("SettingsPage: list editing, saved state and links", () => {
   it("keeps the unsaved-changes guard after editing a field and re-rendering", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const router = createMemoryRouter(

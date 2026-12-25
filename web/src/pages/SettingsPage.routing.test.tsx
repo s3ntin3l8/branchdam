@@ -16,7 +16,6 @@ vi.mock("../api/client", async (importOriginal) => {
     ApiError: actual.ApiError,
     api: {
       config: vi.fn(),
-      listPathRewrites: vi.fn(),
       getSettings: vi.fn(),
       previewNamingTemplate: vi.fn(),
       putSettings: vi.fn(),
@@ -68,7 +67,6 @@ describe("SettingsPage: grouped pages and routing", () => {
   beforeEach(() => {
     vi.mocked(api.me).mockResolvedValue(admin);
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.listPathRewrites).mockResolvedValue([]);
     vi.mocked(api.getSettings).mockReset().mockResolvedValue(settingsResponse());
   });
 

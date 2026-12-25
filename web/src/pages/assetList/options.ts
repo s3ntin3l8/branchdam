@@ -24,10 +24,6 @@ export const SECTIONS_OFF_HINT = "Sections are off while results are ordered by 
 
 export const QUALITY_THRESHOLDS = [40, 60, 80];
 
-// The colour labels Lightroom and Bridge write to XMP:Label. A file can
-// carry any other string; the select keeps an unknown ?label= as an option.
-export const LABEL_OPTIONS = ["Red", "Yellow", "Green", "Blue", "Purple"];
-
 // The dynamic range classes ffprobe:hdr records (docs/schema.md "Video
 // production fields").
 export const HDR_OPTIONS: { value: string; label: string }[] = [
@@ -97,7 +93,7 @@ export function isISOInstant(raw: string): boolean {
   return raw.includes("T") && !Number.isNaN(Date.parse(raw));
 }
 
-export function formatAddedInstant(d: Date, withYear: boolean): string {
+function formatAddedInstant(d: Date, withYear: boolean): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${withYear ? ` ${d.getFullYear()}` : ""} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

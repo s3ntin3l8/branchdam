@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { CreateSavedFilterInput, RenameSavedFilterInput } from "../../api/types";
 
-export const SAVED_FILTERS_QUERY_KEY = ["saved-filters"] as const;
+const SAVED_FILTERS_QUERY_KEY = ["saved-filters"] as const;
 
 export function useSavedFilters({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: SAVED_FILTERS_QUERY_KEY, queryFn: api.listSavedFilters, enabled });

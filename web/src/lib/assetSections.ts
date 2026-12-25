@@ -21,7 +21,7 @@ export const sectionsFrom = (value: string | null | undefined): SectionsChoice |
 export const isDateGroup = (groupBy: AssetGroupBy) => groupBy === "day" || groupBy === "month" || groupBy === "year";
 
 export const SECTION_HEADER_HEIGHT = 36;
-export const SECTION_SPACING = 12;
+const SECTION_SPACING = 12;
 
 const NO_VALUE: Record<AssetGroupBy, string> = {
   day: "No date",
@@ -58,7 +58,7 @@ export const sectionTitle = (groupBy: AssetGroupBy, group: AssetGroup) =>
 // since grown or shrunk is not the one that was read.
 export const sectionIdsKey = (group: AssetGroup) => `${group.key}:${group.count}`;
 
-export interface SectionRow {
+interface SectionRow {
   // Relative to the section's first row.
   top: number;
   tiles: LayoutTile[];

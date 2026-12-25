@@ -6,7 +6,7 @@ import type { TrackPoint } from "../api/types";
 
 const EARTH_CIRCUMFERENCE_M = 2 * Math.PI * 6371008.8;
 /** The 3D geometry keeps at most this many samples of a track. */
-export const MAX_3D_SAMPLES = 600;
+const MAX_3D_SAMPLES = 600;
 
 export interface Mercator {
   x: number;

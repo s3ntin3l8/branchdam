@@ -27,7 +27,7 @@ export const CHIP_EDITOR_LABELS: Record<string, string> = {
   smart: "Describe it",
 };
 
-export const CHIP_EDITOR_KEYS = new Set(Object.keys(CHIP_EDITOR_LABELS));
+const CHIP_EDITOR_KEYS = new Set(Object.keys(CHIP_EDITOR_LABELS));
 export const DATE_CHIP_KEYS = new Set(["captured", "added"]);
 
 export function hasChipEditor(key: string): boolean {

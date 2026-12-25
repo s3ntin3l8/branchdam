@@ -30,8 +30,8 @@ export function matchStartMs(a: Asset): number | undefined {
   return a.transcriptMatch?.startMs;
 }
 
-export const MEDIA_HEIGHT = 540;
-export const MAX_MEDIA_WIDTH = 960;
+const MEDIA_HEIGHT = 540;
+const MAX_MEDIA_WIDTH = 960;
 // The details block is a fixed height, so the peek keeps its place when the
 // asset's details arrive.
 export const DETAILS_HEIGHT = 92;

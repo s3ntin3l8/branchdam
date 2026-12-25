@@ -7,9 +7,6 @@ import {
 } from "@tanstack/react-query";
 import { api } from "../../api/client";
 
-export function usePeople() {
- return useQuery({ queryKey: ["people"], queryFn: api.listPeople });
-}
 export function useAssetPeople(id: number) {
  return useQuery({ queryKey: ["asset-people", id], queryFn: () => api.getAssetPeople(id), enabled: id > 0 });
 }

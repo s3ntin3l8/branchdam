@@ -81,7 +81,7 @@ function SuggestionNodePanel({
 // in the file, or a person set the place by hand. The backend refuses to
 // confirm it, so the row offers only a rejection: a confirm button there
 // would be a guaranteed conflict.
-export function LocationSuggestionRow({
+function LocationSuggestionRow({
   suggestion,
   selected,
   onToggleSelected,

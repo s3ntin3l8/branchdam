@@ -14,7 +14,6 @@ vi.mock("../api/client", async (importOriginal) => {
     ApiError: actual.ApiError,
     api: {
       config: vi.fn().mockResolvedValue({ version: "v1" }),
-      listPathRewrites: vi.fn().mockResolvedValue([]),
       getSettings: vi.fn(),
       putSettings: vi.fn(),
       me: vi.fn().mockResolvedValue({ kind: "user", authenticated: true, isAdmin: true }),

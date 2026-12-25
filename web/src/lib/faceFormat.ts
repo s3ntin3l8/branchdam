@@ -1,7 +1,7 @@
 // Display helpers of the face recognition UI (docs/people.md).
 
 /** m:ss of a clip offset in milliseconds. */
-export function formatFaceTime(ms: number): string {
+function formatFaceTime(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }

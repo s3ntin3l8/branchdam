@@ -12,7 +12,7 @@ import type {
 import { useRepathStatus, useStorageLocations } from "../../hooks/queries";
 import ConfirmDialog from "../ConfirmDialog";
 
-export const REPATH_PAGE_SIZE = 50;
+const REPATH_PAGE_SIZE = 50;
 const REPATH_FETCH_ALL_LIMIT = 1000;
 
 const STATUS_BADGE_CLASS: Record<RepathPlanStatus, string> = {

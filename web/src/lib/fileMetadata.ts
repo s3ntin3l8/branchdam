@@ -18,7 +18,7 @@ export function localDayStart(day: string, addDays = 0): string | undefined {
 }
 
 // The keyword tags, in display order. Mirrors probe.KeywordKeys.
-export const KEYWORD_KEYS = ["XMP:Subject", "IPTC:Keywords", "XMP:HierarchicalSubject"];
+const KEYWORD_KEYS = ["XMP:Subject", "IPTC:Keywords", "XMP:HierarchicalSubject"];
 
 // parseKeywords mirrors probe.ParseKeywords: a JSON array splits exactly,
 // any other value is one keyword, and the legacy "[a b c]" form (whose
