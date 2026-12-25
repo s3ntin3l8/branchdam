@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +37,7 @@ func (p *Prober) extractDJMDFirstPacket(ctx context.Context, path string, stream
 	if !p.HasFFmpeg() {
 		return nil, nil
 	}
-	cmd := exec.CommandContext(ctx, p.ffmpegPath, djiMetaPacketArgs(path, streamIndex)...)
+	cmd := p.command(ctx, p.ffmpegPath, djiMetaPacketArgs(path, streamIndex)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

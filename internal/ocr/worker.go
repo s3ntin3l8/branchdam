@@ -118,6 +118,7 @@ type Worker struct {
 	db        *db.DB
 	guard     *storage.Guard
 	frames    faces.FrameSource
+	timeouts  faces.SourceTimeouts
 	cfg       func() Config
 	engine    func(Config) Recognizer
 	log       *slog.Logger
@@ -146,6 +147,9 @@ func WithRecognizer(fn func(Config) Recognizer) Option {
 
 // WithFrameSource overrides frame extraction (tests).
 func WithFrameSource(fs faces.FrameSource) Option { return func(w *Worker) { w.frames = fs } }
+
+// WithSourceTimeouts overrides the per-call media budgets (tests).
+func WithSourceTimeouts(t faces.SourceTimeouts) Option { return func(w *Worker) { w.timeouts = t } }
 
 // WithBatchSize overrides DefaultBatchSize.
 func WithBatchSize(n int) Option {
@@ -502,14 +506,20 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 
 	var frames []frame
 	if mediatype.IsVideo(row.FileExt) {
-		dur := w.frames.Duration(ctx, row.FilePath)
+		dur, err := w.timeouts.Duration(ctx, w.frames, row.FilePath)
+		if err != nil {
+			if ctx.Err() != nil {
+				return scanResult{}, ctx.Err()
+			}
+			return scanResult{state: "FAILED", reason: err.Error()}, nil
+		}
 		for _, sec := range PlanTimestamps(dur, cfg.MaxFrames()) {
-			data, err := w.frames.VideoFrame(ctx, row.FilePath, sec)
+			data, err := w.timeouts.VideoFrame(ctx, w.frames, row.FilePath, sec)
 			if err != nil {
 				if ctx.Err() != nil {
 					return scanResult{}, ctx.Err()
 				}
-				return scanResult{state: "FAILED", reason: "extract frame: " + err.Error()}, nil
+				return scanResult{state: "FAILED", reason: err.Error()}, nil
 			}
 			if len(data) == 0 {
 				continue
@@ -529,7 +539,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			return skipped("no usable video frames (unsupported codec, or frames over the decode limit)"), nil
 		}
 	} else {
-		img, err := w.frames.Still(ctx, row.FilePath)
+		img, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return skipped("image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"), nil
 		}

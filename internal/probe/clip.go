@@ -18,8 +18,6 @@ const (
 	PreviewClipSeconds = 6
 	// previewClipTimeout bounds one ffprobe plus ffmpeg run.
 	previewClipTimeout = 5 * time.Minute
-	// previewClipWaitDelay closes ffmpeg's pipes if it outlives the kill.
-	previewClipWaitDelay = 10 * time.Second
 )
 
 // ErrNoVideoStream is returned by ExtractPreviewClip for a file ffprobe
@@ -93,7 +91,7 @@ func (p *Prober) ExtractPreviewClipWithTransform(ctx context.Context, path, out 
 	}
 
 	cmd := exec.CommandContext(ctx, p.ffmpegPath, previewClipArgs(path, out, previewClipStart(duration), vfPrefix...)...)
-	cmd.WaitDelay = previewClipWaitDelay
+	cmd.WaitDelay = toolWaitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

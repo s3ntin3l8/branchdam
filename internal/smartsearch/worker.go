@@ -93,6 +93,7 @@ type Worker struct {
 	db        *db.DB
 	guard     *storage.Guard
 	frames    faces.FrameSource
+	timeouts  faces.SourceTimeouts
 	idx       *Index
 	cfg       func() Config
 	encoder   func(Config) Encoder
@@ -144,6 +145,9 @@ func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
 func WithIndexed(fn func(ctx context.Context, nodeID int64)) Option {
 	return func(w *Worker) { w.indexed = fn }
 }
+
+// WithSourceTimeouts overrides the per-call media budgets (tests).
+func WithSourceTimeouts(t faces.SourceTimeouts) Option { return func(w *Worker) { w.timeouts = t } }
 
 // WithBatchSize overrides DefaultBatchSize.
 func WithBatchSize(n int) Option {
@@ -588,11 +592,14 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 	var images []image.Image
 	var times []int64
 	if mediatype.IsVideo(row.FileExt) {
-		dur := w.frames.Duration(ctx, row.FilePath)
+		dur, err := w.timeouts.Duration(ctx, w.frames, row.FilePath)
+		if err != nil {
+			return failedUnlessShutdown(ctx, err)
+		}
 		for _, sec := range faces.PlanTimestamps(dur, cfg.FrameIntervalSec, cfg.MaxFramesPerClip) {
-			data, err := w.frames.VideoFrame(ctx, row.FilePath, sec)
+			data, err := w.timeouts.VideoFrame(ctx, w.frames, row.FilePath, sec)
 			if err != nil {
-				return scanResult{}, err // ctx cancelled
+				return failedUnlessShutdown(ctx, err)
 			}
 			if len(data) == 0 {
 				continue
@@ -611,7 +618,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			return scanResult{state: "SKIPPED", reason: "no usable video frames (unsupported codec, or frames over the decode limit)"}, nil
 		}
 	} else {
-		img, err := w.frames.Still(ctx, row.FilePath)
+		img, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"}, nil
 		}
@@ -651,6 +658,15 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 		return scanResult{state: "SKIPPED", reason: "no frame could be encoded", quality: res.quality, hasQuality: res.hasQuality}, nil
 	}
 	return res, nil
+}
+
+// failedUnlessShutdown turns a media call's error into a FAILED result, or
+// into the ctx error (nothing recorded) when the worker is shutting down.
+func failedUnlessShutdown(ctx context.Context, err error) (scanResult, error) {
+	if cerr := ctx.Err(); cerr != nil {
+		return scanResult{}, cerr
+	}
+	return scanResult{state: "FAILED", reason: err.Error()}, nil
 }
 
 // Quality metadata keys (node_metadata, source internal).
