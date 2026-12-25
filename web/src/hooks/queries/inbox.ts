@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { FileInboxItemRequest } from "../../api/types";
+import { ASSET_DETAIL_QUERY_KEYS } from "./asset";
 
 // Admin only (docs/curation.md 5.1).
 export function useInbox({ enabled }: { enabled: boolean }) {
@@ -19,7 +20,8 @@ export function useInboxAction(id: number) {
       return api.fileInboxItem(id, { as: action.as, originalId: action.originalId });
     },
     onSettled: () => {
-      for (const key of ["inbox", "assets", "asset"]) {
+      // Filing adds a node and an edge, and must refresh without the SSE stream too.
+      for (const key of ["inbox", "assets", "unlinked-count", "asset-facets", "audit-queue", ...ASSET_DETAIL_QUERY_KEYS]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
     },
