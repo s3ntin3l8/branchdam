@@ -41,6 +41,8 @@ func TestExtractScaledVideoFrame(t *testing.T) {
 		{"640x480", 640, 480, 0},
 		{"321x241", 321, 241, 448},
 		{"241x321", 241, 321, 448},
+		{"320x240", 2, 2, 1},
+		{"320x180", 2, 2, 1},
 	} {
 		path := filepath.Join(t.TempDir(), "clip.mkv")
 		if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s="+tc.source+":d=1,format=yuv444p", "-pix_fmt", "yuv444p", "-c:v", "ffv1", path).CombinedOutput(); err != nil {

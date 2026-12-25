@@ -146,12 +146,13 @@ func (p *Prober) ExtractScaledVideoFrame(ctx context.Context, path string, seekS
 
 // scaledFilters is vfPrefix followed by the filter that bounds the longest
 // edge to maxEdge. The display transform stays first: it is defined on the
-// source pixels. maxEdge <= 0 adds nothing.
+// source pixels. maxEdge <= 0 adds nothing; 1 is treated as 2, because -2
+// would make the other edge of an edge-1 frame 0 pixels and ffmpeg fails.
 func scaledFilters(vfPrefix []string, maxEdge int) []string {
 	if maxEdge <= 0 {
 		return vfPrefix
 	}
-	n := strconv.Itoa(maxEdge)
+	n := strconv.Itoa(max(maxEdge, 2))
 	return append(slices.Clone(vfPrefix),
 		// A frame already within the limit keeps iw x ih: -2 alone would
 		// round an odd short edge up.
