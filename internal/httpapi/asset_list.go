@@ -83,6 +83,8 @@ type ListAssetsInput struct {
 	// (catalog_annotations.edited_at) that have no live child linked by a
 	// FINAL_EXPORT or DERIVED_FROM edge that is not REJECTED (a CAMERA_PAIR camera JPEG is no export). false disables it.
 	EditedNotExported bool `query:"editedNotExported" doc:"Only edited assets with no export"`
+	// Final keeps finished films (docs/curation.md 5.4). false disables it.
+	Final bool `query:"final" doc:"Only finals: finished films"`
 	// Pick keeps assets whose effective pick field (user > catalog > assistant
 	// > embedded) matches any value
 	// (pick or reject). Validated in metadataFilterParams so invalid values
@@ -198,6 +200,7 @@ type metadataFilters struct {
 	undescribed              sql.NullInt64
 	hasMetadataConflicts     bool
 	editedNotExported        bool
+	final                    bool
 	pick                     sql.NullString
 	origin, device           sql.NullString
 	published                sql.NullString
@@ -215,7 +218,7 @@ type metadataFilters struct {
 // and label inputs. It runs in the handler, not only through Huma's tags,
 // because the MCP backend calls handleListAssets directly.
 func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
-	f := metadataFilters{hasMetadataConflicts: in.HasMetadataConflicts, editedNotExported: in.EditedNotExported}
+	f := metadataFilters{hasMetadataConflicts: in.HasMetadataConflicts, editedNotExported: in.EditedNotExported, final: in.Final}
 	f.minDuration, f.maxDuration = sql.NullInt64(in.MinDuration), sql.NullInt64(in.MaxDuration)
 	if (f.minDuration.Valid && f.minDuration.Int64 < 0) || (f.maxDuration.Valid && f.maxDuration.Int64 < 0) {
 		return f, huma.Error422UnprocessableEntity("duration bounds must be >= 0")
@@ -686,7 +689,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
 		if !f.stack {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearchUnstacked(ctx, sqlcgen.ListMediaNodeIDsSearchUnstackedParams{
@@ -694,7 +697,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 				Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsSearch(ctx, params)
@@ -708,7 +711,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 			LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 			StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
 		if !f.stack {
 			ids, err = s.db.Reader.ListMediaNodeIDsFilteredUnstacked(ctx, sqlcgen.ListMediaNodeIDsFilteredUnstackedParams{
@@ -718,7 +721,7 @@ func (s *Server) listAssetIDs(ctx context.Context, f assetFilters) ([]int64, err
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
 				LifecycleState: f.lifecycleState, CameraMake: f.cameraMake, CameraModel: f.cameraModel, GraphStatus: f.graphStatus,
 				StorageLocationID: f.storageLocationID, UploadedByUserID: f.uploadedByUserID,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
 		} else {
 			ids, err = s.db.Reader.ListMediaNodeIDsFiltered(ctx, params)
@@ -784,7 +787,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy, TzSeconds: f.tzOffsetSec,
 			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
 		if !f.stack {
 			if f.isDefaultIDDescSort() {
@@ -793,7 +796,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 					Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 					MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 					Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-					CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+					CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 				})
 				if err != nil {
 					return nil, nil, huma.Error500InternalServerError("list assets", err)
@@ -808,7 +811,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 				Limit:             limit, Offset: offset, NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions, Sort: f.sortKey, GroupBy: f.groupBy, TzSeconds: f.tzOffsetSec,
 				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
 			if err != nil {
 				return nil, nil, huma.Error500InternalServerError("list assets", err)
@@ -859,6 +862,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 		Undescribed:                f.meta.undescribed,
 		HasMetadataConflicts:       f.meta.hasMetadataConflicts,
 		EditedNotExported:          f.meta.editedNotExported,
+		FinalOnly:                  f.meta.final,
 		Pick:                       f.meta.pick,
 		Origin:                     f.meta.origin,
 		Device:                     f.meta.device,
@@ -907,6 +911,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 				Undescribed:                params.Undescribed,
 				HasMetadataConflicts:       params.HasMetadataConflicts,
 				EditedNotExported:          params.EditedNotExported,
+				FinalOnly:                  params.FinalOnly,
 				MinQuality:                 params.MinQuality,
 				MinAltitude:                params.MinAltitude,
 				MaxAltitude:                params.MaxAltitude,
@@ -962,6 +967,7 @@ func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offse
 			Undescribed:                params.Undescribed,
 			HasMetadataConflicts:       params.HasMetadataConflicts,
 			EditedNotExported:          params.EditedNotExported,
+			FinalOnly:                  params.FinalOnly,
 			Pick:                       params.Pick,
 			Origin:                     params.Origin,
 			Device:                     params.Device,
@@ -1186,14 +1192,14 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 			NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 			MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 			Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+			CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 		}
 		if !f.stack {
 			return s.db.Reader.CountMediaNodesSearchUnstacked(ctx, sqlcgen.CountMediaNodesSearchUnstackedParams{
 				NameQuery: f.nameQuery, FtsQuery: f.ftsQuery, Tag: f.tag, Location: f.location, Person: f.person, Smart: f.smart, Transcript: f.transcript, IncludeCompanions: f.includeCompanions,
 				MediaExtensions: f.mediaExtensions, PhotoExtensions: f.photoExtensions, FrameKind: f.frameKind, MinDuration: f.meta.minDuration, MaxDuration: f.meta.maxDuration,
 				Collection: f.collection, HandPickedOnly: f.handPickedOnly,
-				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
+				CapturedFrom: f.meta.capturedFrom, CapturedTo: f.meta.capturedTo, AddedFrom: f.meta.addedFrom, AddedTo: f.meta.addedTo, MinRating: f.meta.minRating, Label: f.meta.label, Undescribed: f.meta.undescribed, HasMetadataConflicts: f.meta.hasMetadataConflicts, EditedNotExported: f.meta.editedNotExported, FinalOnly: f.meta.final, Pick: f.meta.pick, Origin: f.meta.origin, Device: f.meta.device, Published: f.meta.published, MinQuality: f.meta.minQuality, MinAltitude: f.meta.minAltitude, MaxAltitude: f.meta.maxAltitude, Hdr: f.meta.hdr, ColorProfiles: f.meta.colorProfiles, Orientation: f.meta.orientation, VideoExtensions: f.meta.videoExtensions, OrientationPhotoExtensions: f.meta.photoExtensions, Fps: f.meta.fps,
 			})
 		}
 		return s.db.Reader.CountMediaNodesSearch(ctx, params)
@@ -1224,6 +1230,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 		Undescribed:                f.meta.undescribed,
 		HasMetadataConflicts:       f.meta.hasMetadataConflicts,
 		EditedNotExported:          f.meta.editedNotExported,
+		FinalOnly:                  f.meta.final,
 		Pick:                       f.meta.pick,
 		Origin:                     f.meta.origin,
 		Device:                     f.meta.device,
@@ -1270,6 +1277,7 @@ func (s *Server) countAssets(ctx context.Context, f assetFilters) (int64, error)
 			Undescribed:                params.Undescribed,
 			HasMetadataConflicts:       params.HasMetadataConflicts,
 			EditedNotExported:          params.EditedNotExported,
+			FinalOnly:                  params.FinalOnly,
 			Pick:                       params.Pick,
 			Origin:                     params.Origin,
 			Device:                     params.Device,

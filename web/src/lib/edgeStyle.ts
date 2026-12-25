@@ -10,11 +10,13 @@ const relColor: Record<string, string> = {
   DUPLICATE_OF: "var(--graph-edge-duplicate)",
   FRAME_OF: "var(--graph-edge-frame)",
   CAMERA_PAIR: "var(--graph-edge-camera)",
+  USED_IN: "var(--graph-edge-final)",
 };
 
 // Types whose graph label reads better than the enum name.
 const relLabel: Record<string, string> = {
   CAMERA_PAIR: "Camera RAW+JPEG",
+  USED_IN: "Used in",
 };
 
 // edgeVisual is how the lineage graph draws one edge. The relationship type

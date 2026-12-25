@@ -61,7 +61,7 @@ type edgeIDIn struct {
 type createEdgeIn struct {
 	SourceNodeID     int64  `json:"sourceNodeId" jsonschema:"parent asset id"`
 	TargetNodeID     int64  `json:"targetNodeId" jsonschema:"child asset id"`
-	RelationshipType string `json:"relationshipType" jsonschema:"DERIVED_FROM, FINAL_EXPORT, PROXY_OF, PROJECT_SIDECAR, DUPLICATE_OF, FRAME_OF or CAMERA_PAIR"`
+	RelationshipType string `json:"relationshipType" jsonschema:"DERIVED_FROM, FINAL_EXPORT, PROXY_OF, PROJECT_SIDECAR, DUPLICATE_OF, FRAME_OF, CAMERA_PAIR or USED_IN (clip to finished film)"`
 }
 
 type framesOut struct {

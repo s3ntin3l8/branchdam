@@ -18,6 +18,7 @@ import Thumbnail from "../components/Thumbnail";
 import AssetEnrichmentStatus from "../components/AssetEnrichmentStatus";
 import AssetPeoplePanel from "../components/AssetPeoplePanel";
 import AssetCompanionsPanel from "../components/AssetCompanionsPanel";
+import AssetFinalsPanel from "../components/AssetFinalsPanel";
 import AssetProcessingPanel from "../components/AssetProcessingPanel";
 import AssetPublishPanel from "../components/AssetPublishPanel";
 import AssetFieldsPanel from "../components/AssetFieldsPanel";
@@ -215,6 +216,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
       )}
 
       <AssetCompanionsPanel assetId={asset.id} lineage={lineage} />
+      <AssetFinalsPanel assetId={asset.id} lineage={lineage} />
       <AssetEnrichmentStatus assetId={asset.id} />
 
       <AssetProcessingPanel assetId={asset.id} />

@@ -4,7 +4,7 @@ export interface Edge {
   id: number;
   sourceNodeId: number;
   targetNodeId: number;
-  relationshipType: "DERIVED_FROM" | "FINAL_EXPORT" | "PROXY_OF" | "PROJECT_SIDECAR" | "DUPLICATE_OF" | "FRAME_OF" | "CAMERA_PAIR";
+  relationshipType: "DERIVED_FROM" | "FINAL_EXPORT" | "PROXY_OF" | "PROJECT_SIDECAR" | "DUPLICATE_OF" | "FRAME_OF" | "CAMERA_PAIR" | "USED_IN";
   confidence: number;
   reviewState: "AUTO_ACCEPTED" | "NEEDS_REVIEW" | "CONFIRMED" | "REJECTED";
   resolver: string;

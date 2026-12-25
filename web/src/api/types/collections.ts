@@ -36,6 +36,7 @@ export interface CollectionQuery {
   // editedNotExported keeps live assets a desktop photo catalog marks as edited
   // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected; a CAMERA_PAIR camera JPEG is not an export).
   editedNotExported?: boolean;
+  final?: boolean;
   pick?: AssetPick | AssetPick[];
   origin?: AssetOrigin | AssetOrigin[];
   device?: string | string[];

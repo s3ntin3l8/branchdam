@@ -271,6 +271,42 @@ async function seedCatalogEdits(dbPath) {
   }
 }
 
+// A finished film and its clips (docs/curation.md 5.4), so the lineage graph shows "Used in". The film
+// is an existing export video, so no asset is added. Inserted directly, like the other seeds: the
+// visual base may predate finals.
+async function seedFinal(dbPath) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;");
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'finals'").get()) return;
+    db.exec("BEGIN IMMEDIATE");
+    const findNode = db.prepare(
+      "SELECT id FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
+    );
+    const node = (file) => {
+      const rows = findNode.all(file);
+      if (rows.length !== 1) throw new Error(`demo final: ${rows.length} live assets named ${file}, want 1`);
+      return rows[0].id;
+    };
+    const film = node("trailhead-walkthrough.mp4");
+    db.prepare("INSERT INTO finals (node_id, rendered_at) VALUES (?, ?)").run(film, SEEDED_AT);
+    const link = db.prepare(
+      `INSERT INTO media_edges (source_node_id, target_node_id, relationship_type, confidence, tier, resolver,
+         review_state, created_at, updated_at)
+       VALUES (?, ?, 'USED_IN', 1.0, 1, 'render_manifest', 'AUTO_ACCEPTED', ?, ?)`,
+    );
+    for (const clip of ["DSC01101.ARW", "DJI_0001.mp4"]) link.run(node(clip), film, SEEDED_AT, SEEDED_AT);
+    db.prepare("UPDATE media_nodes SET graph_status = 'LINKED' WHERE id = ?").run(film);
+    db.exec("COMMIT");
+  } catch (err) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  } finally {
+    db.close();
+  }
+}
+
 // One failed OCR scan, so the Processing page and the asset's own block have a
 // row. OCR stays off in the demo, so nothing retries it.
 async function seedOcrFailure(dbPath) {
@@ -718,6 +754,7 @@ export async function startDemo({ keep = false } = {}) {
     await seedOcrFailure(cfg.database.path);
     await seedAgentEventFailure(cfg.database.path);
     await seedCatalogEdits(cfg.database.path);
+    await seedFinal(cfg.database.path);
     await seedIngestBatches(cfg.database.path);
     await seedPhones(cfg.database.path, uploadUnix);
     await seedIdpAdminLost(cfg.database.path);

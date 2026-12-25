@@ -323,13 +323,6 @@ func TestEditHeld(t *testing.T) {
 	e.wantHeld(t, e.export(t, "IMG_1_notime.jpg", camera("R5", "")...), ReasonMissingCapture)
 	e.wantHeld(t, e.export(t, "IMG_1_nocam.jpg", "-EXIF:DateTimeOriginal="+shot), ReasonMissingCapture)
 
-	write(t, filepath.Join(e.box, "film.dam.json"), "{}")
-	write(t, filepath.Join(e.box, "film.mp4"), "not a video")
-	e.poll(t, 2)
-	if i := slices.IndexFunc(e.items(t), func(it sqlcgen.InboxItem) bool { return it.FileName == "film.mp4" }); i < 0 ||
-		e.items(t)[i].Reason.String != ReasonFinalManifest {
-		t.Fatalf("items = %+v", e.items(t))
-	}
 	if got := e.files(t, e.archive); len(got) != 2 {
 		t.Fatalf("archive = %v", got)
 	}

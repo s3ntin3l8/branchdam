@@ -66,6 +66,8 @@ walk(node_id, ancestor_id, depth) AS (
     JOIN media_edges e ON e.target_node_id = w.ancestor_id
     JOIN media_nodes n ON n.id = e.source_node_id
     WHERE e.is_active = 1 AND e.review_state <> 'REJECTED'
+      -- A clip is not a film's master.
+      AND e.relationship_type <> 'USED_IN'
       AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
       AND w.depth < 16
 )

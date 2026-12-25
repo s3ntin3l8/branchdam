@@ -132,6 +132,10 @@ type Querier interface {
 	// (no row, no error), so a stolen-expired-token doesn't reveal that
 	// it was once valid.
 	ConsumePasswordResetToken(ctx context.Context, arg ConsumePasswordResetTokenParams) (PasswordResetToken, error)
+	// A new version of a film is still a film.
+	CopyFinal(ctx context.Context, arg CopyFinalParams) error
+	// The clips the manifest named go with it, so the new version links them too.
+	CopyFinalReferences(ctx context.Context, arg CopyFinalReferencesParams) error
 	// Inserts a copied edge from source_node_id to target_node_id preserving
 	// confidence, tier, resolver, evidence_json, review_state, reviewed_at,
 	// reviewed_by, is_active, and review_source.
@@ -141,6 +145,7 @@ type Querier interface {
 	// Carries a superseded node's override to its successor. One the successor
 	// already has is kept.
 	CopyPublishOverride(ctx context.Context, arg CopyPublishOverrideParams) error
+	CopyReviewedUsedInEdges(ctx context.Context, arg CopyReviewedUsedInEdgesParams) error
 	// Carries a superseded node's items to its successor, in every collection.
 	// A row the successor already has is kept.
 	CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error
@@ -1132,6 +1137,8 @@ type Querier interface {
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
+	// Finished films and the clips they are made from (docs/curation.md 5.4).
+	InsertFinal(ctx context.Context, arg InsertFinalParams) error
 	// A device upload may have recorded the file since the poller listed its
 	// rows; that row stays.
 	InsertInboxItem(ctx context.Context, arg InsertInboxItemParams) error
@@ -1216,6 +1223,7 @@ type Querier interface {
 	IsAgentListedNode(ctx context.Context, nodeID int64) (int64, error)
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
+	IsFinal(ctx context.Context, nodeID int64) (bool, error)
 	IsNodePersonHidden(ctx context.Context, arg IsNodePersonHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
 	IsPublishedCopyNode(ctx context.Context, nodeID sql.NullInt64) (int64, error)
@@ -1704,6 +1712,9 @@ type Querier interface {
 	// Lifecycle filtering is already applied when computing the ids set, so
 	// explicitly requested ARCHIVED/TRASHED nodes are preserved.
 	ListFilteredLocationsInBBox(ctx context.Context, arg ListFilteredLocationsInBBoxParams) ([]ListFilteredLocationsInBBoxRow, error)
+	// The reverse lookup for a late clip. A film is already LINKED through its
+	// other clips, so ListUnlinkedNodesByReferenceBaseName does not return it.
+	ListFinalsByReferenceBaseName(ctx context.Context, arg ListFinalsByReferenceBaseNameParams) ([]ListFinalsByReferenceBaseNameRow, error)
 	// Account gate (internal/httpapi/account_gate.go): is the person behind a
 	// request disabled, and are they still the admin their row says they are.
 	// Every users row that belongs to one forward-auth identity:
@@ -3112,6 +3123,8 @@ type Querier interface {
 	// from the camera again and the UTC offset is dropped for the resolver to
 	// derive afresh.
 	RestoreNodeCaptureTime(ctx context.Context, arg RestoreNodeCaptureTimeParams) (int64, error)
+	// Deactivates resolver-made version edges into a film.
+	RetireFinalVersionEdges(ctx context.Context, nodeID int64) error
 	// Adoption (00043): revoke every still-active key of pairing ?1 older
 	// than the adopted key ?2, at ?3. Keys newer than it (a later rotation
 	// the device has not picked up yet) are left alone. Expired keys are
