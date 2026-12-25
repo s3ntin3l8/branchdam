@@ -307,6 +307,9 @@ Every migration after `00001_init.sql`, in order:
 | `00127_user_idp_admin_confirmed.sql` | `users.idp_admin_confirmed_at` (`INTEGER`, nullable) | Last browser request in which a `source='forward-link'` or `'forward-jit'` user asserted an admin group, written at most once an hour. Once older than `authz.adminConfirmMaxAge`, or NULL, `is_admin` does not count for the user's personal access tokens. Current admins are backfilled with the migration time. Down drops the column |
 | `00128_inbox_lookup_indexes.sql` | `idx_inbox_items_full_hash` and `idx_inbox_items_agent` | Lookups of `inbox_items` by content hash and by device, for device uploads |
 | `00129_published_copies.sql` | `published_copies` (`source_node_id` UNIQUE and `copy_node_id` FK RESTRICT, `path` UNIQUE, `method` `LINK`/`COPY`/`PREVIEW`, `source_hash`, `size_bytes`, `mtime_unix`, `state` `PENDING`/`PUBLISHED`/`REMOVING`/`REMOVED`/`CONFLICT`/`FAILED`, `error`, retry columns) and `publish_dirty` (`node_id`, `created_at`, `generation`) | What the publish reconciler wrote into the exports folder and which groups it still has to look at (`docs/curation.md` 4). Down drops both tables |
+| `00130_pairing_client_version.sql` | `device_pairing_seen.client_version` (`TEXT NOT NULL DEFAULT ''`) | The `clientVersion` a paired device sent on its latest handshake, shown on the Companion pairing page. Down drops the column |
+| `00131_publish_rules.sql` | `saved_searches.publish_enabled` (`INTEGER NOT NULL DEFAULT 0`, 0/1; 1 only when `shared = 1`) | A publishing collection is a publish rule (`docs/curation.md` 3.4), always shared so everyone can see why a file is public. Down drops the column |
+| `00132_event_queue_first_failed_at.sql` | `event_queue.first_failed_at` (`INTEGER`, nullable) | When a re-queued agent event first failed permanently; NULL means the row was never re-queued. The drainer re-checks a re-queued row for newer changes before applying it. Down drops the column |
 
 ### Camera names
 
@@ -1639,6 +1642,11 @@ edges.
   filters"), so it shows what saving those filters would hold, whatever the stored query is.
   Without it, membership follows the stored query. It is request-only, never stored, and has no
   effect without `collection`.
+- **Publishing** (`saved_searches.publish_enabled`, 00131): a collection with it on is a publish
+  rule and is always shared (CHECK). `PUT /api/v1/collections/{id}/publish` with `{enabled, token}`
+  switches it; only an admin may, and only an admin may change or delete a publishing collection.
+  Changing its filters or items needs the `token` of a `POST /api/v1/publish/preview`, and the
+  filters `smart` and `lifecycleState` are refused. See `docs/curation.md` 3.4 and 7.2.
 - **Items:** `POST /api/v1/collections/{id}/items` with `{add: [nodeId...], remove: [nodeId...]}`
   (at most 500 each, at least one id in total, no id in both). `add` sets an `INCLUDE` row and
   `remove` an `EXCLUDE` row, each replacing the other. An unknown id is a 422 and nothing is

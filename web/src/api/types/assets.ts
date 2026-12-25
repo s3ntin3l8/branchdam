@@ -98,6 +98,8 @@ export interface Asset {
   // qualityScore: the combined culling score (0-100) from the smart-search
   // worker, set by the asset list and detail; absent while unscored.
   qualityScore?: number;
+  // publishState is set when the file is published, pending or in conflict.
+  publishState?: "yes" | "pending" | "conflict";
   // transcriptMatch: set on a list result the spoken-word search found:
   // the earliest matching segment (docs/transcription.md).
   transcriptMatch?: TranscriptMatch;

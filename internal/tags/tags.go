@@ -21,6 +21,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
@@ -131,6 +133,9 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 			if err := q.DeleteEmbeddedTag(ctx, sqlcgen.DeleteEmbeddedTagParams{NodeID: row.NodeID, Tag: row.Tag}); err != nil {
 				return false, err
 			}
+			if err := dirty.MarkTx(ctx, q, row.NodeID); err != nil {
+				return false, err
+			}
 			changed = true
 		}
 	}
@@ -154,7 +159,12 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 				return false, err
 			}
 			// 0 when the tag is hidden on the node.
-			changed = changed || n > 0
+			if n > 0 {
+				if err := dirty.MarkTx(ctx, q, id); err != nil {
+					return false, err
+				}
+				changed = true
+			}
 		}
 	}
 	return changed, nil
@@ -203,6 +213,9 @@ func refreshCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) 
 		if err := q.DeleteCatalogTag(ctx, sqlcgen.DeleteCatalogTagParams(row)); err != nil {
 			return false, err
 		}
+		if err := dirty.MarkTx(ctx, q, row.NodeID); err != nil {
+			return false, err
+		}
 		changed = true
 	}
 	var system int64
@@ -221,7 +234,12 @@ func refreshCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) 
 			return false, err
 		}
 		// 0 when the tag is hidden on the node or a higher source holds it.
-		changed = changed || n > 0
+		if n > 0 {
+			if err := dirty.MarkTx(ctx, q, id); err != nil {
+				return false, err
+			}
+			changed = true
+		}
 	}
 	return changed, nil
 }
@@ -318,6 +336,9 @@ func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lin
 		if err := q.DeleteLineageTag(ctx, sqlcgen.DeleteLineageTagParams{NodeID: row.node, Tag: row.tag}); err != nil {
 			return false, err
 		}
+		if err := dirty.MarkTx(ctx, q, row.node); err != nil {
+			return false, err
+		}
 		changed = true
 	}
 	if len(want) == 0 {
@@ -340,7 +361,12 @@ func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lin
 		if err != nil {
 			return false, err
 		}
-		changed = changed || n > 0
+		if n > 0 {
+			if err := dirty.MarkTx(ctx, q, row.node); err != nil {
+				return false, err
+			}
+			changed = true
+		}
 	}
 	return changed, nil
 }

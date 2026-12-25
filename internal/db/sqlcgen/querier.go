@@ -42,7 +42,7 @@ type Querier interface {
 	// attribution -- first real uploader identity wins, matching the
 	// write-once intent documented at pipeline.Commit's rescan path (which
 	// never has an uploader identity to offer in the first place).
-	BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) error
+	BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) (int64, error)
 	// WouldCreateCycle for reorienting a candidate still -> RAW edge to run
 	// parent (RAW) -> child (still). It ignores the active still -> RAW
 	// filename_stem candidates themselves: the swapped edge has that direction,
@@ -61,6 +61,8 @@ type Querier interface {
 	// (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
+	// While publishing is off nothing reads the marks.
+	ClearAllPublishDirty(ctx context.Context) error
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
 	// Drops a manual publish only; an unpublish stays.
 	ClearManualPublish(ctx context.Context, arg ClearManualPublishParams) (int64, error)
@@ -141,6 +143,7 @@ type Querier interface {
 	// Carries a superseded node's items to its successor, in every collection.
 	// A row the successor already has is kept.
 	CopySavedSearchItems(ctx context.Context, arg CopySavedSearchItemsParams) error
+	CountActiveStorageLocations(ctx context.Context) (int64, error)
 	// Counterpart to ListActorAudit -- must apply identical WHERE so
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
@@ -213,6 +216,7 @@ type Querier interface {
 	// their recorded scan version or sampling differs from the current one.
 	CountFaceScanBacklog(ctx context.Context, arg CountFaceScanBacklogParams) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	CountFailedAgentEvents(ctx context.Context) (int64, error)
 	// Permanently failed rows of one device, reported in its handshake.
 	CountFailedAgentEventsByAgent(ctx context.Context, agentID string) (int64, error)
 	// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
@@ -579,7 +583,7 @@ type Querier interface {
 	// recoverable rather than merely resettable to some other stored value.
 	DeleteAppSetting(ctx context.Context, key string) error
 	DeleteAssetTag(ctx context.Context, arg DeleteAssetTagParams) (int64, error)
-	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) (int64, error)
+	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) ([]int64, error)
 	// Only assistant rows. Returns the node of every deleted row so the caller
 	// can re-derive what a lower source (embedded, lineage) would project there.
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
@@ -753,7 +757,7 @@ type Querier interface {
 	ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error)
 	// Wait until both endpoints reflect their desired offsets. A later batch
 	// will visit the other endpoint if it has yet to be projected.
-	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error)
+	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]ExpireMisalignedCaptureEdgesRow, error)
 	// A node's capture instant moved (e.g. its capture zone changed), so any open
 	// proposal for it or using it as a basis was computed from the old instant and
 	// should be re-proposed.
@@ -762,7 +766,7 @@ type Querier interface {
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	// A device's telemetry says what it is: fill in the kind on the nodes it
 	// created before that was known. Rows with a kind are never changed.
-	FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) error
+	FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) ([]int64, error)
 	// One-time startup fill (#1260): rows still NULL take the value derived from
 	// the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
 	// load-bearing: it never overwrites a value an admin set.
@@ -1183,6 +1187,16 @@ type Querier interface {
 	// re-read changes internal:color_profile or ffprobe:hdr, which picks the
 	// display transform the thumbnail was rendered with.
 	InvalidateThumbnail(ctx context.Context, id int64) error
+	// 1 when a newer change has overtaken a move, delete or restore, so that
+	// applying it now would undo that change: a later PROCESSED event from the
+	// same device for the same node, or a change since the event first failed (the
+	// node created, moved, trashed or restored by /agent/rebase or the web UI).
+	// A change stamped in the same second or the next as an OLDER queued event of
+	// that device and node was made by that event, which the failed one follows,
+	// so it does not count. Other event types are idempotent and never superseded.
+	// The json_valid guards are for rows that failed because their payload is
+	// malformed.
+	IsAgentEventSuperseded(ctx context.Context, id int64) (int64, error)
 	// Whether ListAgentAssets would list this node: the same live predicate
 	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live
 	// parent). Gates GET /api/v1/agent/assets/{nodeUuid}/thumbnail so a device
@@ -1639,6 +1653,8 @@ type Querier interface {
 	// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
 	// stills would fill People with duplicate faces.
 	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
+	ListFailedAgentEventIDs(ctx context.Context) ([]int64, error)
+	ListFailedAgentEvents(ctx context.Context, arg ListFailedAgentEventsParams) ([]ListFailedAgentEventsRow, error)
 	ListFailedClip(ctx context.Context, arg ListFailedClipParams) ([]ListFailedClipRow, error)
 	ListFailedFace(ctx context.Context, arg ListFailedFaceParams) ([]ListFailedFaceRow, error)
 	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
@@ -2290,6 +2306,8 @@ type Querier interface {
 	// of them superseded, each as its latest version.
 	ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error)
 	ListPublishDirty(ctx context.Context) ([]ListPublishDirtyRow, error)
+	// Every file a rule can reach, and every one publishing already knows.
+	ListPublishLibraryNodeIDs(ctx context.Context) ([]int64, error)
 	// publish_overrides and the reads that load a publish group
 	// (docs/curation.md 3). Id lists are JSON arrays.
 	// Each node with its signals. is_copy marks an Immich copy (target of an
@@ -2303,6 +2321,17 @@ type Querier interface {
 	// inherited.
 	ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error)
 	ListPublishProblems(ctx context.Context, limit int64) ([]ListPublishProblemsRow, error)
+	// Publish rules (docs/curation.md 3.4): collections with publish_enabled.
+	// The ids among node_ids that a rule's stored filters match. It is
+	// ListMediaNodeIDsFilteredUnstacked plus the first predicate, which makes
+	// the query look up those rows instead of scanning the library.
+	// TestPublishRuleQueryMatchesList keeps the rest identical.
+	ListPublishRuleNodeIDs(ctx context.Context, arg ListPublishRuleNodeIDsParams) ([]int64, error)
+	ListPublishRules(ctx context.Context) ([]ListPublishRulesRow, error)
+	// The publish state of each file among node_ids that is not "no".
+	ListPublishStates(ctx context.Context, nodeIds string) ([]VPublishState, error)
+	// The files that have a copy now, or are getting one.
+	ListPublishedSourceIDs(ctx context.Context) ([]int64, error)
 	// One page of TRASHED, not yet purged nodes after after_id, by id: the
 	// candidates of "empty trash", which runs in bounded batches (a request
 	// must finish inside the server's write timeout). The handler filters them
@@ -2366,6 +2395,7 @@ type Querier interface {
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListSavedAssetFilters(ctx context.Context, userID int64) ([]SavedAssetFilter, error)
 	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
+	ListSavedSearchItems(ctx context.Context, savedSearchID int64) ([]ListSavedSearchItemsRow, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
 	// The values a person (or the assistant) set on a page of nodes: the asset
 	// fields the sidecar write-back owns. Embedded rows are the file's own and
@@ -2617,6 +2647,8 @@ type Querier interface {
 	// published_copies and publish_dirty: the publish reconciler
 	// (docs/curation.md 4).
 	MarkPublishDirty(ctx context.Context, nodeID int64) error
+	// A changed rule is evaluated over the whole library once.
+	MarkPublishDirtyLibrary(ctx context.Context) error
 	// Mark a recovery code as used. The AND used_at IS NULL guard is
 	// defense-in-depth against the double-consume race that FindUnused-
 	// RecoveryCode's own used_at IS NULL filter can't prevent on its own:
@@ -2674,7 +2706,7 @@ type Querier interface {
 	// unixepoch() is 1s granularity, so a node last seen in a scan that happened
 	// to end in the SAME wall-clock second as this scan's start may survive one
 	// extra scan -- it is swept the next round, which is delayed-not-wrong.
-	MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) (int64, error)
+	MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) ([]int64, error)
 	// Checked before UpsertMediaEdge so the caller can tell a genuinely new
 	// edge apart from an existing one whose confidence/evidence was merely
 	// refreshed -- UpsertMediaEdge's RETURNING row looks the same either way.
@@ -2704,6 +2736,9 @@ type Querier interface {
 	// candidate with the exact same direction and FINAL_EXPORT type so it can
 	// still refresh that edge.
 	PairHasBlockingFinalExport(ctx context.Context, arg PairHasBlockingFinalExportParams) (bool, error)
+	// Queries behind GET /readyz. Keep them trivial: the writer check holds the
+	// single writer connection for as long as PingDatabase takes.
+	PingDatabase(ctx context.Context) (int64, error)
 	// Bootstrap-specific variant of PromoteUserToAdmin: sets is_admin = 1
 	// AND clears disabled_at for the ansible-bootstrap service account.
 	// Reactivation is correct HERE and only here: the operator re-running
@@ -2968,6 +3003,9 @@ type Querier interface {
 	// removed), leaving out nodes whose camera has a LUT of its own. excluded_cameras
 	// is a JSON array of camera names; '[]' leaves nothing out.
 	RequeueColorProfileThumbnails(ctx context.Context, arg RequeueColorProfileThumbnailsParams) (int64, error)
+	// Puts one FAILED row back to PENDING with a fresh retry budget. Callers
+	// check IsAgentEventSuperseded first, in the same transaction.
+	RequeueFailedAgentEvent(ctx context.Context, id int64) (int64, error)
 	RequeueSkippedHEICClipScans(ctx context.Context) (int64, error)
 	// HEIC/HEIF files a worker skipped as undecodable (db.SyncStillDecoder).
 	// Clearing the stamp makes the row a scan candidate again and keeps whatever
@@ -3175,6 +3213,9 @@ type Querier interface {
 	SetPublishedCopyPending(ctx context.Context, arg SetPublishedCopyPendingParams) error
 	SetPublishedCopyPublished(ctx context.Context, arg SetPublishedCopyPublishedParams) error
 	SetPublishedCopyState(ctx context.Context, arg SetPublishedCopyStateParams) error
+	// Turning a rule on also shares the collection; turning it off leaves it
+	// shared.
+	SetSavedSearchPublish(ctx context.Context, arg SetSavedSearchPublishParams) error
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error
 	// Backs M6: storage.LoadGuard calls this to deactivate a location whose
 	// root_path can't be resolved at startup (mount vanished) rather than

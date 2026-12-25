@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -69,6 +71,12 @@ func RebaseNodeTx(ctx context.Context, q *sqlcgen.Queries, existing sqlcgen.Medi
 		existing.FullHash != nil && *existing.FullHash != ""
 	if unchanged {
 		return nil
+	}
+	// A move, or a MISSING file reported again.
+	if existing.FilePath != to.FilePath || existing.LifecycleState == "MISSING" {
+		if err := dirty.MarkTx(ctx, q, existing.ID); err != nil {
+			return err
+		}
 	}
 	if err := q.MarkFullHashUnverified(ctx, existing.ID); err != nil {
 		return fmt.Errorf("mark full_hash unverified: %w", err)

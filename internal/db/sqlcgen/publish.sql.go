@@ -292,6 +292,36 @@ func (q *Queries) ListPublishParentEdges(ctx context.Context, nodeIds string) ([
 	return items, nil
 }
 
+const listPublishStates = `-- name: ListPublishStates :many
+SELECT node_id, state FROM v_publish_state
+WHERE node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND state <> 'no'
+`
+
+// The publish state of each file among node_ids that is not "no".
+func (q *Queries) ListPublishStates(ctx context.Context, nodeIds string) ([]VPublishState, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishStates, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VPublishState{}
+	for rows.Next() {
+		var i VPublishState
+		if err := rows.Scan(&i.NodeID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setPublishAction = `-- name: SetPublishAction :exec
 INSERT INTO publish_overrides (node_id, action, user_id)
 VALUES (?1, ?2, ?3)

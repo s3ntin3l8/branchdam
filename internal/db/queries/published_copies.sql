@@ -14,6 +14,10 @@ SELECT node_id, generation FROM publish_dirty ORDER BY node_id;
 DELETE FROM publish_dirty
 WHERE node_id = sqlc.arg(node_id) AND generation = sqlc.arg(generation);
 
+-- name: ClearAllPublishDirty :exec
+-- While publishing is off nothing reads the marks.
+DELETE FROM publish_dirty;
+
 -- name: CountPublishDirty :one
 SELECT COUNT(*) FROM publish_dirty;
 

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -98,13 +100,17 @@ func sweepMissing(ctx context.Context, deps ScanDeps, location storage.Location,
 		}
 		jsonKeepActive, _ := json.Marshal(keepActive)
 		jsonKeepIDs, _ := json.Marshal(keepIDs)
-		swept, err = q.MarkUnseenNodesMissing(ctx, sqlcgen.MarkUnseenNodesMissingParams{
+		ids, err := q.MarkUnseenNodesMissing(ctx, sqlcgen.MarkUnseenNodesMissingParams{
 			StorageLocationID: location.ID,
 			LastSeenAt:        seen.startedAt,
 			KeepActivePaths:   string(jsonKeepActive),
 			KeepIds:           string(jsonKeepIDs),
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		swept = int64(len(ids))
+		return dirty.MarkTx(ctx, q, ids...)
 	}); err != nil {
 		log.Error("pipeline: MISSING sweep failed (delayed-not-wrong, swept next pass)", "jobID", seen.jobID, "err", err)
 	} else if swept > 0 {

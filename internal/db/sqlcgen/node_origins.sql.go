@@ -29,10 +29,11 @@ func (q *Queries) CopyNodeOrigin(ctx context.Context, arg CopyNodeOriginParams) 
 	return err
 }
 
-const fillDeviceOriginKind = `-- name: FillDeviceOriginKind :exec
+const fillDeviceOriginKind = `-- name: FillDeviceOriginKind :many
 UPDATE node_origins
 SET kind = CASE CAST(?1 AS TEXT) WHEN 'PHONE' THEN 'mobile' ELSE 'agent' END
 WHERE agent_id = CAST(?2 AS TEXT) AND kind IS NULL
+RETURNING node_id
 `
 
 type FillDeviceOriginKindParams struct {
@@ -42,9 +43,27 @@ type FillDeviceOriginKindParams struct {
 
 // A device's telemetry says what it is: fill in the kind on the nodes it
 // created before that was known. Rows with a kind are never changed.
-func (q *Queries) FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) error {
-	_, err := q.db.ExecContext(ctx, fillDeviceOriginKind, arg.PairingKind, arg.AgentID)
-	return err
+func (q *Queries) FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, fillDeviceOriginKind, arg.PairingKind, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getNodeOrigin = `-- name: GetNodeOrigin :one

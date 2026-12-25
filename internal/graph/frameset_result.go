@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
@@ -686,6 +688,9 @@ func (e *Engine) reconcileFrameSetResults(ctx context.Context, childID int64, fr
 			for _, edge := range plan.retire {
 				if err := q.DeactivateFrameSetResultEdge(ctx, edge.ID); err != nil {
 					return fmt.Errorf("retire result edge %d: %w", edge.ID, err)
+				}
+				if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID); err != nil {
+					return err
 				}
 				if err := RecomputeStatusFromPersistedEdges(ctx, q, edge.TargetNodeID); err != nil {
 					return fmt.Errorf("update graph_status: %w", err)

@@ -84,7 +84,7 @@ func TestPublishTrashAndRestore(t *testing.T) {
 	setPublish(t, srv, "publish", id)
 	require.NoError(t, worker.Pass(ctx, true))
 	assert.False(t, publishStatus(t, srv).Enabled)
-	assert.EqualValues(t, 1, publishStatus(t, srv).PendingWork, "the override marked the group dirty")
+	assert.Zero(t, publishStatus(t, srv).PendingWork, "marks do not pile up while publishing is off")
 
 	enabled = true
 	row := pass()

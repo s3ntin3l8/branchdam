@@ -25,6 +25,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
@@ -347,6 +348,8 @@ type Server struct {
 	clipWorker        Kicker
 	// upstream caches the status routes' upstream calls (upstream_cache.go).
 	upstream upstreamCaches
+	// readinessFlights shares in-flight /readyz checks (readiness.go).
+	readinessFlights singleflight.Group
 	// totals caches asset list totals (asset_list_total.go).
 	totals listTotals
 	// countFault is a test seam that fails the asset list's total.
@@ -731,6 +734,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerInboxRoutes(api)
 	s.registerPublishRoutes(api)
 	s.registerPublishStatusRoute(api)
+	s.registerPublishRuleRoutes(api)
 	// Wrap the entire mux with the X-Forwarded-* context injector so
 	// Huma handlers (which only see context.Context) can read the
 	// externally-reachable URL for QR-payload generation. The mux is
@@ -740,6 +744,7 @@ func (s *Server) Handler() http.Handler {
 	_ = wrappedMux // referenced by auth.RouteWithConfigAndJIT below
 
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET "+readinessPath, s.handleReady)
 	// SSE is registered directly on the mux, not through Huma -- Huma's
 	// response model fights a streaming text/event-stream handler.
 	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
@@ -988,6 +993,7 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 
+	routed = readinessBypass(mux, routed)
 	routed = s.crossSiteGuard(routed)
 	routed = s.pairingForwardedMiddleware(routed)
 

@@ -26,6 +26,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -272,6 +274,9 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 			if err := q.DeleteEmbeddedAssetField(ctx, sqlcgen.DeleteEmbeddedAssetFieldParams{NodeID: row.NodeID, Field: row.Field}); err != nil {
 				return false, err
 			}
+			if err := dirty.MarkTx(ctx, q, row.NodeID); err != nil {
+				return false, err
+			}
 			changed = true
 		}
 	}
@@ -288,6 +293,9 @@ func RefreshEmbeddedTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64)
 	})
 	for _, k := range pending {
 		if err := q.UpsertEmbeddedAssetField(ctx, sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: k.node, Field: k.field, Value: want[k]}); err != nil {
+			return false, err
+		}
+		if err := dirty.MarkTx(ctx, q, k.node); err != nil {
 			return false, err
 		}
 		changed = true
@@ -312,11 +320,20 @@ func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want
 		return false, err
 	}
 	changed := false
+	type key struct {
+		node  int64
+		field string
+	}
+	held := make(map[key]string, len(have))
 	for _, row := range have {
 		if _, ok := want[row.NodeID][row.Field]; ok {
+			held[key{row.NodeID, row.Field}] = row.Value
 			continue
 		}
 		if err := q.DeleteCatalogAssetField(ctx, sqlcgen.DeleteCatalogAssetFieldParams{NodeID: row.NodeID, Field: row.Field}); err != nil {
+			return false, err
+		}
+		if err := dirty.MarkTx(ctx, q, row.NodeID); err != nil {
 			return false, err
 		}
 		changed = true
@@ -330,6 +347,11 @@ func SetCatalogTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want
 			}
 			if err := q.UpsertCatalogAssetField(ctx, sqlcgen.UpsertCatalogAssetFieldParams{NodeID: id, Field: field, Value: v}); err != nil {
 				return false, err
+			}
+			if old, ok := held[key{id, field}]; !ok || old != v {
+				if err := dirty.MarkTx(ctx, q, id); err != nil {
+					return false, err
+				}
 			}
 			changed = true
 		}

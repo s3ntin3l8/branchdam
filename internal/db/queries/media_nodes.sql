@@ -504,7 +504,7 @@ WHERE storage_location_id = ?1
   AND lifecycle_state = 'ACTIVE'
   AND last_seen_at < ?2;
 
--- name: MarkUnseenNodesMissing :execrows
+-- name: MarkUnseenNodesMissing :many
 -- Phase 1 (#31): at the end of a clean full scan, every ACTIVE node under the
 -- scanned storage location whose last_seen_at predates the scan's start is
 -- gone. TouchMediaNode/InsertMediaNode/RebaseMissingNodePath all bump
@@ -528,7 +528,8 @@ WHERE storage_location_id = ?1
   AND lifecycle_state = 'ACTIVE'
   AND last_seen_at < ?2
   AND file_path NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(keep_active_paths) AS TEXT)))
-  AND id NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(keep_ids) AS TEXT)));
+  AND id NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(keep_ids) AS TEXT)))
+RETURNING id;
 
 -- name: GetMediaNodeByUUID :one
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,
@@ -728,7 +729,7 @@ WHERE (media_nodes.full_hash = ?1 OR media_nodes.ingest_full_hash = ?1)
 ORDER BY media_nodes.full_hash IS ?1 DESC, media_nodes.id
 LIMIT 1;
 
--- name: BackfillMediaNodeUploader :exec
+-- name: BackfillMediaNodeUploader :execrows
 -- Sets uploaded_by_user_id on a node that dedup returned unchanged, so a
 -- dedup'd upload from an authenticated/paired identity still gets
 -- attribution even though the row itself predates it. The IS NULL guard

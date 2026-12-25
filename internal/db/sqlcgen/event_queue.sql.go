@@ -25,6 +25,19 @@ func (q *Queries) CountDueAgentEvents(ctx context.Context, nowUnix int64) (int64
 	return count, err
 }
 
+const countFailedAgentEvents = `-- name: CountFailedAgentEvents :one
+SELECT COUNT(*)
+FROM event_queue
+WHERE status = 'FAILED'
+`
+
+func (q *Queries) CountFailedAgentEvents(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailedAgentEvents)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFailedAgentEventsByAgent = `-- name: CountFailedAgentEventsByAgent :one
 SELECT COUNT(*)
 FROM event_queue
@@ -188,8 +201,192 @@ func (q *Queries) GetLatestProcessedAgentEventByAgent(ctx context.Context, agent
 	return i, err
 }
 
+const isAgentEventSuperseded = `-- name: IsAgentEventSuperseded :one
+SELECT CAST(COALESCE(
+    f.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_DELETED', 'EVENT_NODE_RESTORED')
+    AND (
+        EXISTS (
+            SELECT 1 FROM event_queue AS l
+            WHERE l.id > f.id AND l.status = 'PROCESSED' AND l.agent_id = f.agent_id
+              AND CASE f.event_type
+                      WHEN 'EVENT_NODE_DELETED' THEN l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
+                      WHEN 'EVENT_NODE_RESTORED' THEN l.event_type = 'EVENT_NODE_DELETED'
+                      ELSE l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
+                  END
+              AND CASE WHEN json_valid(l.payload_json) THEN json_extract(l.payload_json, '$.nodeUuid') END
+                  = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END
+        )
+        OR EXISTS (
+            -- The node the event names, directly or through this device's
+            -- content alias.
+            SELECT 1 FROM media_nodes AS n
+            WHERE n.node_uuid IN (
+                    CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END,
+                    (SELECT al.node_uuid FROM node_uuid_aliases AS al
+                     WHERE al.agent_id = f.agent_id
+                       AND al.alias_uuid = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
+              AND (
+                  (f.event_type <> 'EVENT_NODE_RESTORED' AND (
+                      -- created
+                      (n.created_at > COALESCE(f.first_failed_at, f.processed_at)
+                       AND NOT EXISTS (
+                           SELECT 1 FROM event_queue AS ec
+                           WHERE ec.id < f.id AND ec.status = 'PROCESSED' AND ec.agent_id = f.agent_id
+                             AND ec.processed_at BETWEEN n.created_at AND n.created_at + 1
+                             AND CASE WHEN json_valid(ec.payload_json) THEN json_extract(ec.payload_json, '$.nodeUuid') END
+                                 = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
+                      -- restored in the web UI
+                      OR EXISTS (
+                          SELECT 1 FROM actor_audit AS a
+                          WHERE a.resource_type = 'asset' AND a.resource_id = CAST(n.id AS TEXT)
+                            AND a.event = 'asset.restored'
+                            AND a.created_at > COALESCE(f.first_failed_at, f.processed_at))
+                      -- restored by the device, possibly by a lower-id event
+                      -- that ran after the failure
+                      OR EXISTS (
+                          SELECT 1 FROM actor_audit AS ar
+                          WHERE ar.resource_type = 'asset' AND ar.resource_id = CAST(n.id AS TEXT)
+                            AND ar.event = 'agent.restore_applied'
+                            AND ar.created_at > COALESCE(f.first_failed_at, f.processed_at)
+                            AND NOT EXISTS (
+                                SELECT 1 FROM event_queue AS er
+                                WHERE er.id < f.id AND er.status = 'PROCESSED' AND er.agent_id = f.agent_id
+                                  AND er.event_type = 'EVENT_NODE_RESTORED'
+                                  AND er.processed_at BETWEEN ar.created_at AND ar.created_at + 1
+                                  AND CASE WHEN json_valid(er.payload_json) THEN json_extract(er.payload_json, '$.nodeUuid') END
+                                      = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
+                  ))
+                  -- trashed
+                  OR (f.event_type <> 'EVENT_NODE_DELETED' AND EXISTS (
+                      SELECT 1 FROM node_trash_times AS t
+                      WHERE t.node_id = n.id AND t.trashed_at > COALESCE(f.first_failed_at, f.processed_at)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM event_queue AS et
+                            WHERE et.id < f.id AND et.status = 'PROCESSED' AND et.agent_id = f.agent_id
+                              AND et.processed_at BETWEEN t.trashed_at AND t.trashed_at + 1
+                              AND CASE WHEN json_valid(et.payload_json) THEN json_extract(et.payload_json, '$.nodeUuid') END
+                                  = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END)))
+                  -- moved
+                  OR (f.event_type <> 'EVENT_NODE_RESTORED' AND EXISTS (
+                      SELECT 1 FROM node_path_history AS h
+                      WHERE h.node_id = n.id AND h.replaced_at > COALESCE(f.first_failed_at, f.processed_at)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM event_queue AS em
+                            WHERE em.id < f.id AND em.status = 'PROCESSED' AND em.agent_id = f.agent_id
+                              AND em.processed_at BETWEEN h.replaced_at AND h.replaced_at + 1
+                              AND CASE WHEN json_valid(em.payload_json) THEN json_extract(em.payload_json, '$.nodeUuid') END
+                                  = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END)))
+              )
+        )
+    ), 0) AS INTEGER) AS superseded
+FROM event_queue AS f
+WHERE f.id = ?1
+`
+
+// 1 when a newer change has overtaken a move, delete or restore, so that
+// applying it now would undo that change: a later PROCESSED event from the
+// same device for the same node, or a change since the event first failed (the
+// node created, moved, trashed or restored by /agent/rebase or the web UI).
+// A change stamped in the same second or the next as an OLDER queued event of
+// that device and node was made by that event, which the failed one follows,
+// so it does not count. Other event types are idempotent and never superseded.
+// The json_valid guards are for rows that failed because their payload is
+// malformed.
+func (q *Queries) IsAgentEventSuperseded(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, isAgentEventSuperseded, id)
+	var superseded int64
+	err := row.Scan(&superseded)
+	return superseded, err
+}
+
+const listFailedAgentEventIDs = `-- name: ListFailedAgentEventIDs :many
+SELECT id
+FROM event_queue
+WHERE status = 'FAILED'
+ORDER BY id
+`
+
+func (q *Queries) ListFailedAgentEventIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFailedAgentEventIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFailedAgentEvents = `-- name: ListFailedAgentEvents :many
+SELECT id, event_uuid, agent_id, event_type, error_log, retry_count, created_at, processed_at
+FROM event_queue
+WHERE status = 'FAILED'
+ORDER BY id
+LIMIT ?2 OFFSET ?1
+`
+
+type ListFailedAgentEventsParams struct {
+	Off int64
+	Lim int64
+}
+
+type ListFailedAgentEventsRow struct {
+	ID          int64
+	EventUuid   string
+	AgentID     string
+	EventType   string
+	ErrorLog    sql.NullString
+	RetryCount  int64
+	CreatedAt   int64
+	ProcessedAt sql.NullInt64
+}
+
+func (q *Queries) ListFailedAgentEvents(ctx context.Context, arg ListFailedAgentEventsParams) ([]ListFailedAgentEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFailedAgentEvents, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFailedAgentEventsRow{}
+	for rows.Next() {
+		var i ListFailedAgentEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventUuid,
+			&i.AgentID,
+			&i.EventType,
+			&i.ErrorLog,
+			&i.RetryCount,
+			&i.CreatedAt,
+			&i.ProcessedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingAgentEvents = `-- name: ListPendingAgentEvents :many
-SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at
+SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at, first_failed_at
 FROM event_queue
 WHERE status = 'PENDING' AND next_attempt_at <= ?1
 ORDER BY created_at ASC, id ASC
@@ -202,16 +399,17 @@ type ListPendingAgentEventsParams struct {
 }
 
 type ListPendingAgentEventsRow struct {
-	ID          int64
-	EventUuid   string
-	AgentID     string
-	EventType   string
-	PayloadJson string
-	Status      string
-	RetryCount  int64
-	ErrorLog    sql.NullString
-	CreatedAt   int64
-	ProcessedAt sql.NullInt64
+	ID            int64
+	EventUuid     string
+	AgentID       string
+	EventType     string
+	PayloadJson   string
+	Status        string
+	RetryCount    int64
+	ErrorLog      sql.NullString
+	CreatedAt     int64
+	ProcessedAt   sql.NullInt64
+	FirstFailedAt sql.NullInt64
 }
 
 // Claims only rows whose retry backoff has elapsed (next_attempt_at <= now,
@@ -238,6 +436,7 @@ func (q *Queries) ListPendingAgentEvents(ctx context.Context, arg ListPendingAge
 			&i.ErrorLog,
 			&i.CreatedAt,
 			&i.ProcessedAt,
+			&i.FirstFailedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -277,6 +476,23 @@ WHERE id = ?1
 func (q *Queries) MarkAgentEventProcessed(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, markAgentEventProcessed, id)
 	return err
+}
+
+const requeueFailedAgentEvent = `-- name: RequeueFailedAgentEvent :execrows
+UPDATE event_queue
+SET status = 'PENDING', retry_count = 0, next_attempt_at = 0,
+    first_failed_at = COALESCE(first_failed_at, processed_at), processed_at = NULL
+WHERE id = ?1 AND status = 'FAILED'
+`
+
+// Puts one FAILED row back to PENDING with a fresh retry budget. Callers
+// check IsAgentEventSuperseded first, in the same transaction.
+func (q *Queries) RequeueFailedAgentEvent(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueFailedAgentEvent, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const scheduleAgentEventRetry = `-- name: ScheduleAgentEventRetry :exec

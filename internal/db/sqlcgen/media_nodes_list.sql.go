@@ -52,17 +52,18 @@ CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
                    CAST(?32 AS TEXT) AS pick_query,
                    CAST(?33 AS TEXT) AS origin_query,
                    CAST(?34 AS TEXT) AS device_query,
-                   CAST(?35 AS INTEGER) AS undescribed,
+                   CAST(?35 AS TEXT) AS published_query,
+                   CAST(?36 AS INTEGER) AS undescribed,
                    CAST(?9 AS TEXT) AS smart_query,
                    CAST(?10 AS TEXT) AS transcript_matches,
-                   CAST(?36 AS INTEGER) AS collection_id,
-                   CAST(?37 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?38 AS TEXT) AS media_extensions,
-                   CAST(?39 AS TEXT) AS photo_extensions,
-                   CAST(?40 AS TEXT) AS frame_kind,
-                   CAST(?41 AS INTEGER) AS min_duration,
-                   CAST(?42 AS INTEGER) AS max_duration,
-                   CAST(?43 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?37 AS INTEGER) AS collection_id,
+                   CAST(?38 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?39 AS TEXT) AS media_extensions,
+                   CAST(?40 AS TEXT) AS photo_extensions,
+                   CAST(?41 AS TEXT) AS frame_kind,
+                   CAST(?42 AS INTEGER) AS min_duration,
+                   CAST(?43 AS INTEGER) AS max_duration,
+                   CAST(?44 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -205,6 +206,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -393,6 +398,7 @@ type ListMediaNodesParams struct {
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
+	Published                  sql.NullString
 	Undescribed                sql.NullInt64
 	Collection                 sql.NullInt64
 	HandPickedOnly             bool
@@ -472,6 +478,7 @@ func (q *Queries) ListMediaNodes(ctx context.Context, arg ListMediaNodesParams) 
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
+		arg.Published,
 		arg.Undescribed,
 		arg.Collection,
 		arg.HandPickedOnly,
@@ -559,13 +566,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?30, '[]')) AS j
+    FROM json_each(coalesce(?31, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?31, '[]')) AS j
+    FROM json_each(coalesce(?32, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
@@ -621,20 +628,21 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?26 AS TEXT) AS pick_query,
                    CAST(?27 AS TEXT) AS origin_query,
                    CAST(?28 AS TEXT) AS device_query,
-                   CAST(?29 AS INTEGER) AS undescribed,
-                   CAST(?30 AS TEXT) AS smart_query,
-                   CAST(?31 AS TEXT) AS transcript_matches,
-                   CAST(?32 AS INTEGER) AS collection_id,
-                   CAST(?33 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?34 AS TEXT) AS media_extensions,
-                   CAST(?35 AS TEXT) AS photo_extensions,
-                   CAST(?36 AS TEXT) AS frame_kind,
-                   CAST(?37 AS INTEGER) AS min_duration,
-                   CAST(?38 AS INTEGER) AS max_duration,
-                   CAST(?39 AS BOOLEAN) AS include_companions,
-                   CAST(?40 AS TEXT) AS sort_key,
-                   CAST(?41 AS TEXT) AS group_by,
-                   CAST(?42 AS INTEGER) AS tz_seconds) AS p
+                   CAST(?29 AS TEXT) AS published_query,
+                   CAST(?30 AS INTEGER) AS undescribed,
+                   CAST(?31 AS TEXT) AS smart_query,
+                   CAST(?32 AS TEXT) AS transcript_matches,
+                   CAST(?33 AS INTEGER) AS collection_id,
+                   CAST(?34 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?35 AS TEXT) AS media_extensions,
+                   CAST(?36 AS TEXT) AS photo_extensions,
+                   CAST(?37 AS TEXT) AS frame_kind,
+                   CAST(?38 AS INTEGER) AS min_duration,
+                   CAST(?39 AS INTEGER) AS max_duration,
+                   CAST(?40 AS BOOLEAN) AS include_companions,
+                   CAST(?41 AS TEXT) AS sort_key,
+                   CAST(?42 AS TEXT) AS group_by,
+                   CAST(?43 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -777,6 +785,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -920,6 +932,7 @@ type ListMediaNodesUnstackedParams struct {
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
+	Published                  sql.NullString
 	Undescribed                sql.NullInt64
 	Smart                      sql.NullString
 	Transcript                 sql.NullString
@@ -989,6 +1002,7 @@ func (q *Queries) ListMediaNodesUnstacked(ctx context.Context, arg ListMediaNode
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
+		arg.Published,
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,
@@ -1081,13 +1095,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?30, '[]')) AS j
+    FROM json_each(coalesce(?31, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?31, '[]')) AS j
+    FROM json_each(coalesce(?32, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
@@ -1143,17 +1157,18 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?26 AS TEXT) AS pick_query,
                    CAST(?27 AS TEXT) AS origin_query,
                    CAST(?28 AS TEXT) AS device_query,
-                   CAST(?29 AS INTEGER) AS undescribed,
-                   CAST(?30 AS TEXT) AS smart_query,
-                   CAST(?31 AS TEXT) AS transcript_matches,
-                   CAST(?32 AS INTEGER) AS collection_id,
-                   CAST(?33 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?34 AS TEXT) AS media_extensions,
-                   CAST(?35 AS TEXT) AS photo_extensions,
-                   CAST(?36 AS TEXT) AS frame_kind,
-                   CAST(?37 AS INTEGER) AS min_duration,
-                   CAST(?38 AS INTEGER) AS max_duration,
-                   CAST(?39 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?29 AS TEXT) AS published_query,
+                   CAST(?30 AS INTEGER) AS undescribed,
+                   CAST(?31 AS TEXT) AS smart_query,
+                   CAST(?32 AS TEXT) AS transcript_matches,
+                   CAST(?33 AS INTEGER) AS collection_id,
+                   CAST(?34 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?35 AS TEXT) AS media_extensions,
+                   CAST(?36 AS TEXT) AS photo_extensions,
+                   CAST(?37 AS TEXT) AS frame_kind,
+                   CAST(?38 AS INTEGER) AS min_duration,
+                   CAST(?39 AS INTEGER) AS max_duration,
+                   CAST(?40 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -1296,6 +1311,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -1382,6 +1401,7 @@ type ListMediaNodesUnstackedDefaultParams struct {
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
+	Published                  sql.NullString
 	Undescribed                sql.NullInt64
 	Smart                      sql.NullString
 	Transcript                 sql.NullString
@@ -1448,6 +1468,7 @@ func (q *Queries) ListMediaNodesUnstackedDefault(ctx context.Context, arg ListMe
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
+		arg.Published,
 		arg.Undescribed,
 		arg.Smart,
 		arg.Transcript,

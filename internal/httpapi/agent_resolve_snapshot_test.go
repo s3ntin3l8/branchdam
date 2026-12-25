@@ -230,23 +230,23 @@ func TestResolveSnapshotRollbackAndAgentIsolation(t *testing.T) {
 	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
-	member := body["memberships"].([]map[string]any)[0]
-	member["sourceNodeUuid"] = "018f0000-0000-7000-8000-000000000999"
+	// Fails inside the transaction, after the timeline node was inserted.
+	body["legacyTimelineNodeUuids"] = []string{"not-a-uuid"}
 	rr := postResolveSnapshot(t, srv, body)
 	if rr.Code != http.StatusConflict {
-		t.Fatalf("missing source status = %d %s", rr.Code, rr.Body.String())
+		t.Fatalf("conflict status = %d %s", rr.Code, rr.Body.String())
 	}
 	var conflict map[string]any
 	if err := json.Unmarshal(rr.Body.Bytes(), &conflict); err != nil {
-		t.Fatalf("missing source body is not JSON: %v (%s)", err, rr.Body.String())
+		t.Fatalf("conflict body is not JSON: %v (%s)", err, rr.Body.String())
 	}
 	if conflict["code"] != apierr.CodeSnapshotConflict {
-		t.Fatalf("missing source code = %v, want %s (body %s)", conflict["code"], apierr.CodeSnapshotConflict, rr.Body.String())
+		t.Fatalf("conflict code = %v, want %s (body %s)", conflict["code"], apierr.CodeSnapshotConflict, rr.Body.String())
 	}
 	if _, err := database.Reader.GetMediaNodeByUUID(context.Background(), targetUUID); err == nil {
 		t.Fatal("failed snapshot committed its timeline node")
 	}
-	member["sourceNodeUuid"] = sourceUUID
+	delete(body, "legacyTimelineNodeUuids")
 	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
 		t.Fatalf("initial agent snapshot = %d %s", rr.Code, rr.Body.String())
 	}
@@ -261,6 +261,93 @@ func TestResolveSnapshotRollbackAndAgentIsolation(t *testing.T) {
 	var parsed map[string]any
 	if err := json.Unmarshal(rr.Body.Bytes(), &parsed); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestResolveSnapshotSkipsTrashedAndUnknownSources(t *testing.T) {
+	t.Parallel()
+	const liveUUID = "018f0000-0000-7000-8000-000000000103"
+	for _, tc := range []struct {
+		name, sentUUID, lifecycle, path string
+	}{
+		{name: "trashed", lifecycle: "TRASHED", path: "D:\\a.mov"},
+		// The edge's recorded paths do not include the member's: the node id
+		// alone has to protect it.
+		{name: "trashed under a new path", lifecycle: "TRASHED", path: "D:\\moved.mov"},
+		{name: "missing", lifecycle: "MISSING", path: "D:\\a.mov"},
+		{name: "unknown uuid", sentUUID: "018f0000-0000-7000-8000-000000000999", lifecycle: "ACTIVE", path: "D:\\a.mov"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
+			ctx := context.Background()
+			body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
+			if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
+				t.Fatalf("initial snapshot: %d %s", rr.Code, rr.Body.String())
+			}
+			target, err := database.Reader.GetMediaNodeByUUID(ctx, targetUUID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edges, err := database.Reader.ListEdgesByTarget(ctx, target.ID)
+			if err != nil || len(edges) != 1 {
+				t.Fatalf("initial edges = %d, %v", len(edges), err)
+			}
+			before, err := database.Reader.GetMediaEdge(ctx, edges[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				source, err := q.GetMediaNodeByUUID(ctx, sourceUUID)
+				if err != nil {
+					return err
+				}
+				if _, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+					NodeUuid: liveUUID, StorageLocationID: source.StorageLocationID,
+					FilePath: "/storage/media/b.mov", FileName: "b.mov", FileExt: "mov",
+					IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+				}); err != nil {
+					return err
+				}
+				switch tc.lifecycle {
+				case "TRASHED":
+					return q.MarkNodeTrashed(ctx, source.ID)
+				case "MISSING":
+					return q.MarkNodeMissing(ctx, source.ID)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			sent := tc.sentUUID
+			if sent == "" {
+				sent = sourceUUID
+			}
+			body = resolveSnapshotBody(targetUUID, sent, tc.path, "edited")
+			body["memberships"] = append(body["memberships"].([]map[string]any), map[string]any{
+				"timelineId": "tl1", "mediaFilePath": "D:\\b.mov", "sourceNodeUuid": liveUUID,
+				"evidenceJson": map[string]any{"mediaFilePath": "D:\\b.mov", "timelineId": "tl1"},
+			})
+			rr := postResolveSnapshot(t, srv, body)
+			var got ResolveSnapshotResult
+			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			want := ResolveSnapshotResult{Created: 1, Unresolved: 1}
+			if rr.Code != http.StatusOK || got != want {
+				t.Fatalf("snapshot = %d %s, want %+v", rr.Code, rr.Body.String(), want)
+			}
+			after, err := database.Reader.GetMediaEdge(ctx, before.ID)
+			if err != nil || after != before {
+				t.Fatalf("skipped source's edge changed: %+v -> %+v, %v", before, after, err)
+			}
+			edges, err = database.Reader.ListEdgesByTarget(ctx, target.ID)
+			if err != nil || len(edges) != 2 {
+				t.Fatalf("edges after snapshot = %d, %v", len(edges), err)
+			}
+		})
 	}
 }
 

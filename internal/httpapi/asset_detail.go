@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
@@ -135,6 +137,11 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			return huma.Error500InternalServerError("get location suggestion", err)
 		}
 		out.Body.LocationSuggestion = hint
+		published := []assetDTO{out.Body.AssetDTO}
+		if err := fillPublishStates(ctx, q, published); err != nil {
+			return huma.Error500InternalServerError("get publish state", err)
+		}
+		out.Body.PublishState = published[0].PublishState
 		scores, err := qualityScores(ctx, q, []int64{node.ID})
 		if err != nil {
 			return huma.Error500InternalServerError("get quality score", err)
@@ -368,7 +375,10 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 			} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return huma.Error500InternalServerError("check live node by path", err)
 			}
-			return q.UnarchiveMediaNode(ctx, in.ID)
+			if err := q.UnarchiveMediaNode(ctx, in.ID); err != nil {
+				return err
+			}
+			return dirty.MarkTx(ctx, q, in.ID)
 		}); err != nil {
 			var hErr huma.StatusError
 			if errors.As(err, &hErr) {
