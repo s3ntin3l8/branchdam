@@ -27,6 +27,10 @@ the migration.
    sync axis living only in `remote_sync_state`, where the spec already had it.
    `lifecycle_state` values: `ACTIVE`, `MISSING` (scan-detected disappearance), `ARCHIVED`
    (superseded version), `HIDDEN`, `TRASHED` (user-initiated soft delete, added in `00032`).
+   An `ARCHIVED` row never keeps a file at its path out of the index: with no live node there,
+   the file goes through move detection or is inserted as a new `ACTIVE` node, which supersedes
+   the archived row if that had no successor. No repair pass is needed for files an earlier
+   release left only as `ARCHIVED`; the next scan that reads them indexes them this way.
 3. **`file_path UNIQUE` makes the spec's own version-collision rule impossible.** §5 says
    re-exporting over a filename creates a *new* node and archives the old; both rows would then
    share a `file_path`, which `UNIQUE` forbids. **Fix:** partial unique index
@@ -296,6 +300,7 @@ Every migration after `00001_init.sql`, in order:
 | `00120_asset_fields_pick.sql` | `asset_fields` rebuilt (00108 recipe) so `field` also allows `pick`; `v_asset_fields_effective` and the `asset_fields_fts_*` triggers recreated; backfills `pick` from `node_metadata` `XMP:Rating` = `-1` (source `embedded`) and from the most recently revised `catalog_annotations.pick` (source `catalog`) | Pick/reject as an asset field (see "Asset fields") |
 | `00121_node_origins.sql` | `node_origins` (`node_id` PK -> media_nodes RESTRICT, `kind` `mobile`/`agent`/`browser`/`scan`/`inbox` or NULL, `agent_id` NULL, `created_at`), index on `agent_id`; backfilled from `node_creators` joined with `device_pairing_kind` | Where each file came from (see "Node origins") |
 | `00122_inbox.sql` | `storage_locations.inbox` (`INTEGER NOT NULL DEFAULT 0`, 0/1); `inbox_items` (`id`, `file_name`, `path`, `origin_kind` default `share`, `agent_id`, `size_bytes`, `mtime_ns`, `full_hash`, `state` `WAITING`/`HELD`/`FILED`/`DISMISSED`/`FAILED`, `reason`, `candidates_json`, `filed_node_id` FK RESTRICT, `created_at`, `updated_at`); partial unique index on `path` `WHERE state <> 'FILED'` | The inbox (see "Inbox"). Down drops the table and the column |
+| `00123_publish_overrides.sql` | `publish_overrides` (`node_id` PK -> `media_nodes` RESTRICT, `action` `PUBLISH`/`UNPUBLISH` or NULL, `pinned` 0/1 default 0, `user_id` NOT NULL -> `users` RESTRICT, `updated_at`) | A person's publish choice for one file (see "Publish overrides"). Down drops the table |
 | `00124_reprobe_attempts.sql` | `reprobe_attempts` (`node_id` PK -> `media_nodes` RESTRICT, `size_bytes`, `mtime_unix`, `fingerprint`, `attempts`, `retry_at`, `last_error`, `checked_at`) | `internal/reprobe` records a file it failed to re-read so it is retried with backoff (1 h, doubling up to 7 days) instead of on every pass. A row counts only while `size_bytes`/`mtime_unix` equal the node's and `fingerprint` the prober's; otherwise the node is a candidate at once and `attempts` restarts. Listed and re-queued (`retry_at = 0`) on the Processing page. Auxiliary table: the row is deleted when the node refreshes or the file turns out to have changed, and at the start of a pass when it no longer matches. Down drops the table |
 | `00125_node_path_history_origin.sql` | `node_path_history.origin` and `.verified` (both nullable, see `node_path_history` below) | Backfills `origin = 'repath'`, `verified = 1` on rows within 5 minutes before a `repath.applied` event of their location, unless that window holds more rows than the run moved; a node a device created (`node_creators`) is never attributed, since only such a node can have been moved by a device. Then sets `full_hash_provenance` of live Tier-3 nodes back to `AGENT` (`was_server = 1`, re-hash bookkeeping reset) when a path change newer than the row has origin NULL or `agent`; `full_hash` is untouched and `internal/rehash` re-reads the file. Startup logs the count. Down drops the columns; the downgrade stays |
 | `00126_downgrade_dormant_legacy_moves.sql` | None (data only) | Applies 00125's `full_hash_provenance` downgrade to the Tier-3 nodes it skipped, those `ARCHIVED`, `TRASHED` or `MISSING`, so restoring one cannot bring back a `SERVER` vouch for a path the server never read. `internal/rehash` re-reads them once they are live. Down is a no-op |
@@ -418,7 +423,9 @@ The agent drainer stores an `android_camera_pair` edge sent as `DERIVED_FROM` as
 `CAMERA_PAIR`, then recomputes `graph_status` on both endpoints. `CONFIRMED`/`REJECTED` edges keep
 their type; where a `CAMERA_PAIR` row for the pair already exists, the old edge is deactivated.
 An edge that runs still -> RAW (the still resolved first) has its source and target swapped in place,
-keeping its id and review state, so `CAMERA_PAIR` always runs RAW -> still. The fingerprint is
+keeping its id and review state, so `CAMERA_PAIR` always runs RAW -> still. When that swap, or the
+revive of an inactive reversed `CAMERA_PAIR` row, would close a cycle of active edges, the edge is left
+as it is and the cycle is logged at warn. The fingerprint is
 versioned (now `2`), so databases that ran the earlier pass re-run it to reorient such edges.
 
 Where the type counts: tag lineage, people lineage and location inheritance follow it as they
@@ -1805,6 +1812,13 @@ deleted: it describes a file that was never ingested. A device upload sets `agen
 pairing and `origin_kind` to `agent` or `mobile`; a file dropped into the folder is `share` with no device.
 `candidates_json` is for later steps (`docs/curation.md` 5). `full_hash` and `(agent_id, state, id)` are
 indexed for the upload's lookups.
+
+### Publish overrides (migration 00123)
+
+`publish_overrides` holds at most one row per file: a person's choice about publishing it
+(`docs/curation.md` 3.2 and 3.3). `action` is the manual `PUBLISH` or `UNPUBLISH`, NULL when there is none,
+`pinned` keeps an original visible beside its edits, and `user_id` and `updated_at` record who last changed
+the row. Clearing a choice sets `action` to NULL and leaves the row in place.
 
 ### Archive re-path journal (migration 00078)
 

@@ -22,13 +22,13 @@ func startWatching(t *testing.T, ctx context.Context, super *WatcherSupervisor, 
 	var once sync.Once
 	watch := super.watchFn
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
-		return watch(ctx, root, debounce, log, onEvent, onRemove, onOverflow, func() {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func(int), onUnwatched func(int)) error {
+		return watch(ctx, root, debounce, log, onEvent, onRemove, onOverflow, func(unwatched int) {
 			if onReady != nil {
-				onReady()
+				onReady(unwatched)
 			}
 			once.Do(func() { close(ready) })
-		})
+		}, onUnwatched)
 	}
 	super.Start(ctx, []storage.Location{loc}, debounce)
 	select {

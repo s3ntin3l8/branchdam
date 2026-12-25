@@ -78,6 +78,7 @@ const samplePairing: CompanionPairingListItem = {
   activeKeyCount: 1,
   deleteDefault: "ask",
   ownerDisabled: false,
+  clientOutdated: false,
 };
 
 const sampleDetail: CompanionPairingDetail = {
@@ -132,6 +133,19 @@ function renderPage() {
 describe("CompanionPairingsPage", () => {
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("marks a device older than the minimum client version", async () => {
+    listPairingsMock.mockResolvedValue({
+      pairings: [
+        { ...samplePairing, clientVersion: "1.4.0", clientOutdated: true },
+        { ...samplePairing, id: 2, agentId: "dev-current", clientVersion: "2.0.0" },
+      ],
+      total: 2,
+    });
+    renderPage();
+    expect(await screen.findByText("Client outdated (v1.4.0)")).toBeInTheDocument();
+    expect(screen.getAllByText(/Client outdated/)).toHaveLength(1);
   });
 
   it("renders an empty state when no pairings exist", async () => {
@@ -438,6 +452,7 @@ describe("CompanionPairingsPage", () => {
       activeKeyCount: 1,
       deleteDefault: "ask",
       ownerDisabled: false,
+      clientOutdated: false,
     };
     listPairingsMock.mockResolvedValue({ pairings: [samplePairing, second], total: 2 });
 

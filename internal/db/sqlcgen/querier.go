@@ -213,6 +213,8 @@ type Querier interface {
 	// their recorded scan version or sampling differs from the current one.
 	CountFaceScanBacklog(ctx context.Context, arg CountFaceScanBacklogParams) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	// Permanently failed rows of one device, reported in its handshake.
+	CountFailedAgentEventsByAgent(ctx context.Context, agentID string) (int64, error)
 	// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
 	// not count as failures (CountFailedClip, ListFailedClip, RetryClip match
 	// ListClipScanCandidates).
@@ -1525,6 +1527,7 @@ type Querier interface {
 	// exists so sqlc infers the anchor column (and so the whole CTE) as INTEGER
 	// instead of falling back to interface{}.
 	ListDescendants(ctx context.Context, rootID int64) ([]int64, error)
+	ListDevicePairingClientVersions(ctx context.Context) ([]ListDevicePairingClientVersionsRow, error)
 	// One row per pairing with a count of currently-active keys (NULL -> 0)
 	// and the earliest unexpired-but-soon-to-expire key (NULL if all keys
 	// are permanent or none). Used by the SPA's list view to render the
@@ -2283,7 +2286,8 @@ type Querier interface {
 	// Every file the daily full pass looks at: the sources of copies, and the
 	// files a person made a choice about.
 	ListPublishCandidateNodeIDs(ctx context.Context) ([]int64, error)
-	// The nodes one group-forming edge below the given ones.
+	// The nodes one group-forming edge below the given ones or below a version one
+	// of them superseded, each as its latest version.
 	ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error)
 	ListPublishDirty(ctx context.Context) ([]ListPublishDirtyRow, error)
 	// Every file a rule can reach, and every one publishing already knows.
@@ -2293,7 +2297,12 @@ type Querier interface {
 	// Each node with its signals. is_copy marks an Immich copy (target of an
 	// immich_export edge, or a reconciler copy), is_frame a frame-set frame.
 	ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error)
-	// The group-forming edges into the given nodes.
+	// The group-forming edges into the given nodes or into a version one of them
+	// superseded, so a re-saved file stays in its group. target_node_id is the
+	// given node, edge_target_id the version the edge is on. source_node_id may
+	// itself be superseded. REJECTED edges are returned too: a rejection on one
+	// version holds against a link on another. A published copy's edge is not
+	// inherited.
 	ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error)
 	ListPublishProblems(ctx context.Context, limit int64) ([]ListPublishProblemsRow, error)
 	// Publish rules (docs/curation.md 3.4): collections with publish_enabled.
@@ -2731,9 +2740,9 @@ type Querier interface {
 	// historical data that grows monotonically with editing activity. Pruning
 	// these rows bounds table size without deleting media_nodes rows themselves
 	// (the "rows are never deleted" invariant for media_nodes stands).
-	// An ARCHIVED node WITHOUT a successor is a user soft-delete that can be
-	// restored, and agent-supplied *_evidence rows cannot be re-derived from
-	// disk, so those keep their metadata.
+	// An ARCHIVED node WITHOUT a successor (its bytes were replaced by content
+	// held elsewhere) can still be restored, and agent-supplied *_evidence rows
+	// cannot be re-derived from disk, so those keep their metadata.
 	PruneArchivedNodeMetadata(ctx context.Context) (int64, error)
 	// Prunes historical CANCELLED or FAILED WATCH jobs that saw zero files and
 	// are older than the cutoff timestamp, preventing unbounded table accumulation
@@ -3132,6 +3141,10 @@ type Querier interface {
 	// device's last telemetry and stays NULL until it has posted one. First
 	// writer wins.
 	SetDeviceNodeOrigin(ctx context.Context, arg SetDeviceNodeOriginParams) error
+	// Records the clientVersion of the device's latest handshake. Run after
+	// TouchDevicePairingSeen, which creates the row for a live pairing. Reports
+	// 0 rows when nothing changed.
+	SetDevicePairingClientVersion(ctx context.Context, arg SetDevicePairingClientVersionParams) (int64, error)
 	// Admin edit of a pairing's device-delete default (PATCH /companion/pairings/{id}).
 	SetDevicePairingDeleteDefault(ctx context.Context, arg SetDevicePairingDeleteDefaultParams) error
 	// Records what kind of device a pairing is, from its latest telemetry: PHONE

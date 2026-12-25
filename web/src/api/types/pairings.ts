@@ -15,6 +15,10 @@ export interface CompanionPairingListItem {
   // The owner's account is disabled: the server refuses the device's
   // requests until an admin re-enables it.
   ownerDisabled: boolean;
+  // What the device sent on its latest handshake.
+  clientVersion?: string;
+  // clientVersion is below agent.minClientVersion. The device is still served.
+  clientOutdated: boolean;
 }
 
 // What a device delete without a scope does on the server: "ignore" keeps the

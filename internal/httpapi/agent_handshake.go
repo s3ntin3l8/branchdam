@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -159,11 +160,22 @@ type AgentHandshakeOutput struct {
 		// ServerID is the random UUID stored in this server's database. The
 		// same id means the same library. Identifier only: nothing
 		// authorises on it.
-		ServerID              string `json:"serverId"`
-		ServerVersion         string `json:"serverVersion"`
+		ServerID      string `json:"serverId"`
+		ServerVersion string `json:"serverVersion"`
+		// APIVersion is the agent contract's version, bumped on every change.
+		APIVersion int `json:"apiVersion"`
+		// Capabilities names the features this server supports (append-only).
+		Capabilities []string `json:"capabilities"`
+		// MinClientVersion is agent.minClientVersion, "" when unset. An older
+		// client is still served.
+		MinClientVersion      string `json:"minClientVersion"`
 		ServerTimeUnix        int64  `json:"serverTimeUnix"`
 		AcknowledgedEventUUID string `json:"acknowledgedEventUuid,omitempty"`
 		PendingEventsCount    int64  `json:"pendingEventsCount"`
+		// FailedEventsCount is how many of the calling device's events are
+		// permanently failed (FAILED in event_queue). The server never
+		// retries them automatically.
+		FailedEventsCount int64 `json:"failedEventsCount"`
 		// PendingRemovalsCount is how many removals the server has queued for
 		// this device (GET /api/v1/agent/removals lists them).
 		PendingRemovalsCount int64  `json:"pendingRemovalsCount"`
@@ -303,7 +315,7 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		return nil, apierr.New(http.StatusForbidden, apierr.CodeAgentIDMismatch, "agent id mismatch")
 	}
 
-	var pendingCount, pendingRemovals int64
+	var pendingCount, failedCount, pendingRemovals int64
 	var ackUUID, serverID string
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
@@ -312,6 +324,9 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		}
 		pendingCount, err = q.CountPendingAgentEvents(ctx)
 		if err != nil {
+			return err
+		}
+		if failedCount, err = q.CountFailedAgentEventsByAgent(ctx, p.Name); err != nil {
 			return err
 		}
 		if pendingRemovals, err = q.CountPendingDeviceRemovals(ctx, p.Name); err != nil {
@@ -331,11 +346,26 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "handshake query failed", err)
 	}
 
+	clientVersion := boundClientVersion(in.Body.ClientVersion)
+	s.warnOutdatedClient(p.Name, clientVersion)
+
 	// Last-seen is best effort: a failed write must not refuse a handshake.
+	var versionChanged int64
 	if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.TouchDevicePairingSeen(ctx, p.Name)
+		if err := q.TouchDevicePairingSeen(ctx, p.Name); err != nil {
+			return err
+		}
+		var err error
+		versionChanged, err = q.SetDevicePairingClientVersion(ctx, sqlcgen.SetDevicePairingClientVersionParams{
+			AgentID:       p.Name,
+			ClientVersion: clientVersion,
+		})
+		return err
 	}); err != nil {
 		s.log.Warn("record pairing last seen", "err", err)
+	} else if versionChanged > 0 && s.hub != nil {
+		// Only on a change: every device sync handshakes.
+		s.hub.Broadcast()
 	}
 
 	namingTpl := naming.DefaultPathTemplate
@@ -347,9 +377,13 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	out.Body.OK = true
 	out.Body.ServerID = serverID
 	out.Body.ServerVersion = s.version
+	out.Body.APIVersion = agentAPIVersion
+	out.Body.Capabilities = s.agentCapabilities()
+	out.Body.MinClientVersion = strings.TrimPrefix(s.minClientVersion(), "v")
 	out.Body.ServerTimeUnix = clock.Now().Unix()
 	out.Body.AcknowledgedEventUUID = ackUUID
 	out.Body.PendingEventsCount = pendingCount
+	out.Body.FailedEventsCount = failedCount
 	out.Body.PendingRemovalsCount = pendingRemovals
 	out.Body.NamingTemplate = namingTpl
 	// A caller with no pairing row, or one the startup fill has not reached,

@@ -1190,7 +1190,7 @@ func TestWatcherOverflowTriggersOneDifferentialSweep(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	overflows := atomic.Int64{}
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func(int), onUnwatched func(int)) error {
 		// The kernel dropped events; the watcher keeps running.
 		overflows.Add(1)
 		onOverflow(fsnotify.ErrEventOverflow)
@@ -1257,7 +1257,7 @@ func TestWatcherRestartsAfterBackoffAndStopsOnShutdown(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	super.clock = fakeClock
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func(int), onUnwatched func(int)) error {
 		calls.Add(1)
 		return errors.New("watcher died")
 	}
@@ -1338,7 +1338,7 @@ func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	super.clock = fakeClock
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func(int), onUnwatched func(int)) error {
 		if calls.Add(1) == 1 {
 			return errors.New("watcher died")
 		}
@@ -1349,7 +1349,7 @@ func TestWatcherRestartReconcilesTheDeadWindow(t *testing.T) {
 		}
 		// The restarted watch is healthy but, like a real fresh watch,
 		// never reports a file that was written before it was installed.
-		onReady()
+		onReady(0)
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -1424,7 +1424,7 @@ func TestWatcherRetriesWhenTheWatchJobCannotBeCreated(t *testing.T) {
 	super := NewWatcherSupervisor(deps, nil)
 	super.clock = fakeClock
 	super.watchFn = func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func()) error {
+		onEvent func(indexer.Record) error, onRemove func(string) error, onOverflow func(error), onReady func(int), onUnwatched func(int)) error {
 		calls.Add(1)
 		<-ctx.Done()
 		return ctx.Err()

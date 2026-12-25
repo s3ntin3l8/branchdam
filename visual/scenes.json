@@ -448,6 +448,14 @@
       "padding": 24
     },
     {
+      "name": "companion-outdated",
+      "path": "/companion",
+      "tags": ["check"],
+      "settle": "td:has-text(\"Client outdated\")",
+      "target": "td:has-text(\"Client outdated\")",
+      "padding": 24
+    },
+    {
       "name": "settings-camera-clock",
       "path": "/settings/cameras",
       "tags": ["check"],

@@ -216,6 +216,7 @@ describe("AssetDetailPage trash dialog: remove from devices", () => {
     activeKeyCount: 1,
     deleteDefault: "ask",
     ownerDisabled: false,
+    clientOutdated: false,
   };
 
   function setup(opts: { isAdmin?: boolean; defaultOn: boolean; pairings: CompanionPairingListItem[] }) {

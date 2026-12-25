@@ -92,6 +92,7 @@ export async function beforeScene({ context, page, scene }) {
         watcherDroppedEvents: 4,
         watcherRestartCount: 2,
         watcherLastError: `watch ${loc.rootPath}: too many open files`,
+        unwatchedDirectories: 37,
       } : loc);
       await route.fulfill({ response, json: { ...body, locations } });
     });

@@ -78,9 +78,14 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.OK = true
 	hsOut.Body.ServerID = "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90"
 	hsOut.Body.ServerVersion = "1.2.3"
+	hsOut.Body.APIVersion = agentAPIVersion
+	hsOut.Body.Capabilities = []string{capUpload, capTUSUpload, capRemovals, capRebase, capNodeStatus,
+		capCatalogSnapshot, capResolveSnapshot, capCheckContent, capTelemetry}
+	hsOut.Body.MinClientVersion = "0.9.0"
 	hsOut.Body.ServerTimeUnix = 1760000000
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID
 	hsOut.Body.PendingEventsCount = 2
+	hsOut.Body.FailedEventsCount = 1
 	hsOut.Body.PendingRemovalsCount = 3
 	hsOut.Body.NamingTemplate = naming.DefaultPathTemplate
 	hsOut.Body.DeleteDefault = "ask"

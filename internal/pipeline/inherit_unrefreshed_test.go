@@ -159,7 +159,7 @@ func (r *rewriteRace) startWatch(t *testing.T) (drop func(), wait func(string, f
 	w := NewWatcherSupervisor(r.deps, nil)
 	events := make(chan func(indexer.Record) error, 1)
 	w.watchFn = func(ctx context.Context, _ string, _ time.Duration, _ *slog.Logger,
-		onEvent func(indexer.Record) error, _ func(string) error, _ func(error), _ func(),
+		onEvent func(indexer.Record) error, _ func(string) error, _ func(error), _ func(int), _ func(int),
 	) error {
 		events <- onEvent
 		<-ctx.Done()
