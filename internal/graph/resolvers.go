@@ -602,7 +602,7 @@ func (HeuristicSpatialTemporalResolver) Resolve(ctx context.Context, child Node,
 	if editorPath {
 		model = child.CameraModel
 	}
-	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, model, *child.CapturedAt, 2*time.Second, child.ID)
+	parents, err := lookup.BySpatialTemporal(ctx, child.CameraSerial, model, *child.CapturedAt, spatialTemporalWindow, child.ID)
 	if err != nil {
 		return nil, err
 	}
