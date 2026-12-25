@@ -86,10 +86,13 @@ ORDER BY id;
 -- name: IsAgentEventSuperseded :one
 -- 1 when a newer change has overtaken a move, delete or restore, so that
 -- applying it now would undo that change: a later PROCESSED event from the
--- same device for the same node, or a change made outside the queue
--- (/agent/rebase, the web UI) since the event first failed. Other event types
--- are idempotent and never superseded. The json_valid guards are for rows
--- that failed because their payload is malformed.
+-- same device for the same node, or a change since the event first failed (the
+-- node created, moved, trashed or restored by /agent/rebase or the web UI).
+-- A change stamped in the same second or the next as an OLDER queued event of
+-- that device and node was made by that event, which the failed one follows,
+-- so it does not count. Other event types are idempotent and never superseded.
+-- The json_valid guards are for rows that failed because their payload is
+-- malformed.
 SELECT CAST(COALESCE(
     f.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_DELETED', 'EVENT_NODE_RESTORED')
     AND (
@@ -97,29 +100,60 @@ SELECT CAST(COALESCE(
             SELECT 1 FROM event_queue AS l
             WHERE l.id > f.id AND l.status = 'PROCESSED' AND l.agent_id = f.agent_id
               AND CASE f.event_type
-                      WHEN 'EVENT_NODE_DELETED' THEN l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED')
+                      WHEN 'EVENT_NODE_DELETED' THEN l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
                       WHEN 'EVENT_NODE_RESTORED' THEN l.event_type = 'EVENT_NODE_DELETED'
-                      ELSE l.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED')
+                      ELSE l.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
                   END
               AND CASE WHEN json_valid(l.payload_json) THEN json_extract(l.payload_json, '$.nodeUuid') END
                   = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END
         )
         OR EXISTS (
-            SELECT 1 FROM media_nodes AS m
-            WHERE m.node_uuid = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END
-              AND CASE f.event_type
-                      WHEN 'EVENT_NODE_DELETED' THEN EXISTS (
+            -- The node the event names, directly or through this device's
+            -- content alias.
+            SELECT 1 FROM media_nodes AS n
+            WHERE n.node_uuid IN (
+                    CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END,
+                    (SELECT al.node_uuid FROM node_uuid_aliases AS al
+                     WHERE al.agent_id = f.agent_id
+                       AND al.alias_uuid = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
+              AND (
+                  (f.event_type <> 'EVENT_NODE_RESTORED' AND (
+                      -- created
+                      (n.created_at > COALESCE(f.first_failed_at, f.processed_at)
+                       AND NOT EXISTS (
+                           SELECT 1 FROM event_queue AS ec
+                           WHERE ec.id < f.id AND ec.status = 'PROCESSED' AND ec.agent_id = f.agent_id
+                             AND ec.processed_at BETWEEN n.created_at AND n.created_at + 1
+                             AND CASE WHEN json_valid(ec.payload_json) THEN json_extract(ec.payload_json, '$.nodeUuid') END
+                                 = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
+                      -- restored in the web UI
+                      OR EXISTS (
                           SELECT 1 FROM actor_audit AS a
-                          WHERE a.resource_type = 'asset' AND a.resource_id = CAST(m.id AS TEXT)
+                          WHERE a.resource_type = 'asset' AND a.resource_id = CAST(n.id AS TEXT)
                             AND a.event = 'asset.restored'
                             AND a.created_at > COALESCE(f.first_failed_at, f.processed_at))
-                      WHEN 'EVENT_NODE_RESTORED' THEN EXISTS (
-                          SELECT 1 FROM node_trash_times AS t
-                          WHERE t.node_id = m.id AND t.trashed_at > COALESCE(f.first_failed_at, f.processed_at))
-                      ELSE EXISTS (
-                          SELECT 1 FROM node_path_history AS h
-                          WHERE h.node_id = m.id AND h.replaced_at > COALESCE(f.first_failed_at, f.processed_at))
-                  END
+                  ))
+                  -- trashed
+                  OR (f.event_type <> 'EVENT_NODE_DELETED' AND EXISTS (
+                      SELECT 1 FROM node_trash_times AS t
+                      WHERE t.node_id = n.id AND t.trashed_at > COALESCE(f.first_failed_at, f.processed_at)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM event_queue AS et
+                            WHERE et.id < f.id AND et.status = 'PROCESSED' AND et.agent_id = f.agent_id
+                              AND et.processed_at BETWEEN t.trashed_at AND t.trashed_at + 1
+                              AND CASE WHEN json_valid(et.payload_json) THEN json_extract(et.payload_json, '$.nodeUuid') END
+                                  = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END)))
+                  -- moved
+                  OR (f.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED') AND EXISTS (
+                      SELECT 1 FROM node_path_history AS h
+                      WHERE h.node_id = n.id AND h.replaced_at > COALESCE(f.first_failed_at, f.processed_at)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM event_queue AS em
+                            WHERE em.id < f.id AND em.status = 'PROCESSED' AND em.agent_id = f.agent_id
+                              AND em.processed_at BETWEEN h.replaced_at AND h.replaced_at + 1
+                              AND CASE WHEN json_valid(em.payload_json) THEN json_extract(em.payload_json, '$.nodeUuid') END
+                                  = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END)))
+              )
         )
     ), 0) AS INTEGER) AS superseded
 FROM event_queue AS f

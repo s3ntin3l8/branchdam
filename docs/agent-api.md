@@ -382,8 +382,8 @@ other failure is *retryable*: the row stays `PENDING` and is deferred via
 doubling per attempt, capped at 1 hour -- and is marked `FAILED` only after 20 attempts (roughly
 ten hours). A `FAILED` event is listed with its error and `agentId` on the server's Processing
 page under "Agent events", where an admin can re-queue it with a fresh retry budget. A move,
-delete or restore that a newer change to the same node has overtaken (a later processed event,
-`/agent/rebase`, or a web UI trash or restore) is superseded: it cannot be re-queued, and a
+delete or restore that a newer change to the same node has overtaken (a later processed event, or
+the node being created, moved, trashed or restored since, by `/agent/rebase` or in the web UI) is superseded: it cannot be re-queued, and a
 re-queued event is checked again before it is applied. A deferred row does not block the events
 behind it. This is what lets a Tier-3
 `EVENT_PATH_REBASED`/`EVENT_NODE_MOVED` sent while the agent is still copying the file into the

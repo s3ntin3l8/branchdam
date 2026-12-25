@@ -1186,10 +1186,13 @@ type Querier interface {
 	InvalidateThumbnail(ctx context.Context, id int64) error
 	// 1 when a newer change has overtaken a move, delete or restore, so that
 	// applying it now would undo that change: a later PROCESSED event from the
-	// same device for the same node, or a change made outside the queue
-	// (/agent/rebase, the web UI) since the event first failed. Other event types
-	// are idempotent and never superseded. The json_valid guards are for rows
-	// that failed because their payload is malformed.
+	// same device for the same node, or a change since the event first failed (the
+	// node created, moved, trashed or restored by /agent/rebase or the web UI).
+	// A change stamped in the same second or the next as an OLDER queued event of
+	// that device and node was made by that event, which the failed one follows,
+	// so it does not count. Other event types are idempotent and never superseded.
+	// The json_valid guards are for rows that failed because their payload is
+	// malformed.
 	IsAgentEventSuperseded(ctx context.Context, id int64) (int64, error)
 	// Whether ListAgentAssets would list this node: the same live predicate
 	// (ACTIVE or HIDDEN, not superseded, not a companion folded under a live

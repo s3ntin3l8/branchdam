@@ -35,7 +35,8 @@ attempt, or 20 failed attempts) changes nothing in the library, and the device i
 the Processing page under "Agent events" with its event type, device and error. After correcting the cause,
 **Retry** (one event) or **Retry all** puts it back in the queue with a fresh retry budget; the drainer takes
 it up on its next pass. A move, delete or restore that a newer change to the same node has overtaken (a later
-processed event from the same device, an `/agent/rebase`, or a trash or restore in the web UI) is shown as
+processed event from the same device, or the node being created, moved, trashed or restored since, by an
+`/agent/rebase` or in the web UI) is shown as
 "Superseded by a later event" and stays failed, so that a retry cannot undo the newer change. The drainer
 checks again before applying a re-queued event.
 

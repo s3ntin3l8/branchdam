@@ -195,3 +195,98 @@ func TestProcessingAgentEventSupersededOutsideQueue(t *testing.T) {
 		t.Fatalf("path = %q, err=%v; the stale move was applied", after.FilePath, err)
 	}
 }
+
+// A node created after the event failed is newer than a stale delete or move.
+func TestProcessingAgentEventSupersededByLaterCreate(t *testing.T) {
+	t.Parallel()
+	for _, eventType := range []string{agent.EventNodeDeleted, agent.EventNodeMoved} {
+		for _, via := range []string{"queue", "rebase"} {
+			t.Run(eventType+"/"+via, func(t *testing.T) {
+				t.Parallel()
+				f := newProcFixture(t, nil)
+				stale := fmt.Sprintf(`{"nodeUuid":%q,"scope":"everywhere","newFilePath":%q}`, agentEventNodeUUID, f.root+"/stale.mp4")
+				id := f.enqueue("stale", eventType, stale)
+				if stats := f.drain(nil); stats.Failed != 1 {
+					t.Fatalf("stats = %+v, want one failure", stats)
+				}
+
+				if via == "queue" {
+					f.enqueue("create", agent.EventNodeCreated, fmt.Sprintf(`{"nodeUuid":%q,"filePath":%q,"sizeBytes":1}`, agentEventNodeUUID, f.root+"/new.mp4"))
+					guard := storage.NewGuard([]storage.Location{{ID: f.loc, Name: "archive", RootPath: f.root, Tier: "TIER3_MASTER_ARCHIVE"}})
+					if stats := f.drain(guard); stats.Processed != 1 {
+						t.Fatalf("stats = %+v, want the create processed", stats)
+					}
+				} else {
+					// What the unknown-UUID branch of /agent/rebase leaves.
+					n := f.node(nil)
+					f.exec(`UPDATE media_nodes SET node_uuid = ?, created_at = unixepoch() + 60 WHERE id = ?`, agentEventNodeUUID, n.ID)
+				}
+
+				if got := f.list("?worker=agentEvents"); !got.Items[0].Superseded {
+					t.Fatalf("item = %+v, want superseded", got.Items[0])
+				}
+				if n := f.retry(fmt.Sprintf(`{"worker":"agentEvents","eventId":%d}`, id)); n != 0 {
+					t.Fatalf("requeued = %d, want 0", n)
+				}
+			})
+		}
+	}
+}
+
+// A web restore or a later web trash is newer than a stale move.
+func TestProcessingAgentEventMoveSupersededByWebTrashState(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]string{
+		"restore": `INSERT INTO actor_audit (actor_kind, actor_name, event, resource_type, resource_id, details_json, created_at)
+			VALUES ('user', 'admin', 'asset.restored', 'asset', CAST(? AS TEXT), '{}', unixepoch() + 60)`,
+		"trash": `INSERT INTO node_trash_times (node_id, trashed_at) VALUES (?, unixepoch() + 60)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newProcFixture(t, nil)
+			n := f.node(nil)
+			id := f.enqueue("move", agent.EventNodeMoved, fmt.Sprintf(`{"nodeUuid":%q,"newFilePath":"/x"}`, n.NodeUuid))
+			f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+				return q.MarkAgentEventFailed(ctx, sqlcgen.MarkAgentEventFailedParams{ID: id})
+			})
+			f.exec(change, n.ID)
+			if requeued := f.retry(`{"worker":"agentEvents"}`); requeued != 0 {
+				t.Fatalf("requeued = %d, want 0", requeued)
+			}
+		})
+	}
+}
+
+// Changes made by events older than the failed one are what it follows: a
+// "Retry all" must not let the older event supersede the newer one.
+func TestProcessingAgentEventNotSupersededByOlderEvent(t *testing.T) {
+	t.Parallel()
+	f := newProcFixture(t, nil)
+	stale := fmt.Sprintf(`{"nodeUuid":%q,"scope":"everywhere"}`, agentEventNodeUUID)
+	create := f.enqueue("create", agent.EventNodeCreated, fmt.Sprintf(`{"nodeUuid":%q,"filePath":%q,"sizeBytes":1}`, agentEventNodeUUID, f.root+"/new.mp4"))
+	del := f.enqueue("delete", agent.EventNodeDeleted, stale)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		for _, id := range []int64{create, del} {
+			if err := q.MarkAgentEventFailed(ctx, sqlcgen.MarkAgentEventFailedParams{ID: id}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	// Both failed a while ago, so the create's node is newer than the failure.
+	f.exec(`UPDATE event_queue SET processed_at = processed_at - 60`)
+	if n := f.retry(`{"worker":"agentEvents"}`); n != 2 {
+		t.Fatalf("requeued = %d, want 2", n)
+	}
+	guard := storage.NewGuard([]storage.Location{{ID: f.loc, Name: "archive", RootPath: f.root, Tier: "TIER3_MASTER_ARCHIVE"}})
+	if stats := f.drain(guard); stats.Processed != 2 {
+		t.Fatalf("stats = %+v, delete row = %+v, want both processed", stats, f.eventRow("delete"))
+	}
+}
+
+func (f *procFixture) exec(query string, args ...any) {
+	f.t.Helper()
+	if _, err := f.srv.db.ExecInTx(context.Background(), query, args...); err != nil {
+		f.t.Fatal(err)
+	}
+}
