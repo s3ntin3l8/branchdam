@@ -117,6 +117,11 @@ type Deps struct {
 	// falls back to the effective config.
 	HashBackfillPolicy string
 
+	// ThumbWorkerRunning says whether the thumbnail worker was started
+	// (thumbnails.enabled is ApplyRestart). Nil falls back to the effective
+	// config.
+	ThumbWorkerRunning *bool
+
 	// Tracker, if set, is passed through to every pipeline.ScanDeps this
 	// server builds, so cmd/branchdam can join scans started via
 	// POST /api/v1/scan before closing the database on shutdown.
@@ -366,13 +371,15 @@ type Server struct {
 	// Nil when Deps.TUS was not supplied (every test that doesn't exercise
 	// tus) or when its staging root turned out to be inside a storage
 	// location, in which case the mounts answer 503.
-	tus            *tusupload.Store
-	shutdown       <-chan struct{}
-	thumbs         *thumbs.Cache
-	hashPolicy     string
-	requestRestart func()
-	pairingService *pairing.Service
-	inbox          *inbox.Poller
+	tus        *tusupload.Store
+	shutdown   <-chan struct{}
+	thumbs     *thumbs.Cache
+	hashPolicy string
+	// thumbWorkerRunning is Deps.ThumbWorkerRunning.
+	thumbWorkerRunning *bool
+	requestRestart     func()
+	pairingService     *pairing.Service
+	inbox              *inbox.Poller
 	// agentKeyLookup, when non-nil, overrides Pairing.KeyLookup for
 	// the agent auth chain. Test-only escape hatch (see Deps.agentKeyLookup).
 	agentKeyLookup func(ctx context.Context, presented string) (auth.KeyLookupResult, error)
@@ -498,49 +505,51 @@ func New(d Deps) *Server {
 		}
 	}
 	s := &Server{
-		cfgProvider:    cfgProvider,
-		settingsStore:  d.Settings,
-		log:            log,
-		db:             d.DB,
-		guard:          d.Guard,
-		prober:         d.Prober,
-		pool:           d.Pool,
-		probePool:      d.ProbePool,
-		dedup:          d.Dedup,
-		readLimiter:    d.ReadLimiter,
-		engine:         d.Engine,
-		hub:            d.Hub,
-		sseSlot:        newLimiter(maxSSEClients),
-		ssePerKey:      newKeyedLimiter(maxSSEClientsPerPrincipal),
-		imports:        newImportRegistry(nil, nil),
-		spa:            d.SPA,
-		version:        version,
-		tracker:        d.Tracker,
-		watcher:        d.Watcher,
-		geotag:         d.Geotag,
-		immichPeople:   d.ImmichPeople,
-		faces:          d.Faces,
-		smartSearch:    d.SmartSearch,
-		tagRules:       d.TagRules,
-		summaries:      d.Summaries,
-		transcriber:    d.Transcriber,
-		ocrWorker:      d.OCR,
-		clipWorker:     d.ClipWorker,
-		tagSuggest:     d.TagSuggestions,
-		captureTZ:      d.CaptureTZBackfill,
-		faceCrops:      d.FaceCrops,
-		shutdown:       d.Shutdown,
-		thumbs:         d.ThumbCache,
-		hashPolicy:     d.HashBackfillPolicy,
-		requestRestart: d.RequestRestart,
-		pairingService: d.Pairing,
-		inbox:          d.Inbox,
-		agentKeyLookup: d.agentKeyLookup,
-		patService:     d.PAT,
-		spaBuildId:     readSPABuildID(d.SPA),
-		attribution:    d.Attribution,
-		audit:          d.Audit,
-		tus:            d.TUS,
+		cfgProvider:   cfgProvider,
+		settingsStore: d.Settings,
+		log:           log,
+		db:            d.DB,
+		guard:         d.Guard,
+		prober:        d.Prober,
+		pool:          d.Pool,
+		probePool:     d.ProbePool,
+		dedup:         d.Dedup,
+		readLimiter:   d.ReadLimiter,
+		engine:        d.Engine,
+		hub:           d.Hub,
+		sseSlot:       newLimiter(maxSSEClients),
+		ssePerKey:     newKeyedLimiter(maxSSEClientsPerPrincipal),
+		imports:       newImportRegistry(nil, nil),
+		spa:           d.SPA,
+		version:       version,
+		tracker:       d.Tracker,
+		watcher:       d.Watcher,
+		geotag:        d.Geotag,
+		immichPeople:  d.ImmichPeople,
+		faces:         d.Faces,
+		smartSearch:   d.SmartSearch,
+		tagRules:      d.TagRules,
+		summaries:     d.Summaries,
+		transcriber:   d.Transcriber,
+		ocrWorker:     d.OCR,
+		clipWorker:    d.ClipWorker,
+		tagSuggest:    d.TagSuggestions,
+		captureTZ:     d.CaptureTZBackfill,
+		faceCrops:     d.FaceCrops,
+		shutdown:      d.Shutdown,
+		thumbs:        d.ThumbCache,
+		hashPolicy:    d.HashBackfillPolicy,
+
+		thumbWorkerRunning: d.ThumbWorkerRunning,
+		requestRestart:     d.RequestRestart,
+		pairingService:     d.Pairing,
+		inbox:              d.Inbox,
+		agentKeyLookup:     d.agentKeyLookup,
+		patService:         d.PAT,
+		spaBuildId:         readSPABuildID(d.SPA),
+		attribution:        d.Attribution,
+		audit:              d.Audit,
+		tus:                d.TUS,
 	}
 	s.viewFramesBudget = viewFramesTimeout
 	// Resumable uploads: the store must never keep partial data inside a
@@ -936,6 +945,7 @@ func (s *Server) Handler() http.Handler {
 			"admin":          s.patService.Middleware("admin").RequirePAT(authzHandler),
 			"pats:write":     s.patService.Middleware("pats:write").RequirePAT(authzHandler),
 			"pairings:write": s.patService.Middleware("pairings:write").RequirePAT(authzHandler),
+			"metrics:read":   s.patService.Middleware("metrics:read").RequirePAT(authzHandler),
 			// Any one mcp:* grant (or "*") reaches /mcp. The per-tool
 			// checks live in the MCP layer; demanding mcp:read here
 			// would turn away an mcp:review-only token. The key is not
@@ -959,6 +969,8 @@ func (s *Server) Handler() http.Handler {
 				return "pats:write"
 			case strings.HasPrefix(path, "/api/v1/companion/pairings"):
 				return "pairings:write"
+			case path == metricsPath:
+				return "metrics:read"
 			default:
 				return "admin"
 			}

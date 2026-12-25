@@ -632,6 +632,54 @@ A preview clip is listed once it is `FAILED`, meaning all five attempts were use
 stored for it; the server log line `thumbs: preview clip failed` has the cause. `UNSUPPORTED` clips
 are counted as skipped and are not listed.
 
+## Metrics
+
+`GET /api/v1/metrics` reports background-worker health in the Prometheus text
+format. It is admin only. A scraper authenticates with a
+[personal access token](admin-pats.md) of an admin, with the scope
+`metrics:read`:
+
+```yaml
+scrape_configs:
+  - job_name: branchdam
+    scheme: https
+    metrics_path: /api/v1/metrics
+    authorization:
+      credentials_file: /etc/prometheus/branchdam.token
+    static_configs:
+      - targets: ["dam.example.com"]
+```
+
+If a forward-auth proxy sits in front of the server, the proxy has to let this
+path through with the `Authorization` header, or the scraper has to reach the
+server directly.
+
+| Metric | Meaning |
+|---|---|
+| `branchdam_worker_backlog{worker}` | Items waiting for a worker. A worker that is disabled, or has no engine URL or model, reports 0. |
+| `branchdam_worker_failed{worker}` | Failed items of a worker. |
+| `branchdam_agent_events{status}` | Agent event queue rows: `PENDING`, `PROCESSED`, `FAILED`. |
+| `branchdam_immich_sync{status}` | Immich sync rows: `NOT_QUEUED`, `PENDING_CLOUD_PUSH`, `PUSHING`, `PUSHED`, `PUSH_FAILED`. |
+| `branchdam_build_info{version}` | Always 1; the label is the server version. |
+
+The `worker` label is one of `transcription`, `ocr`, `smartSearch`, `faces`,
+`summaries`, `thumbnails`, `hashBackfill`, `rehash`, `geotag`, `captureOffset`,
+`captureClock`, `cameraNames` or `tzBackfill`. For the first eight, the failed
+figure is the one on the [Processing](#processing) page. Of the others:
+
+- `geotag` backlog counts assets whose location is out of date plus videos
+  whose DJI telemetry is unread. Failed counts videos whose embedded telemetry
+  is skipped for good (over the size limit).
+- `captureOffset`, `captureClock` and `cameraNames` count queue rows (one row
+  per camera for a clock change, one in total for a camera name re-apply). They
+  retry and record no failures, so their failed figure is always 0: alert on a
+  backlog that does not drain.
+- `tzBackfill` backlog counts zone-less capture times with no zone applied; it
+  drains only when an admin runs the job. Failed is 1 while the latest job
+  failed.
+
+A scrape that cannot read the database within 5 seconds answers 503.
+
 ## Restarting from the UI
 
 Most settings changes (`GET`/`PUT /api/v1/settings`, and every storage-location safe-field

@@ -553,7 +553,7 @@ var ErrPATInvalidScope = errors.New("scope is not grantable")
 // requires. The mcp:* scopes are independent grants (mcp:review does
 // not imply mcp:read); /mcp admits any one of them via MiddlewareAnyOf.
 var PATGrantableScopes = []string{
-	"admin", "pats:write", "pairings:write",
+	"admin", "pats:write", "pairings:write", "metrics:read",
 	"mcp:read", "mcp:review", "mcp:enrich",
 	"*",
 }

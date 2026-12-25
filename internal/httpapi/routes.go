@@ -30,6 +30,8 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/restart", s.handlePostRestart)
 	huma.Post(api, "/api/v1/backup", s.handlePostBackup)
 
+	huma.Get(api, metricsPath, s.handleMetrics)
+
 	huma.Get(api, "/api/v1/processing/failures", s.handleProcessingFailures)
 	huma.Get(api, "/api/v1/processing/hash-status", s.handleProcessingHashStatus)
 	huma.Post(api, "/api/v1/processing/retry", s.handleProcessingRetry)

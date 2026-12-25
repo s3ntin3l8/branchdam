@@ -190,6 +190,7 @@ const ADMIN_SCOPE_OPTIONS: ScopeOption[] = [
   { value: "admin", label: "admin", hint: "Admin API routes, except tokens and companion pairings" },
   { value: "pairings:write", label: "pairings:write", hint: "Companion pairings" },
   { value: "pats:write", label: "pats:write", hint: "Personal access tokens" },
+  { value: "metrics:read", label: "metrics:read", hint: "Metrics scraping" },
   { value: "*", label: "* (full access)", hint: "Every admin route, including minting tokens" },
 ];
 
