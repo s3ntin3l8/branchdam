@@ -77,9 +77,13 @@ export default function PairingDetailDialog({ pairingId, onClose }: { pairingId:
               {p.createdBy ? ` by ${p.createdBy}` : ""}
             </dd>
             <dt className="text-neutral-500">Status</dt>
-            <dd className={p.revokedAtUnix ? "text-red-400" : "text-emerald-400"}>
-              {p.revokedAtUnix ? `Revoked ${formatUnixTime(p.revokedAtUnix)}` : "Active"}
-            </dd>
+            {p.revokedAtUnix ? (
+              <dd className="text-red-400">Revoked {formatUnixTime(p.revokedAtUnix)}</dd>
+            ) : p.ownerDisabled ? (
+              <dd className="text-amber-400">Owner disabled</dd>
+            ) : (
+              <dd className="text-emerald-400">Active</dd>
+            )}
           </dl>
 
           <section aria-labelledby="pairing-keys-heading">

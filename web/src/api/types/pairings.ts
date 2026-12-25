@@ -42,6 +42,7 @@ export interface CompanionPairingDetail {
   createdBy: string;
   revokedAtUnix?: number;
   deleteDefault: DeviceDeleteDefault;
+  ownerDisabled: boolean;
   keys: CompanionPairingKey[];
   auditTail: CompanionPairingAuditItem[];
 }

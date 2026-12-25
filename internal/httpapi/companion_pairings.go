@@ -80,6 +80,7 @@ type GetPairingOutput struct {
 		CreatedBy     string                `json:"createdBy"`
 		RevokedAtUnix *int64                `json:"revokedAtUnix,omitempty"`
 		DeleteDefault string                `json:"deleteDefault"`
+		OwnerDisabled bool                  `json:"ownerDisabled"`
 		Keys          []pairingKeyDTO       `json:"keys"`
 		AuditTail     []pairingAuditItemDTO `json:"auditTail"`
 	}
@@ -364,6 +365,7 @@ func (s *Server) handleGetPairing(ctx context.Context, in *GetPairingInput) (*Ge
 	out.Body.CreatedAtUnix = p.CreatedAt
 	out.Body.CreatedBy = p.CreatedBy
 	out.Body.DeleteDefault = deleteDefaultOrAsk(p.DeleteDefault)
+	out.Body.OwnerDisabled = p.OwnerDisabled
 	if p.RevokedAt.Valid {
 		v := p.RevokedAt.Int64
 		out.Body.RevokedAtUnix = &v

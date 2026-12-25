@@ -555,7 +555,7 @@ export default function ManualUploadZone() {
         <div className="space-y-4 rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-sm font-medium text-neutral-200">Upload Queue ({queue.length} files)</h3>
+              <h2 className="text-sm font-medium text-neutral-200">Upload Queue ({queue.length} files)</h2>
               <p className="text-xs text-neutral-400">
                 {completedItems.length} of {queue.length} completed ({formatBytes(completedBytes)} of {formatBytes(totalBytes)})
               </p>

@@ -1597,6 +1597,8 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		ExifRaw:              selectExifRaw(exif.Raw),
 		MetadataConflicts:    exif.MetadataConflicts,
 		ExifProbed:           true,
+
+		ContainerOrientationUnknown: exif.ContainerOrientationUnknown,
 	}
 	return database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		prior, err := metadataByKey(ctx, q, nodeID)
@@ -1629,6 +1631,11 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		}
 		if err := clearStaleConflictMetadata(ctx, q, nodeID, internal, prior); err != nil {
 			return err
+		}
+		if !r.ContainerOrientationUnknown {
+			if err := clearStaleContainerOrientation(ctx, q, nodeID, internal, prior); err != nil {
+				return err
+			}
 		}
 		if err := refreshEmbeddedFields(ctx, q, nodeID, kv, prior, true); err != nil {
 			return err

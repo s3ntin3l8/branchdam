@@ -361,7 +361,10 @@ the forward row gets its admin status from `authz.groups`, never from the
 local account. The row is created on the user's first `GET /api/v1/me` or
 first write; until then there is nothing to disable. Audit log entries keep
 the name the proxy sent. If the proxy stops sending the uid, a disabled
-suffixed row is still matched by username.
+suffixed row is still matched by username. Without the uid, that match
+covers every suffixed row stored for the username, whatever uid it carries,
+so a second forward identity sharing the username inherits the disabled flag
+too (fail closed). Bear this in mind if usernames are reused across uids.
 
 Sessions for a disabled
 user are revoked by clearing `revoked_at`; their `login_audit` rows

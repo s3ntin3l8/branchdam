@@ -62,6 +62,8 @@ type Pairing struct {
 	// server: DeleteDefaultIgnore, DeleteDefaultTrash or DeleteDefaultAsk.
 	// Empty only for a row the startup fill has not reached yet.
 	DeleteDefault string
+	// OwnerDisabled is set by GetPairing only.
+	OwnerDisabled bool
 }
 
 // The values of device_pairings.delete_default.
@@ -851,6 +853,14 @@ func (s *Service) GetPairing(ctx context.Context, id int64) (*Pairing, error) {
 		}
 		return nil, err
 	}
+	ownerDisabled := false
+	if row.UserID.Valid {
+		owner, err := s.db.Reader.GetUserByID(ctx, row.UserID.Int64)
+		if err != nil {
+			return nil, fmt.Errorf("lookup pairing owner: %w", err)
+		}
+		ownerDisabled = owner.DisabledAt.Valid
+	}
 	return &Pairing{
 		ID:            row.ID,
 		AgentID:       row.AgentID,
@@ -860,6 +870,7 @@ func (s *Service) GetPairing(ctx context.Context, id int64) (*Pairing, error) {
 		RevokedAt:     row.RevokedAt,
 		UserID:        row.UserID,
 		DeleteDefault: row.DeleteDefault.String,
+		OwnerDisabled: ownerDisabled,
 	}, nil
 }
 

@@ -87,6 +87,7 @@ const sampleDetail: CompanionPairingDetail = {
   createdAtUnix: 1700000000,
   createdBy: "user:admin",
   deleteDefault: "ask",
+  ownerDisabled: false,
   keys: [
     {
       id: 42,
@@ -203,6 +204,16 @@ describe("CompanionPairingsPage", () => {
     expect(await screen.findByText("Owner disabled")).toBeInTheDocument();
     // The pairing is suspended, not revoked: it can still be revoked.
     expect(screen.getByRole("button", { name: /^Revoke$/ })).toBeEnabled();
+  });
+
+  it("warns in the rotate dialog when the device's owner is disabled", async () => {
+    listPairingsMock.mockResolvedValue({
+      pairings: [{ ...samplePairing, ownerDisabled: true }],
+      total: 1,
+    });
+    renderPage();
+    (await screen.findByRole("button", { name: /^Rotate$/ })).click();
+    expect(await screen.findByRole("alert")).toHaveTextContent("owner is disabled");
   });
 
   it("disables Rotate and Revoke for revoked pairings", async () => {

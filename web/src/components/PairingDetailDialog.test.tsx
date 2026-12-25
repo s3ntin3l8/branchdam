@@ -23,6 +23,7 @@ const detail: CompanionPairingDetail = {
   createdAtUnix: 1700000000,
   createdBy: "user:admin",
   deleteDefault: "ask",
+  ownerDisabled: false,
   keys: [{ id: 42, keyPreview: "WXyZ", createdAtUnix: 1700000000 }],
   auditTail: [],
 };
@@ -42,6 +43,15 @@ beforeEach(() => {
 });
 
 describe("PairingDetailDialog", () => {
+  it("shows a disabled owner in the status instead of Active", async () => {
+    getPairingMock.mockResolvedValue({ ...detail, ownerDisabled: true });
+    pairingAuditMock.mockResolvedValue({ events: [], total: 0 });
+    renderDialog();
+
+    const dialog = await screen.findByRole("dialog", { name: "Pairing details: Field laptop" });
+    expect(await within(dialog).findByText("Owner disabled")).toBeInTheDocument();
+  });
+
   it("reports a failed detail load and shows no keys or audit section", async () => {
     getPairingMock.mockRejectedValue(new Error("pairing lookup failed"));
     pairingAuditMock.mockResolvedValue({ events: [], total: 0 });

@@ -348,7 +348,7 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 	// endpoint is a project file.
 	//
 	// There is deliberately NO source-side (parent) project-file refusal.
-	// pipeline.LoadTagSet (below) reads a node's tags entirely from the DB
+	// pipeline.LoadTagSet (internal/pipeline/inherit.go) reads a node's tags entirely from the DB
 	// (ListNodeMetadata + promoted columns) -- inherit-metadata never runs
 	// exiftool against the PARENT's file at all, only WriteTags against the
 	// child's. A DERIVED_FROM/FINAL_EXPORT/PROXY_OF edge with a project file
