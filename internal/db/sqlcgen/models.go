@@ -235,6 +235,7 @@ type EventQueue struct {
 	ProcessedAt   sql.NullInt64
 	RetryCount    int64
 	NextAttemptAt int64
+	FirstFailedAt sql.NullInt64
 }
 
 type FaceAppearance struct {

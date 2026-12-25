@@ -278,6 +278,10 @@ type procList struct {
 		Error         string `json:"error"`
 		Attempts      int64  `json:"attempts"`
 		LastAttemptAt *int64 `json:"lastAttemptAt"`
+		EventID       int64  `json:"eventId"`
+		AgentID       string `json:"agentId"`
+		EventType     string `json:"eventType"`
+		Superseded    bool   `json:"superseded"`
 	} `json:"items"`
 	Total  int64            `json:"total"`
 	Counts map[string]int64 `json:"counts"`
@@ -425,6 +429,9 @@ func TestProcessingRetryOneAsset(t *testing.T) {
 	t.Parallel()
 	states := map[string]string{db.WorkerHashBackfill: "ERROR", db.WorkerRehash: "ERROR"}
 	for _, worker := range db.ProcessingWorkers() {
+		if worker == db.WorkerAgentEvents {
+			continue // no asset; see processing_agent_events_test.go
+		}
 		t.Run(worker, func(t *testing.T) {
 			f := newProcFixture(t, nil)
 			state := states[worker]

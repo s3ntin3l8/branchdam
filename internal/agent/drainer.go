@@ -253,6 +253,17 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 		// Guard and filesystem calls happen here, before the writer is held.
 		target := d.resolveEventTarget(ev)
 		processErr := d.db.InTx(evCtx, func(q *sqlcgen.Queries) error {
+			// A re-queued event is old: newer changes may have arrived,
+			// before the requeue or while it waited for another attempt.
+			if ev.FirstFailedAt.Valid {
+				superseded, err := q.IsAgentEventSuperseded(evCtx, ev.ID)
+				if err != nil {
+					return fmt.Errorf("check superseded event: %w", err)
+				}
+				if superseded != 0 {
+					return ErrSupersededEvent
+				}
+			}
 			id, err := d.applyEvent(evCtx, q, ev, target)
 			if err != nil {
 				return err
@@ -315,6 +326,7 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 			errors.Is(processErr, ErrCrossAgentCollision) ||
 			errors.Is(processErr, ErrNotNodeOwner) ||
 			errors.Is(processErr, ErrHashConflict) ||
+			errors.Is(processErr, ErrSupersededEvent) ||
 			strings.Contains(processErr.Error(), "constraint failed")
 
 		attempts := int(ev.RetryCount) + 1
@@ -356,10 +368,9 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 	// Nudge once per batch, not per event -- sse.Hub.Broadcast is already a
 	// coalescing signal (internal/sse's own doc comment), so per-event
 	// calls would be harmless but wasteful. Only fires when the batch
-	// actually changed visible state (Processed > 0): a FAILED event
-	// changes nothing in media_nodes/media_edges, so nudging on
-	// failures-only would trigger a client refetch for no reason.
-	if d.nudge != nil && stats.Processed > 0 {
+	// changed visible state: a processed event, or a FAILED one, which the
+	// Processing page lists. A deferred retry changes nothing.
+	if d.nudge != nil && (stats.Processed > 0 || stats.Failed > 0) {
 		d.nudge()
 	}
 

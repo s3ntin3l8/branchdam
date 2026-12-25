@@ -12,7 +12,7 @@ RETURNING id, event_uuid, agent_id, event_type, payload_json, status, retry_coun
 -- unix seconds from the drainer's clock). A row deferred by
 -- ScheduleAgentEventRetry stays PENDING but is skipped until then, so it
 -- neither blocks the queue head nor burns its retry budget in seconds.
-SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at
+SELECT id, event_uuid, agent_id, event_type, payload_json, status, retry_count, error_log, created_at, processed_at, first_failed_at
 FROM event_queue
 WHERE status = 'PENDING' AND next_attempt_at <= sqlc.arg(now_unix)
 ORDER BY created_at ASC, id ASC
@@ -64,3 +64,71 @@ WHERE status = 'FAILED' AND agent_id = sqlc.arg(agent_id);
 SELECT COUNT(*)
 FROM event_queue
 WHERE status = 'PENDING' AND next_attempt_at <= sqlc.arg(now_unix);
+
+-- name: CountFailedAgentEvents :one
+SELECT COUNT(*)
+FROM event_queue
+WHERE status = 'FAILED';
+
+-- name: ListFailedAgentEvents :many
+SELECT id, event_uuid, agent_id, event_type, error_log, retry_count, created_at, processed_at
+FROM event_queue
+WHERE status = 'FAILED'
+ORDER BY id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: ListFailedAgentEventIDs :many
+SELECT id
+FROM event_queue
+WHERE status = 'FAILED'
+ORDER BY id;
+
+-- name: IsAgentEventSuperseded :one
+-- 1 when a newer change has overtaken a move, delete or restore, so that
+-- applying it now would undo that change: a later PROCESSED event from the
+-- same device for the same node, or a change made outside the queue
+-- (/agent/rebase, the web UI) since the event first failed. Other event types
+-- are idempotent and never superseded. The json_valid guards are for rows
+-- that failed because their payload is malformed.
+SELECT CAST(COALESCE(
+    f.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_DELETED', 'EVENT_NODE_RESTORED')
+    AND (
+        EXISTS (
+            SELECT 1 FROM event_queue AS l
+            WHERE l.id > f.id AND l.status = 'PROCESSED' AND l.agent_id = f.agent_id
+              AND CASE f.event_type
+                      WHEN 'EVENT_NODE_DELETED' THEN l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED')
+                      WHEN 'EVENT_NODE_RESTORED' THEN l.event_type = 'EVENT_NODE_DELETED'
+                      ELSE l.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED')
+                  END
+              AND CASE WHEN json_valid(l.payload_json) THEN json_extract(l.payload_json, '$.nodeUuid') END
+                  = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END
+        )
+        OR EXISTS (
+            SELECT 1 FROM media_nodes AS m
+            WHERE m.node_uuid = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END
+              AND CASE f.event_type
+                      WHEN 'EVENT_NODE_DELETED' THEN EXISTS (
+                          SELECT 1 FROM actor_audit AS a
+                          WHERE a.resource_type = 'asset' AND a.resource_id = CAST(m.id AS TEXT)
+                            AND a.event = 'asset.restored'
+                            AND a.created_at > COALESCE(f.first_failed_at, f.processed_at))
+                      WHEN 'EVENT_NODE_RESTORED' THEN EXISTS (
+                          SELECT 1 FROM node_trash_times AS t
+                          WHERE t.node_id = m.id AND t.trashed_at > COALESCE(f.first_failed_at, f.processed_at))
+                      ELSE EXISTS (
+                          SELECT 1 FROM node_path_history AS h
+                          WHERE h.node_id = m.id AND h.replaced_at > COALESCE(f.first_failed_at, f.processed_at))
+                  END
+        )
+    ), 0) AS INTEGER) AS superseded
+FROM event_queue AS f
+WHERE f.id = sqlc.arg(id);
+
+-- name: RequeueFailedAgentEvent :execrows
+-- Puts one FAILED row back to PENDING with a fresh retry budget. Callers
+-- check IsAgentEventSuperseded first, in the same transaction.
+UPDATE event_queue
+SET status = 'PENDING', retry_count = 0, next_attempt_at = 0,
+    first_failed_at = COALESCE(first_failed_at, processed_at), processed_at = NULL
+WHERE id = sqlc.arg(id) AND status = 'FAILED';

@@ -251,9 +251,9 @@ only, not a credential.
 
 `failedEventsCount` is the number of the calling device's events that have permanently failed
 (`FAILED` in `event_queue`; always present, `0` when there are none). It is scoped to the caller.
-The server never retries these events automatically, and it does not yet offer a way to list or
-re-queue them ([#1526](https://github.com/s3ntin3l8/branchdam/issues/1526)). The handshake
-reports only the count, not which events failed or why.
+The server never retries these events automatically; an admin lists and re-queues them on the
+server's Processing page (see "Processing and retries" under section 2). The handshake reports
+only the count, not which events failed or why.
 
 `pendingRemovalsCount` is the number of removals the server has queued for the calling device and
 that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller
@@ -341,7 +341,9 @@ and parsed but never read by the handler
 or on server state. `clientVersion` is only recorded and compared with `minClientVersion` (above). `pendingEventsCount` is a **server-global** PENDING count, not scoped to the
 calling agent. `acknowledgedEventUuid` only ever names the agent's most recent `PROCESSED` row --
 a `FAILED` row is silently skipped, so its presence does not mean "everything up to here
-succeeded" (`failedEventsCount` says whether any of the agent's events failed).
+succeeded" (`failedEventsCount` says whether any of the agent's events failed). The handshake
+does not say which events failed; an admin sees them on the server's Processing page (see
+"Processing and retries" under section 2).
 
 ---
 
@@ -378,7 +380,12 @@ ownership refusal, cycle, read-only target, ...) is marked `FAILED` on the first
 other failure is *retryable*: the row stays `PENDING` and is deferred via
 `event_queue.next_attempt_at` by an exponential backoff -- 5s after the first failed attempt,
 doubling per attempt, capped at 1 hour -- and is marked `FAILED` only after 20 attempts (roughly
-ten hours). A deferred row does not block the events behind it. This is what lets a Tier-3
+ten hours). A `FAILED` event is listed with its error and `agentId` on the server's Processing
+page under "Agent events", where an admin can re-queue it with a fresh retry budget. A move,
+delete or restore that a newer change to the same node has overtaken (a later processed event,
+`/agent/rebase`, or a web UI trash or restore) is superseded: it cannot be re-queued, and a
+re-queued event is checked again before it is applied. A deferred row does not block the events
+behind it. This is what lets a Tier-3
 `EVENT_PATH_REBASED`/`EVENT_NODE_MOVED` sent while the agent is still copying the file into the
 archive (`ErrArchiveFileNotYetPresent`) succeed once the copy lands, instead of failing within
 seconds.
