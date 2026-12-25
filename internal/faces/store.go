@@ -434,10 +434,12 @@ func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int
 // goes into that cluster as ASSIGNED by user, never as auto, a proposal or a
 // new unnamed person. An assigned old face no new track matches is not kept.
 //
-// Clusters are read from the worker's snapshot, which is updated before the
-// transaction commits: the worker holds snapMu and drops the snapshot when
-// the transaction fails. It is exported so tests in internal/httpapi can seed
-// faces through a new Worker (new(faces.Worker)).
+// The caller owns the worker's snapshot. Clusters are read from it and it is
+// updated before the transaction commits, and RescanTx neither locks it nor
+// rolls it back. The worker's own scan holds snapMu while its transaction runs
+// and sets w.snap = nil if the transaction does not commit. It is exported so
+// tests in internal/httpapi can seed faces: any other caller uses a fresh
+// Worker (new(faces.Worker)) per transaction, never concurrently.
 func (w *Worker) RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64) (removed, added []int64, err error) {
 	history, err := q.HasFrameSetHistory(ctx, nodeID)
 	if err != nil {
