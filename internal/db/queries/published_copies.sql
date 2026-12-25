@@ -98,10 +98,15 @@ SET state = 'CONFLICT', error = sqlc.arg(error), source_hash = '', retry_count =
 WHERE id = sqlc.arg(id);
 
 -- name: AdoptPublishedNode :exec
--- The node at a published path describes the file just written there.
+-- The node at a published path describes the file just written there. The
+-- perceptual hash, probed metadata and preview clip of earlier bytes no
+-- longer count; the clip worker queues a 'NONE' video again.
 UPDATE media_nodes
 SET lifecycle_state = 'ACTIVE', size_bytes = sqlc.arg(size_bytes), mtime_unix = sqlc.arg(mtime_unix),
     fast_hash = sqlc.arg(fast_hash), full_hash = NULL, indexing_status = 'INDEXED_SHALLOW',
+    phash = NULL, probe_fingerprint = '',
+    preview_clip_state = 'NONE', preview_clip_version = '', preview_clip_attempts = 0,
+    preview_clip_next_attempt_unix = 0,
     last_seen_at = unixepoch(), updated_at = unixepoch()
 WHERE id = sqlc.arg(id);
 

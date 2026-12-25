@@ -14,6 +14,9 @@ const adoptPublishedNode = `-- name: AdoptPublishedNode :exec
 UPDATE media_nodes
 SET lifecycle_state = 'ACTIVE', size_bytes = ?1, mtime_unix = ?2,
     fast_hash = ?3, full_hash = NULL, indexing_status = 'INDEXED_SHALLOW',
+    phash = NULL, probe_fingerprint = '',
+    preview_clip_state = 'NONE', preview_clip_version = '', preview_clip_attempts = 0,
+    preview_clip_next_attempt_unix = 0,
     last_seen_at = unixepoch(), updated_at = unixepoch()
 WHERE id = ?4
 `
@@ -25,7 +28,9 @@ type AdoptPublishedNodeParams struct {
 	ID        int64
 }
 
-// The node at a published path describes the file just written there.
+// The node at a published path describes the file just written there. The
+// perceptual hash, probed metadata and preview clip of earlier bytes no
+// longer count; the clip worker queues a 'NONE' video again.
 func (q *Queries) AdoptPublishedNode(ctx context.Context, arg AdoptPublishedNodeParams) error {
 	_, err := q.db.ExecContext(ctx, adoptPublishedNode,
 		arg.SizeBytes,

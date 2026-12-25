@@ -14,7 +14,9 @@ type Querier interface {
 	// pairing_url is NULL (keyless server or pre-00034 legacy row). Last-4
 	// only -- never key material. No rows when every key is revoked/expired.
 	ActiveKeyPreviewForPairing(ctx context.Context, pairingID int64) (string, error)
-	// The node at a published path describes the file just written there.
+	// The node at a published path describes the file just written there. The
+	// perceptual hash, probed metadata and preview clip of earlier bytes no
+	// longer count; the clip worker queues a 'NONE' video again.
 	AdoptPublishedNode(ctx context.Context, arg AdoptPublishedNodeParams) error
 	AdoptResolveEdge(ctx context.Context, arg AdoptResolveEdgeParams) error
 	// The device authenticated with rotation-minted key ?1 for the first

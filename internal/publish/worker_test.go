@@ -391,6 +391,50 @@ func TestWorkerReplacesAStaleCopy(t *testing.T) {
 	}
 }
 
+// TestWorkerRedoesDerivedDataOfAReplacedCopy: the node is kept, but its
+// thumbnail shows the old content.
+func TestWorkerRedoesDerivedDataOfAReplacedCopy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	src := f.source("a.jpg", "photo")
+	f.choose(src.ID, publish.ActionPublish)
+	f.pass()
+	id := f.row(src.ID).CopyNodeID.Int64
+	require.NoError(t, f.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.SetThumbState(context.Background(), sqlcgen.SetThumbStateParams{ID: id, ThumbState: "READY"})
+	}))
+
+	tmp := src.FilePath + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, []byte("edited"), 0o644))
+	require.NoError(t, os.Rename(tmp, src.FilePath))
+	require.NoError(t, f.w.Pass(context.Background(), true))
+
+	assert.Equal(t, id, f.row(src.ID).CopyNodeID.Int64)
+	assert.Equal(t, "PENDING", f.node(id).ThumbState)
+}
+
+// TestWorkerReplacesARewriteTheSampledHashMisses: same size and mtime, and
+// bytes that differ only between the windows FastHash reads.
+func TestWorkerReplacesARewriteTheSampledHashMisses(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.w.SetLink(crossDevice)
+	content := []byte(strings.Repeat("a", 10<<20))
+	src := f.source("a.jpg", string(content))
+	f.choose(src.ID, publish.ActionPublish)
+	f.pass()
+
+	content[3<<20] = 'b'
+	require.NoError(t, os.WriteFile(src.FilePath, content, 0o644))
+	require.NoError(t, os.Chtimes(src.FilePath, time.Unix(shot, 0), time.Unix(shot, 0)))
+	require.NoError(t, f.w.Pass(context.Background(), true))
+
+	got, err := os.ReadFile(f.day("a.jpg"))
+	require.NoError(t, err)
+	assert.Equal(t, byte('b'), got[3<<20])
+	assert.Equal(t, publish.StatePublished, f.row(src.ID).State)
+}
+
 // TestWorkerNeverRemovesWhatItDidNotWrite covers a replaced and an edited file.
 func TestWorkerNeverRemovesWhatItDidNotWrite(t *testing.T) {
 	t.Parallel()
@@ -533,6 +577,29 @@ func TestWorkerArchivesAScannedNode(t *testing.T) {
 	f.pass()
 	f.assertRemoved(src.ID)
 	assert.Equal(t, "ARCHIVED", f.node(scanned.ID).LifecycleState)
+}
+
+// TestWorkerAdoptsAScannedNode: the node a scan made gets the edge, and its
+// graph status follows.
+func TestWorkerAdoptsAScannedNode(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	src := f.source("a.jpg", "photo")
+	f.choose(src.ID, publish.ActionPublish)
+	f.crashAt("placed")
+	var scanned sqlcgen.MediaNode
+	require.NoError(t, f.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		var err error
+		scanned, err = q.InsertMediaNode(context.Background(), sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "scanned", StorageLocationID: f.archID, FilePath: f.day("a.jpg"), FileName: "a.jpg",
+			FileExt: "jpg", IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		return err
+	}))
+	f.pass()
+	f.assertPublished(src.ID, f.day("a.jpg"), "LINK")
+	assert.Equal(t, scanned.ID, f.row(src.ID).CopyNodeID.Int64)
+	assert.Equal(t, "LINKED", f.node(scanned.ID).GraphStatus)
 }
 
 var errCrash = errors.New("crash")

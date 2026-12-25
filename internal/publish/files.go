@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -328,9 +329,7 @@ func (w *Worker) copyNodeTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 		}
 	}
 	if id != 0 {
-		return id, q.AdoptPublishedNode(ctx, sqlcgen.AdoptPublishedNodeParams{
-			ID: id, SizeBytes: info.Size(), MtimeUnix: info.ModTime().Unix(), FastHash: &fast,
-		})
+		return id, adoptNodeTx(ctx, q, id, info, fast)
 	}
 
 	uuid, err := clock.NewV7()
@@ -359,6 +358,21 @@ func (w *Worker) copyNodeTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	return node.ID, nil
 }
 
+// adoptNodeTx makes an existing node describe the file just written at its
+// path. The bytes may differ from those the node was last read from, and a
+// sampled hash cannot rule that out, so what was derived from them is redone.
+func adoptNodeTx(ctx context.Context, q *sqlcgen.Queries, id int64, info os.FileInfo, fast string) error {
+	if err := q.AdoptPublishedNode(ctx, sqlcgen.AdoptPublishedNodeParams{
+		ID: id, SizeBytes: info.Size(), MtimeUnix: info.ModTime().Unix(), FastHash: &fast,
+	}); err != nil {
+		return fmt.Errorf("adopt copy node: %w", err)
+	}
+	if err := q.InvalidateThumbnail(ctx, id); err != nil {
+		return fmt.Errorf("invalidate copy thumbnail: %w", err)
+	}
+	return nil
+}
+
 // linkCopyTx adds the FINAL_EXPORT edge from a source to its copy. An edge a
 // person reviewed stays as it is.
 func linkCopyTx(ctx context.Context, q *sqlcgen.Queries, source, copyID int64) error {
@@ -377,5 +391,6 @@ func linkCopyTx(ctx context.Context, q *sqlcgen.Queries, source, copyID int64) e
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("add export edge: %w", err)
 	}
-	return nil
+	// An adopted node may still be UNLINKED from the scan that found it.
+	return graph.RecomputeStatusFromPersistedEdges(ctx, q, copyID)
 }

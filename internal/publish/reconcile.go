@@ -152,11 +152,12 @@ func (w *Worker) publishExisting(ctx context.Context, row sqlcgen.PublishedCopy,
 		return w.conflict(ctx, row, msgChanged)
 	}
 	if row.Method == methodCopy || row.State == StatePending {
-		current, err := w.unchanged(row, node.FilePath, srcInfo)
+		// In full: a sampled hash misses a rewrite that keeps size and mtime.
+		hash, err := w.fullHash(node.FilePath)
 		if err != nil {
 			return w.fail(ctx, row, err)
 		}
-		if current {
+		if hash == row.SourceHash {
 			if row.State == StatePublished {
 				return w.clearError(ctx, row)
 			}
@@ -179,27 +180,6 @@ func (w *Worker) clearError(ctx context.Context, row sqlcgen.PublishedCopy) erro
 		return nil
 	}
 	return w.setState(ctx, row.ID, row.State, "", 0, 0)
-}
-
-// unchanged reports whether the source still has the content the copy was
-// made from, reading it in full only when its size or mtime moved.
-func (w *Worker) unchanged(row sqlcgen.PublishedCopy, source string, srcInfo os.FileInfo) (bool, error) {
-	if sameStat(srcInfo, row) {
-		a, err := w.fastHash(source)
-		if err != nil {
-			return false, err
-		}
-		b, err := w.fastHash(row.Path)
-		if err != nil {
-			return false, err
-		}
-		return a == b, nil
-	}
-	hash, err := w.fullHash(source)
-	if err != nil {
-		return false, err
-	}
-	return hash == row.SourceHash, nil
 }
 
 // replace writes the file of an existing row at its stored path.
