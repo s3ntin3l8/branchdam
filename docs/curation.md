@@ -132,6 +132,8 @@ A rule is a collection with "Publish to Immich" switched on.
   - `lifecycleState`: only `ACTIVE` files are ever published.
 - **Videos** are published only when a rule matches them. The web form suggests photos by default.
 - **Dry run first.** Every change to a rule is previewed (§7.2) and applied only with that preview's token.
+- **Who may edit.** While a collection publishes, any admin who can see it may change it, and its owner
+  only if they are an admin.
 
 ### 3.5 Re-evaluation
 
@@ -372,7 +374,7 @@ from Immich. Trashing still needs an admin.
 
 | Route | Purpose |
 |---|---|
-| `POST /publish/preview` | Body: the proposed rule change or activation. Returns `{toPublish, toUnpublish, byReason, token}` |
+| `POST /publish/preview` | Body: the proposed rule change `{collectionId, enabled?, query?, add?, remove?}` (activation: #877). Returns `{toPublish, toUnpublish, byReason, token}` |
 | `PUT /collections/{id}/publish` | `{enabled, token}` |
 | `POST /publish/activate` | `{token}`: turns publishing on (§9) |
 

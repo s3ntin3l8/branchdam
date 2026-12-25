@@ -94,10 +94,15 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 		return nil, err
 	}
 	var group publish.Group
+	var rules []publish.RuleDef
 	// One snapshot: the group is read in several queries.
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
 		group, err = publish.LoadGroup(ctx, q, in.ID, false)
+		if err != nil {
+			return err
+		}
+		rules, err = publish.LoadRules(ctx, q)
 		return err
 	})
 	if errors.Is(err, publish.ErrGroupTooLarge) {
@@ -106,20 +111,22 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 	if err != nil {
 		return nil, huma.Error500InternalServerError("load publish group", err)
 	}
-	// Rules arrive with publishing collections (#878); none match yet.
-	result := publish.Decide(group.Members, nil)
-	decision, ok := result.File(in.ID)
+	outcome := publish.SetOf(group).Decide(ctx, s.publishRuleNodeIDs, rules)
+	for id, err := range outcome.Errors {
+		s.log.Warn("publish: rule query failed", "collectionID", id, "err", err)
+	}
+	decision, ok := outcome.Decisions[in.ID]
 	if !ok {
 		return nil, huma.Error500InternalServerError("asset is missing from its publish group", nil)
 	}
 	dto := publishStateDTO{
 		NodeID: in.ID, State: publishStateNotPublished, Reason: string(decision.Reason),
-		Rules: make([]publishRuleDTO, 0, len(result.Rules)),
+		Rules: make([]publishRuleDTO, 0, len(outcome.Rules[in.ID])),
 	}
 	if decision.Published {
 		dto.State = publishStatePublished
 	}
-	for _, r := range result.Rules {
+	for _, r := range outcome.Rules[in.ID] {
 		dto.Rules = append(dto.Rules, publishRuleDTO{ID: r.ID, Name: r.Name})
 	}
 	return &AssetPublishOutput{Body: dto}, nil

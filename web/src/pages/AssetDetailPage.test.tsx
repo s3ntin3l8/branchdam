@@ -61,7 +61,7 @@ vi.mock("../api/client", () => ({
 
 it.each(["ACTIVE", "MISSING"] as const)("adds the displayed %s asset to a collection", async (lifecycleState) => {
   const collection: Collection = {
-    id: 9, name: "Porto", ownerUserId: 7, ownerName: "me", query: {}, queryValid: true, shared: false,
+    id: 9, name: "Porto", ownerUserId: 7, ownerName: "me", query: {}, queryValid: true, shared: false, publishEnabled: false,
     createdAt: 1, updatedAt: 1, includedCount: 0, excludedCount: 0,
   };
   const displayedAsset = { ...asset, lifecycleState };

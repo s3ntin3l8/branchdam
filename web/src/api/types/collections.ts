@@ -54,6 +54,8 @@ export interface Collection {
   name: string;
   query: CollectionQuery;
   shared: boolean;
+  // A publish rule (docs/curation.md 3.4): changed by admins only.
+  publishEnabled: boolean;
   ownerUserId: number;
   ownerName: string;
   createdAt: number;
@@ -71,9 +73,14 @@ export interface CollectionInput {
   name: string;
   query: CollectionQuery;
   shared?: boolean;
+  // PUT only: the preview token, needed to change a publishing collection's
+  // filters.
+  token?: string;
 }
 
 export interface CollectionItemsInput {
   add?: number[];
   remove?: number[];
+  // Preview token, needed for a publishing collection.
+  token?: string;
 }
