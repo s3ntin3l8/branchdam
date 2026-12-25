@@ -750,7 +750,10 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 		if !capturedAt.Valid && exif.CapturedAt != nil {
 			capturedAt = sql.NullInt64{Int64: exif.CapturedAt.Unix(), Valid: true}
 		}
-		_ = deps.DB.InTx(bctx, func(q *sqlcgen.Queries) error {
+		// The file is already written, so a failure here does not fail the
+		// inherit. It is logged because an unset derived_from_id makes every
+		// later inherit rewrite the file again.
+		if err := deps.DB.InTx(bctx, func(q *sqlcgen.Queries) error {
 			if rawModel != "" {
 				if err := persistMetadata(bctx, q, child.ID, "internal", map[string]string{cameramodel.RawKey: rawModel}, metadataCap, deps.Log); err != nil {
 					return err
@@ -778,7 +781,9 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 			// capture offset reads.
 			_, _, err := captureoffset.ApplyOwn(bctx, q, child.ID)
 			return err
-		})
+		}); err != nil && deps.Log != nil {
+			deps.Log.Warn("inherit-metadata: record inherited columns failed", "nodeID", child.ID, "err", err)
+		}
 	}
 
 	return InheritResult{Tags: tags, PlaceStamped: plan.PlaceStamped}, nil

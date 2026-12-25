@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -464,6 +465,23 @@ type Runner struct {
 	// Blocked, if set, is asked again before each node ("" when its location
 	// is free), so a scan started after planning stops the run.
 	Blocked func(ctx context.Context, locationID int64) string
+	// Log receives what cannot be returned to the caller; nil means
+	// slog.Default().
+	Log *slog.Logger
+}
+
+func (r *Runner) log() *slog.Logger {
+	if r.Log != nil {
+		return r.Log
+	}
+	return slog.Default()
+}
+
+// sanitizeForLog keeps a path from forging log lines (CodeQL
+// go/log-injection).
+func sanitizeForLog(s string) string {
+	s = strings.ReplaceAll(s, "\r", `\r`)
+	return strings.ReplaceAll(s, "\n", `\n`)
 }
 
 // Apply carries out a plan, one node at a time. A node whose files cannot be
@@ -515,7 +533,11 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 	undo := func() {
 		for i := len(done) - 1; i >= 0; i-- {
 			// Best effort: the rows still name the old path.
-			_ = r.rename(done[i].to, done[i].from)
+			if err := r.rename(done[i].to, done[i].from); err != nil {
+				r.log().Error("uploadrefile: failed to undo file move; file remains at its moved path",
+					"nodeID", it.NodeID, "from", sanitizeForLog(done[i].to), "to", sanitizeForLog(done[i].from),
+					"err", sanitizeForLog(err.Error()))
+			}
 		}
 	}
 

@@ -180,9 +180,11 @@ func (s *Service) Enable(ctx context.Context, userID int64, code string) ([]stri
 	if time.Since(time.Unix(row.MfaPendingSecretCreatedAt.Int64, 0)) > PendingSecretTTL {
 		// Clear the stale pending secret so the next /mfa/setup
 		// call isn't blocked by an old envelope.
-		_ = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			return q.ClearMFAPendingSecret(ctx, userID)
-		})
+		}); err != nil {
+			s.log.Warn("mfa: clear expired pending secret failed", "userID", userID, "err", err)
+		}
 		return nil, fmt.Errorf("pending MFA setup expired; call /mfa/setup again")
 	}
 

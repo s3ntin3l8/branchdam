@@ -119,7 +119,7 @@ func (s *Server) handleUploadRefile(ctx context.Context, in *UploadRefileInput) 
 		return out, nil
 	}
 
-	runner := &uploadrefile.Runner{DB: s.db, Guard: s.guard, Fault: s.uploadRefileFault, Blocked: s.uploadRefileBlocked}
+	runner := &uploadrefile.Runner{DB: s.db, Guard: s.guard, Fault: s.uploadRefileFault, Blocked: s.uploadRefileBlocked, Log: s.log}
 	res, err := runner.Apply(ctx, plan)
 	out.Body.Applied = true
 	out.Body.Redated, out.Body.Moved = res.Redated, res.Moved

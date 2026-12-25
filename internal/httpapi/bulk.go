@@ -532,12 +532,20 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 		}
 		return s.writeEnrichmentAudit(auditCtx, audit.EventAssetsBulkEdited, 0, details)
 	}
+	// The abort paths already return an error of their own, so a lost audit
+	// row for the committed changes can only be logged.
+	auditPartial := func(appliedTotal int) {
+		if err := writeBulkAudit(true, appliedTotal); err != nil && s.log != nil {
+			s.log.Error("bulk edit: audit row for committed changes lost", "event", audit.EventAssetsBulkEdited,
+				"total", appliedTotal, "err", sanitizeForLog(err.Error()))
+		}
+	}
 
 	if ops.hasDBWrites() {
 		for start := 0; start < len(targetIDs); start += bulkTxBatchSize {
 			if ctx.Err() != nil {
 				if committedNodes > 0 {
-					_ = writeBulkAudit(true, committedNodes)
+					auditPartial(committedNodes)
 				}
 				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 			}
@@ -640,7 +648,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 			})
 			if err != nil {
 				if committedNodes > 0 {
-					_ = writeBulkAudit(true, committedNodes)
+					auditPartial(committedNodes)
 				}
 				return nil, huma.Error500InternalServerError("bulk edit assets", err)
 			}
@@ -655,7 +663,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 				for i, id := range locTouched {
 					if ctx.Err() != nil {
 						if committedNodes > 0 {
-							_ = writeBulkAudit(true, committedNodes)
+							auditPartial(committedNodes)
 						}
 						return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 					}
@@ -681,7 +689,7 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 					appliedTotal = inheritAttempted
 				}
 				if appliedTotal > 0 {
-					_ = writeBulkAudit(true, appliedTotal)
+					auditPartial(appliedTotal)
 				}
 				return nil, huma.Error500InternalServerError("bulk edit assets", ctx.Err())
 			}

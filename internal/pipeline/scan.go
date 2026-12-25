@@ -670,7 +670,7 @@ func resolveNodeEdges(ctx context.Context, deps ScanDeps, path string, log *slog
 			switch {
 			case errors.As(err, &rErr):
 				log.Error("pipeline: CRITICAL: auto-inherit wrote file but post-write refresh failed; retrying immediate fallback refresh to prevent version collision", "path", path, "nodeID", node.ID, "err", err)
-				_ = RefreshNodeAfterInPlaceWrite(ctx, deps.DB, deps.Guard, node)
+				RetryPostWriteRefresh(ctx, deps.DB, deps.Guard, log, node.ID)
 			case IsExpectedInheritSkip(err):
 				// Omit path: ResolveNodeEdges is called from HTTP upload handlers where path
 				// is tainted by request headers (CodeQL go/cleartext-logging & go/log-injection).

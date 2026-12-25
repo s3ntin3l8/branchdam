@@ -199,10 +199,7 @@ func (s *Server) autoInherit(ctx context.Context, childNodeID int64) bool {
 		switch {
 		case errors.As(err, &rErr):
 			s.log.Error("auto-inherit: CRITICAL: metadata written to disk but post-write refresh failed; retrying immediate fallback refresh to prevent version collision", "targetNodeID", childNodeID, "err", err)
-			node, nErr := s.db.Reader.GetMediaNodeByID(detachedCtx, childNodeID)
-			if nErr == nil {
-				_ = pipeline.RefreshNodeAfterInPlaceWrite(detachedCtx, s.db, s.guard, node)
-			}
+			pipeline.RetryPostWriteRefresh(detachedCtx, s.db, s.guard, s.log, childNodeID)
 		case pipeline.IsExpectedInheritSkip(err):
 			// Not an inheritance child, read-only tier, project file, or missing: nothing to stamp.
 		default:
