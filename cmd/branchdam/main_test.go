@@ -1033,7 +1033,10 @@ func TestRunReturnsErrorOnBindFailure(t *testing.T) {
 	probePool.Run(ctx)
 
 	var dbUnsafeToClose bool
-	runErr := run(ctx, cancel, log, httpServer, nil, nil, scanTracker, nil, drainer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, pool, probePool, probe.New(), &dbUnsafeToClose)
+	runErr := run(ctx, cancel, log, httpServer, services{
+		scanTracker: scanTracker, drainer: drainer,
+		hashPool: pool, probePool: probePool, prober: probe.New(),
+	}, &dbUnsafeToClose)
 
 	if runErr == nil {
 		t.Fatal("run() = nil, want a non-nil error surfacing the bind failure")
