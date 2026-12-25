@@ -27,6 +27,10 @@ the migration.
    sync axis living only in `remote_sync_state`, where the spec already had it.
    `lifecycle_state` values: `ACTIVE`, `MISSING` (scan-detected disappearance), `ARCHIVED`
    (superseded version), `HIDDEN`, `TRASHED` (user-initiated soft delete, added in `00032`).
+   An `ARCHIVED` row never keeps a file at its path out of the index: with no live node there,
+   the file goes through move detection or is inserted as a new `ACTIVE` node, which supersedes
+   the archived row if that had no successor. No repair pass is needed for files an earlier
+   release left only as `ARCHIVED`; the next scan that reads them indexes them this way.
 3. **`file_path UNIQUE` makes the spec's own version-collision rule impossible.** §5 says
    re-exporting over a filename creates a *new* node and archives the old; both rows would then
    share a `file_path`, which `UNIQUE` forbids. **Fix:** partial unique index
