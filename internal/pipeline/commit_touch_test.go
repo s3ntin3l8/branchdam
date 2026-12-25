@@ -253,7 +253,7 @@ func TestTouchWithChangedMetadataWritesOnlyTheDelta(t *testing.T) {
 // changed fast_hash, the next scan version-collided, and insertNewNode
 // repopulated the columns from the freshly-probed file. #188 made the node
 // touch instead, and the touch's backfill (reconcileAllMetadata) only wrote
-// node_metadata; without this fix a XMP-xmpMM:DerivedFrom written by
+// node_metadata; without this fix a XMP-xmpMM:DerivedFromDocumentID written by
 // inherit-metadata would never reach media_nodes.derived_from_id. This test
 // models exactly that: pass 1 indexes the file probe-less, pass 2 touches it
 // (same fast_hash -- the #188 refresh made the DB and file agree) carrying the
@@ -307,7 +307,7 @@ func TestTouchRefreshesPromotedColumnsWhenValueDiffers(t *testing.T) {
 		t.Fatalf("node id changed %d -> %d (must be a touch, not a version collision)", node.ID, got.ID)
 	}
 	if got.DerivedFromID.String != "uuid-parent" {
-		t.Errorf("derived_from_id = %q, want %q (the inherited XMP-xmpMM:DerivedFrom must reach the promoted column)", got.DerivedFromID.String, "uuid-parent")
+		t.Errorf("derived_from_id = %q, want %q (the inherited XMP-xmpMM:DerivedFromDocumentID must reach the promoted column)", got.DerivedFromID.String, "uuid-parent")
 	}
 	if got.CameraModel.String != "ILCE-7M4" {
 		t.Errorf("camera_model = %q, want ILCE-7M4", got.CameraModel.String)

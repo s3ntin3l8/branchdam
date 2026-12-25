@@ -413,7 +413,7 @@ WHERE id = ?1;
 -- (e.g. inherit-metadata) forced a version collision on the next scan; now
 -- that the write refreshes fast_hash instead (RefreshMediaNodeAfterInPlaceWrite),
 -- the node takes commitOne's Touched branch and would otherwise keep its
--- insert-time values forever -- including a XMP-xmpMM:DerivedFrom written by
+-- insert-time values forever -- including a XMP-xmpMM:DerivedFromDocumentID written by
 -- inherit-metadata that never reaches media_nodes.derived_from_id.
 --
 -- captured_at_unix (#204) is included on the same overwrite-on-differ

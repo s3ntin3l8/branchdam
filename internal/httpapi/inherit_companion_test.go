@@ -76,7 +76,7 @@ func TestWebUpload_CompanionIsNotRewritten(t *testing.T) {
 	wantHash := hashOf(t, proxyBytes)
 	require.NotNil(t, node.FullHash)
 	assert.Equal(t, wantHash, *node.FullHash)
-	assert.Zero(t, writtenTagCount(t, writeLog, "-XMP-xmpMM:DerivedFrom="+master.NodeUUID))
+	assert.Zero(t, writtenTagCount(t, writeLog, "-XMP-xmpMM:DerivedFromDocumentID="+master.NodeUUID))
 
 	again := upload("DJI_20260817102518_0072_D.LRF", proxyBytes, http.StatusOK)
 	assert.Equal(t, "DEDUPLICATED", again.Status)

@@ -81,7 +81,7 @@ func (e *ErrParentUnavailable) Error() string {
 // ValidParentRelationships is the closed set of relationship types that
 // represent identity ancestry -- the only kinds of edge inherit-metadata may
 // treat as "this child's parent". DUPLICATE_OF is a content match, not
-// ancestry: stamping a duplicate's node_uuid into XMP-xmpMM:DerivedFrom would
+// ancestry: stamping a duplicate's node_uuid into XMP-xmpMM:DerivedFromDocumentID would
 // fabricate a false lineage. PROJECT_SIDECAR's "parent" is the project file
 // itself (the resolver makes the project file the edge's source), not a
 // media ancestor whose EXIF is meaningful to inherit.
@@ -565,16 +565,38 @@ func planInheritFor(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNo
 	}
 
 	// Short-circuit if planned tags already match child's current state:
-	// Plan unconditionally emits XMP-dc:Identifier and XMP-xmpMM:DerivedFrom once a child has a parent.
-	// If the child already has this parent recorded as derived_from_id and no
-	// other missing tags were planned (len(tags) <= 2 -- only those two
-	// identity tags), nothing has changed -- do not spawn an exiftool write
+	// Plan unconditionally emits XMP-dc:Identifier and XMP-xmpMM:DerivedFromDocumentID once a child has a parent.
+	// If the child already has this parent recorded as derived_from_id, its
+	// file carries it too and no other missing tags were planned (len(tags)
+	// <= 2 -- only those two identity tags), nothing has changed -- do not spawn an exiftool write
 	// or rewrite the file on disk. Return empty map so callers accurately
 	// observe that no tags were written.
-	if child.DerivedFromID.Valid && child.DerivedFromID.String == parent.NodeUuid && len(tags) <= 2 {
+	if child.DerivedFromID.Valid && child.DerivedFromID.String == parent.NodeUuid && len(tags) <= 2 &&
+		fileCarriesParent(ctx, deps, child, parent.NodeUuid) {
 		tags = map[string]string{}
 	}
 	return &InheritPlan{Child: child, Parent: parent, Tags: tags, PlaceStamped: !placeProbeFailed}, nil
+}
+
+// fileCarriesParent reports whether the child's own file names the parent.
+// derived_from_id alone does not prove it: inheritance used to set the column
+// after exiftool had silently skipped the tag (#1670). A file that cannot be
+// read counts as unstamped. Without exiftool there is nothing to read with,
+// and the column is trusted.
+func fileCarriesParent(ctx context.Context, deps InheritDeps, child sqlcgen.MediaNode, parentUUID string) bool {
+	if deps.Prober == nil || !deps.Prober.HasExiftool() {
+		return true
+	}
+	pctx, cancel := context.WithTimeout(ctx, InheritWriteTimeout)
+	defer cancel()
+	exif, err := deps.Prober.Exif(pctx, child.FilePath)
+	if err != nil {
+		if deps.Log != nil {
+			deps.Log.Warn("inherit-metadata: could not read the child's parent reference", "nodeID", child.ID, "err", err)
+		}
+		return false
+	}
+	return exif.DerivedFromID == parentUUID
 }
 
 // mergePlaces merges the place the child's file carries into the place the

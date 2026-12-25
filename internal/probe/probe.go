@@ -47,6 +47,7 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
+// 15 re-reads files so XMP:DerivedFromDocumentID reaches existing nodes.
 // 14 re-reads files so a HEIC/HEIF still without an EXIF orientation records
 // the one its container states (internal:container_orientation). 13 re-reads files so a HEIC/HEIF still that states its rotation only in the
 // container gets an upright perceptual hash. 12 re-reads files so HEIC/HEIF
@@ -58,7 +59,7 @@ import (
 // internal:capture_file_offset_min) reaches existing nodes. 7 re-reads files so a sweep deletes picture rows an earlier probe stored
 // for standalone audio: ffprobe's cover and video-production rows, and
 // exiftool's width and height. 6 is the DJI exposure bump and does not.
-const Version = "14"
+const Version = "15"
 
 // ErrToolUnavailable is returned by Exif or FFProbe when the underlying
 // binary was not found on PATH at Prober construction time.
@@ -147,16 +148,16 @@ func exiftoolArgs(path string) []string {
 }
 
 var exiftoolWriteAllowlist = map[string]bool{
-	"EXIF:DateTimeOriginal":   true,
-	"EXIF:OffsetTimeOriginal": true,
-	"Composite:GPSLatitude":   true, // signed decimal degrees -> exiftool derives value + hemisphere ref
-	"Composite:GPSLongitude":  true,
-	"EXIF:Make":               true,
-	"EXIF:Model":              true,
-	"EXIF:LensModel":          true,
-	"EXIF:SerialNumber":       true,
-	"XMP-dc:Identifier":       true,
-	"XMP-xmpMM:DerivedFrom":   true,
+	"EXIF:DateTimeOriginal":           true,
+	"EXIF:OffsetTimeOriginal":         true,
+	"Composite:GPSLatitude":           true, // signed decimal degrees -> exiftool derives value + hemisphere ref
+	"Composite:GPSLongitude":          true,
+	"EXIF:Make":                       true,
+	"EXIF:Model":                      true,
+	"EXIF:LensModel":                  true,
+	"EXIF:SerialNumber":               true,
+	"XMP-dc:Identifier":               true,
+	"XMP-xmpMM:DerivedFromDocumentID": true,
 	// The resolved place of the asset (#673): the IPTC extension's
 	// LocationShownCity and the legacy Photoshop City name the same city,
 	// and are written under both names because editors read one or the

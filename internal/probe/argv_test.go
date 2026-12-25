@@ -154,16 +154,16 @@ func TestExiftoolWriteArgsAllowlist(t *testing.T) {
 	t.Parallel()
 	// Only allowlisted tags may be emitted.
 	allowlistOK := map[string]string{
-		"EXIF:Make":               "SONY",
-		"EXIF:Model":              "ILCE-7M4",
-		"EXIF:LensModel":          "FE 24-70mm F2.8 GM",
-		"EXIF:SerialNumber":       "1234567",
-		"EXIF:DateTimeOriginal":   "2026:07:15 14:30:00",
-		"EXIF:OffsetTimeOriginal": "+02:00",
-		"Composite:GPSLatitude":   "-33.9151",
-		"Composite:GPSLongitude":  "18.4115",
-		"XMP-dc:Identifier":       "uuid-abc",
-		"XMP-xmpMM:DerivedFrom":   "uuid-parent",
+		"EXIF:Make":                       "SONY",
+		"EXIF:Model":                      "ILCE-7M4",
+		"EXIF:LensModel":                  "FE 24-70mm F2.8 GM",
+		"EXIF:SerialNumber":               "1234567",
+		"EXIF:DateTimeOriginal":           "2026:07:15 14:30:00",
+		"EXIF:OffsetTimeOriginal":         "+02:00",
+		"Composite:GPSLatitude":           "-33.9151",
+		"Composite:GPSLongitude":          "18.4115",
+		"XMP-dc:Identifier":               "uuid-abc",
+		"XMP-xmpMM:DerivedFromDocumentID": "uuid-parent",
 		// The resolved place of the asset (#673).
 		"XMP-iptcExt:LocationShownCity": "Berlin",
 		"XMP-photoshop:City":            "Berlin",

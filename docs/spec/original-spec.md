@@ -119,7 +119,7 @@ Storage is explicitly partitioned into three operational tiers and one transient
 
 * **EXIF/XMP Inheritance Pipeline:** Prior to pushing child assets to Immich or Google Photos, the server executes an `exiftool` metadata transfer.
 * *Inherited from Parent:* `DateTimeOriginal`, `OffsetTimeOriginal` (preserving timezone offset), `GPSLatitude`, `GPSLongitude`, `Make`, `Model`, `LensModel`, `SerialNumber`.
-* *Injected Tags:* `XMP-dc:Identifier` (`node_id`), `XMP-xmpMM:DerivedFrom` (`parent_node_id`).
+* *Injected Tags:* `XMP-dc:Identifier` (`node_id`), `XMP-xmpMM:DerivedFromDocumentID` (`parent_node_id`).
 
 
 * **Archive Protection:** Metadata is never written into Tier 3 files.

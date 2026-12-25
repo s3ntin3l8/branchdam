@@ -230,7 +230,7 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 			// write when nothing actually changed matters (see #105). Since
 			// #197 it also refreshes the promoted columns the same diff-first
 			// way -- the branch is what keeps a freshly-written
-			// XMP-xmpMM:DerivedFrom from getting stuck invisible in the DB.
+			// XMP-xmpMM:DerivedFromDocumentID from getting stuck invisible in the DB.
 			return reconcileAllMetadata(ctx, q, existing, r, stats, log)
 		}
 		// The fast hash differs, so the bytes at this path changed and the
@@ -1024,7 +1024,7 @@ type metadataRowKey struct {
 // non-empty-values-only contract as the node_metadata reconcile. This is what
 // makes #188 safe: an in-place metadata write (inherit-metadata) now refreshes
 // fast_hash so the node touches instead of version-colliding, and the touch
-// repopulates the columns -- including a XMP-xmpMM:DerivedFrom that, before
+// repopulates the columns -- including a XMP-xmpMM:DerivedFromDocumentID that, before
 // #188, only reached media_nodes.derived_from_id because the collision happened
 // to re-run insertNewNode.
 //
