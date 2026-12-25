@@ -1514,6 +1514,7 @@ type Querier interface {
 	// exists so sqlc infers the anchor column (and so the whole CTE) as INTEGER
 	// instead of falling back to interface{}.
 	ListDescendants(ctx context.Context, rootID int64) ([]int64, error)
+	ListDevicePairingClientVersions(ctx context.Context) ([]ListDevicePairingClientVersionsRow, error)
 	// One row per pairing with a count of currently-active keys (NULL -> 0)
 	// and the earliest unexpired-but-soon-to-expire key (NULL if all keys
 	// are permanent or none). Used by the SPA's list view to render the
@@ -3079,6 +3080,10 @@ type Querier interface {
 	// device's last telemetry and stays NULL until it has posted one. First
 	// writer wins.
 	SetDeviceNodeOrigin(ctx context.Context, arg SetDeviceNodeOriginParams) error
+	// Records the clientVersion of the device's latest handshake. Run after
+	// TouchDevicePairingSeen, which creates the row for a live pairing. Reports
+	// 0 rows when nothing changed.
+	SetDevicePairingClientVersion(ctx context.Context, arg SetDevicePairingClientVersionParams) (int64, error)
 	// Admin edit of a pairing's device-delete default (PATCH /companion/pairings/{id}).
 	SetDevicePairingDeleteDefault(ctx context.Context, arg SetDevicePairingDeleteDefaultParams) error
 	// Records what kind of device a pairing is, from its latest telemetry: PHONE

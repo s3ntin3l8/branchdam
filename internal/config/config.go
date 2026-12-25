@@ -898,6 +898,11 @@ type Agent struct {
 	// default of a pairing that has none yet, and nowhere else. Kept so an
 	// existing config.yaml still loads.
 	TrashOnDeviceDeletion bool `yaml:"trashOnDeviceDeletion"`
+	// MinClientVersion is the oldest companion client (branchdam-agent or
+	// branchdam-mobile) the operator considers current, as MAJOR.MINOR.PATCH.
+	// Empty (the default) means no minimum. Older clients are still served;
+	// they are only logged and marked on the Companion pairing page.
+	MinClientVersion string `yaml:"minClientVersion"`
 }
 
 // ReplayWindow returns the configured replay window as a time.Duration.
@@ -1202,6 +1207,10 @@ func Load(path string) (Config, error) {
 
 	if cfg.Authz.AdminConfirmMaxAge < 0 {
 		return cfg, fmt.Errorf("config validation: authz.adminConfirmMaxAge must not be negative")
+	}
+
+	if err := validateMinClientVersion(cfg); err != nil {
+		return cfg, fmt.Errorf("config validation: %w", err)
 	}
 
 	if err := validateAuthMode(cfg); err != nil {

@@ -306,13 +306,16 @@ type Server struct {
 	// inboxPlaceMu makes "is this content already waiting?" and the
 	// placement of an inbox upload one step.
 	inboxPlaceMu sync.Mutex
-	hub          *sse.Hub
-	sseSlot      *limiter
-	ssePerKey    *keyedLimiter
-	sseCache     ssePayloadCache
-	imports      *importRegistry
-	spa          fs.FS
-	version      string
+	// outdatedClientWarned holds the agent ids already warned about as older
+	// than agent.minClientVersion.
+	outdatedClientWarned sync.Map
+	hub                  *sse.Hub
+	sseSlot              *limiter
+	ssePerKey            *keyedLimiter
+	sseCache             ssePayloadCache
+	imports              *importRegistry
+	spa                  fs.FS
+	version              string
 	// spaBuildId is the identifier the vite branchdamBuildStamp plugin
 	// wrote into web/dist/BUILD_ID at build time (see web/vite.config.ts).
 	// Empty when the embedded bundle is the ci-prebuild.sh stub, which

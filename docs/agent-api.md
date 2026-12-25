@@ -188,6 +188,9 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "ok": true,
   "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
+  "apiVersion": 1,
+  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry"],
+  "minClientVersion": "",
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
   "pendingEventsCount": 0,
@@ -210,6 +213,30 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "inboxConfigured": true
 }
 ```
+
+#### Version negotiation
+
+| Field | Type | Meaning |
+|---|---|---|
+| `apiVersion` | int | The agent contract's version, starting at 1 and bumped on every contract change. A server that omits it predates it. |
+| `capabilities` | string[] | Features this server supports. Names are append-only; ignore ones you do not know. |
+| `minClientVersion` | string | `agent.minClientVersion` (see [`configuration.md`](configuration.md)), `""` when unset, without a leading `v`; it can carry a pre-release or build suffix (`2.0.0-rc.1`). A client below it should tell the user to update. It is not refused. |
+
+| Capability | Route |
+|---|---|
+| `upload` | `POST /api/v1/agent/upload` |
+| `tusUpload` | `/api/v1/agent/uploads/tus` (listed only when resumable uploads are configured) |
+| `removals` | `GET /api/v1/agent/removals` |
+| `rebase` | `POST /api/v1/agent/rebase` |
+| `nodeStatus` | `POST /api/v1/agent/node-status` |
+| `catalogSnapshot` | `POST /api/v1/agent/catalog-snapshot` |
+| `resolveSnapshot` | `POST /api/v1/agent/resolve-snapshot` |
+| `checkContent` | `GET /api/v1/agent/check-content` |
+| `telemetry` | `POST /api/v1/agent/telemetry` |
+
+`clientVersion` is stored per device (the first 64 bytes). When it is a semantic version below
+`minClientVersion`, the handshake still answers `200` with `ok: true`; the server logs a warning and
+the Companion pairing page marks the device "Client outdated".
 
 `inboxConfigured` is `true` when the server has an inbox location, so
 [`POST /api/v1/agent/inbox`](#42-inbox-apiv1agentinbox) takes files.
@@ -300,10 +327,10 @@ A device that misses the grace window entirely gets `401` on its old key and can
 one; the operator re-pairs it (the pairing's credentials show the newest key). Client follow-ups:
 branchdam-agent (A17) and branchdam-mobile (M13).
 
-**Not a resume mechanism, despite the request fields' names.** `lastProcessedEventUuid` and
-`clientVersion` are accepted and parsed but never read by the handler
-(`internal/httpapi/routes.go`'s `handleAgentHandshake`) -- they have no effect on the response or
-on server state. `pendingEventsCount` is a **server-global** PENDING count, not scoped to the
+**Not a resume mechanism, despite the request fields' names.** `lastProcessedEventUuid` is accepted
+and parsed but never read by the handler
+(`internal/httpapi/agent_handshake.go`'s `handleAgentHandshake`) -- it has no effect on the response
+or on server state. `clientVersion` is only recorded and compared with `minClientVersion` (above). `pendingEventsCount` is a **server-global** PENDING count, not scoped to the
 calling agent. `acknowledgedEventUuid` only ever names the agent's most recent `PROCESSED` row --
 a `FAILED` row is silently skipped, so its presence does not mean "everything up to here
 succeeded."

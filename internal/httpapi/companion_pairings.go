@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/pairing"
 	"github.com/s3ntin3l8/branchdam/internal/secrets"
 )
@@ -65,6 +66,10 @@ type pairingListItemDTO struct {
 	// OwnerDisabled: the pairing's owner is disabled, so the device's
 	// requests are refused (403 ACCOUNT_DISABLED) until re-enabled.
 	OwnerDisabled bool `json:"ownerDisabled"`
+	// ClientVersion is what the device sent on its latest handshake.
+	ClientVersion string `json:"clientVersion,omitempty"`
+	// ClientOutdated: ClientVersion is below agent.minClientVersion.
+	ClientOutdated bool `json:"clientOutdated"`
 }
 
 type GetPairingInput struct {
@@ -303,6 +308,15 @@ func (s *Server) handleListPairings(ctx context.Context, _ *struct{}) (*ListPair
 	if err != nil {
 		return nil, huma.Error500InternalServerError("count pairings", err)
 	}
+	versionRows, err := s.db.Reader.ListDevicePairingClientVersions(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list client versions", err)
+	}
+	versions := make(map[string]string, len(versionRows))
+	for _, v := range versionRows {
+		versions[v.AgentID] = v.ClientVersion
+	}
+	minVersion := s.minClientVersion()
 	out := &ListPairingsOutput{}
 	out.Body.Pairings = make([]pairingListItemDTO, len(rows))
 	for i, r := range rows {
@@ -315,6 +329,8 @@ func (s *Server) handleListPairings(ctx context.Context, _ *struct{}) (*ListPair
 			ActiveKeyCount: r.ActiveKeyCount,
 			DeleteDefault:  deleteDefaultOrAsk(r.DeleteDefault),
 			OwnerDisabled:  r.OwnerDisabled,
+			ClientVersion:  versions[r.AgentID],
+			ClientOutdated: config.ClientVersionBelow(versions[r.AgentID], minVersion),
 		}
 		if r.RevokedAt.Valid {
 			v := r.RevokedAt.Int64

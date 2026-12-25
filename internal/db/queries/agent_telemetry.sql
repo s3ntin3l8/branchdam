@@ -122,6 +122,20 @@ WHERE p.agent_id = ?1
   AND p.revoked_at IS NULL
 ON CONFLICT (agent_id) DO UPDATE SET last_seen_at = excluded.last_seen_at;
 
+-- name: SetDevicePairingClientVersion :execrows
+-- Records the clientVersion of the device's latest handshake. Run after
+-- TouchDevicePairingSeen, which creates the row for a live pairing. Reports
+-- 0 rows when nothing changed.
+UPDATE device_pairing_seen
+SET client_version = ?2
+WHERE agent_id = ?1
+  AND client_version <> ?2;
+
+-- name: ListDevicePairingClientVersions :many
+SELECT agent_id, client_version
+FROM device_pairing_seen
+WHERE client_version <> '';
+
 -- name: SetDevicePairingKind :exec
 -- Records what kind of device a pairing is, from its latest telemetry: PHONE
 -- when the post carried a `mobile` block, WORKSTATION otherwise. Unlike the
