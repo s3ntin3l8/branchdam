@@ -27,7 +27,7 @@ import (
 // RAW, which the graph engine types CAMERA_PAIR. Neither is a proxy.
 func (p *Poller) MatchEdit(ctx context.Context, r pipeline.Result) (pipeline.EditLink, error) {
 	ext := filepath.Ext(r.FileName)
-	if !p.canFile() || !isMedia(ext) || mediatype.IsRaw(ext) || (mediatype.IsVideo(ext) && hasManifest(r.Path)) {
+	if !p.canFile() || !isMedia(ext) || mediatype.IsRaw(ext) || (mediatype.IsVideo(ext) && manifestPath(r.Path) != "") {
 		return nil, nil
 	}
 	found, how, _, err := p.findOriginals(ctx, r.FileName, r.Path,

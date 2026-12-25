@@ -77,7 +77,8 @@ func (p *Poller) FileByHand(ctx context.Context, itemID, originalID int64, revie
 		if !ok || !isMedia(o.FileExt) {
 			return ErrBadOriginal
 		}
-		return p.fileEdit(ctx, box, item, info, hash, o, matchManual, review{by: reviewedBy, source: reviewSource})
+		return p.fileEdit(ctx, p.inboxFiling(box, item, info, hash), o, matchManual,
+			review{by: reviewedBy, source: reviewSource}, renderManifest{})
 	})
 }
 
@@ -141,19 +142,19 @@ func (p *Poller) byHand(ctx context.Context, itemID int64,
 	return file(ctx, box, item, info, hash)
 }
 
-// stage copies the inbox file to a hidden staging file in dir. It returns the
-// staging path and the fast hash of the bytes as they arrived.
-func (p *Poller) stage(ctx context.Context, item sqlcgen.InboxItem, dir, hash string) (string, string, error) {
-	src, err := p.guard.OpenRead(item.Path)
+// stage copies the file being filed to a hidden staging file in dir. It returns
+// the staging path and the fast hash of the bytes as they arrived.
+func (p *Poller) stage(ctx context.Context, in filing, dir string) (string, string, error) {
+	src, err := p.guard.OpenRead(in.item.Path)
 	if err != nil {
 		return "", "", err
 	}
 	defer func() { _ = src.Close() }()
 
-	// p.mu is held, so anything staged under this item's name was left by a
+	// p.mu is held, so anything staged under this file's name was left by a
 	// process that died. exiftool refuses to write while its own temporary
 	// file from such a run is there.
-	staged := filepath.Join(dir, fmt.Sprintf(".inbox-%d.part", item.ID))
+	staged := filepath.Join(dir, in.stageName)
 	if err := p.removeStaged(staged); err != nil {
 		return "", "", err
 	}
@@ -169,7 +170,7 @@ func (p *Poller) stage(ctx context.Context, item sqlcgen.InboxItem, dir, hash st
 	if err != nil {
 		return fail(err)
 	}
-	if copied != hash {
+	if copied != in.hash {
 		return fail(ErrFileChanged)
 	}
 	if err := p.fault("copy"); err != nil {
@@ -277,12 +278,13 @@ func (p *Poller) place(ctx context.Context, staged string, o original, ext strin
 	}
 }
 
-// fileEdit files the inbox file as an edit of o: stage, tag, hash, move into
-// place, commit, then remove the inbox file. On any failure before the commit
-// nothing stays in the archive and the inbox file is untouched. No filesystem
-// call runs inside the transaction. The caller holds p.mu.
-func (p *Poller) fileEdit(ctx context.Context, box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo,
-	hash string, o original, how string, by review,
+// fileEdit files a file as an edit of o: stage, tag, hash, move into place,
+// commit, then hand the source to in.from. A render manifest, if there is one,
+// is filed beside the edit. On any failure before the commit nothing stays in
+// the archive and the source is untouched. No filesystem call runs inside the
+// transaction. The caller holds p.mu.
+func (p *Poller) fileEdit(ctx context.Context, in filing, o original, how string, by review,
+	manifest renderManifest,
 ) (err error) {
 	loc, err := p.guard.Resolve(o.FilePath)
 	if err != nil {
@@ -294,7 +296,7 @@ func (p *Poller) fileEdit(ctx context.Context, box storage.Location, item sqlcge
 
 	// staged and target name what this call has put in the archive and not
 	// yet recorded.
-	var staged, target string
+	var staged, target, stagedManifest, manifestTarget string
 	recorded := false
 	defer func() {
 		if err == nil || recorded {
@@ -304,18 +306,21 @@ func (p *Poller) fileEdit(ctx context.Context, box storage.Location, item sqlcge
 		if staged != "" {
 			rmErr = p.removeStaged(staged)
 		}
-		if target != "" {
-			if e := p.guard.Remove(target); e != nil && !errors.Is(e, fs.ErrNotExist) {
+		for _, path := range []string{target, stagedManifest, manifestTarget} {
+			if path == "" {
+				continue
+			}
+			if e := p.guard.Remove(path); e != nil && !errors.Is(e, fs.ErrNotExist) {
 				rmErr = errors.Join(rmErr, e)
 			}
 		}
 		if rmErr != nil {
-			p.log.Warn("inbox: remove unrecorded archive file", "item", item.ID, "err", rmErr)
+			p.log.Warn("inbox: remove unrecorded archive file", "item", in.item.ID, "err", rmErr)
 		}
 	}()
 
 	var arrivedFast string
-	staged, arrivedFast, err = p.stage(ctx, item, filepath.Dir(o.FilePath), hash)
+	staged, arrivedFast, err = p.stage(ctx, in, filepath.Dir(o.FilePath))
 	if err != nil {
 		return fmt.Errorf("stage: %w", err)
 	}
@@ -341,7 +346,7 @@ func (p *Poller) fileEdit(ctx context.Context, box storage.Location, item sqlcge
 		return err
 	}
 	var sequence int64
-	target, sequence, err = p.place(ctx, staged, o, filepath.Ext(item.FileName))
+	target, sequence, err = p.place(ctx, staged, o, filepath.Ext(in.item.FileName))
 	if err != nil {
 		return fmt.Errorf("move into place: %w", err)
 	}
@@ -359,38 +364,59 @@ func (p *Poller) fileEdit(ctx context.Context, box storage.Location, item sqlcge
 		return fmt.Errorf("index: %w", err)
 	}
 
-	nodeID, err := p.commitEdit(ctx, loc, item, info, *result, hash, arrivedFast, o, sequence, how, by)
+	var manifestResult *pipeline.Result
+	if manifest.info != nil {
+		stagedManifest = filepath.Join(filepath.Dir(target), manifest.stageName)
+		if err := p.stageBytes(stagedManifest, manifest.data); err != nil {
+			return fmt.Errorf("stage manifest: %w", err)
+		}
+		name := manifestNameFor(filepath.Base(target), in.item.FileName, manifest.item.FileName)
+		path := filepath.Join(filepath.Dir(target), name)
+		if err := p.guard.MoveNoReplace(stagedManifest, path, p.log, p.moveOps); err != nil {
+			return fmt.Errorf("move manifest into place: %w", err)
+		}
+		manifestTarget = path
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		manifestResult, err = pipeline.ProcessFile(ctx, p.deps, loc,
+			indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()},
+			pipeline.WithPrecomputedFullHash(manifest.hash))
+		if err != nil {
+			return fmt.Errorf("index manifest: %w", err)
+		}
+	}
+
+	nodeID, err := p.commitEdit(ctx, loc, in, *result, arrivedFast, o, sequence, how, by, manifest, manifestResult)
 	if err != nil {
 		return err
 	}
 	recorded = true
-	p.log.Info("inbox: filed an edit", "item", item.ID, "node", nodeID, "original", o.ID, "matched", how)
+	p.log.Info("inbox: filed an edit", "item", in.item.ID, "node", nodeID, "original", o.ID, "matched", how)
 
-	// The edit is filed. From here a failure only leaves the inbox copy.
-	removeErr := errors.New("the inbox file changed after it was filed")
-	if p.inInbox(box, item.Path) && unchanged(item.Path, info) {
-		removeErr = p.fault("remove")
-		if removeErr == nil {
-			removeErr = p.removeFiled(box, item, info, target, placed)
-		}
+	// The edit is filed. From here a failure only leaves the source.
+	video := placedFile{nodeID: nodeID, path: target, hash: result.FullHash, info: placed}
+	var filedManifest *placedFile
+	if manifestTarget != "" {
+		filedManifest = &placedFile{path: manifestTarget, hash: manifest.hash}
+		pipeline.ResolveNodeEdges(ctx, p.deps, manifestTarget, nil)
 	}
-	if removeErr != nil {
-		p.log.Warn("inbox: remove filed file", "item", item.ID, "err", removeErr)
-		return p.removeFailed(context.WithoutCancel(ctx), item.ID)
-	}
-	return nil
+	return in.from.finish(ctx, video, filedManifest)
 }
 
 // commitEdit records the placed file, its version, origin and lineage, and
-// marks the item filed, in one transaction.
-func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlcgen.InboxItem, info fs.FileInfo,
-	result pipeline.Result, arrivedHash, arrivedFast string, o original, sequence int64, how string, by review,
+// what its source says, in one transaction.
+func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, in filing, result pipeline.Result,
+	arrivedFast string, o original, sequence int64, how string, by review,
+	manifest renderManifest, manifestResult *pipeline.Result,
 ) (int64, error) {
+	item, info := in.item, in.info
 	evidence, err := json.Marshal(map[string]any{"matched": how, "export_name": item.FileName})
 	if err != nil {
 		return 0, err
 	}
-	reason, state, confidence := ReasonEdit, "AUTO_ACCEPTED", 1.0
+	state, confidence := "AUTO_ACCEPTED", 1.0
 	if how == matchStem {
 		confidence = 0.95
 	}
@@ -403,13 +429,16 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		if err != nil || now.FilePath != o.FilePath {
 			return errors.Join(ErrBadOriginal, err)
 		}
+		if err := in.from.release(ctx, q); err != nil {
+			return err
+		}
 		node, err := pipeline.InsertNodeTx(ctx, q, loc.ID, result, p.userID, p.log)
 		if err != nil {
 			return err
 		}
 		nodeID = node.ID
 		if err := q.SetNodeIngestHashes(ctx, sqlcgen.SetNodeIngestHashesParams{
-			ID: node.ID, IngestFullHash: &arrivedHash, IngestFastHash: &arrivedFast,
+			ID: node.ID, IngestFullHash: &in.hash, IngestFastHash: &arrivedFast,
 			IngestSizeBytes: sql.NullInt64{Int64: info.Size(), Valid: true},
 		}); err != nil {
 			return err
@@ -419,7 +448,7 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		}); err != nil {
 			return err
 		}
-		if err := q.SetInboxNodeOrigin(ctx, sqlcgen.SetInboxNodeOriginParams{NodeID: node.ID, AgentID: item.AgentID}); err != nil {
+		if err := in.from.setOrigin(ctx, q, item, node.ID); err != nil {
 			return err
 		}
 		if err := linkEdit(ctx, q, sqlcgen.SetEditInboxEdgeParams{
@@ -430,17 +459,17 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		}); err != nil {
 			return err
 		}
-		rows, err := q.FileInboxItem(ctx, sqlcgen.FileInboxItemParams{
-			ID: item.ID, FromState: item.State, SizeBytes: item.SizeBytes, MtimeNs: item.MtimeNs,
-			Reason:      sql.NullString{String: reason, Valid: true},
-			FullHash:    sql.NullString{String: arrivedHash, Valid: true},
-			FiledNodeID: sql.NullInt64{Int64: node.ID, Valid: true},
-		})
-		if err != nil {
-			return err
+		var filedManifest *placedFile
+		if manifestResult != nil {
+			id, err := p.manifestNodeTx(ctx, q, loc.ID, in.from, manifest, *manifestResult)
+			if err != nil {
+				return err
+			}
+			filedManifest = &placedFile{nodeID: id, path: manifestResult.Path, hash: manifest.hash}
 		}
-		if rows == 0 {
-			return ErrItemChanged
+		video := placedFile{nodeID: node.ID, path: result.Path, hash: result.FullHash}
+		if err := in.from.record(ctx, q, video, filedManifest, ReasonEdit); err != nil {
+			return err
 		}
 		return p.fault("commit")
 	})

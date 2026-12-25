@@ -1,3 +1,4 @@
+import MoveToArchive from "./MoveToArchive";
 import type { Asset, PublishAction } from "../api/types";
 import { useAssetPublish, useMe, usePublishStatus, useSetPublishOverrides } from "../hooks/queries";
 import { errorMessage } from "../lib/errorMessage";
@@ -59,6 +60,8 @@ export default function AssetPublishPanel({ assetId, publishState }: { assetId: 
             </button>
           </div>
           <p className="text-neutral-400">Pin keeps the original visible next to its edits.</p>
+          {data?.moveNote && <p className="text-amber-300">Moving it to the archive: {data.moveNote}.</p>}
+          {data?.move && <MoveToArchive assetId={assetId} state={data.move} publishingOff={off} />}
           {(apply.isError || failure) && (
             <p role="alert" className="text-red-400">
               Could not save: {apply.isError ? errorMessage(apply.error) : failure}

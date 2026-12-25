@@ -61,6 +61,14 @@ func (w *Worker) apply(ctx context.Context, nodeID int64, publish bool) error {
 	if !found && !publish {
 		return nil
 	}
+	if !found {
+		// A file that waits to be removed after a move to the archive is
+		// published from the archive, never from where it is.
+		moved, err := w.pendingMoveSource(ctx, nodeID)
+		if err != nil || moved {
+			return err
+		}
+	}
 	node, err := w.db.Reader.GetMediaNodeByID(ctx, nodeID)
 	if err != nil {
 		return fmt.Errorf("get node %d: %w", nodeID, err)

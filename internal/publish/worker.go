@@ -331,6 +331,11 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 		}
 	}
 
+	// Last, so a copy published just now counts.
+	if err := w.finishMoves(ctx); err != nil {
+		return err
+	}
+
 	// A group with a failure that no row records keeps its mark.
 	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, d := range dirty {

@@ -8,6 +8,8 @@ import type {
   AssetPublish,
   PublishOverridesRequest,
   PublishOverridesResponse,
+  MoveToArchiveRequest,
+  MoveToArchiveResponse,
   PublishStatus,
   DisplayLut,
   AssetField,
@@ -728,6 +730,8 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getAssetPublish: (id: number) => request<AssetPublish>(`/api/v1/assets/${id}/publish`),
+  moveToArchive: (id: number, body: MoveToArchiveRequest) =>
+    request<MoveToArchiveResponse>(`/api/v1/assets/${id}/move-to-archive`, { method: "POST", body: JSON.stringify(body) }),
   getPublishStatus: () => request<PublishStatus>("/api/v1/publish/status"),
   previewPublish: (body: PublishPreviewInput) =>
     request<PublishPreview>("/api/v1/publish/preview", { method: "POST", body: JSON.stringify(body) }),

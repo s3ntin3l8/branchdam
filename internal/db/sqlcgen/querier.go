@@ -132,16 +132,27 @@ type Querier interface {
 	// (no row, no error), so a stolen-expired-token doesn't reveal that
 	// it was once valid.
 	ConsumePasswordResetToken(ctx context.Context, arg ConsumePasswordResetTokenParams) (PasswordResetToken, error)
+	CopyAssetAnnotations(ctx context.Context, arg CopyAssetAnnotationsParams) error
+	// A person's, an assistant's and a catalog's value replace what the new
+	// file's own metadata projected for the same source.
+	CopyAssetFields(ctx context.Context, arg CopyAssetFieldsParams) error
+	CopyAssetTags(ctx context.Context, arg CopyAssetTagsParams) error
+	CopyCatalogAnnotations(ctx context.Context, arg CopyCatalogAnnotationsParams) error
 	// A new version of a film is still a film.
 	CopyFinal(ctx context.Context, arg CopyFinalParams) error
 	// The clips the manifest named go with it, so the new version links them too.
 	CopyFinalReferences(ctx context.Context, arg CopyFinalReferencesParams) error
+	CopyHiddenAssetTags(ctx context.Context, arg CopyHiddenAssetTagsParams) error
+	CopyHiddenNodePeople(ctx context.Context, arg CopyHiddenNodePeopleParams) error
 	// Inserts a copied edge from source_node_id to target_node_id preserving
 	// confidence, tier, resolver, evidence_json, review_state, reviewed_at,
 	// reviewed_by, is_active, and review_source.
 	CopyMediaEdgeToSource(ctx context.Context, arg CopyMediaEdgeToSourceParams) error
 	// Gives a successor node the origin of the node it supersedes.
 	CopyNodeOrigin(ctx context.Context, arg CopyNodeOriginParams) error
+	// A name a person confirmed on a face becomes theirs: the faces of the new
+	// file are detected afresh.
+	CopyNodePeople(ctx context.Context, arg CopyNodePeopleParams) error
 	// Carries a superseded node's override to its successor. One the successor
 	// already has is kept.
 	CopyPublishOverride(ctx context.Context, arg CopyPublishOverrideParams) error
@@ -371,6 +382,7 @@ type Querier interface {
 	// that may not exist. Read inside the same writer transaction as the
 	// UPDATE so two concurrent demotions cannot both see "one other admin".
 	CountOtherActiveLocalAdmins(ctx context.Context, id int64) (int64, error)
+	CountOtherLiveNodesByFullHash(ctx context.Context, arg CountOtherLiveNodesByFullHashParams) (int64, error)
 	CountPairingAudit(ctx context.Context, pairingID int64) (int64, error)
 	CountPendingAgentEvents(ctx context.Context) (int64, error)
 	CountPendingCameraNameReapply(ctx context.Context) (int64, error)
@@ -566,6 +578,9 @@ type Querier interface {
 	// Retires an active resolver-written filename_stem edge between frames of
 	// different sets. A human decision is never touched.
 	DeactivateCrossSetStemEdge(ctx context.Context, id int64) error
+	// The exports file is not a parent or a version of its own archive copy. A
+	// link a person reviewed stays.
+	DeactivateEdgesBetween(ctx context.Context, arg DeactivateEdgesBetweenParams) error
 	// Retires a resolver-written frame edge when its set moves to a new first
 	// frame or the frame leaves the set. A human decision is never touched.
 	DeactivateFrameEdge(ctx context.Context, id int64) error
@@ -907,6 +922,7 @@ type Querier interface {
 	// The worker's backoff reads the attempt count before recording the next.
 	GetHashBackfillAttempt(ctx context.Context, nodeID int64) (HashBackfillAttempt, error)
 	GetInboxItem(ctx context.Context, id int64) (InboxItem, error)
+	GetLatestArchiveMove(ctx context.Context, sourceNodeID int64) (ArchiveMove, error)
 	// Returns the newest ingest burst among live nodes that are not folded
 	// companions (companion_nodes): walks back from the newest created_at
 	// while the gap to the next older node is at most max_gap_seconds.
@@ -1153,6 +1169,10 @@ type Querier interface {
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
 	// A source that already has a copy, or a path already taken, is left alone.
 	InsertAdoptedCopy(ctx context.Context, arg InsertAdoptedCopyParams) (int64, error)
+	// "Move to archive" for renders already in exports (docs/curation.md 5.4):
+	// the pending removal of the exports file, and what carries over to the
+	// archive node.
+	InsertArchiveMove(ctx context.Context, arg InsertArchiveMoveParams) error
 	InsertAssetNote(ctx context.Context, arg InsertAssetNoteParams) (AssetAnnotation, error)
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
@@ -2290,6 +2310,7 @@ type Querier interface {
 	// ScheduleAgentEventRetry stays PENDING but is skipped until then, so it
 	// neither blocks the queue head nor burns its retry budget in seconds.
 	ListPendingAgentEvents(ctx context.Context, arg ListPendingAgentEventsParams) ([]ListPendingAgentEventsRow, error)
+	ListPendingArchiveMoves(ctx context.Context) ([]ArchiveMove, error)
 	ListPendingCaptureOffsets(ctx context.Context, limit int64) ([]int64, error)
 	ListPendingCaptureTimeResolutions(ctx context.Context, limit int64) ([]int64, error)
 	// One keyset page (oldest first by id) of the caller's pending removals.
@@ -3089,6 +3110,9 @@ type Querier interface {
 	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)
+	// Only one live node may hold a full hash, and it is the archive's from now
+	// on. Like any file the server writes into exports, this one keeps none.
+	ReleaseExportFullHash(ctx context.Context, id int64) error
 	RenameSavedAssetFilter(ctx context.Context, arg RenameSavedAssetFilterParams) (SavedAssetFilter, error)
 	// Hands a retired folder-rule frame edge to the loose-frame fallback, when its
 	// frames left their set folder. This LOWERS confidence, on purpose: the one
@@ -3266,6 +3290,7 @@ type Querier interface {
 	SetActiveKeyExpirations(ctx context.Context, arg SetActiveKeyExpirationsParams) error
 	// Toggles the is_admin flag.
 	SetAdmin(ctx context.Context, arg SetAdminParams) error
+	SetArchiveMoveState(ctx context.Context, arg SetArchiveMoveStateParams) (int64, error)
 	// Stores the full hash the backfill worker computed from the bytes.
 	// Conditional on the node still having no hash, still being live, and
 	// still recording the path, size and mtime the worker read against: zero rows

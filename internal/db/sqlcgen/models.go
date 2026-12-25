@@ -67,6 +67,27 @@ type AppSetting struct {
 	UpdatedBy string
 }
 
+type ArchiveMove struct {
+	ID                int64
+	SourceNodeID      int64
+	ArchiveNodeID     int64
+	Path              string
+	SizeBytes         int64
+	MtimeNs           int64
+	FullHash          string
+	ArchiveHash       string
+	ManifestNodeID    sql.NullInt64
+	ManifestPath      string
+	ManifestSizeBytes int64
+	ManifestMtimeNs   int64
+	ManifestHash      string
+	ManifestCopyPath  string
+	State             string
+	Note              string
+	CreatedAt         int64
+	UpdatedAt         int64
+}
+
 type AssetAnnotation struct {
 	ID              int64
 	NodeID          int64
