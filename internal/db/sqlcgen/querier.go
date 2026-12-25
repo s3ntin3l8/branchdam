@@ -2374,6 +2374,11 @@ type Querier interface {
 	// hits stays inline: sqlc cannot resolve MATCH in a CTE that a second
 	// CTE reads. LIMIT -1 keeps it from being flattened.
 	ListStackPairsSearch(ctx context.Context, arg ListStackPairsSearchParams) ([]ListStackPairsSearchRow, error)
+	// ListStackPairsSearch for a list with no filter set: the same pairs, testing
+	// each node the walk reaches instead of building the whole filtered set.
+	// The conditions are the ones CountMediaNodesSearch applies with every filter
+	// NULL; change them together.
+	ListStackPairsUnfiltered(ctx context.Context, arg ListStackPairsUnfilteredParams) ([]ListStackPairsUnfilteredRow, error)
 	// READY clips made by another thumbs.PreviewClipVersion. The old clip is
 	// served until its replacement is written.
 	ListStalePreviewClips(ctx context.Context, arg ListStalePreviewClipsParams) ([]ListStalePreviewClipsRow, error)

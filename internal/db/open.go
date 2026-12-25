@@ -124,6 +124,8 @@ type DB struct {
 
 	backupDir string
 	backupMu  sync.Mutex // held for the length of one Backup
+
+	version versionWatch
 }
 
 // Open opens both pools against the same SQLite file at path, applies pending
@@ -207,18 +209,31 @@ func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 		slog.Info("unproven legacy moves downgraded for re-hashing (migration 00125)", "rows_downgraded", downgraded)
 	}
 
+	// Its own one-connection pool: PRAGMA data_version is only comparable
+	// between reads on the same connection, and the watch must never queue
+	// behind list queries for a reader.
+	versionPool, err := sql.Open(driverRO, fmt.Sprintf("file:%s", path))
+	if err != nil {
+		_ = writer.Close()
+		_ = reader.Close()
+		return nil, fmt.Errorf("open version pool: %w", err)
+	}
+	versionPool.SetMaxOpenConns(1)
+
 	return &DB{
 		writer: writer,
 		reader: reader,
 		Reader: sqlcgen.New(reader),
 
 		backupDir: backupDir,
+		version:   versionWatch{pool: versionPool},
 	}, nil
 }
 
 // Close closes both pools. Safe to call once; matches the shutdown order in
 // cmd/branchdam/main.go (HTTP server first, then the DB).
 func (d *DB) Close() error {
+	d.version.close()
 	writerErr := d.writer.Close()
 	readerErr := d.reader.Close()
 	if writerErr != nil {

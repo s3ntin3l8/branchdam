@@ -403,13 +403,9 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 		return nil, err
 	}
 
-	rows, columns, err := s.listAssetPage(ctx, f, in.Limit, in.Offset)
+	rows, columns, total, err := s.listPageAndTotal(ctx, f, in.Limit, in.Offset)
 	if err != nil {
 		return nil, err
-	}
-	total, err := s.countAssets(ctx, f)
-	if err != nil {
-		total = int64(len(rows))
 	}
 
 	out := &ListAssetsOutput{}
