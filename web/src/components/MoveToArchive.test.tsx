@@ -24,6 +24,8 @@ const STATE = {
   rules: [],
   choice: "" as const,
   pinned: false,
+  awaitingExport: false,
+  outdated: false,
 };
 
 function renderPanel() {
