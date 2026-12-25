@@ -60,6 +60,13 @@ type framesOut struct {
 	Frames   []FrameCell `json:"frames"`
 }
 
+type frameOut struct {
+	MIMEType string `json:"mimeType"`
+	Ms       int64  `json:"ms"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
 type viewOut struct {
 	Ready    bool   `json:"ready"`
 	MIMEType string `json:"mimeType,omitempty"`
@@ -237,6 +244,23 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 					&sdkmcp.ImageContent{MIMEType: "image/jpeg", Data: res.JPEG},
 				},
 			}, framesOut{MIMEType: "image/jpeg", Frames: res.Frames}, nil
+		})
+
+	sdkmcp.AddTool(s, tool("get_frame", "Return one clean JPEG video frame at a chosen time, with nothing drawn on it, e.g. for a storyboard. Video assets only. ms is the millisecond offset, clamped to the clip. The picture's long edge is at most maxEdge (384, 640 or 1280; omitted means 640) and is never upscaled. The structured result gives mimeType, ms (the time the frame was read at; at the very end of a clip this is the last frame, slightly before the duration), width and height. Log and HDR footage is shown with the same display transform as its thumbnail. Use view_frames to compare several moments. The call can take several seconds, and fails when ffmpeg is unavailable."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in GetFrameInput) (*sdkmcp.CallToolResult, frameOut, error) {
+			if err := requireRead(ctx); err != nil {
+				return nil, frameOut{}, err
+			}
+			res, err := b.GetFrame(ctx, in)
+			if err != nil {
+				return nil, frameOut{}, err
+			}
+			return &sdkmcp.CallToolResult{
+				Content: []sdkmcp.Content{
+					&sdkmcp.TextContent{Text: fmt.Sprintf("frame at %d ms, %dx%d", res.Ms, res.Width, res.Height)},
+					&sdkmcp.ImageContent{MIMEType: "image/jpeg", Data: res.JPEG},
+				},
+			}, frameOut{MIMEType: "image/jpeg", Ms: res.Ms, Width: res.Width, Height: res.Height}, nil
 		})
 
 	sdkmcp.AddTool(s, tool("list_review_queue", "List edges waiting for review, including confidence, tier, resolver, evidence and both endpoints' file names. beforeId is a keyset cursor."),

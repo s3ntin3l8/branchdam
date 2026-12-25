@@ -62,7 +62,7 @@ func TestMCPReadTools(t *testing.T) {
 			assert.Contains(t, tool.Description, "untrusted", tool.Name)
 		}
 		assert.ElementsMatch(t, []string{
-			"search_assets", "list_facets", "get_asset", "get_transcript", "find_similar", "find_moments", "get_lineage", "view_asset", "view_frames",
+			"search_assets", "list_facets", "get_asset", "get_transcript", "find_similar", "find_moments", "get_lineage", "view_asset", "view_frames", "get_frame",
 			"list_review_queue", "list_jobs", "get_scan_progress", "storage_health",
 			"confirm_edge", "reject_edge", "reset_edge_review", "create_edge",
 			"trash_asset", "restore_asset", "retry_sync",
@@ -134,7 +134,7 @@ func TestMCPReadTools(t *testing.T) {
 		session := dialMCP(t, handler, reviewToken)
 		listed, err := session.ListTools(context.Background(), nil)
 		require.NoError(t, err)
-		assert.Len(t, listed.Tools, 31)
+		assert.Len(t, listed.Tools, 32)
 		res := callMCP(t, session, "search_assets", map[string]any{"q": "lighthouse"})
 		require.True(t, res.IsError)
 		assert.Contains(t, mcpText(res), "mcp:read")

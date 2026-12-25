@@ -213,6 +213,24 @@ type FramesResult struct {
 	Frames  []FrameCell
 }
 
+// DefaultFrameEdge is get_frame's maxEdge when omitted.
+const DefaultFrameEdge = 640
+
+// GetFrameInput is get_frame.
+type GetFrameInput struct {
+	ID      int64 `json:"id" jsonschema:"asset id of a video"`
+	Ms      int64 `json:"ms" jsonschema:"time of the frame in milliseconds from the start; clamped to the clip"`
+	MaxEdge *int  `json:"maxEdge,omitempty" jsonschema:"longest edge of the picture in pixels: 384, 640 or 1280; omitted means 640"`
+}
+
+// Frame is one video frame as a JPEG, the time it was read at and its size.
+type Frame struct {
+	JPEG   []byte
+	Ms     int64
+	Width  int
+	Height int
+}
+
 // Backend is implemented by the HTTP layer so this package does not
 // import it. Each method returns the same body the named Huma handler
 // returns. ViewAsset reports ready=false when no JPEG is cached yet;
@@ -228,6 +246,7 @@ type Backend interface {
 	GetLineage(ctx context.Context, id int64, depth int) (any, error)
 	ViewAsset(ctx context.Context, id int64) (jpeg []byte, ready bool, err error)
 	ViewFrames(ctx context.Context, in ViewFramesInput) (FramesResult, error)
+	GetFrame(ctx context.Context, in GetFrameInput) (Frame, error)
 	ListReviewQueue(ctx context.Context, limit, beforeID int64) (any, error)
 	ListJobs(ctx context.Context, kind, state string) (any, error)
 	GetScanProgress(ctx context.Context) (any, error)
