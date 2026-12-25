@@ -10,6 +10,8 @@ export function useConfig() {
   return useQuery({ queryKey: ["config"], queryFn: api.config });
 }
 
+export const CAMERAS_QUERY_KEY = ["cameras"] as const;
+
 export function useStorageLocations() {
   return useQuery({ queryKey: ["storage-locations"], queryFn: api.listStorageLocations });
 }
