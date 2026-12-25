@@ -19,7 +19,7 @@ import (
 // TestWatchReportsUnwatchedDirectories fails every directory add after the
 // first K, the way the inotify watch limit does: onReady gets the number of
 // directories beyond K, later failures reach onUnwatched, and the whole
-// attempt logs a single Warn.
+// attempt logs a single Warn plus one Debug line per failed directory.
 func TestWatchReportsUnwatchedDirectories(t *testing.T) {
 	const limit, subdirs = 3, 5
 	root := t.TempDir()
@@ -40,7 +40,7 @@ func TestWatchReportsUnwatchedDirectories(t *testing.T) {
 	}
 
 	var logs bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	ready := make(chan int, 1)
 	later := make(chan int, 8)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -104,5 +104,11 @@ func TestWatchReportsUnwatchedDirectories(t *testing.T) {
 	<-done
 	if got := strings.Count(logs.String(), "level=WARN"); got != 1 {
 		t.Errorf("Warn lines = %d, want 1:\n%s", got, logs.String())
+	}
+	// Each failed add: the initial walk's, then "new" and its child, then the
+	// same two again under "renamed".
+	wantDebug := subdirs + 1 - limit + 4
+	if got := strings.Count(logs.String(), `level=DEBUG msg="indexer: could not watch directory"`); got != wantDebug {
+		t.Errorf("Debug lines = %d, want %d:\n%s", got, wantDebug, logs.String())
 	}
 }

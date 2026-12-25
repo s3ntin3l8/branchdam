@@ -76,15 +76,15 @@ func watch(ctx context.Context, root string, debounce time.Duration, log *slog.L
 	// renamed or recreated directory is not counted twice. A permission error
 	// is not counted: the walk already logs that directory as unreadable, and
 	// raising the inotify limit would not help it.
-	unwatched := make(map[string]struct{})
+	unwatched := newUnwatchedSet()
 	rawAdd := newAdd(watcher)
 	add := func(path string) error {
 		err := rawAdd(path)
 		switch {
 		case err == nil:
-			delete(unwatched, path)
+			unwatched.remove(path)
 		case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission):
-			unwatched[path] = struct{}{}
+			unwatched.add(path)
 		}
 		return err
 	}
@@ -112,19 +112,19 @@ func watch(ctx context.Context, root string, debounce time.Duration, log *slog.L
 	if err != nil {
 		return fmt.Errorf("indexer: watch %q: %w", root, err)
 	}
-	warnUnwatched(len(unwatched), firstErr)
-	reported := len(unwatched)
+	warnUnwatched(unwatched.len(), firstErr)
+	reported := unwatched.len()
 	if onReady != nil {
 		onReady(reported)
 	}
 	// report passes on how the set changed since the last report.
 	report := func(firstErr error) {
-		n := len(unwatched) - reported
+		n := unwatched.len() - reported
 		if n == 0 {
 			return
 		}
-		reported = len(unwatched)
-		warnUnwatched(len(unwatched), firstErr)
+		reported = unwatched.len()
+		warnUnwatched(unwatched.len(), firstErr)
 		if onUnwatched != nil {
 			onUnwatched(n)
 		}
@@ -143,7 +143,7 @@ func watch(ctx context.Context, root string, debounce time.Duration, log *slog.L
 				return nil
 			}
 			if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-				forgetUnder(unwatched, event.Name)
+				unwatched.forgetUnder(event.Name)
 				report(nil)
 			}
 			handleEvent(add, root, event, deb, log, onEvent, onRemove, report)
@@ -249,16 +249,6 @@ func handleEvent(add addFunc, root string, event fsnotify.Event, deb *debouncer,
 	}
 
 	triggerPath(deb, log, event.Name, onEvent, onRemove)
-}
-
-// forgetUnder drops dir and everything beneath it from set.
-func forgetUnder(set map[string]struct{}, dir string) {
-	prefix := dir + string(filepath.Separator)
-	for path := range set {
-		if path == dir || strings.HasPrefix(path, prefix) {
-			delete(set, path)
-		}
-	}
 }
 
 // triggerPath debounces one path and, once quiet, reports it: onEvent for a
