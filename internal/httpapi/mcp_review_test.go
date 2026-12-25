@@ -25,7 +25,13 @@ import (
 
 func newMCPReviewServer(t *testing.T) (*Server, *db.DB, *auth.PATService, *audit.Service) {
 	t.Helper()
-	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "mcp-review.db"))
+	return newMCPReviewServerAt(t, filepath.Join(t.TempDir(), "mcp-review.db"))
+}
+
+// newMCPReviewServerAt is newMCPReviewServer with the database file at dbPath.
+func newMCPReviewServerAt(t *testing.T, dbPath string) (*Server, *db.DB, *auth.PATService, *audit.Service) {
+	t.Helper()
+	database, err := db.Open(context.Background(), dbPath)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
 

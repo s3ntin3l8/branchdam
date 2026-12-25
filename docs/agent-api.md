@@ -69,7 +69,8 @@ them, and the raw `POST /api/v1/agent/upload` stream -- is one envelope: an RFC 
 ```
 
 Classify a failure by `code` (and HTTP status) only. `detail` is human-readable text whose wording
-may change; `errors[]` may carry extra per-field detail. Upload error bodies additionally keep the
+may change; `errors[]` may carry extra per-field detail on 4xx responses and is omitted on 5xx (the
+cause is in the server log). Upload error bodies additionally keep the
 legacy `"error"` field (same text as `detail`) for clients written before the envelope. HTTP status
 codes are unchanged from before the envelope existed. Codes are append-only: a published code never
 changes meaning. A client that receives a code it doesn't know should fall back to the HTTP status.

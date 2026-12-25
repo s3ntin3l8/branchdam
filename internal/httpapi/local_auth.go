@@ -106,7 +106,7 @@ func (s *Server) registerLocalAuthRoutes(mux *http.ServeMux) {
 func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	n, err := s.localAuth.users.CountUsers(r.Context())
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "count users: "+err.Error())
+		s.writeJSONServerError(w, "count users", err)
 		return
 	}
 	mode := string(s.localAuth.authMode)
@@ -190,17 +190,17 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 
 	_, cookieValue, err := s.localAuth.users.MintCookieValue()
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "mint cookie: "+err.Error())
+		s.writeJSONServerError(w, "mint cookie", err)
 		return
 	}
 	cookieID, _, err := splitCookieValue(cookieValue)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "parse cookie: "+err.Error())
+		s.writeJSONServerError(w, "parse cookie", err)
 		return
 	}
 	_, err = s.localAuth.users.CreateSession(r.Context(), userID, cookieID, clientIP(s, r), r.UserAgent(), now.Add(s.localAuth.sessionMw.AbsoluteTimeout()), now.Add(s.localAuth.sessionMw.IdleTimeout()))
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "create session: "+err.Error())
+		s.writeJSONServerError(w, "create session", err)
 		return
 	}
 	s.localAuth.users.WriteLoginAudit(r.Context(), sql.NullInt64{Int64: userID, Valid: true}, username, "local", "ok", clientIP(s, r), r.UserAgent(), "{}")
@@ -249,7 +249,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusUnauthorized, "invalid credentials")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "lookup user: "+err.Error())
+		s.writeJSONServerError(w, "lookup user", err)
 		return
 	}
 	if !user.PasswordHash.Valid {
@@ -287,17 +287,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	now := clock.Now()
 	_, cookieValue, err := s.localAuth.users.MintCookieValue()
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "mint cookie: "+err.Error())
+		s.writeJSONServerError(w, "mint cookie", err)
 		return
 	}
 	cookieID, _, err := splitCookieValue(cookieValue)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "parse cookie: "+err.Error())
+		s.writeJSONServerError(w, "parse cookie", err)
 		return
 	}
 	_, err = s.localAuth.users.CreateSession(r.Context(), user.ID, cookieID, ip, r.UserAgent(), now.Add(s.localAuth.sessionMw.AbsoluteTimeout()), now.Add(s.localAuth.sessionMw.IdleTimeout()))
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "create session: "+err.Error())
+		s.writeJSONServerError(w, "create session", err)
 		return
 	}
 	s.localAuth.loginLimiter.RecordSuccess(ip)
@@ -402,7 +402,7 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		var err error
 		temporaryPassword, err = users.RandomStrongPassword(16)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "generate password: "+err.Error())
+			s.writeJSONServerError(w, "generate password", err)
 			return
 		}
 		password = temporaryPassword
@@ -423,7 +423,7 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusConflict, "username is already taken")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "create user: "+err.Error())
+		s.writeJSONServerError(w, "create user", err)
 		return
 	}
 
@@ -493,7 +493,7 @@ func (s *Server) handleAdminDisableUser(w http.ResponseWriter, r *http.Request) 
 	// lock them out of undoing this.
 	own, err := s.isOwnForwardAccount(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "resolve current user: "+err.Error())
+		s.writeJSONServerError(w, "resolve current user", err)
 		return
 	}
 	if own {
@@ -505,7 +505,7 @@ func (s *Server) handleAdminDisableUser(w http.ResponseWriter, r *http.Request) 
 			writeJSONError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "get user: "+err.Error())
+		s.writeJSONServerError(w, "get user", err)
 		return
 	}
 	now := clock.Now()
@@ -514,7 +514,7 @@ func (s *Server) handleAdminDisableUser(w http.ResponseWriter, r *http.Request) 
 			writeJSONError(w, http.StatusConflict, "cannot disable the last active local admin")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "disable user: "+err.Error())
+		s.writeJSONServerError(w, "disable user", err)
 		return
 	}
 	if s.audit != nil {
@@ -565,7 +565,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "get user: "+err.Error())
+		s.writeJSONServerError(w, "get user", err)
 		return
 	}
 
@@ -587,7 +587,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 					writeJSONError(w, http.StatusConflict, "cannot demote the last active local admin")
 					return
 				}
-				writeJSONError(w, http.StatusInternalServerError, "set admin: "+err.Error())
+				s.writeJSONServerError(w, "set admin", err)
 				return
 			}
 			changed = true
@@ -602,7 +602,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	// Re-fetch to return updated state
 	user, err = s.localAuth.users.GetUserByID(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "re-fetch user: "+err.Error())
+		s.writeJSONServerError(w, "re-fetch user", err)
 		return
 	}
 
@@ -660,7 +660,7 @@ func (s *Server) handleAdminEnableUser(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "get user: "+err.Error())
+		s.writeJSONServerError(w, "get user", err)
 		return
 	}
 	if !user.DisabledAt.Valid {
@@ -668,7 +668,7 @@ func (s *Server) handleAdminEnableUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.localAuth.users.ReenableUser(r.Context(), id); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "re-enable user: "+err.Error())
+		s.writeJSONServerError(w, "re-enable user", err)
 		return
 	}
 	if s.audit != nil {
@@ -719,12 +719,12 @@ func (s *Server) handleAdminRevokeSessions(w http.ResponseWriter, r *http.Reques
 			writeJSONError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "get user: "+err.Error())
+		s.writeJSONServerError(w, "get user", err)
 		return
 	}
 	count, err := s.localAuth.users.RevokeAllUserSessions(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "revoke sessions: "+err.Error())
+		s.writeJSONServerError(w, "revoke sessions", err)
 		return
 	}
 	if s.audit != nil {

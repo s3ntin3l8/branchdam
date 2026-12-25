@@ -56,7 +56,7 @@ func (s *Server) handleMFASetup(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := s.localAuth.users.GetUserByID(r.Context(), localUser.UserID)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "get user: "+err.Error())
+		s.writeJSONServerError(w, "get user", err)
 		return
 	}
 	if s.localAuth.mfa.HasMFA(r.Context(), localUser.UserID) {
@@ -65,7 +65,7 @@ func (s *Server) handleMFASetup(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.localAuth.mfa.Setup(r.Context(), localUser.UserID, user.Username)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "setup MFA: "+err.Error())
+		s.writeJSONServerError(w, "setup MFA", err)
 		return
 	}
 	// qrSvg renders the same otpauth URI as a scannable QR code, so the
@@ -231,7 +231,7 @@ func (s *Server) handleMFAChallenge(w http.ResponseWriter, r *http.Request) {
 	// Try TOTP first, then recovery code.
 	valid, err := s.localAuth.mfa.ValidateTOTPCode(r.Context(), localUser.UserID, code)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "validate TOTP: "+err.Error())
+		s.writeJSONServerError(w, "validate TOTP", err)
 		return
 	}
 	source := "mfa-challenge"
@@ -239,7 +239,7 @@ func (s *Server) handleMFAChallenge(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		valid, err = s.localAuth.mfa.ValidateRecoveryCode(r.Context(), localUser.UserID, code)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "validate recovery code: "+err.Error())
+			s.writeJSONServerError(w, "validate recovery code", err)
 			return
 		}
 		if valid {
@@ -265,7 +265,7 @@ func (s *Server) handleMFAChallenge(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusUnauthorized, se.msg)
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "mark MFA verified: "+err.Error())
+		s.writeJSONServerError(w, "mark MFA verified", err)
 		return
 	}
 
