@@ -107,12 +107,12 @@ function AssetList() {
   const toolbar = useAssetListToolbar(rows.someSelected, filters.isLoading);
 
   const {
-    collectionsPending, collectionsFetching, openCollection, ownedCollection, editing,
+    collectionsPending, collectionsFetching, openCollection, writableCollection, editing,
     saving, setSaving, myUploadsPending, removeCollectionChip, updateCollection, leaveEditMode, publishConfirm,
     savesNoFilters, saveToCollection,
   } = collectionEdit;
-  // canSaveTo aliases the ownership check so the save buttons narrow ownedCollection.
-  const canSaveTo = ownedCollection?.queryValid === true && collectionEdit.canSaveTo;
+  // canSaveTo aliases the writer check so the save buttons narrow writableCollection.
+  const canSaveTo = writableCollection?.queryValid === true && collectionEdit.canSaveTo;
   const {
     invalidDuration, collectionId, q, smart, smartStatus, sort, offset, grid, setRowHeight, sections,
     awaitingDefaults, groupBy, byPerson, stacked, filterQuery, mapEnabled, showOnMapTo, paged,
@@ -327,11 +327,11 @@ function AssetList() {
                 disabled={myUploadsPending || updateCollection.isPending || invalidDuration}
                 className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
               >
-                {updateCollection.isPending ? "Saving…" : `Save to ${ownedCollection.name}`}
+                {updateCollection.isPending ? "Saving…" : `Save to ${writableCollection.name}`}
               </button>
               <button
                 type="button"
-                onClick={() => leaveEditMode(ownedCollection.id, ownedCollection.query)}
+                onClick={() => leaveEditMode(writableCollection.id, writableCollection.query)}
                 disabled={updateCollection.isPending}
                 className="text-xs text-neutral-400 hover:underline disabled:opacity-50"
               >
@@ -352,9 +352,9 @@ function AssetList() {
         </div>
       )}
 
-      {publishConfirm && ownedCollection && (
+      {publishConfirm && writableCollection && (
         <PublishConfirmDialog
-          title={`Save filters of “${ownedCollection.name}”?`}
+          title={`Save filters of “${writableCollection.name}”?`}
           change={publishConfirm.change}
           confirmLabel="Save filters"
           onApply={publishConfirm.apply}
@@ -408,7 +408,7 @@ function AssetList() {
             <AssetListBulkBar
               rows={rows}
               filters={filters}
-              ownedCollection={ownedCollection}
+              writableCollection={writableCollection}
               collectionLoading={collectionLoading}
             />
           )}

@@ -1650,7 +1650,7 @@ edges.
   rule and is always shared (CHECK). `PUT /api/v1/collections/{id}/publish` with `{enabled, token}`
   switches it; only an admin may, and only an admin may change or delete a publishing collection.
   Changing its filters or items needs the `token` of a `POST /api/v1/publish/preview`, and the
-  filters `smart` and `lifecycleState` are refused. See `docs/curation.md` 3.4 and 7.2.
+  filters `smart`, `lifecycleState` and `published` (a rule cannot depend on its own result) are refused. See `docs/curation.md` 3.4 and 7.2.
 - **Items:** `POST /api/v1/collections/{id}/items` with `{add: [nodeId...], remove: [nodeId...]}`
   (at most 500 each, at least one id in total, no id in both). `add` sets an `INCLUDE` row and
   `remove` an `EXCLUDE` row, each replacing the other. An unknown id is a 422 and nothing is
@@ -1824,8 +1824,8 @@ indexed for the upload's lookups.
 
 `publish_overrides` holds at most one row per file: a person's choice about publishing it
 (`docs/curation.md` 3.2 and 3.3). `action` is the manual `PUBLISH` or `UNPUBLISH`, NULL when there is none,
-`pinned` keeps an original visible beside its edits, and `user_id` and `updated_at` record who last changed
-the row. Clearing a choice sets `action` to NULL and leaves the row in place.
+`pinned` keeps an original visible beside its edits. `user_id` records who last changed the row, and
+`updated_at` when. Clearing a choice sets `action` to NULL and leaves the row in place.
 
 ### Edit versions (migration 00135)
 

@@ -275,7 +275,7 @@ function CollectionCard({
   // A publishing collection is changed and deleted by admins only.
   const locked = collection.publishEnabled && !isAdmin;
   const canDelete = !locked && (isOwner || (isAdmin && collection.shared));
-  const canEdit = !locked && isOwner && collection.queryValid;
+  const canEdit = !locked && (isOwner || collection.publishEnabled) && collection.queryValid;
   const summary = collection.queryValid ? describeQuery(collection.query) : undefined;
 
   const save = (changes: { name?: string; shared?: boolean }) => {

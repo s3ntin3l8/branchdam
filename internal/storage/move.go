@@ -14,7 +14,6 @@ import (
 type MoveOps struct {
 	RenameNoReplace func(oldpath, newpath string) error
 	Link            func(oldname, newname string) error
-	Remove          func(path string) error
 	// SkipLink leaves out the hardlink step, for a caller that has already
 	// tried it or cannot have a move that leaves both names behind.
 	SkipLink bool
@@ -44,9 +43,6 @@ func (g *Guard) MoveNoReplace(from, to string, log *slog.Logger, ops MoveOps) er
 	if ops.Link == nil {
 		ops.Link = g.Link
 	}
-	if ops.Remove == nil {
-		ops.Remove = g.Remove
-	}
 	err := ops.RenameNoReplace(from, to)
 	if !IsRenameNoReplaceUnsupported(err) {
 		return err
@@ -54,7 +50,7 @@ func (g *Guard) MoveNoReplace(from, to string, log *slog.Logger, ops MoveOps) er
 	if !ops.SkipLink {
 		err := ops.Link(from, to)
 		if err == nil {
-			return dropLinkedSource(from, to, log, ops.Remove)
+			return dropLinkedSource(from, to, log, g.Remove)
 		}
 		if !linkFallsBack(err) {
 			return err

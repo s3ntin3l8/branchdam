@@ -9,8 +9,10 @@ import { mockAssetFacets } from "../test/assetFacets";
 import type { Asset, Collection } from "../api/types";
 import { collectionHref } from "../lib/collectionParams";
 
-vi.mock("../api/client", () => ({
+vi.mock("../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client")>()),
   api: {
+    listUsers: vi.fn().mockResolvedValue({ users: [] }),
     config: vi.fn().mockResolvedValue({}),
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listAssetGroups: vi.fn().mockResolvedValue({ groups: [], truncated: false }),
@@ -548,6 +550,13 @@ describe("AssetListPage smart collections", () => {
     expect(screen.queryByRole("button", { name: /Save to/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
     await waitFor(() => expect(screen.queryByText(/Collection: Lisbon/)).not.toBeInTheDocument());
+  });
+
+  it("lets an admin edit another user's publishing collection", async () => {
+    vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin: true, attributionUserId: 7 } as never);
+    vi.mocked(api.listCollections).mockResolvedValue({ collections: [{ ...LISBON, publishEnabled: true }] });
+    renderAt(`${collectionHref(4, LISBON.query)}&edit=1`);
+    expect(await screen.findByRole("button", { name: "Save to Lisbon" })).toBeInTheDocument();
   });
 
   it("drops the chip when a search typed before edit mode was ruled out commits after it", async () => {
