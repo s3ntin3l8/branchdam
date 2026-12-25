@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -173,7 +172,7 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 		return nil, fmt.Errorf("%w: ffprobe", ErrToolUnavailable)
 	}
 
-	cmd := exec.CommandContext(ctx, p.ffprobePath, ffprobeArgs(path)...)
+	cmd := p.command(ctx, p.ffprobePath, ffprobeArgs(path)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

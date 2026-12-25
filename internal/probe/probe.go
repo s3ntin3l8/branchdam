@@ -78,6 +78,8 @@ type Prober struct {
 	maxFrameOutput int
 	// djiPacketFn overrides extractDJMDFirstPacket in tests.
 	djiPacketFn func(ctx context.Context, path string, streamIndex int) ([]byte, error)
+	// onCommand observes each ffmpeg and ffprobe command in tests.
+	onCommand func(*exec.Cmd)
 }
 
 // New resolves exiftool, ffprobe, and ffmpeg via exec.LookPath. A missing

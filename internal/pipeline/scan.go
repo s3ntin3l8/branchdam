@@ -33,7 +33,7 @@ import (
 const (
 	batchSize     = 64
 	batchInterval = 250 * time.Millisecond
-	probeTimeout  = 30 * time.Second
+	probeTimeout  = probe.ProbeTimeout
 )
 
 // ScanDeps bundles what a scan needs. Pool (the hash stage) and, when set,

@@ -12,7 +12,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 
@@ -168,7 +167,7 @@ func (p *Prober) runFFmpegImage(ctx context.Context, path string, args []string)
 	if stdout.limit <= 0 {
 		stdout.limit = MaxToolOutputBytes
 	}
-	cmd := exec.CommandContext(ctx, p.ffmpegPath, args...)
+	cmd := p.command(ctx, p.ffmpegPath, args...)
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -215,7 +214,7 @@ func (p *Prober) ExtractAudio(ctx context.Context, path, dir string) (string, er
 		_ = os.Remove(out)
 		return "", fmt.Errorf("probe: audio temp file: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, p.ffmpegPath, audioExtractArgs(path, out)...)
+	cmd := p.command(ctx, p.ffmpegPath, audioExtractArgs(path, out)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
