@@ -22,10 +22,9 @@
 //
 // TRASHED vs ARCHIVED:
 //
-//   - ARCHIVED is the soft-delete state used by version-collision supersedes
-//     (spec Pillar 3). The bytes stay at the original path until a TTL
-//     pruner or the user explicitly clears them. ARCHIVED rows are reachable
-//     from their successor's lineage view.
+//   - ARCHIVED is a superseded version, set by version collisions (spec
+//     Pillar 3), not by a user delete. ARCHIVED rows are reachable from
+//     their successor's lineage view, when they have one.
 //
 //   - TRASHED is the user-initiated destructive delete. The bytes have been
 //     moved off the original path. TRASHED rows are NOT reachable from any

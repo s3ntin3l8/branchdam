@@ -281,9 +281,9 @@ WHERE node_id IN (
 // historical data that grows monotonically with editing activity. Pruning
 // these rows bounds table size without deleting media_nodes rows themselves
 // (the "rows are never deleted" invariant for media_nodes stands).
-// An ARCHIVED node WITHOUT a successor is a user soft-delete that can be
-// restored, and agent-supplied *_evidence rows cannot be re-derived from
-// disk, so those keep their metadata.
+// An ARCHIVED node WITHOUT a successor (its bytes were replaced by content
+// held elsewhere) can still be restored, and agent-supplied *_evidence rows
+// cannot be re-derived from disk, so those keep their metadata.
 func (q *Queries) PruneArchivedNodeMetadata(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneArchivedNodeMetadata)
 	if err != nil {

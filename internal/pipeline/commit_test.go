@@ -717,6 +717,44 @@ func TestCommitUniqueContentAfterDuplicateArchiveIsLive(t *testing.T) {
 	}
 }
 
+// An ARCHIVED row at the target path must not bypass move detection: a MISSING
+// node with the same bytes is rebased there instead of a new node being inserted.
+func TestCommitMoveOntoArchivedPathRebasesMissingNode(t *testing.T) {
+	t.Parallel()
+	database := openTestDB(t)
+	ctx := context.Background()
+	loc := seedLocation(t, database, "TIER2_EXPORTS", false)
+	now := time.Unix(1_700_000_000, 0)
+	commit := func(r Result) Stats {
+		t.Helper()
+		stats, err := Commit(ctx, database, loc, []Result{r}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats
+	}
+	commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 10, ModTime: now, FastHash: "aaaaaaaaaaaaaaaa"})
+	archived := mustGetLiveNode(t, database, "/e/p.jpg")
+	commit(Result{Path: "/e/old.jpg", FileName: "old.jpg", FileExt: "jpg", Size: 11, ModTime: now, FastHash: "bbbbbbbbbbbbbbbb"})
+	moved := mustGetLiveNode(t, database, "/e/old.jpg")
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.ArchiveMediaNode(ctx, archived.ID); err != nil {
+			return err
+		}
+		return q.MarkNodeMissing(ctx, moved.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stats := commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 11, ModTime: now, FastHash: "bbbbbbbbbbbbbbbb"})
+	if stats.Moved != 1 || stats.Inserted != 0 {
+		t.Errorf("stats = %+v, want Moved=1 Inserted=0", stats)
+	}
+	if node := mustGetLiveNode(t, database, "/e/p.jpg"); node.ID != moved.ID {
+		t.Errorf("live node at /e/p.jpg = %d, want the rebased node %d", node.ID, moved.ID)
+	}
+}
+
 // A byte-identical copy at a second path violates the live full_hash unique
 // index. That must cost only the duplicate -- not roll back the other files
 // in the same 64-result commit batch (which then re-failed on every scan).
