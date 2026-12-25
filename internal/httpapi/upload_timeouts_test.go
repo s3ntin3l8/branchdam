@@ -42,6 +42,12 @@ func shortenUploadTimeouts(srv *Server) {
 
 func uploadTimeoutServer(t *testing.T, http2 bool) (*httptest.Server, string) {
 	t.Helper()
+	return uploadTimeoutServerClosedBy(t, t, http2)
+}
+
+// uploadTimeoutServerClosedBy closes the server when closer finishes, not t.
+func uploadTimeoutServerClosedBy(t, closer *testing.T, http2 bool) (*httptest.Server, string) {
+	t.Helper()
 	srv, database, _, _, _, _ := serverWithGuard(t)
 	archive := t.TempDir()
 	_, err := database.ExecInTx(context.Background(), `INSERT INTO storage_locations
@@ -63,7 +69,7 @@ func uploadTimeoutServer(t *testing.T, http2 bool) (*httptest.Server, string) {
 	} else {
 		ts.Start()
 	}
-	t.Cleanup(ts.Close)
+	closer.Cleanup(ts.Close)
 	return ts, archive
 }
 
@@ -132,9 +138,13 @@ func (r *pacedUploadReader) Read(p []byte) (int, error) {
 }
 
 func TestStalledUploadsTimeOutAndRemovePartialFiles(t *testing.T) {
+	parent := t
 	for _, route := range []string{"agent", "web"} {
 		t.Run(route, func(t *testing.T) {
-			ts, archive := uploadTimeoutServer(t, false)
+			// net/http sleeps 500 ms before closing a connection whose body it
+			// did not read, and Close waits for that. Closing from the parent
+			// lets the sleep overlap the next subtest.
+			ts, archive := uploadTimeoutServerClosedBy(t, parent, false)
 			content := bytes.Repeat([]byte("footage"), 1024)
 			template, body := uploadTimeoutRequest(t, route == "web", content)
 			// A raw connection leaves the body unfinished without blocking a
