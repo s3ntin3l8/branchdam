@@ -42,7 +42,7 @@ func testFrame() *image.RGBA {
 
 func (c *countingFrames) Duration(context.Context, string) float64 { return 25 }
 
-func (c *countingFrames) VideoFrame(context.Context, string, float64) ([]byte, error) {
+func (c *countingFrames) VideoFrame(context.Context, string, float64, int) ([]byte, error) {
 	c.videoFrames.Add(1)
 	if c.emptyVideo.Load() {
 		return nil, nil

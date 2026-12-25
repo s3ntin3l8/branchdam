@@ -71,7 +71,7 @@ func (w *world) Duration(_ context.Context, path string) float64 {
 	return float64(len(w.frames[path])) * 10
 }
 
-func (w *world) VideoFrame(_ context.Context, path string, sec float64) ([]byte, error) {
+func (w *world) VideoFrame(_ context.Context, path string, sec float64, _ int) ([]byte, error) {
 	i := int(sec / 10)
 	if i >= len(w.frames[path]) {
 		return nil, nil
@@ -828,7 +828,7 @@ func TestMergeTwoDifferentNamesIsRefused(t *testing.T) {
 type noFFmpeg struct{ *world }
 
 func (noFFmpeg) HasFFmpeg() bool { return false }
-func (noFFmpeg) VideoFrame(context.Context, string, float64) ([]byte, error) {
+func (noFFmpeg) VideoFrame(context.Context, string, float64, int) ([]byte, error) {
 	return nil, nil
 }
 

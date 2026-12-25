@@ -514,7 +514,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
 		for _, sec := range PlanTimestamps(dur, cfg.MaxFrames()) {
-			data, err := w.timeouts.VideoFrame(ctx, w.frames, row.FilePath, sec)
+			data, err := w.timeouts.VideoFrame(ctx, w.frames, row.FilePath, sec, 0)
 			if err != nil {
 				if ctx.Err() != nil {
 					return scanResult{}, ctx.Err()

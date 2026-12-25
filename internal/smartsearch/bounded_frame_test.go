@@ -13,7 +13,7 @@ type overLimitFrames struct {
 	data []byte
 }
 
-func (f *overLimitFrames) VideoFrame(context.Context, string, float64) ([]byte, error) {
+func (f *overLimitFrames) VideoFrame(context.Context, string, float64, int) ([]byte, error) {
 	return f.data, nil
 }
 

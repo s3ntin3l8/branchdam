@@ -32,8 +32,12 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    its vectors, scan state, quality scores and `auto` tags on the worker's next pass; a
    frame rejected from its set is embedded again.
 3. **Frames.** One frame every `frameIntervalSec` (5 s), at most `maxFramesPerClip` (360) per
-   clip (a ceiling for very long clips, which are sampled evenly over their length), scaled to 448 px on the long edge. A still is one frame. ffmpeg
+   clip (a ceiling for very long clips, which are sampled evenly over their length). A still is one frame. ffmpeg
    and the thumbnail decoder read media through `storage.Guard`, as for faces.
+   ffmpeg extracts video frames at no more than 512 px on the long edge (the size the quality
+   metrics use), and each is scaled to 448 px for the model. Each frame is measured and encoded
+   before the next is extracted, so memory per clip does not grow with the source resolution:
+   one small decoded frame, plus a vector and a few numbers per sampled frame.
 4. **Storage.** All ffmpeg and HTTP work happens outside any transaction; one short writer
    transaction per node then replaces its rows in `node_clip_frames` (float32, normalised) and
    records `clip_scan_state` ([schema.md](schema.md)). If the service is down, nothing is
@@ -205,7 +209,8 @@ machine-learning service is reachable. Code: `internal/quality` (pure functions 
   scan (a file change or a version bump).
 - **Backfill and versioning.** A node is a candidate while its `quality:version` row differs
   from `quality.Version`. Existing nodes are scored on the worker's next pass, and bumping the
-  version (any change to the metrics or the formula) recomputes every score. When the node's
+  version (any change to the metrics, the formula or the frames measured) recomputes every score.
+  Version 2 measures video frames that ffmpeg has already scaled. When the node's
   CLIP scan is settled for its file, model and embed version (`DONE`, `SKIPPED`, or `FAILED` with no retries
   left), only the quality scores are recomputed: frames are sampled and measured, nothing is
   re-encoded, and `node_clip_frames`, `clip_scan_state` and the index stay as they are.

@@ -15,7 +15,7 @@ import (
 // Version stamps the metrics and the Score formula. Bump it whenever
 // either changes: the smart-search worker recomputes every node whose
 // stored quality:version differs, without re-embedding its frames.
-const Version = "1"
+const Version = "2"
 
 // MaxEdgePx is the longest edge frames are reduced to before measuring,
 // so sharpness is comparable across resolutions.

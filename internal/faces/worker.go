@@ -76,8 +76,9 @@ type Detector interface {
 type FrameSource interface {
 	// Duration of a video in seconds; 0 when unknown.
 	Duration(ctx context.Context, path string) float64
-	// VideoFrame is the JPEG frame at sec, or nil when there is none.
-	VideoFrame(ctx context.Context, path string, sec float64) ([]byte, error)
+	// VideoFrame is the JPEG frame at sec, or nil when there is none. Its
+	// longest edge is at most maxEdge pixels; 0 keeps the source size.
+	VideoFrame(ctx context.Context, path string, sec float64, maxEdge int) ([]byte, error)
 	// Still decodes an image file; thumbs.ErrUnsupported when it cannot.
 	Still(ctx context.Context, path string) (image.Image, error)
 }
@@ -384,7 +385,8 @@ type scanResult struct {
 	state  string
 	reason string
 	frames []Frame
-	images []image.Image // index-aligned with frames, for crops
+	tracks []Track
+	crops  [][]byte // index-aligned with tracks: the best face's crop, or nil
 }
 
 // process scans one node: sampling and detection with no transaction open
@@ -396,16 +398,7 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 	if err != nil {
 		return "", err
 	}
-	var tracks []Track
-	if res.state == "DONE" {
-		tracks = GroupTracks(res.frames)
-	}
-	crops := make([][]byte, len(tracks))
-	for i, t := range tracks {
-		if t.BestFrame < len(res.images) && res.images[t.BestFrame] != nil {
-			crops[i], _ = Crop(res.images[t.BestFrame], t.BestBox)
-		}
-	}
+	tracks, crops := res.tracks, res.crops
 	attempts := int64(0)
 	if res.state == "FAILED" {
 		attempts = row.Attempts + 1
@@ -508,15 +501,15 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 		}
 		_ = f.Close()
 	}
-	var images []image.Image
-	var times []int64
+	var scan clipScan
 	if mediatype.IsVideo(row.FileExt) {
 		dur, err := w.timeouts.Duration(ctx, w.frames, row.FilePath)
 		if err != nil {
 			return failedUnlessShutdown(ctx, err)
 		}
+		decoded := 0
 		for _, sec := range PlanTimestamps(dur, cfg.FrameIntervalSec, cfg.MaxFramesPerClip) {
-			data, err := w.timeouts.VideoFrame(ctx, w.frames, row.FilePath, sec)
+			data, err := w.timeouts.VideoFrame(ctx, w.frames, row.FilePath, sec, cfg.FrameMaxPx)
 			if err != nil {
 				return failedUnlessShutdown(ctx, err)
 			}
@@ -527,10 +520,14 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 			if err != nil {
 				continue
 			}
-			images = append(images, img)
-			times = append(times, int64(sec*1000))
+			decoded++
+			if reason, err := w.detectFrame(ctx, det, cfg, &scan, img, int64(sec*1000)); err != nil {
+				return scanResult{}, err
+			} else if reason != "" {
+				return scanResult{state: "FAILED", reason: reason}, nil
+			}
 		}
-		if len(images) == 0 {
+		if decoded == 0 {
 			// A missing tool is fixable: fail (retried) and say which one,
 			// rather than a terminal SKIPPED that outlives the install.
 			if t, ok := w.frames.(interface{ HasFFmpeg() bool }); ok && !t.HasFFmpeg() {
@@ -549,28 +546,53 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 			}
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
-		images, times = []image.Image{img}, []int64{0}
+		if reason, err := w.detectFrame(ctx, det, cfg, &scan, img, 0); err != nil {
+			return scanResult{}, err
+		} else if reason != "" {
+			return scanResult{state: "FAILED", reason: reason}, nil
+		}
 	}
+	return scanResult{state: "DONE", frames: scan.frames, tracks: scan.grouper.tracks, crops: scan.crops}, nil
+}
 
-	res := scanResult{state: "DONE"}
-	for i, img := range images {
-		scaled := thumbs.ScaleToMaxEdge(img, cfg.FrameMaxPx)
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: 90}); err != nil {
-			continue
-		}
-		faces, err := det.Detect(ctx, buf.Bytes())
-		if err != nil {
-			if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
-				return scanResult{}, err
-			}
-			return scanResult{state: "FAILED", reason: "detect: " + err.Error()}, nil
-		}
-		b := scaled.Bounds()
-		res.frames = append(res.frames, Frame{Ms: times[i], Width: b.Dx(), Height: b.Dy(), Faces: faces})
-		res.images = append(res.images, scaled)
+// clipScan is what a scan keeps between frames: detections, tracks and one
+// encoded crop per track, never the decoded frames themselves.
+type clipScan struct {
+	frames  []Frame
+	grouper grouper
+	crops   [][]byte
+}
+
+// detectFrame detects the faces in one frame and adds them to scan. A
+// non-empty reason fails the whole scan; an error records nothing.
+func (w *Worker) detectFrame(ctx context.Context, det Detector, cfg Config, scan *clipScan, img image.Image, ms int64) (reason string, err error) {
+	scaled := thumbs.ScaleToMaxEdge(img, cfg.FrameMaxPx)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: 90}); err != nil {
+		return "", nil //nolint:nilerr // a frame that cannot be encoded is left out
 	}
-	return res, nil
+	faces, err := det.Detect(ctx, buf.Bytes())
+	if err != nil {
+		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+			return "", err
+		}
+		return "detect: " + err.Error(), nil
+	}
+	b := scaled.Bounds()
+	frame := Frame{Ms: ms, Width: b.Dx(), Height: b.Dy(), Faces: faces}
+	fi := len(scan.frames)
+	scan.frames = append(scan.frames, frame)
+	scan.grouper.add(frame)
+	// Crop a track's best face now, while its frame is still at hand.
+	for i, t := range scan.grouper.tracks {
+		if i == len(scan.crops) {
+			scan.crops = append(scan.crops, nil)
+		}
+		if t.BestFrame == fi {
+			scan.crops[i], _ = Crop(scaled, t.BestBox)
+		}
+	}
+	return "", nil
 }
 
 // failedUnlessShutdown turns a media call's error into a FAILED result, or
@@ -608,11 +630,11 @@ func (m mediaFrames) Duration(ctx context.Context, path string) float64 {
 	return *r.DurationSeconds
 }
 
-func (m mediaFrames) VideoFrame(ctx context.Context, path string, sec float64) ([]byte, error) {
+func (m mediaFrames) VideoFrame(ctx context.Context, path string, sec float64, maxEdge int) ([]byte, error) {
 	if m.prober == nil {
 		return nil, nil
 	}
-	return m.prober.ExtractVideoFrame(ctx, path, sec)
+	return m.prober.ExtractScaledVideoFrame(ctx, path, sec, maxEdge)
 }
 
 func (m mediaFrames) Still(ctx context.Context, path string) (image.Image, error) {

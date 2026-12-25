@@ -88,9 +88,9 @@ var facesFields = []Field{
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.Faces.MaxFramesPerClip },
 		Set:      func(cfg *config.Config, v any) error { cfg.Faces.MaxFramesPerClip = v.(int); return nil },
-		Validate: positiveInt,
+		Validate: framesPerClipInt,
 		Editable: true,
-		Doc:      "Upper bound on frames sampled from one video; longer clips are sampled evenly. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept while the rescan still finds them.",
+		Doc:      "Upper bound (1-200) on frames sampled from one video; longer clips are sampled evenly. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept while the rescan still finds them.",
 	},
 	{
 		Key:      "faces.frameMaxPx",
@@ -507,7 +507,7 @@ var ocrFields = []Field{
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.OCR.MaxFramesPerClip },
 		Set:      func(cfg *config.Config, v any) error { cfg.OCR.MaxFramesPerClip = v.(int); return nil },
-		Validate: ocrFramesInt,
+		Validate: framesPerClipInt,
 		Editable: true,
 		Doc:      "Frames sampled from one video (1-200, default 20): the first five seconds densely for slates, then every thirty seconds. Raising it re-scans skipped clips.",
 	},
@@ -524,7 +524,8 @@ func validateOcrURL(v any) error {
 	return immich.ValidateAPIURL(s)
 }
 
-func ocrFramesInt(v any) error {
+// framesPerClipInt bounds a per-clip frame cap.
+func framesPerClipInt(v any) error {
 	n, ok := v.(int)
 	if !ok || n < 1 || n > 200 {
 		return fmt.Errorf("must be between 1 and 200")
