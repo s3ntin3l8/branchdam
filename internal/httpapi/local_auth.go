@@ -183,8 +183,17 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "setup already complete")
 		return
 	}
+	// CountUsers ignores the system rows (the boot-provisioned "system"
+	// sentinel), but their usernames are still taken: the one failure here
+	// that the request body causes. HashPassword (argon2id) rejects no input.
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: users.username") {
+		writeJSONError(w, http.StatusUnprocessableEntity, "username is already taken")
+		return
+	}
 	if err != nil {
-		writeJSONError(w, http.StatusUnprocessableEntity, err.Error())
+		// Anonymous caller: the driver text goes to the log only.
+		s.log.Error("request failed", "detail", "create admin", "err", sanitizeForLog(err.Error()))
+		writeJSONError(w, http.StatusInternalServerError, "create admin")
 		return
 	}
 
