@@ -2291,6 +2291,8 @@ type Querier interface {
 	// of them superseded, each as its latest version.
 	ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error)
 	ListPublishDirty(ctx context.Context) ([]ListPublishDirtyRow, error)
+	// Every file a rule can reach, and every one publishing already knows.
+	ListPublishLibraryNodeIDs(ctx context.Context) ([]int64, error)
 	// publish_overrides and the reads that load a publish group
 	// (docs/curation.md 3). Id lists are JSON arrays.
 	// Each node with its signals. is_copy marks an Immich copy (target of an
@@ -2304,6 +2306,15 @@ type Querier interface {
 	// inherited.
 	ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error)
 	ListPublishProblems(ctx context.Context, limit int64) ([]ListPublishProblemsRow, error)
+	// Publish rules (docs/curation.md 3.4): collections with publish_enabled.
+	// The ids among node_ids that a rule's stored filters match. It is
+	// ListMediaNodeIDsFilteredUnstacked plus the first predicate, which makes
+	// the query look up those rows instead of scanning the library.
+	// TestPublishRuleQueryMatchesList keeps the rest identical.
+	ListPublishRuleNodeIDs(ctx context.Context, arg ListPublishRuleNodeIDsParams) ([]int64, error)
+	ListPublishRules(ctx context.Context) ([]ListPublishRulesRow, error)
+	// The files that have a copy now, or are getting one.
+	ListPublishedSourceIDs(ctx context.Context) ([]int64, error)
 	// One page of TRASHED, not yet purged nodes after after_id, by id: the
 	// candidates of "empty trash", which runs in bounded batches (a request
 	// must finish inside the server's write timeout). The handler filters them
@@ -2367,6 +2378,7 @@ type Querier interface {
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListSavedAssetFilters(ctx context.Context, userID int64) ([]SavedAssetFilter, error)
 	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
+	ListSavedSearchItems(ctx context.Context, savedSearchID int64) ([]ListSavedSearchItemsRow, error)
 	ListScanJobsFiltered(ctx context.Context, arg ListScanJobsFilteredParams) ([]ScanJob, error)
 	// The values a person (or the assistant) set on a page of nodes: the asset
 	// fields the sidecar write-back owns. Embedded rows are the file's own and
@@ -2618,6 +2630,8 @@ type Querier interface {
 	// published_copies and publish_dirty: the publish reconciler
 	// (docs/curation.md 4).
 	MarkPublishDirty(ctx context.Context, nodeID int64) error
+	// A changed rule is evaluated over the whole library once.
+	MarkPublishDirtyLibrary(ctx context.Context) error
 	// Mark a recovery code as used. The AND used_at IS NULL guard is
 	// defense-in-depth against the double-consume race that FindUnused-
 	// RecoveryCode's own used_at IS NULL filter can't prevent on its own:
@@ -3179,6 +3193,9 @@ type Querier interface {
 	SetPublishedCopyPending(ctx context.Context, arg SetPublishedCopyPendingParams) error
 	SetPublishedCopyPublished(ctx context.Context, arg SetPublishedCopyPublishedParams) error
 	SetPublishedCopyState(ctx context.Context, arg SetPublishedCopyStateParams) error
+	// Turning a rule on also shares the collection; turning it off leaves it
+	// shared.
+	SetSavedSearchPublish(ctx context.Context, arg SetSavedSearchPublishParams) error
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error
 	// Backs M6: storage.LoadGuard calls this to deactivate a location whose
 	// root_path can't be resolved at startup (mount vanished) rather than

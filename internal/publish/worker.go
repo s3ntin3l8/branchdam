@@ -40,6 +40,7 @@ type Worker struct {
 	exportPath func() string
 	scanner    Scanner
 	notify     func()
+	rules      RuleFilter
 
 	interval  time.Duration
 	fullEvery time.Duration
@@ -63,6 +64,10 @@ func WithScanner(s Scanner) Option { return func(w *Worker) { w.scanner = s } }
 
 // WithNotify is called after a pass that changed exports.
 func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
+
+// WithRules sets how publish rules are run. Without it every rule fails, so
+// nothing a rule decides changes.
+func WithRules(f RuleFilter) Option { return func(w *Worker) { w.rules = f } }
 
 // NewWorker builds a Worker. enabled and exportPath are read on every pass.
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, enabled func() bool, exportPath func() string, opts ...Option) *Worker {
@@ -110,7 +115,8 @@ func (w *Worker) Start(ctx context.Context) {
 func (w *Worker) Wait() { w.wg.Wait() }
 
 // Pass evaluates the dirty groups and unfinished copies, or with full every
-// file that has a copy or a manual choice. One Immich scan follows a pass
+// file that has a copy or a manual choice (and every live file while a rule
+// publishes). One Immich scan follows a pass
 // that changed exports.
 func (w *Worker) Pass(ctx context.Context, full bool) error {
 	w.mu.Lock()
@@ -152,32 +158,46 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 		seeds = append(seeds, d.NodeID)
 	}
 	if full {
-		all, err := w.db.Reader.ListPublishCandidateNodeIDs(ctx)
+		all, err := w.fullSeeds(ctx)
 		if err != nil {
-			return fmt.Errorf("list publish candidates: %w", err)
+			return err
 		}
 		seeds = append(seeds, all...)
 	}
 	slices.Sort(seeds)
 	seeds = slices.Compact(seeds)
 
-	published := map[int64]bool{}
+	// Read after the dirty marks: a rule changed in between marks them again,
+	// so no mark is cleared by a pass that used the old rules.
+	rules, err := w.loadRules(ctx)
+	if err != nil {
+		return err
+	}
+	set, err := LoadSet(ctx, w.db, seeds)
+	if err != nil {
+		return err
+	}
 	failed := map[int64]bool{}
-	related := map[int64][]int64{}
-	for _, seed := range seeds {
-		if err := ctx.Err(); err != nil {
-			return err
+	for seed, err := range set.Failed {
+		if errors.Is(err, ErrNodeNotFound) || errors.Is(err, ErrGroupTooLarge) {
+			w.log.Warn("publish: skipping group", "nodeID", seed, "err", err)
+			continue
 		}
-		ids, err := w.evaluate(ctx, seed, published)
-		related[seed] = ids
-		if err != nil {
-			if errors.Is(err, ErrNodeNotFound) || errors.Is(err, ErrGroupTooLarge) {
-				w.log.Warn("publish: skipping group", "nodeID", seed, "err", err)
-				continue
-			}
-			// The group stays dirty and its files stay as they are.
-			w.log.Warn("publish: evaluate group", "nodeID", seed, "err", err)
-			failed[seed] = true
+		// The group stays dirty and its files stay as they are.
+		w.log.Warn("publish: evaluate group", "nodeID", seed, "err", err)
+		failed[seed] = true
+	}
+	outcome := set.Decide(ctx, w.rules, rules)
+	for id, err := range outcome.Errors {
+		w.log.Warn("publish: rule query failed", "collectionID", id, "err", err)
+	}
+	published := map[int64]bool{}
+	for id, d := range outcome.Decisions {
+		if outcome.Held[id] {
+			// Its group stays dirty until the rule runs.
+			failed[id] = true
+		} else {
+			published[id] = d.Published
 		}
 	}
 
@@ -208,7 +228,7 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 	// A group with a failure that no row records keeps its mark.
 	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, d := range dirty {
-			if failed[d.NodeID] || slices.ContainsFunc(related[d.NodeID], func(id int64) bool { return failed[id] }) {
+			if failed[d.NodeID] || slices.ContainsFunc(set.Related[d.NodeID], func(id int64) bool { return failed[id] }) {
 				continue
 			}
 			if err := q.ClearPublishDirty(ctx, sqlcgen.ClearPublishDirtyParams(d)); err != nil {
@@ -219,36 +239,33 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 	})
 }
 
-// evaluate adds the decision for every file related to seed and returns
-// their ids. The group is read with its trashed and missing files first, so a
-// seed that left the group still brings the files it left behind.
-func (w *Worker) evaluate(ctx context.Context, seed int64, published map[int64]bool) ([]int64, error) {
-	ids := []int64{seed}
+// fullSeeds is every file with a copy or a manual choice, and with a rule
+// every live file, so signals that mark nothing dirty are still seen.
+func (w *Worker) fullSeeds(ctx context.Context) ([]int64, error) {
+	rules, err := w.db.Reader.ListPublishRules(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list publish rules: %w", err)
+	}
+	list := w.db.Reader.ListPublishCandidateNodeIDs
+	if len(rules) > 0 {
+		list = w.db.Reader.ListPublishLibraryNodeIDs
+	}
+	ids, err := list(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list publish candidates: %w", err)
+	}
+	return ids, nil
+}
+
+// loadRules reads the publishing collections in one snapshot.
+func (w *Worker) loadRules(ctx context.Context) ([]RuleDef, error) {
+	var rules []RuleDef
 	err := w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
-		wide, err := LoadGroup(ctx, q, seed, true)
-		if err != nil {
-			return err
-		}
-		for _, m := range wide.Members {
-			ids = append(ids, m.ID)
-		}
-		for _, id := range ids {
-			if _, done := published[id]; done {
-				continue
-			}
-			group, err := LoadGroup(ctx, q, id, false)
-			if err != nil {
-				return err
-			}
-			// Rules arrive with publishing collections (#878), which also
-			// widen the full pass; none match yet.
-			for _, d := range Decide(group.Members, nil).Files {
-				published[d.NodeID] = d.Published
-			}
-		}
-		return nil
+		var err error
+		rules, err = LoadRules(ctx, q)
+		return err
 	})
-	return ids, err
+	return rules, err
 }
 
 // rebindSuperseded moves each copy of a replaced file to its successor, so

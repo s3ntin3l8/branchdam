@@ -29,6 +29,8 @@ import (
 // Collections are private to their owner unless shared, which makes them
 // readable (never writable) by every user. A private collection of
 // another user is a 404, so its existence does not leak.
+// A publishing collection (routes_publish_rules.go) is changed and deleted
+// by admins only, and its filters and items only with a preview's token.
 
 const collectionNameMaxRunes = 80
 
@@ -374,14 +376,16 @@ func isCollectionsReadAPI(method, path string) bool {
 }
 
 type collectionDTO struct {
-	ID          int64          `json:"id"`
-	Name        string         `json:"name"`
-	Query       map[string]any `json:"query"`
-	Shared      bool           `json:"shared"`
-	OwnerUserID int64          `json:"ownerUserId"`
-	OwnerName   string         `json:"ownerName"`
-	CreatedAt   int64          `json:"createdAt"`
-	UpdatedAt   int64          `json:"updatedAt"`
+	ID     int64          `json:"id"`
+	Name   string         `json:"name"`
+	Query  map[string]any `json:"query"`
+	Shared bool           `json:"shared"`
+	// PublishEnabled marks a publish rule (docs/curation.md 3.4).
+	PublishEnabled bool   `json:"publishEnabled"`
+	OwnerUserID    int64  `json:"ownerUserId"`
+	OwnerName      string `json:"ownerName"`
+	CreatedAt      int64  `json:"createdAt"`
+	UpdatedAt      int64  `json:"updatedAt"`
 	// QueryValid is false when the stored query no longer decodes or
 	// validates (a filter since removed or tightened); /count and /assets
 	// answer 422 for such a collection, and the SPA says so on its card
@@ -408,7 +412,8 @@ func toCollectionDTO(r sqlcgen.GetVisibleSavedSearchRow) collectionDTO {
 	}
 	return collectionDTO{
 		ID: r.ID, Name: r.Name, Query: query, Shared: r.Shared == 1, QueryValid: valid,
-		OwnerUserID: r.UserID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		PublishEnabled: r.PublishEnabled == 1,
+		OwnerUserID:    r.UserID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		IncludedCount: r.IncludedCount, ExcludedCount: r.ExcludedCount,
 	}
 }
@@ -652,14 +657,20 @@ func (s *Server) handleCreateCollection(ctx context.Context, in *CreateCollectio
 
 type UpdateCollectionInput struct {
 	ID   int64 `path:"id"`
-	Body collectionBody
+	Body struct {
+		Name   string         `json:"name" minLength:"1" maxLength:"80"`
+		Query  map[string]any `json:"query"`
+		Shared bool           `json:"shared,omitempty"`
+		Token  string         `json:"token,omitempty" maxLength:"64" doc:"preview token; needed to change a publishing collection's filters"`
+	}
 }
 
 // handleUpdateCollection replaces a collection's name, query and shared
 // flag. Only the owner may; a shared collection of another user is a 403,
-// a private one a 404.
+// a private one a 404. A publishing collection is changed by any admin who
+// can see it, and by nobody else.
 func (s *Server) handleUpdateCollection(ctx context.Context, in *UpdateCollectionInput) (*CollectionOutput, error) {
-	name, queryJSON, shared, err := in.Body.normalize()
+	name, queryJSON, shared, err := collectionBody{Name: in.Body.Name, Query: in.Body.Query, Shared: in.Body.Shared}.normalize()
 	if err != nil {
 		return nil, err
 	}
@@ -671,15 +682,45 @@ func (s *Server) handleUpdateCollection(ctx context.Context, in *UpdateCollectio
 	if err != nil {
 		return nil, err
 	}
-	if existing.UserID != userID {
-		return nil, huma.Error403Forbidden("only the owner may change a collection")
+	publishing := existing.PublishEnabled == 1
+	if err := s.checkCollectionWriter(ctx, existing, userID); err != nil {
+		return nil, err
+	}
+	var preview *rulePreview
+	if publishing {
+		if shared == 0 {
+			return nil, huma.Error422UnprocessableEntity("a publishing collection stays shared; switch publishing off first")
+		}
+		if queryJSON != existing.QueryJson {
+			if preview, err = s.confirmRuleChange(ctx, in.ID, userID, in.Body.Token, ruleChange{query: &queryJSON}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	var row sqlcgen.SavedSearch
-	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := recheckRuleTx(ctx, q, existing, userID, preview); err != nil {
+			return err
+		}
+		// A rename sends the filters back: without a token they must still be
+		// the stored ones, or it would undo another change.
+		if publishing && preview == nil {
+			current, err := q.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: in.ID, UserID: userID})
+			if err != nil {
+				return err
+			}
+			if current.QueryJson != queryJSON {
+				return huma.Error409Conflict(msgRuleChanged)
+			}
+		}
+		var err error
 		row, err = q.UpdateSavedSearch(ctx, sqlcgen.UpdateSavedSearchParams{
-			ID: in.ID, UserID: userID, Name: name, QueryJson: queryJSON, Shared: shared,
+			ID: in.ID, UserID: existing.UserID, Name: name, QueryJson: queryJSON, Shared: shared,
 		})
-		return err
+		if err != nil || preview == nil {
+			return err
+		}
+		return q.MarkPublishDirtyLibrary(ctx)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("collection not found")
@@ -688,14 +729,14 @@ func (s *Server) handleUpdateCollection(ctx context.Context, in *UpdateCollectio
 		return nil, huma.Error409Conflict("you already have a collection with that name")
 	}
 	if err != nil {
-		return nil, huma.Error500InternalServerError("update collection", err)
+		return nil, publishError("update collection", err)
 	}
 	return s.collectionWritten(ctx, audit.EventCollectionUpdated, row)
 }
 
 // handleDeleteCollection deletes a collection: the owner's own, or, for an
 // admin, a shared one. A private collection of another user is a 404,
-// even for an admin.
+// even for an admin. A publishing one takes an admin.
 func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathInput) (*OKOutput, error) {
 	userID, err := s.collectionEditor(ctx)
 	if err != nil {
@@ -708,8 +749,25 @@ func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathI
 	if existing.UserID != userID && !s.callerIsAdmin(ctx) {
 		return nil, huma.Error403Forbidden("only the owner or an admin may delete a shared collection")
 	}
+	admin := s.callerIsAdmin(ctx)
 	var deleted int64
-	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		// Re-read on the writer: publishing may have been switched on since.
+		current, err := q.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: in.ID, UserID: userID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return huma.Error404NotFound("collection not found")
+		}
+		if err != nil {
+			return err
+		}
+		if current.PublishEnabled == 1 {
+			if !admin {
+				return huma.Error403Forbidden(msgRuleAdminOnly)
+			}
+			if err := q.MarkPublishDirtyLibrary(ctx); err != nil {
+				return err
+			}
+		}
 		// Items first: their foreign key is RESTRICT.
 		if err := q.DeleteSavedSearchItems(ctx, sqlcgen.DeleteSavedSearchItemsParams{SavedSearchID: in.ID, UserID: userID}); err != nil {
 			return err
@@ -718,7 +776,7 @@ func (s *Server) handleDeleteCollection(ctx context.Context, in *CollectionPathI
 		return err
 	})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("delete collection", err)
+		return nil, publishError("delete collection", err)
 	}
 	if deleted == 0 {
 		return nil, huma.Error404NotFound("collection not found")
@@ -740,7 +798,94 @@ type CollectionItemsInput struct {
 	Body struct {
 		Add    []int64 `json:"add,omitempty" maxItems:"500" doc:"node ids to include"`
 		Remove []int64 `json:"remove,omitempty" maxItems:"500" doc:"node ids to exclude"`
+		Token  string  `json:"token,omitempty" maxLength:"64" doc:"preview token; needed for a publishing collection"`
 	}
+}
+
+// checkItemChange bounds one items request.
+func checkItemChange(add, remove []int64) error {
+	if len(add) > collectionItemsMax || len(remove) > collectionItemsMax {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf("add and remove take at most %d ids each", collectionItemsMax))
+	}
+	for _, id := range add {
+		if slices.Contains(remove, id) {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("id %d is in both add and remove", id))
+		}
+	}
+	return nil
+}
+
+// resolveItemModes maps the current version of each id to the mode asked
+// for. Two ids of one version chain are the same asset, which cannot be in
+// both.
+func resolveItemModes(ctx context.Context, q *sqlcgen.Queries, add, remove []int64) (map[int64]string, error) {
+	modes := map[int64]string{}
+	for _, side := range []struct {
+		mode string
+		ids  []int64
+	}{{collectionItemInclude, add}, {collectionItemExclude, remove}} {
+		for _, id := range side.ids {
+			live, err := currentVersionID(ctx, q, id)
+			if err != nil {
+				return nil, err
+			}
+			if m, ok := modes[live]; ok && m != side.mode {
+				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("id %d names an asset that is in both add and remove", id))
+			}
+			modes[live] = side.mode
+		}
+	}
+	return modes, nil
+}
+
+// checkCollectionWriter is who may change a collection: its owner, or for a
+// publishing one any admin.
+func (s *Server) checkCollectionWriter(ctx context.Context, row sqlcgen.GetVisibleSavedSearchRow, userID int64) error {
+	if row.PublishEnabled == 1 {
+		if !s.callerIsAdmin(ctx) {
+			return huma.Error403Forbidden(msgRuleAdminOnly)
+		}
+		return nil
+	}
+	if row.UserID != userID {
+		return huma.Error403Forbidden("only the owner may change a collection")
+	}
+	return nil
+}
+
+// confirmRuleChange previews a change to a publishing collection and checks
+// the token the person got from their own preview.
+func (s *Server) confirmRuleChange(ctx context.Context, id, userID int64, token string, change ruleChange) (*rulePreview, error) {
+	if token == "" {
+		return nil, huma.Error422UnprocessableEntity(msgRuleTokenMissing)
+	}
+	p, err := s.previewRule(ctx, id, userID, change)
+	if err != nil {
+		return nil, err
+	}
+	if p.token != token {
+		return nil, huma.Error409Conflict(msgRuleChanged)
+	}
+	return &p, nil
+}
+
+// recheckRuleTx re-reads a collection on the writer before it is changed: it
+// may have been deleted, switched to publishing, or changed since preview.
+func recheckRuleTx(ctx context.Context, q *sqlcgen.Queries, seen sqlcgen.GetVisibleSavedSearchRow, userID int64, preview *rulePreview) error {
+	row, err := q.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: seen.ID, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return huma.Error404NotFound("collection not found")
+	}
+	if err != nil {
+		return err
+	}
+	if row.PublishEnabled != seen.PublishEnabled {
+		return huma.Error409Conflict(msgRuleChanged)
+	}
+	if preview == nil {
+		return nil
+	}
+	return checkRuleUnchangedTx(ctx, q, row, preview.before)
 }
 
 // uniqueNodeIDs drops repeats, keeping the first-seen order.
@@ -774,20 +919,16 @@ func currentVersionID(ctx context.Context, q *sqlcgen.Queries, id int64) (int64,
 }
 
 // handleCollectionItems hand-picks assets into (add) and out of (remove) a
-// collection. Only the owner, and only a person, may. A node is included or
+// collection. Only the owner, and only a person, may (for a publishing
+// collection, an admin). A node is included or
 // excluded, never both: each side replaces the other.
 func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsInput) (*CollectionOutput, error) {
-	if len(in.Body.Add) > collectionItemsMax || len(in.Body.Remove) > collectionItemsMax {
-		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("add and remove take at most %d ids each", collectionItemsMax))
-	}
 	add, remove := uniqueNodeIDs(in.Body.Add), uniqueNodeIDs(in.Body.Remove)
 	if len(add)+len(remove) == 0 {
 		return nil, huma.Error422UnprocessableEntity("add or remove must name at least one id")
 	}
-	for _, id := range add {
-		if slices.Contains(remove, id) {
-			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("id %d is in both add and remove", id))
-		}
+	if err := checkItemChange(in.Body.Add, in.Body.Remove); err != nil {
+		return nil, err
 	}
 	userID, err := s.collectionEditor(ctx)
 	if err != nil {
@@ -797,36 +938,26 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 	if err != nil {
 		return nil, err
 	}
-	if existing.UserID != userID {
-		return nil, huma.Error403Forbidden("only the owner may change a collection")
+	if err := s.checkCollectionWriter(ctx, existing, userID); err != nil {
+		return nil, err
+	}
+	var preview *rulePreview
+	if existing.PublishEnabled == 1 {
+		if preview, err = s.confirmRuleChange(ctx, in.ID, userID, in.Body.Token, ruleChange{add: add, remove: remove}); err != nil {
+			return nil, err
+		}
 	}
 	// Rows actually written per mode, for the audit: re-adding an included
 	// node or naming two versions of one asset changes less than was asked.
 	changed := map[string]int64{}
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		// Re-read on the writer: the collection may have been deleted since.
-		if _, err := q.GetVisibleSavedSearch(ctx, sqlcgen.GetVisibleSavedSearchParams{ID: in.ID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
-			return huma.Error404NotFound("collection not found")
-		} else if err != nil {
+		if err := recheckRuleTx(ctx, q, existing, userID, preview); err != nil {
 			return err
 		}
-		// Resolve both sides before writing: two ids of one version chain
-		// are the same asset, which cannot be in both.
-		modes := map[int64]string{}
-		for _, side := range []struct {
-			mode string
-			ids  []int64
-		}{{collectionItemInclude, add}, {collectionItemExclude, remove}} {
-			for _, id := range side.ids {
-				live, err := currentVersionID(ctx, q, id)
-				if err != nil {
-					return err
-				}
-				if m, ok := modes[live]; ok && m != side.mode {
-					return huma.Error422UnprocessableEntity(fmt.Sprintf("id %d names an asset that is in both add and remove", id))
-				}
-				modes[live] = side.mode
-			}
+		// Resolve both sides before writing.
+		modes, err := resolveItemModes(ctx, q, add, remove)
+		if err != nil {
+			return err
 		}
 		for id, mode := range modes {
 			rows, err := q.UpsertSavedSearchItem(ctx, sqlcgen.UpsertSavedSearchItemParams{
@@ -836,6 +967,9 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 				return err
 			}
 			changed[mode] += rows
+		}
+		if preview != nil {
+			return q.MarkPublishDirtyLibrary(ctx)
 		}
 		return nil
 	})

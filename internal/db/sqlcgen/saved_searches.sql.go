@@ -33,7 +33,7 @@ const createSavedSearch = `-- name: CreateSavedSearch :one
 
 INSERT INTO saved_searches (user_id, name, query_json, shared, created_at, updated_at)
 VALUES (?1, ?2, ?3, ?4, unixepoch(), unixepoch())
-RETURNING id, user_id, name, query_json, shared, created_at, updated_at
+RETURNING id, user_id, name, query_json, shared, created_at, updated_at, publish_enabled
 `
 
 type CreateSavedSearchParams struct {
@@ -63,6 +63,7 @@ func (q *Queries) CreateSavedSearch(ctx context.Context, arg CreateSavedSearchPa
 		&i.Shared,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublishEnabled,
 	)
 	return i, err
 }
@@ -108,6 +109,7 @@ func (q *Queries) DeleteSavedSearchItems(ctx context.Context, arg DeleteSavedSea
 const getVisibleSavedSearch = `-- name: GetVisibleSavedSearch :one
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
+       s.publish_enabled AS publish_enabled,
        u.username AS owner_name,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
@@ -130,16 +132,17 @@ type GetVisibleSavedSearchParams struct {
 }
 
 type GetVisibleSavedSearchRow struct {
-	ID            int64
-	UserID        int64
-	Name          string
-	QueryJson     string
-	Shared        int64
-	CreatedAt     int64
-	UpdatedAt     int64
-	OwnerName     string
-	IncludedCount int64
-	ExcludedCount int64
+	ID             int64
+	UserID         int64
+	Name           string
+	QueryJson      string
+	Shared         int64
+	CreatedAt      int64
+	UpdatedAt      int64
+	PublishEnabled int64
+	OwnerName      string
+	IncludedCount  int64
+	ExcludedCount  int64
 }
 
 // One collection by id if the caller (?2) owns it or it is shared.
@@ -154,6 +157,7 @@ func (q *Queries) GetVisibleSavedSearch(ctx context.Context, arg GetVisibleSaved
 		&i.Shared,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublishEnabled,
 		&i.OwnerName,
 		&i.IncludedCount,
 		&i.ExcludedCount,
@@ -191,6 +195,7 @@ func (q *Queries) ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID 
 const listVisibleSavedSearches = `-- name: ListVisibleSavedSearches :many
 SELECT s.id AS id, s.user_id AS user_id, s.name AS name, s.query_json AS query_json,
        s.shared AS shared, s.created_at AS created_at, s.updated_at AS updated_at,
+       s.publish_enabled AS publish_enabled,
        u.username AS owner_name,
        (SELECT COUNT(*) FROM saved_search_items AS i
           JOIN media_nodes AS n ON n.id = i.node_id
@@ -209,16 +214,17 @@ ORDER BY s.name, s.id
 `
 
 type ListVisibleSavedSearchesRow struct {
-	ID            int64
-	UserID        int64
-	Name          string
-	QueryJson     string
-	Shared        int64
-	CreatedAt     int64
-	UpdatedAt     int64
-	OwnerName     string
-	IncludedCount int64
-	ExcludedCount int64
+	ID             int64
+	UserID         int64
+	Name           string
+	QueryJson      string
+	Shared         int64
+	CreatedAt      int64
+	UpdatedAt      int64
+	PublishEnabled int64
+	OwnerName      string
+	IncludedCount  int64
+	ExcludedCount  int64
 }
 
 // The caller's own collections plus every shared one, by name then id.
@@ -239,6 +245,7 @@ func (q *Queries) ListVisibleSavedSearches(ctx context.Context, userID int64) ([
 			&i.Shared,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PublishEnabled,
 			&i.OwnerName,
 			&i.IncludedCount,
 			&i.ExcludedCount,
@@ -260,7 +267,7 @@ const updateSavedSearch = `-- name: UpdateSavedSearch :one
 UPDATE saved_searches
 SET name = ?3, query_json = ?4, shared = ?5, updated_at = unixepoch()
 WHERE id = ?1 AND user_id = ?2
-RETURNING id, user_id, name, query_json, shared, created_at, updated_at
+RETURNING id, user_id, name, query_json, shared, created_at, updated_at, publish_enabled
 `
 
 type UpdateSavedSearchParams struct {
@@ -289,6 +296,7 @@ func (q *Queries) UpdateSavedSearch(ctx context.Context, arg UpdateSavedSearchPa
 		&i.Shared,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublishEnabled,
 	)
 	return i, err
 }

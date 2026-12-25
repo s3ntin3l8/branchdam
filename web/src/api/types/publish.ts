@@ -1,6 +1,9 @@
-// Mirrors internal/httpapi/routes_publish.go and routes_publish_status.go.
+// Mirrors internal/httpapi/routes_publish.go, routes_publish_status.go and
+// routes_publish_rules.go.
 
 import type { BulkAssetError, BulkAssetFilter } from "./asset-query";
+
+import type { CollectionQuery } from "./collections";
 
 export type PublishAction = "publish" | "unpublish" | "pin" | "unpin" | "clear";
 
@@ -35,7 +38,9 @@ export type PublishReason =
   | "raw"
   | "not_active"
   | "companion"
-  | "published_copy";
+  | "published_copy"
+  // A rule that could change the decision cannot run; state is what is published.
+  | "rule_error";
 
 export interface PublishRule {
   id: number;
@@ -70,4 +75,25 @@ export interface PublishStatus {
   };
   pendingWork: number;
   problems: PublishProblem[];
+}
+
+// The body of POST /api/v1/publish/preview; an omitted field is left as it is.
+export interface PublishPreviewInput {
+  collectionId: number;
+  enabled?: boolean;
+  query?: CollectionQuery;
+  add?: number[];
+  remove?: number[];
+}
+
+export interface PublishPreview {
+  toPublish: number;
+  toUnpublish: number;
+  byReason: Partial<Record<PublishReason, number>>;
+  token: string;
+}
+
+export interface CollectionPublishInput {
+  enabled: boolean;
+  token: string;
 }

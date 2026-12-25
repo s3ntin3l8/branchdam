@@ -37,6 +37,7 @@ const LISBON: Collection = {
   name: "Lisbon",
   query: { location: "Lisbon", uploadedByUserId: 2 },
   shared: true,
+  publishEnabled: false,
   ownerUserId: 2,
   ownerName: "anna",
   createdAt: 1,
