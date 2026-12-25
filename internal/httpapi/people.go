@@ -9,9 +9,13 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
+	immichsync "github.com/s3ntin3l8/branchdam/internal/sync"
 )
 
-type peopleSyncer interface{ TriggerPeopleSync() bool }
+type peopleSyncer interface {
+	TriggerPeopleSync() bool
+	PeopleSyncStatus() immichsync.PeopleStatus
+}
 
 type personDTO struct {
 	Name           string  `json:"name"`

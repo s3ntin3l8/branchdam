@@ -67,9 +67,9 @@ func TestImportPeopleSnapshotAndLineage(t *testing.T) {
 		}))
 	}
 	edge(parent.ID)
-	unmatched, err := sv.importPeople(ctx, fake, "/exports", "/photos")
+	result, err := sv.importPeople(ctx, fake, "/exports", "/photos")
 	require.NoError(t, err)
-	require.Equal(t, 2, unmatched)
+	require.Equal(t, peopleImport{imported: 1, unmatched: 2}, result)
 	require.Equal(t, "immich", rows(export.ID)[0].Source)
 	require.Equal(t, "lineage", rows(parent.ID)[0].Source)
 	require.Equal(t, export.ID, rows(parent.ID)[0].SourceNodeID.Int64)

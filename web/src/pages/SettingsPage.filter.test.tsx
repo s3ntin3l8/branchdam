@@ -15,6 +15,7 @@ vi.mock("../api/client", async (importOriginal) => {
     api: {
       config: vi.fn(),
       getSettings: vi.fn(),
+      immichPeopleStatus: vi.fn().mockResolvedValue({ configured: false, running: false, lastStartedAt: 0, lastFinishedAt: 0, lastError: "", imported: 0, unmatched: 0 }),
       previewNamingTemplate: vi.fn(),
       putSettings: vi.fn(),
       postRestart: vi.fn(),

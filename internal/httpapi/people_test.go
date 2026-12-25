@@ -21,6 +21,10 @@ type fakePeopleSync struct{ calls int }
 
 func (f *fakePeopleSync) TriggerPeopleSync() bool { f.calls++; return true }
 
+func (f *fakePeopleSync) PeopleSyncStatus() immichsync.PeopleStatus {
+	return immichsync.PeopleStatus{Configured: true, LastStartedAt: 10, LastFinishedAt: 11, LastError: "boom", Imported: 2, Unmatched: 3}
+}
+
 func TestPeopleHandlersAndFilters(t *testing.T) {
 	t.Parallel()
 	srv, database, patSvc, _ := newMCPReviewServer(t)

@@ -1189,6 +1189,7 @@ type Querier interface {
 	IsAgentListedNode(ctx context.Context, nodeID int64) (int64, error)
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
+	IsNodePersonHidden(ctx context.Context, arg IsNodePersonHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
 	IsPublishedCopyNode(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none

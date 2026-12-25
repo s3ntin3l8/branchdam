@@ -724,6 +724,7 @@ func (s *Server) Handler() http.Handler {
 
 	api := humago.New(mux, humaConfig)
 	s.registerRoutes(api)
+	s.registerImmichRoutes(api)
 	s.registerInboxRoutes(api)
 	s.registerPublishRoutes(api)
 	s.registerPublishStatusRoute(api)

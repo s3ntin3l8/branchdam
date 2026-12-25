@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/immich"
@@ -21,6 +22,28 @@ import (
 // SetPeopleEvents connects edge-change notifications and UI refreshes before Start.
 func (sv *Supervisor) SetPeopleEvents(events <-chan struct{}, notify func()) {
 	sv.peopleEvents, sv.peopleNotify = events, notify
+}
+
+// PeopleStatus describes the Immich people import. It is held in memory only,
+// so a restart forgets it. Times are unix seconds, 0 when there is none.
+type PeopleStatus struct {
+	Configured     bool
+	Running        bool // importing, or a triggered pass is waiting to start
+	LastStartedAt  int64
+	LastFinishedAt int64
+	LastError      string // empty when the last finished import worked
+	Imported       int    // people with at least one asset tagged
+	Unmatched      int    // Immich assets with no matching live file
+}
+
+// PeopleSyncStatus reports the current or last Immich people import.
+func (sv *Supervisor) PeopleSyncStatus() PeopleStatus {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	status := sv.peopleStatus
+	status.Configured = sv.immichClient != nil
+	status.Running = status.Running || sv.peopleQueued
+	return status
 }
 
 // TriggerPeopleSync queues a pass on the joined supervisor worker.
@@ -34,6 +57,7 @@ func (sv *Supervisor) TriggerPeopleSync() bool {
 	case sv.peopleKick <- struct{}{}:
 	default:
 	}
+	sv.peopleQueued = true
 	return true
 }
 
@@ -79,12 +103,46 @@ func (sv *Supervisor) peopleLoop(ctx context.Context) {
 func (sv *Supervisor) importPeopleTick(ctx context.Context) {
 	sv.mu.Lock()
 	client, params, importCtx := sv.immichClient, sv.running, sv.workerCtx
+	if client == nil {
+		sv.peopleQueued = false
+	}
 	sv.mu.Unlock()
 	if client == nil {
 		return
 	}
-	if _, err := sv.importPeople(importCtx, client, params.exportPath, params.libraryPathPrefix); err != nil && ctx.Err() == nil { //nolint:contextcheck // the import stops with the current worker, so a Reload cancels it
+	sv.runPeopleImport(ctx, importCtx, client, params) //nolint:contextcheck // the import stops with the current worker, so a Reload cancels it
+}
+
+// runPeopleImport runs one import, records its outcome for PeopleStatus and
+// nudges open views. A cancelled import (Reload or shutdown) keeps the
+// previous outcome.
+func (sv *Supervisor) runPeopleImport(ctx, importCtx context.Context, client peopleClient, params immichParams) {
+	sv.mu.Lock()
+	sv.peopleQueued = false
+	sv.peopleStatus.Running = true
+	sv.peopleStatus.LastStartedAt = clock.Now().Unix()
+	sv.mu.Unlock()
+
+	result, err := sv.importPeople(importCtx, client, params.exportPath, params.libraryPathPrefix)
+	cancelled := err != nil && (importCtx.Err() != nil || errors.Is(err, context.Canceled))
+
+	sv.mu.Lock()
+	sv.peopleStatus.Running = false
+	if !cancelled {
+		sv.peopleStatus.LastFinishedAt = clock.Now().Unix()
+		sv.peopleStatus.Imported, sv.peopleStatus.Unmatched = result.imported, result.unmatched
+		sv.peopleStatus.LastError = ""
+		if err != nil {
+			sv.peopleStatus.LastError = err.Error()
+		}
+	}
+	sv.mu.Unlock()
+
+	if err != nil && ctx.Err() == nil {
 		sv.log.Warn("sync: import Immich people", "err", err)
+	}
+	if sv.peopleNotify != nil {
+		sv.peopleNotify()
 	}
 }
 
@@ -111,17 +169,20 @@ type peopleClient interface {
 	ListAssetsForPerson(context.Context, string, int) (immich.AssetPage, error)
 }
 
-type personMatch struct{ path, name, personID string }
+type personMatch struct{ original, path, name, personID string }
+
+type peopleImport struct{ imported, unmatched int }
 
 // importPeople stages the complete network snapshot before replacing a batch in one transaction.
 // A failed page leaves the previous snapshot intact. Human rows and tombstones win.
-func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, export, prefix string) (int, error) {
+func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, export, prefix string) (peopleImport, error) {
 	people, err := client.ListPeople(ctx)
 	if err != nil {
-		return 0, err
+		return peopleImport{}, err
 	}
 	matches := make([]personMatch, 0)
-	unmatched := 0
+	// Keyed by Immich path: one asset counts once, however many people are in it.
+	unmatched := make(map[string]struct{})
 	for _, person := range people {
 		person.Name = strings.TrimSpace(person.Name)
 		if person.IsHidden || strings.TrimSpace(person.Name) == "" || utf8.RuneCountInString(person.Name) > 128 {
@@ -130,22 +191,22 @@ func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, exp
 		for page := 1; ; page++ {
 			assets, err := client.ListAssetsForPerson(ctx, person.ID, page)
 			if err != nil {
-				return 0, err
+				return peopleImport{}, err
 			}
 			for _, asset := range assets.Items {
 				path, ok := mapPeoplePath(asset.OriginalPath, prefix, export)
 				if !ok {
-					unmatched++
+					unmatched[asset.OriginalPath] = struct{}{}
 					continue
 				}
-				matches = append(matches, personMatch{path, person.Name, person.ID})
+				matches = append(matches, personMatch{asset.OriginalPath, path, person.Name, person.ID})
 			}
 			if assets.NextPage == "" {
 				break
 			}
 			next, err := strconv.Atoi(assets.NextPage)
 			if err != nil || next != page+1 {
-				return 0, fmt.Errorf("immich: invalid next page %q", assets.NextPage)
+				return peopleImport{}, fmt.Errorf("immich: invalid next page %q", assets.NextPage)
 			}
 		}
 	}
@@ -153,17 +214,17 @@ func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, exp
 	// Stage path lookups and include old nodes so removals apply even to an empty snapshot.
 	nodeIDs, err := sv.database.Reader.ListImmichPeopleNodes(ctx)
 	if err != nil {
-		return 0, err
+		return peopleImport{}, err
 	}
 	byNode := make(map[int64][]personMatch)
 	for _, match := range matches {
 		node, err := sv.database.Reader.GetLiveNodeByPath(ctx, match.path)
 		if errors.Is(err, sql.ErrNoRows) {
-			unmatched++
+			unmatched[match.original] = struct{}{}
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return peopleImport{}, err
 		}
 		byNode[node.ID] = append(byNode[node.ID], match)
 		nodeIDs = append(nodeIDs, node.ID)
@@ -175,8 +236,9 @@ func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, exp
 	stale := sv.rootCtx != nil && (sv.rootCtx.Err() != nil || sv.closing || sv.immichClient != client || sv.running.exportPath != export || sv.running.libraryPathPrefix != prefix)
 	sv.mu.Unlock()
 	if stale {
-		return 0, context.Canceled
+		return peopleImport{}, context.Canceled
 	}
+	imported := make(map[string]struct{})
 	const batchSize = 200
 	for start := 0; start < len(nodeIDs); start += batchSize {
 		batch := nodeIDs[start:min(start+batchSize, len(nodeIDs))]
@@ -189,35 +251,40 @@ func (sv *Supervisor) importPeople(ctx context.Context, client peopleClient, exp
 					// Recheck on the writer: a move during staging must not tag the wrong node.
 					node, err := q.GetLiveNodeByPath(ctx, match.path)
 					if errors.Is(err, sql.ErrNoRows) {
-						unmatched++
+						unmatched[match.original] = struct{}{}
 						continue
 					}
 					if err != nil {
 						return err
 					}
 					if node.ID != id {
-						unmatched++
+						unmatched[match.original] = struct{}{}
 						continue
 					}
 					if err := q.InsertNodePerson(ctx, sqlcgen.InsertNodePersonParams{Source: "immich", NodeID: id, PersonName: match.name, ImmichPersonID: sql.NullString{String: match.personID, Valid: true}}); err != nil {
 						return err
+					}
+					// A name someone removed from the file was not written.
+					hidden, err := q.IsNodePersonHidden(ctx, sqlcgen.IsNodePersonHiddenParams{NodeID: id, PersonName: match.name})
+					if err != nil {
+						return err
+					}
+					if !hidden {
+						imported[match.personID] = struct{}{}
 					}
 				}
 			}
 			return nil
 		})
 		if err != nil {
-			return 0, err
+			return peopleImport{}, err
 		}
 	}
 	if err := sv.refreshPeopleLineage(ctx); err != nil {
-		return 0, err
+		return peopleImport{}, err
 	}
-	sv.log.Debug("sync: Immich people paths unmatched", "count", unmatched)
-	if sv.peopleNotify != nil {
-		sv.peopleNotify()
-	}
-	return unmatched, nil
+	sv.log.Debug("sync: Immich people paths unmatched", "count", len(unmatched))
+	return peopleImport{len(imported), len(unmatched)}, nil
 }
 
 func refreshPeopleLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
