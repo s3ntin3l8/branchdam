@@ -754,6 +754,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerPublishRoutes(api)
 	s.registerPublishStatusRoute(api)
 	s.registerPublishRuleRoutes(api)
+	s.registerRetireRoutes(api)
 	// Wrap the entire mux with the X-Forwarded-* context injector so
 	// Huma handlers (which only see context.Context) can read the
 	// externally-reachable URL for QR-payload generation. The mux is

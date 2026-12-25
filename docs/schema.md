@@ -315,6 +315,7 @@ Every migration after `00001_init.sql`, in order:
 | `00135_edit_versions.sql` | `edit_versions` (`node_id` PK, `original_node_id`, `export_name`, `sequence`; unique on the last three; FKs RESTRICT) | Edits filed from the inbox (see "Edit versions") |
 | `00136_published_copy_input_hash.sql` | `published_copies.input_hash` (`TEXT NOT NULL DEFAULT ''`) | What a RAW preview was made from: the RAW file and the metadata written into it. A different value rewrites the preview (`docs/curation.md` 3.3). Down drops the column |
 | `00137_finals.sql` | `media_edges` rebuilt to allow `USED_IN`; table `finals` | A finished film and its clips; see "Finals and `USED_IN`" below. Down drops the `USED_IN` edges and the table |
+| `00138_retire_candidates.sql` | `retire_candidates` (`node_id` FK RESTRICT, `trigger` `REJECTED`/`USED_IN_FINAL`/`DEVICE_DELETE`, `evidence_json`, `state` `OPEN`/`KEPT`/`UNPUBLISHED`/`TRASHED`/`WITHDRAWN`, `resolved_by` -> `users`, `resolved_at`), one `OPEN` row per node and trigger | The review list (`docs/curation.md` 6). Down drops the table |
 
 ### Camera names
 

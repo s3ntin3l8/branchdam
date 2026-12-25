@@ -49,6 +49,7 @@ type Worker struct {
 	rules      RuleFilter
 	prober     *probe.Prober
 	minEdge    func() int
+	afterPass  func(context.Context) (bool, error)
 
 	interval  time.Duration
 	fullEvery time.Duration
@@ -87,6 +88,13 @@ func WithRules(f RuleFilter) Option { return func(w *Worker) { w.rules = f } }
 // minEdge is the shortest long edge a preview may have, read on every pass.
 func WithPreviews(p *probe.Prober, minEdge func() int) Option {
 	return func(w *Worker) { w.prober, w.minEdge = p, minEdge }
+}
+
+// WithAfterPass runs fn at the end of every pass while publishing is on, so
+// at least once per tick and after the writes that mark a group dirty. fn
+// reports whether it changed something, which calls the notify hook.
+func WithAfterPass(fn func(context.Context) (bool, error)) Option {
+	return func(w *Worker) { w.afterPass = fn }
 }
 
 // NewWorker builds a Worker. enabled and exportPath are read on every pass.
@@ -219,9 +227,17 @@ func (w *Worker) Pass(ctx context.Context, full bool) error {
 				w.log.Warn("publish: trigger immich scan", "err", scanErr)
 			}
 		}
-		if w.notify != nil {
-			w.notify()
+	}
+	changed := w.changed
+	if w.afterPass != nil && ctx.Err() == nil {
+		more, hookErr := w.afterPass(ctx)
+		if hookErr != nil {
+			w.log.Warn("publish: after pass", "err", hookErr)
 		}
+		changed = changed || more
+	}
+	if changed && w.notify != nil {
+		w.notify()
 	}
 	if err == nil && full {
 		w.lastFull, w.dropped = clock.Real().UTC(), false

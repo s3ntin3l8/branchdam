@@ -780,3 +780,22 @@ func TestWorkerStartAndWait(t *testing.T) {
 		assert.False(t, strings.HasSuffix(p, ".part"))
 	}
 }
+
+func TestAfterPassRunsOnlyWhilePublishing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	runs, notified := 0, 0
+	w := publish.NewWorker(f.db, f.guard, nil,
+		func() bool { return f.enabled }, func() string { return f.exports },
+		publish.WithNotify(func() { notified++ }),
+		publish.WithAfterPass(func(context.Context) (bool, error) { runs++; return true, nil }))
+
+	f.enabled = false
+	require.NoError(t, w.Pass(context.Background(), true))
+	require.Zero(t, runs)
+
+	f.enabled = true
+	require.NoError(t, w.Pass(context.Background(), true))
+	require.Equal(t, 1, runs)
+	require.Equal(t, 1, notified, "a change by the hook is announced")
+}

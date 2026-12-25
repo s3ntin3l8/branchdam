@@ -739,6 +739,18 @@ type ResolveTimelineScope struct {
 	TimelineNodeID int64
 }
 
+type RetireCandidate struct {
+	ID           int64
+	NodeID       int64
+	Trigger      string
+	EvidenceJson string
+	State        string
+	ResolvedBy   sql.NullInt64
+	ResolvedAt   sql.NullInt64
+	CreatedAt    int64
+	UpdatedAt    int64
+}
+
 type SavedAssetFilter struct {
 	ID        int64
 	UserID    int64
