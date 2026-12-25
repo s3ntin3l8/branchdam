@@ -244,87 +244,117 @@ func (b mcpBackend) ListFacets(ctx context.Context) (any, error) {
 	return out.Body, nil
 }
 
-func (b mcpBackend) GetAsset(ctx context.Context, id int64) (any, error) {
+// getAssetResult is get_asset's body. Every part but asset is a pointer, so
+// that a part that was not asked for is absent from the JSON while a part
+// that was asked for keeps its null or empty array.
+type getAssetResult struct {
+	Asset       assetDTO            `json:"asset"`
+	Metadata    *[]nodeMetadatumDTO `json:"metadata,omitempty"`
+	Sync        *[]syncStateDTO     `json:"sync,omitempty"`
+	Tags        *[]tagDTO           `json:"tags,omitempty"`
+	Annotations *[]annotationDTO    `json:"annotations,omitempty"`
+	Location    **locationDTO       `json:"location,omitempty"`
+	// LocationSuggestion: see GetAssetOutput.
+	LocationSuggestion *locationSuggestionHintDTO `json:"locationSuggestion,omitempty"`
+	Faces              *[]assetFaceDTO            `json:"faces,omitempty"`
+	Fields             *[]assetFieldDTO           `json:"fields,omitempty"`
+	Transcript         **transcriptExcerptDTO     `json:"transcript,omitempty"`
+}
+
+// GetAsset returns the asset plus the parts named in include (every part when
+// include is empty). The handler of a part that is left out is not called.
+func (b mcpBackend) GetAsset(ctx context.Context, id int64, include []string) (any, error) {
+	// First, so a missing or hidden asset is a 404 whatever include names.
 	asset, err := b.s.handleGetAsset(ctx, &AssetPathInput{ID: id})
 	if err != nil {
 		return nil, err
 	}
-	meta, err := b.s.handleGetAssetMetadata(ctx, &AssetPathInput{ID: id})
-	if err != nil {
-		return nil, err
+	for _, part := range include {
+		if !slices.Contains(mcp.AssetParts, part) {
+			return nil, fmt.Errorf("unknown include part %q: valid parts are %s", part, strings.Join(mcp.AssetParts, ", "))
+		}
 	}
-	syncStatus, err := b.s.handleAssetSyncStatus(ctx, &AssetSyncStatusInput{ID: id})
-	if err != nil {
-		return nil, err
+	want := func(part string) bool { return len(include) == 0 || slices.Contains(include, part) }
+
+	out := getAssetResult{Asset: asset.Body.AssetDTO}
+	if want("metadata") {
+		meta, err := b.s.handleGetAssetMetadata(ctx, &AssetPathInput{ID: id})
+		if err != nil {
+			return nil, err
+		}
+		out.Metadata = &meta.Body.Metadata
 	}
-	tags, err := b.s.handleListAssetTags(ctx, &AssetPathInput{ID: id})
-	if err != nil && !humaNotFound(err) {
-		return nil, err
+	if want("sync") {
+		syncStatus, err := b.s.handleAssetSyncStatus(ctx, &AssetSyncStatusInput{ID: id})
+		if err != nil {
+			return nil, err
+		}
+		out.Sync = &syncStatus.Body.Sync
 	}
-	notes, err := b.s.handleListAssetAnnotations(ctx, &AssetPathInput{ID: id})
-	if err != nil && !humaNotFound(err) {
-		return nil, err
+	if want("tags") {
+		tags, err := b.s.handleListAssetTags(ctx, &AssetPathInput{ID: id})
+		if err != nil && !humaNotFound(err) {
+			return nil, err
+		}
+		rows := []tagDTO{}
+		if tags != nil {
+			rows = tags.Body.Tags
+		}
+		out.Tags = &rows
 	}
-	location, err := b.s.handleGetAssetLocation(ctx, &AssetPathInput{ID: id})
-	if err != nil && !humaNotFound(err) {
-		return nil, err
+	if want("annotations") {
+		notes, err := b.s.handleListAssetAnnotations(ctx, &AssetPathInput{ID: id})
+		if err != nil && !humaNotFound(err) {
+			return nil, err
+		}
+		rows := []annotationDTO{}
+		if notes != nil {
+			rows = notes.Body.Annotations
+		}
+		out.Annotations = &rows
 	}
-	var loc *locationDTO
-	if location != nil {
-		loc = location.Body.Location
+	if want("location") {
+		location, err := b.s.handleGetAssetLocation(ctx, &AssetPathInput{ID: id})
+		if err != nil && !humaNotFound(err) {
+			return nil, err
+		}
+		var loc *locationDTO
+		if location != nil {
+			loc = location.Body.Location
+		}
+		out.Location = &loc
+		out.LocationSuggestion = asset.Body.LocationSuggestion
 	}
-	faceList, err := b.s.handleAssetFaces(ctx, &AssetPathInput{ID: id})
-	if err != nil && !humaNotFound(err) {
-		return nil, err
+	if want("faces") {
+		faceList, err := b.s.handleAssetFaces(ctx, &AssetPathInput{ID: id})
+		if err != nil && !humaNotFound(err) {
+			return nil, err
+		}
+		rows := []assetFaceDTO{}
+		if faceList != nil {
+			rows = faceList.Body.Faces
+		}
+		out.Faces = &rows
 	}
-	faceRows := []assetFaceDTO{}
-	if faceList != nil {
-		faceRows = faceList.Body.Faces
+	if want("fields") {
+		fieldList, err := b.s.handleGetAssetFields(ctx, &AssetPathInput{ID: id})
+		if err != nil && !humaNotFound(err) {
+			return nil, err
+		}
+		rows := []assetFieldDTO{}
+		if fieldList != nil {
+			rows = fieldList.Body.Fields
+		}
+		out.Fields = &rows
 	}
-	fieldList, err := b.s.handleGetAssetFields(ctx, &AssetPathInput{ID: id})
-	if err != nil && !humaNotFound(err) {
-		return nil, err
+	if want("transcript") {
+		excerpt, err := b.s.transcriptExcerpt(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out.Transcript = &excerpt
 	}
-	fieldRows := []assetFieldDTO{}
-	if fieldList != nil {
-		fieldRows = fieldList.Body.Fields
-	}
-	tagRows := []tagDTO{}
-	if tags != nil {
-		tagRows = tags.Body.Tags
-	}
-	excerpt, err := b.s.transcriptExcerpt(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	noteRows := []annotationDTO{}
-	if notes != nil {
-		noteRows = notes.Body.Annotations
-	}
-	return struct {
-		Asset       assetDTO           `json:"asset"`
-		Metadata    []nodeMetadatumDTO `json:"metadata"`
-		Sync        []syncStateDTO     `json:"sync"`
-		Tags        []tagDTO           `json:"tags"`
-		Annotations []annotationDTO    `json:"annotations"`
-		Location    *locationDTO       `json:"location"`
-		// LocationSuggestion: see GetAssetOutput.
-		LocationSuggestion *locationSuggestionHintDTO `json:"locationSuggestion,omitempty"`
-		Faces              []assetFaceDTO             `json:"faces"`
-		Fields             []assetFieldDTO            `json:"fields"`
-		Transcript         *transcriptExcerptDTO      `json:"transcript"`
-	}{
-		Asset:              asset.Body.AssetDTO,
-		Metadata:           meta.Body.Metadata,
-		Sync:               syncStatus.Body.Sync,
-		Tags:               tagRows,
-		Annotations:        noteRows,
-		Location:           loc,
-		LocationSuggestion: asset.Body.LocationSuggestion,
-		Faces:              faceRows,
-		Fields:             fieldRows,
-		Transcript:         excerpt,
-	}, nil
+	return out, nil
 }
 
 // transcriptExcerptDTO is get_asset's short view of an asset's transcript:

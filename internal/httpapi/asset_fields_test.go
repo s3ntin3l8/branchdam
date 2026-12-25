@@ -183,7 +183,7 @@ func TestAssetFieldsPrecedence(t *testing.T) {
 	assert.Equal(t, "Agency", creator.Effective.Value)
 
 	// The MCP get_asset body carries the fields.
-	body, err := mcpBackend{s: srv}.GetAsset(ctx, nodeID)
+	body, err := mcpBackend{s: srv}.GetAsset(ctx, nodeID, nil)
 	require.NoError(t, err)
 	raw, err := json.Marshal(body)
 	require.NoError(t, err)

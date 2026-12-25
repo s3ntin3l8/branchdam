@@ -21,6 +21,15 @@ type idIn struct {
 	ID int64 `json:"id" jsonschema:"asset id"`
 }
 
+// AssetParts are the names get_asset's include accepts: the result's
+// top-level keys. locationSuggestion travels with location.
+var AssetParts = []string{"asset", "metadata", "sync", "tags", "annotations", "location", "faces", "fields", "transcript"}
+
+type getAssetIn struct {
+	ID      int64    `json:"id" jsonschema:"asset id"`
+	Include []string `json:"include,omitempty" jsonschema:"parts to return besides asset: asset, metadata, sync, tags, annotations, location, faces, fields, transcript; omitted or empty means all"`
+}
+
 // GetTranscriptInput is get_transcript's input: the asset and an optional
 // window and word detail.
 type GetTranscriptInput struct {
@@ -139,12 +148,12 @@ func registerTools(s *sdkmcp.Server, b Backend, model string) {
 			return textResult(countSummary(body, "cameraModels", "camera model", "camera models", "list_facets")), body, nil
 		})
 
-	sdkmcp.AddTool(s, tool("get_asset", "Fetch one asset: detail (capturedAtUnix is the instant; captureUtcOffsetMin, when present, is the UTC offset in minutes of the local time where it was shot), extracted metadata, sync status, tags, annotations and location. Tags and annotations include source (user, assistant, catalog, embedded, auto or lineage). location is null when unknown; its source is exif, dji_srt, lineage or user. When location is null and a suggestion is pending, locationSuggestion {id, lat, lon, place} gives an unconfirmed inference from files shot nearby in time; it is not a confirmed place, and the location filter of search_assets does not match it. faces lists recognised people with the time range they appear in (milliseconds), when face recognition is on, and seenMs (every sampled time the face was found, ascending) and sampleStepMs (the spacing between sampled frames, omitted for a single sample or a still): samples, so a gap between two times is unseen, not absent. fields lists rating, pick, label, title, caption, creator and copyright: the effective value (user over catalog over assistant over the file's embedded value) and each source's value. transcript is an excerpt of the spoken words with its language and segment count (get_transcript has the whole transcript), or null when the asset has none."),
-		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+	sdkmcp.AddTool(s, tool("get_asset", "Fetch one asset: detail (capturedAtUnix is the instant; captureUtcOffsetMin, when present, is the UTC offset in minutes of the local time where it was shot), extracted metadata, sync status, tags, annotations and location. Tags and annotations include source (user, assistant, catalog, embedded, auto or lineage). location is null when unknown; its source is exif, dji_srt, lineage or user. When location is null and a suggestion is pending, locationSuggestion {id, lat, lon, place} gives an unconfirmed inference from files shot nearby in time; it is not a confirmed place, and the location filter of search_assets does not match it. faces lists recognised people with the time range they appear in (milliseconds), when face recognition is on, and seenMs (every sampled time the face was found, ascending) and sampleStepMs (the spacing between sampled frames, omitted for a single sample or a still): samples, so a gap between two times is unseen, not absent. fields lists rating, pick, label, title, caption, creator and copyright: the effective value (user over catalog over assistant over the file's embedded value) and each source's value. transcript is an excerpt of the spoken words with its language and segment count (get_transcript has the whole transcript), or null when the asset has none. include limits the result to asset (always returned) plus the named parts: "+strings.Join(AssetParts, ", ")+" (locationSuggestion comes with location); a part not asked for is absent, not empty. Ask only for the parts you need to keep the result small."),
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in getAssetIn) (*sdkmcp.CallToolResult, any, error) {
 			if err := requireRead(ctx); err != nil {
 				return nil, nil, err
 			}
-			body, err := b.GetAsset(ctx, in.ID)
+			body, err := b.GetAsset(ctx, in.ID, in.Include)
 			if err != nil {
 				return nil, nil, err
 			}
