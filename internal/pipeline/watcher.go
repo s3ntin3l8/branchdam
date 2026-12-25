@@ -924,7 +924,7 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 			if rows != 1 {
 				return errNodeNotRebasable
 			}
-			if err := db.RecordNodePathHistory(ctx, q, n.ID, current.FilePath, result.Path); err != nil {
+			if err := db.RecordNodePathHistory(ctx, q, n.ID, current.FilePath, result.Path, db.PathOriginWatcher, fullHashMatched(current.FullHash, result.FullHash)); err != nil {
 				return fmt.Errorf("record node path history: %w", err)
 			}
 			if result.FullHash != "" {
