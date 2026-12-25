@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/inbox"
 )
 
-// The inbox routes (docs/curation.md 5.1). All three /api/v1/inbox routes, the
+// The inbox routes (docs/curation.md 5.1). All of them under /api/v1/inbox, the
 // list included, are for a signed-in admin: never a device, never an
 // assistant. A device has its own two under /api/v1/agent/inbox.
 
@@ -25,6 +26,7 @@ func (s *Server) registerInboxRoutes(api huma.API) {
 	huma.Get(api, "/api/v1/inbox", s.handleListInbox)
 	huma.Post(api, "/api/v1/inbox/{id}/dismiss", s.handleDismissInboxItem)
 	huma.Post(api, "/api/v1/inbox/{id}/retry", s.handleRetryInboxItem)
+	huma.Post(api, "/api/v1/inbox/{id}/file", s.handleFileInboxItem)
 }
 
 type inboxItemDTO struct {
@@ -38,13 +40,21 @@ type inboxItemDTO struct {
 	State       string `json:"state" enum:"WAITING,HELD,FILED,DISMISSED,FAILED"`
 	Reason      string `json:"reason,omitempty"`
 	FiledNodeID int64  `json:"filedNodeId,omitempty"`
-	CreatedAt   int64  `json:"createdAt"`
-	UpdatedAt   int64  `json:"updatedAt"`
+	// Candidates are the possible originals of an item held for several.
+	Candidates []inbox.Candidate `json:"candidates,omitempty"`
+	CreatedAt  int64             `json:"createdAt"`
+	UpdatedAt  int64             `json:"updatedAt"`
 }
 
 func toInboxItemDTO(r sqlcgen.InboxItem) inboxItemDTO {
+	var candidates []inbox.Candidate
+	if r.CandidatesJson.Valid {
+		// Written by internal/inbox; an unreadable value just lists nothing.
+		_ = json.Unmarshal([]byte(r.CandidatesJson.String), &candidates)
+	}
 	return inboxItemDTO{
-		ID: r.ID, FileName: r.FileName, Path: r.Path, OriginKind: r.OriginKind, AgentID: r.AgentID.String,
+		Candidates: candidates,
+		ID:         r.ID, FileName: r.FileName, Path: r.Path, OriginKind: r.OriginKind, AgentID: r.AgentID.String,
 		SizeBytes: r.SizeBytes, FullHash: r.FullHash.String, State: r.State, Reason: r.Reason.String,
 		FiledNodeID: r.FiledNodeID.Int64, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -133,6 +143,58 @@ func (s *Server) changeInboxItem(ctx context.Context, id int64, event string,
 	if s.audit != nil {
 		details := map[string]any{"fileName": item.FileName}
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "inbox_item", strconv.FormatInt(id, 10), details); err != nil {
+			return nil, huma.Error500InternalServerError("write audit", err)
+		}
+	}
+	return &InboxItemOutput{Body: toInboxItemDTO(item)}, nil
+}
+
+type FileInboxItemInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		As         string `json:"as" enum:"edit"`
+		OriginalID int64  `json:"originalId" minimum:"1"`
+	}
+}
+
+// handleFileInboxItem files a held item as an edit of the original an admin
+// picked; the lineage edge is then CONFIRMED.
+func (s *Server) handleFileInboxItem(ctx context.Context, in *FileInboxItemInput) (*InboxItemOutput, error) {
+	if err := s.requireInboxAdmin(ctx); err != nil {
+		return nil, err
+	}
+	if s.inbox == nil {
+		return nil, huma.Error503ServiceUnavailable("the inbox is not running")
+	}
+	if err := s.enrichmentNode(ctx, in.Body.OriginalID); err != nil {
+		return nil, err
+	}
+	reviewer := reviewerName(ctx)
+	err := s.inbox.FileByHand(ctx, in.ID, in.Body.OriginalID, reviewer.String, "human")
+	switch {
+	case errors.Is(err, inbox.ErrItemNotFound):
+		return nil, huma.Error404NotFound(err.Error())
+	case errors.Is(err, inbox.ErrNotHeld), errors.Is(err, inbox.ErrFileChanged), errors.Is(err, inbox.ErrDuplicate),
+		errors.Is(err, inbox.ErrItemChanged):
+		return nil, huma.Error409Conflict(err.Error())
+	case errors.Is(err, inbox.ErrBadOriginal), errors.Is(err, inbox.ErrNotMedia):
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, inbox.ErrUnavailable):
+		return nil, huma.Error503ServiceUnavailable(err.Error())
+	case err != nil:
+		return nil, huma.Error500InternalServerError("file inbox item", err)
+	}
+	item, err := s.db.Reader.GetInboxItem(context.WithoutCancel(ctx), in.ID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("read inbox item", err)
+	}
+	if s.hub != nil {
+		s.hub.Broadcast()
+	}
+	if s.audit != nil {
+		details := map[string]any{"fileName": item.FileName, "originalId": in.Body.OriginalID, "nodeId": item.FiledNodeID.Int64}
+		if err := s.audit.WriteActorAudit(context.WithoutCancel(ctx), principalFromCtx(ctx), auditPkg.EventInboxFiled,
+			"inbox_item", strconv.FormatInt(in.ID, 10), details); err != nil {
 			return nil, huma.Error500InternalServerError("write audit", err)
 		}
 	}

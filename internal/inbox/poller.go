@@ -16,7 +16,10 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -40,6 +43,23 @@ type Poller struct {
 	// uses the Guard's methods.
 	moveOps storage.MoveOps
 
+	// deps and userID are what filing an edit needs (WithFiling).
+	deps   pipeline.ScanDeps
+	userID int64
+	// mu is held while one item is processed or filed, by the loop or by
+	// FileByHand.
+	mu sync.Mutex
+	// life guards stop (the context Start runs under) and closed; hand joins
+	// the FileByHand calls still running.
+	life   sync.Mutex
+	stop   context.Context
+	closed bool
+	hand   sync.WaitGroup
+	// failStep is a test seam, see fault.
+	failStep func(step string) error
+	// candidateCap bounds the rows one match reads; reaching it holds the file.
+	candidateCap int64
+
 	wg        sync.WaitGroup
 	startOnce sync.Once
 }
@@ -52,15 +72,24 @@ func WithNotify(fn func()) Option {
 	return func(p *Poller) { p.notify = fn }
 }
 
+// WithFiling lets the poller file edits beside their originals. deps
+// supplies the prober and the settings a scan reads files with; userID is
+// recorded as the uploader of a filed edit. Without it every new file is held.
+func WithFiling(deps pipeline.ScanDeps, userID int64) Option {
+	return func(p *Poller) { p.deps, p.userID = deps, userID }
+}
+
 // NewPoller builds a Poller.
 func NewPoller(database *db.DB, guard *storage.Guard, log *slog.Logger, opts ...Option) *Poller {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	p := &Poller{db: database, guard: guard, log: log, notify: func() {}}
+	p := &Poller{db: database, guard: guard, log: log, notify: func() {},
+		candidateCap: graph.DocumentIDCandidateCap}
 	for _, o := range opts {
 		o(p)
 	}
+	p.deps.DB, p.deps.Guard, p.deps.Log = database, guard, log
 	return p
 }
 
@@ -74,6 +103,9 @@ func (p *Poller) Start(ctx context.Context, interval time.Duration) {
 		interval = DefaultInterval
 	}
 	p.startOnce.Do(func() {
+		p.life.Lock()
+		p.stop = ctx
+		p.life.Unlock()
 		p.wg.Add(1)
 		go func() {
 			defer p.wg.Done()
@@ -94,8 +126,37 @@ func (p *Poller) Start(ctx context.Context, interval time.Duration) {
 	})
 }
 
-// Wait joins the loop started by Start.
-func (p *Poller) Wait() { p.wg.Wait() }
+// Wait joins the loop started by Start and any filing by hand, and refuses
+// new ones.
+func (p *Poller) Wait() {
+	p.life.Lock()
+	p.closed = true
+	p.life.Unlock()
+	p.wg.Wait()
+	p.hand.Wait()
+}
+
+// join registers one filing by hand. Its context outlives the request that
+// asked for it and is cancelled by shutdown; done ends it. ok is false once
+// shutdown has begun.
+func (p *Poller) join(ctx context.Context) (joined context.Context, done func(), ok bool) {
+	p.life.Lock()
+	defer p.life.Unlock()
+	if p.closed || (p.stop != nil && p.stop.Err() != nil) {
+		return nil, nil, false
+	}
+	p.hand.Add(1)
+	joined, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	unhook := func() bool { return true }
+	if p.stop != nil {
+		unhook = context.AfterFunc(p.stop, cancel)
+	}
+	return joined, func() {
+		unhook()
+		cancel()
+		p.hand.Done()
+	}, true
+}
 
 // Poll makes one pass over the inbox. A missing or unreachable folder changes
 // nothing.
@@ -275,6 +336,16 @@ func hashOpen(ctx context.Context, guard *storage.Guard, path string) (string, f
 // changed. A file that changed or vanished while being read is left for the
 // next pass.
 func (p *Poller) process(ctx context.Context, box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// The row may have changed while another item held the lock.
+	current, err := p.db.Reader.GetInboxItem(ctx, item.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || current.State != StateWaiting {
+		return false, err
+	}
 	hash, opened, err := hashOpen(ctx, p.guard, item.Path)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
@@ -306,14 +377,50 @@ func (p *Poller) process(ctx context.Context, box storage.Location, item sqlcgen
 	if len(nodes) > 0 {
 		return p.settle(ctx, item, StateHeld, ReasonDuplicateUnverified, hash)
 	}
-	return p.match(ctx, item, hash)
+	return p.match(ctx, box, item, info, hash)
 }
 
 // match decides what happens to a ready file the archive does not already
-// hold. Matching it to an original is a later step (docs/curation.md 5.2) that
-// replaces this function; until then every such file waits for a person.
-func (p *Poller) match(ctx context.Context, item sqlcgen.InboxItem, hash string) (bool, error) {
-	return p.settle(ctx, item, StateHeld, ReasonNoMatch, hash)
+// hold (docs/curation.md 5.2): with exactly one possible original it is filed
+// as its edit, otherwise it waits for a person.
+func (p *Poller) match(ctx context.Context, box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo, hash string) (bool, error) {
+	ext := filepath.Ext(item.FileName)
+	if !p.canFile() || !isMedia(ext) {
+		return p.settle(ctx, item, StateHeld, ReasonNoMatch, hash)
+	}
+	if mediatype.IsVideo(ext) && hasManifest(item.Path) {
+		return p.settle(ctx, item, StateHeld, ReasonFinalManifest, hash)
+	}
+	found, how, holdReason, err := p.findOriginals(ctx, box, item.FileName, item.Path, info, hash)
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	if err == nil && !unchanged(item.Path, info) {
+		return false, nil
+	}
+	if err == nil && len(found) == 1 {
+		if err = p.fileEdit(ctx, box, item, info, hash, found[0], how, review{}); err == nil {
+			return true, nil
+		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if errors.Is(err, ErrItemChanged) || errors.Is(err, ErrFileChanged) {
+			return false, nil
+		}
+	}
+	if err != nil {
+		p.log.Warn("inbox: filing failed", "item", item.ID, "err", err)
+		return p.settle(ctx, item, StateFailed, ReasonFilingFailed, hash)
+	}
+	if len(found) == 0 {
+		return p.settle(ctx, item, StateHeld, holdReason, hash)
+	}
+	list, err := candidatesJSON(found)
+	if err != nil {
+		return false, err
+	}
+	return p.settleWith(ctx, item, StateHeld, ReasonSeveralMatches, hash, list)
 }
 
 // ProveArchived reads the node's file and reports whether it shows the archive
@@ -462,10 +569,16 @@ func (p *Poller) removeFailed(ctx context.Context, id int64) error {
 }
 
 func (p *Poller) settle(ctx context.Context, item sqlcgen.InboxItem, state, reason, hash string) (bool, error) {
+	return p.settleWith(ctx, item, state, reason, hash, "")
+}
+
+func (p *Poller) settleWith(ctx context.Context, item sqlcgen.InboxItem, state, reason, hash, candidates string) (bool, error) {
 	var rows int64
 	err := p.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		params := settleParams(item, state, reason, hash, 0)
+		params.CandidatesJson = sql.NullString{String: candidates, Valid: candidates != ""}
 		var err error
-		rows, err = q.SettleInboxItem(ctx, settleParams(item, state, reason, hash, 0))
+		rows, err = q.SettleInboxItem(ctx, params)
 		return err
 	})
 	return rows > 0, err

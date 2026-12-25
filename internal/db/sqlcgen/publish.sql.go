@@ -155,6 +155,9 @@ SELECT n.id, n.file_ext,
        CAST(n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AS INTEGER) AS is_live,
        CAST(n.lifecycle_state = 'ACTIVE' AS INTEGER) AS is_active,
        CAST(COALESCE(n.superseded_by, 0) AS INTEGER) AS successor_id,
+       CAST(COALESCE(v.original_node_id, 0) AS INTEGER) AS edit_of,
+       CAST(COALESCE(v.export_name, '') AS TEXT) AS edit_name,
+       CAST(COALESCE(v.sequence, 0) AS INTEGER) AS edit_sequence,
        CAST(COALESCE(o.action, '') AS TEXT) AS choice,
        CAST(COALESCE(o.pinned, 0) AS INTEGER) AS pinned,
        CAST(EXISTS (SELECT 1 FROM v_asset_fields_effective f
@@ -172,23 +175,27 @@ SELECT n.id, n.file_ext,
                     WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
+LEFT JOIN edit_versions v ON v.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 ORDER BY n.id
 `
 
 type ListPublishNodesRow struct {
-	ID          int64
-	FileExt     string
-	IsLive      int64
-	IsActive    int64
-	SuccessorID int64
-	Choice      string
-	Pinned      int64
-	Rejected    int64
-	IsCopy      int64
-	IsFrame     int64
-	IsTrashed   int64
-	Adopted     int64
+	ID           int64
+	FileExt      string
+	IsLive       int64
+	IsActive     int64
+	SuccessorID  int64
+	EditOf       int64
+	EditName     string
+	EditSequence int64
+	Choice       string
+	Pinned       int64
+	Rejected     int64
+	IsCopy       int64
+	IsFrame      int64
+	IsTrashed    int64
+	Adopted      int64
 }
 
 // publish_overrides and the reads that load a publish group
@@ -210,6 +217,9 @@ func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListP
 			&i.IsLive,
 			&i.IsActive,
 			&i.SuccessorID,
+			&i.EditOf,
+			&i.EditName,
+			&i.EditSequence,
 			&i.Choice,
 			&i.Pinned,
 			&i.Rejected,

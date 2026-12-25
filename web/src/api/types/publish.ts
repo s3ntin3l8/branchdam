@@ -37,6 +37,7 @@ export type PublishReason =
   | "adopted"
   | "not_selected"
   | "replaced_by_edit"
+  | "older_edit_version"
   | "raw"
   | "not_active"
   | "companion"

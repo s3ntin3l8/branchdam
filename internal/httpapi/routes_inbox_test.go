@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -70,6 +71,20 @@ func TestInboxRoutes(t *testing.T) {
 		_, _, found := findActorAuditRow(t, srv, event)
 		assert.True(t, found, event)
 	}
+
+	// Filing by hand is admin only, and needs the poller.
+	file := func(group string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/inbox/"+strconv.FormatInt(id, 10)+"/file",
+			strings.NewReader(`{"as":"edit","originalId":1}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Authentik-Username", "someone")
+		req.Header.Set("X-Authentik-Groups", group)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	assert.Equal(t, http.StatusForbidden, file("viewers"))
+	assert.Equal(t, http.StatusServiceUnavailable, file("dam-admins"))
 
 	list := inboxReq(t, srv, http.MethodGet, "/api/v1/inbox", "dam-admins")
 	require.Equal(t, http.StatusOK, list.Code)

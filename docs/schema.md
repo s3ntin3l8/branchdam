@@ -312,6 +312,7 @@ Every migration after `00001_init.sql`, in order:
 | `00132_event_queue_first_failed_at.sql` | `event_queue.first_failed_at` (`INTEGER`, nullable) | When a re-queued agent event first failed permanently; NULL means the row was never re-queued. The drainer re-checks a re-queued row for newer changes before applying it. Down drops the column |
 | `00133_publish_state_view.sql` | View `v_publish_state` (`node_id`, `state` `yes`/`no`/`pending`/`conflict`) over `published_copies`, `publish_overrides` and `publish_dirty` | The publish state behind the asset list's published filter and badge (`docs/curation.md` 7.1). A file with no row is `no`. Down drops the view |
 | `00134_publish_adoption.sql` | `published_copies.adopted` (`INTEGER NOT NULL DEFAULT 0`, 0/1) | An automatic export taken over when publishing was turned on. It stays published unless a reject, a manual unpublish or a trash says otherwise, and its file is not refreshed, until an admin applies the rules to existing exports (`docs/curation.md` 9). Down drops the column |
+| `00135_edit_versions.sql` | `edit_versions` (`node_id` PK, `original_node_id`, `export_name`, `sequence`; unique on the last three; FKs RESTRICT) | Edits filed from the inbox (see "Edit versions") |
 
 ### Camera names
 
@@ -1044,7 +1045,7 @@ wins: a later scan never changes it.
 The kind comes from `device_pairing_kind`. A device has no row there until its
 first telemetry post; that post fills `kind` on the device's rows that are
 still NULL. Identity comes only from the authenticated key, never from a
-payload field. `inbox` is reserved for the inbox intake.
+payload field. `inbox` is a file filed from the inbox.
 
 A successor node a scan creates (a file changed in place) copies the origin of
 the node it supersedes. Immich export copies get no row, and neither do nodes
@@ -1807,10 +1808,10 @@ sends the row back to `WAITING`.
 | `state` | Meaning | `reason` |
 |---|---|---|
 | `WAITING` | Not processed yet, changed since, or retried | NULL |
-| `HELD` | Waits for a person | `no_match`; `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
-| `FILED` | The archive holds the bytes (`filed_node_id`); the inbox file was removed. History: kept, and outside the one-open-row-per-path index | `duplicate` |
+| `HELD` | Waits for a person | `no_match`; `several_matches` (listed in `candidates_json`); `missing_capture_data`; `final_manifest` (a video with a `.dam.json` beside it); `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
+| `FILED` | The archive holds the bytes (`filed_node_id`); the inbox file was removed. History: kept, and outside the one-open-row-per-path index | `duplicate`; `edit` |
 | `DISMISSED` | A person dismissed it; kept until the file changes | NULL |
-| `FAILED` | The server could not finish | `read_error`; `remove_failed` (matched, but the inbox file was kept) |
+| `FAILED` | The server could not finish | `read_error`; `filing_failed` (nothing was filed); `remove_failed` (in the archive, but the inbox file was kept) |
 
 The row of a `WAITING`, `HELD` or `FAILED` file that disappears is deleted, the one exception to rows never being
 deleted: it describes a file that was never ingested. A device upload sets `agent_id` to the authenticated
@@ -1824,6 +1825,15 @@ indexed for the upload's lookups.
 (`docs/curation.md` 3.2 and 3.3). `action` is the manual `PUBLISH` or `UNPUBLISH`, NULL when there is none,
 `pinned` keeps an original visible beside its edits, and `user_id` and `updated_at` record who last changed
 the row. Clearing a choice sets `action` to NULL and leaves the row in place.
+
+### Edit versions (migration 00135)
+
+`edit_versions` (`node_id` PK, `original_node_id`, `export_name`, `sequence`, unique on the last three; both ids
+FK RESTRICT) records each edit filed from the inbox. `export_name` is the inbox file name, lowercased, and
+`sequence` the N of `<original stem>_edit_N`. Publishing shows only the highest live (`ACTIVE` or `HIDDEN`)
+sequence per `(original_node_id, export_name)`. A superseded node's row, and the rows of edits made from it, move
+to the successor. Such a node also keeps the arrival bytes' `ingest_full_hash`, `ingest_fast_hash` and
+`ingest_size_bytes`, so sending the same export again files nothing.
 
 ### Archive re-path journal (migration 00078)
 

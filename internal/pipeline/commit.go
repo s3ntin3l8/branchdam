@@ -400,6 +400,9 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	if err := carryOverPublishOverride(ctx, q, existing.ID, newNode.ID); err != nil {
 		return err
 	}
+	if err := carryOverEditVersions(ctx, q, existing.ID, newNode.ID); err != nil {
+		return err
+	}
 	stats.VersionCollisions++
 	return nil
 }
@@ -423,6 +426,22 @@ func carryOverPublishOverride(ctx context.Context, q *sqlcgen.Queries, supersede
 		SupersededID: supersededID, SuccessorID: successorID,
 	}); err != nil {
 		return fmt.Errorf("carry over publish override of node %d: %w", supersededID, err)
+	}
+	return nil
+}
+
+// carryOverEditVersions hands a superseded node's edit version row, and the
+// rows of the edits made from it, to its successor.
+func carryOverEditVersions(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
+	if err := q.MoveEditVersionNode(ctx, sqlcgen.MoveEditVersionNodeParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over edit version of node %d: %w", supersededID, err)
+	}
+	if err := q.MoveEditVersionOriginal(ctx, sqlcgen.MoveEditVersionOriginalParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over edits of node %d: %w", supersededID, err)
 	}
 	return nil
 }
@@ -629,7 +648,10 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 	if err := carryOverCollectionItems(ctx, q, predecessor, newNode.ID); err != nil {
 		return err
 	}
-	return carryOverPublishOverride(ctx, q, predecessor, newNode.ID)
+	if err := carryOverPublishOverride(ctx, q, predecessor, newNode.ID); err != nil {
+		return err
+	}
+	return carryOverEditVersions(ctx, q, predecessor, newNode.ID)
 }
 
 // movePlausible decides whether a vanished node (nodeLocID, nodeFull) is

@@ -150,16 +150,20 @@ func exiftoolArgs(path string) []string {
 }
 
 var exiftoolWriteAllowlist = map[string]bool{
-	"EXIF:DateTimeOriginal":           true,
-	"EXIF:OffsetTimeOriginal":         true,
-	"Composite:GPSLatitude":           true, // signed decimal degrees -> exiftool derives value + hemisphere ref
-	"Composite:GPSLongitude":          true,
-	"EXIF:Make":                       true,
-	"EXIF:Model":                      true,
-	"EXIF:LensModel":                  true,
-	"EXIF:SerialNumber":               true,
-	"XMP-dc:Identifier":               true,
+	"EXIF:DateTimeOriginal":   true,
+	"EXIF:OffsetTimeOriginal": true,
+	"Composite:GPSLatitude":   true, // signed decimal degrees -> exiftool derives value + hemisphere ref
+	"Composite:GPSLongitude":  true,
+	"EXIF:Make":               true,
+	"EXIF:Model":              true,
+	"EXIF:LensModel":          true,
+	"EXIF:SerialNumber":       true,
+	"XMP-dc:Identifier":       true,
+	// DerivedFrom is a structure, so its document id is what exiftool can
+	// set. Inheritance and inbox filing write it.
 	"XMP-xmpMM:DerivedFromDocumentID": true,
+	// Written into an edit filed from the inbox.
+	"XMP-xmpMM:OriginalDocumentID": true,
 	// The resolved place of the asset (#673): the IPTC extension's
 	// LocationShownCity and the legacy Photoshop City name the same city,
 	// and are written under both names because editors read one or the

@@ -77,8 +77,17 @@ WHERE id = ?1 AND state <> 'FILED' AND (size_bytes <> ?2 OR mtime_ns <> ?3);
 -- one for an item a person dismissed while it was being hashed.
 UPDATE inbox_items
 SET state = sqlc.arg(state), reason = sqlc.arg(reason), full_hash = sqlc.arg(full_hash),
-    filed_node_id = sqlc.arg(filed_node_id), updated_at = unixepoch()
+    filed_node_id = sqlc.arg(filed_node_id), candidates_json = sqlc.arg(candidates_json), updated_at = unixepoch()
 WHERE id = sqlc.arg(id) AND state = 'WAITING'
+  AND size_bytes = sqlc.arg(size_bytes) AND mtime_ns = sqlc.arg(mtime_ns);
+
+-- name: FileInboxItem :execrows
+-- Marks an item filed as an edit, only while it is still in the state and
+-- describes the bytes that were filed.
+UPDATE inbox_items
+SET state = 'FILED', reason = sqlc.arg(reason), full_hash = sqlc.arg(full_hash),
+    filed_node_id = sqlc.arg(filed_node_id), candidates_json = NULL, updated_at = unixepoch()
+WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state)
   AND size_bytes = sqlc.arg(size_bytes) AND mtime_ns = sqlc.arg(mtime_ns);
 
 -- name: MarkInboxRemoveFailed :exec
@@ -93,7 +102,7 @@ WHERE id = ?1 AND state <> 'FILED';
 
 -- name: RetryInboxItem :execrows
 UPDATE inbox_items
-SET state = 'WAITING', reason = NULL, filed_node_id = NULL, updated_at = unixepoch()
+SET state = 'WAITING', reason = NULL, filed_node_id = NULL, candidates_json = NULL, updated_at = unixepoch()
 WHERE id = ?1 AND state <> 'FILED';
 
 -- name: CloseInboxItem :exec

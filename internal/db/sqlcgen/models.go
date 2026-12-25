@@ -223,6 +223,13 @@ type DuplicateCopy struct {
 	Missing           int64
 }
 
+type EditVersion struct {
+	NodeID         int64
+	OriginalNodeID int64
+	ExportName     string
+	Sequence       int64
+}
+
 type EventQueue struct {
 	ID            int64
 	EventUuid     string

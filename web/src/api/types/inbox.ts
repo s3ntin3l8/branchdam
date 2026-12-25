@@ -2,6 +2,12 @@
 
 export type InboxState = "WAITING" | "HELD" | "FILED" | "DISMISSED" | "FAILED";
 
+export interface InboxCandidate {
+  nodeId: number;
+  fileName: string;
+  filePath: string;
+}
+
 export interface InboxItem {
   id: number;
   fileName: string;
@@ -13,6 +19,7 @@ export interface InboxItem {
   state: InboxState;
   reason?: string;
   filedNodeId?: number;
+  candidates?: InboxCandidate[];
   createdAt: number;
   updatedAt: number;
 }

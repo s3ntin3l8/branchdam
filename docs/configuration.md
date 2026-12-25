@@ -639,12 +639,18 @@ names (`~`, `.tmp`, `.part`) are skipped. A file is taken once its size and mtim
 
 - A file the archive already holds is removed from the inbox. The server first reads the archived copy to prove
   it; without that proof the inbox file is kept and held.
+- A photo or video with exactly one possible original is filed beside it as `<original stem>_edit_N<ext>`
+  ([curation.md](curation.md) 5.3). The original is found by the file's XMP document ids, else by name, capture
+  time and camera model. branchDAM writes `xmpMM:DerivedFrom` and `xmpMM:OriginalDocumentID` into the filed
+  copy, so a format ExifTool cannot write (MKV, for example) fails to file.
 - Every other file is held until a person decides.
 
 A missing or unreachable folder changes no row. A folder that was emptied while the server was down keeps its
 old rows until a file is in it again, because it looks the same as a share that did not mount.
 
 Admins list the files with `GET /api/v1/inbox`, and use `POST /api/v1/inbox/{id}/dismiss` or `.../retry`.
+`POST /api/v1/inbox/{id}/file` with `{"as": "edit", "originalId": 123}` files a held photo or video as an edit of
+the asset picked.
 
 An SMB share, mounted on the host and passed into the container:
 

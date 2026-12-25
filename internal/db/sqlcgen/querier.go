@@ -765,6 +765,9 @@ type Querier interface {
 	ExpirePendingSuggestionForNode(ctx context.Context, nodeID int64) error
 	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
+	// Marks an item filed as an edit, only while it is still in the state and
+	// describes the bytes that were filed.
+	FileInboxItem(ctx context.Context, arg FileInboxItemParams) (int64, error)
 	// A device's telemetry says what it is: fill in the kind on the nodes it
 	// created before that was known. Rows with a kind are never changed.
 	FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) ([]int64, error)
@@ -803,6 +806,8 @@ type Querier interface {
 	// only accepted edges count here.
 	GetAudioCompanionNodeID(ctx context.Context, videoID int64) (int64, error)
 	GetCameraNameReapplyCursor(ctx context.Context) (int64, error)
+	// The RAW a camera JPEG is paired with: the two are one original.
+	GetCameraPairSource(ctx context.Context, nodeID int64) (int64, error)
 	// What the offset resolution reads for one node: its corrected capture
 	// instant, its own first-hand position (an EXIF fix before a DJI sidecar fix),
 	// the zone and source recorded for a zone-less capture time, the offset the
@@ -849,6 +854,8 @@ type Querier interface {
 	// Returns just the qr_svg column for the ActiveQRSVG hot path. Skips
 	// the row-wide scan if all the caller wants is the bytes.
 	GetDevicePairingQRSVG(ctx context.Context, id int64) ([]byte, error)
+	GetEditOriginal(ctx context.Context, id int64) (GetEditOriginalRow, error)
+	GetEditVersion(ctx context.Context, nodeID int64) (EditVersion, error)
 	// Which background enrichments can apply to one node at all, ignoring any
 	// stored row and any setting (GET /assets/{id}/enrichment derives
 	// "notApplicable" from it). Each flag repeats the node-side rules of that
@@ -1116,6 +1123,7 @@ type Querier interface {
 	InsertAssetNote(ctx context.Context, arg InsertAssetNoteParams) (AssetAnnotation, error)
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
+	InsertEditVersion(ctx context.Context, arg InsertEditVersionParams) error
 	InsertFaceAppearance(ctx context.Context, arg InsertFaceAppearanceParams) (int64, error)
 	InsertFaceAppearanceFrame(ctx context.Context, arg InsertFaceAppearanceFrameParams) error
 	// All writes to face_clusters and face_appearances must go through
@@ -1573,6 +1581,13 @@ type Querier interface {
 	ListEdgesForNodes(ctx context.Context, dollar_1 string) ([]ListEdgesForNodesRow, error)
 	// Every edge, in any state, from or to one of node_ids (a JSON array).
 	ListEdgesTouchingNodes(ctx context.Context, nodeIds string) ([]MediaEdge, error)
+	// Live archive files taken at the same second by the same camera model.
+	ListEditOriginalsByCapture(ctx context.Context, arg ListEditOriginalsByCaptureParams) ([]ListEditOriginalsByCaptureRow, error)
+	// Filing an inbox file as an edit of an archive original
+	// (docs/curation.md 5.3). Id lists are JSON arrays.
+	// Live archive files that an XMP document id in the export names, by node
+	// uuid or by their own document id.
+	ListEditOriginalsByDocumentIDs(ctx context.Context, arg ListEditOriginalsByDocumentIDsParams) ([]ListEditOriginalsByDocumentIDsRow, error)
 	// The exiftool EXIF:Software and XMP:CreatorTool values of the given nodes in
 	// one read; node_ids is a JSON array. Backs the editor-export still path of the
 	// Tier-3 spatial-temporal resolver (#1332), which names the editor in these tags.
@@ -2143,6 +2158,9 @@ type Querier interface {
 	// One internal metadata value per node, for the given nodes; node_ids is a
 	// JSON array. Backs the captureTimeSource field of the asset list.
 	ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error)
+	// Every recorded path in [low, high), in any lifecycle state, so a name with
+	// history is never used again.
+	ListNodePathsBetween(ctx context.Context, arg ListNodePathsBetweenParams) ([]string, error)
 	// Queries for the one-off rewrite of non-canonical stored paths
 	// (internal/pipeline.RepairNonCanonicalPaths). Keep this file ASCII-only.
 	ListNodePathsForRepair(ctx context.Context, arg ListNodePathsForRepairParams) ([]ListNodePathsForRepairRow, error)
@@ -2726,6 +2744,7 @@ type Querier interface {
 	// to end in the SAME wall-clock second as this scan's start may survive one
 	// extra scan -- it is swept the next round, which is delayed-not-wrong.
 	MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) ([]int64, error)
+	MaxEditSequence(ctx context.Context, originalNodeID int64) (int64, error)
 	// Checked before UpsertMediaEdge so the caller can tell a genuinely new
 	// edge apart from an existing one whose confidence/evidence was merely
 	// refreshed -- UpsertMediaEdge's RETURNING row looks the same either way.
@@ -2734,6 +2753,11 @@ type Querier interface {
 	// A moved file without a node may be a recorded byte-identical copy. A row
 	// already at the new path wins; the next scan retires the old one.
 	MoveDuplicateCopyForRepath(ctx context.Context, arg MoveDuplicateCopyForRepathParams) error
+	// A superseded edit hands its version row to its successor. The row moves
+	// rather than being copied: (original, name, sequence) is unique.
+	MoveEditVersionNode(ctx context.Context, arg MoveEditVersionNodeParams) error
+	// The edits of a superseded original now belong to its successor.
+	MoveEditVersionOriginal(ctx context.Context, arg MoveEditVersionOriginalParams) error
 	// Merging cluster from into into. Counted members (ASSIGNED, UNNAMED) take
 	// into's state; proposals (NEEDS_REVIEW) follow along as proposals.
 	MoveFaceAppearancesToCluster(ctx context.Context, arg MoveFaceAppearancesToClusterParams) error
@@ -3195,6 +3219,9 @@ type Querier interface {
 	// scratch row this survives a dismiss, so a dismissed workstation never
 	// turns into a phone card.
 	SetDevicePairingKind(ctx context.Context, arg SetDevicePairingKindParams) error
+	// The original -> edit edge of resolver edit_inbox. An edge a person
+	// already reviewed is left as it is.
+	SetEditInboxEdge(ctx context.Context, arg SetEditInboxEdgeParams) error
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
 	// Stamps a browser request that asserted an admin group on a forward-auth
@@ -3203,6 +3230,8 @@ type Querier interface {
 	// Records (non-NULL) or clears (NULL) the loss of the IdP admin group on
 	// a forward-jit row. See 00118.
 	SetIdPAdminLost(ctx context.Context, arg SetIdPAdminLostParams) error
+	// Overrides a scan that saw the placed file before the inbox recorded it.
+	SetInboxNodeOrigin(ctx context.Context, arg SetInboxNodeOriginParams) error
 	SetMFAPendingSecret(ctx context.Context, arg SetMFAPendingSecretParams) error
 	SetNodeCameraModel(ctx context.Context, arg SetNodeCameraModelParams) error
 	SetNodeCaptureUTCOffset(ctx context.Context, arg SetNodeCaptureUTCOffsetParams) error
@@ -3212,6 +3241,8 @@ type Querier interface {
 	// Records the paired device that created a node through the agent API.
 	// First writer wins: a node's creator never changes.
 	SetNodeCreator(ctx context.Context, arg SetNodeCreatorParams) error
+	// What the file was when it arrived, before the server wrote tags into it.
+	SetNodeIngestHashes(ctx context.Context, arg SetNodeIngestHashesParams) error
 	// Records a source that is no device (browser or scan). First writer wins.
 	SetNodeOrigin(ctx context.Context, arg SetNodeOriginParams) error
 	// The agent drainer calls this right after trashing a node for a device

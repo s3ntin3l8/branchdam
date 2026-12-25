@@ -245,6 +245,8 @@ A manifest that arrives after its render re-evaluates the held video.
   auto-accept (skill §5, #132), because a stem alone is weak evidence. `edit_inbox` does not lift
   that cap. It is a separate resolver that accepts a stem match only when capture time **and**
   camera model also match, and holds the file if either is missing.
+- **One original:** a RAW and its linked camera JPEG (`CAMERA_PAIR`) count as one candidate, the RAW.
+  A match on an edit filed earlier stands for that edit's original.
 - **Name:** `<original stem>_edit_N<ext>` in the original's folder, with the next free N. The original
   is never modified and nothing is overwritten.
 - **Lineage:** an `AUTO_ACCEPTED` `DERIVED_FROM` edge with resolver `edit_inbox`, or `CONFIRMED` when a
