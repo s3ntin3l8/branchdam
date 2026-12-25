@@ -17,6 +17,9 @@ treat this as the contract that tooling needs to satisfy rather than a sequence 
 
 ## 0. Prerequisites
 
+Only evaluating on one machine? The [single-host quickstart](../README.md#try-it-on-one-machine) needs none
+of the below.
+
 - Traefik v3, with the `file` provider enabled (the two middlewares below are defined there, not
   via Docker labels — they apply repo-wide, not just to this one container). If your Traefik
   instance already centrally defines an equivalent ForwardAuth + identity-header-strip middleware
