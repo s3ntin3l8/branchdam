@@ -317,6 +317,7 @@ Every migration after `00001_init.sql`, in order:
 | `00137_finals.sql` | `media_edges` rebuilt to allow `USED_IN`; table `finals` | A finished film and its clips; see "Finals and `USED_IN`" below. Down drops the `USED_IN` edges and the table |
 | `00138_retire_candidates.sql` | `retire_candidates` (`node_id` FK RESTRICT, `trigger` `REJECTED`/`USED_IN_FINAL`/`DEVICE_DELETE`, `evidence_json`, `state` `OPEN`/`KEPT`/`UNPUBLISHED`/`TRASHED`/`WITHDRAWN`, `resolved_by` -> `users`, `resolved_at`), one `OPEN` row per node and trigger | The review list (`docs/curation.md` 6). Down drops the table |
 | `00139_edit_state.sql` | View `v_edit_state` (`node_id`, `settings_at`, `exported_at`) and partial index `idx_node_metadata_lc_settings` | Files with develop settings or catalog edits, behind `editedNotExported` and `editOutdated`. Down drops both |
+| `00140_archive_moves.sql` | table `archive_moves` | The pending removal of a file moved from exports to the archive; see "Archive moves" below. Down drops the table |
 
 ### Camera names
 
@@ -1870,6 +1871,22 @@ so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (ta
 - A successor node copies its predecessor's `finals` row and clip references. `CONFIRMED` and `REJECTED`
   `USED_IN` edges are copied too.
 - The list and collection filter `final=true` keeps films.
+
+### Archive moves (migration 00138)
+
+`archive_moves` records each "Move to archive" of a file that was only in exports (`docs/curation.md` 5.4), so
+that removing the exports file survives a restart.
+
+| Column | Purpose |
+|---|---|
+| `source_node_id`, `archive_node_id` | The exports node and its archive copy (both FK RESTRICT) |
+| `path`, `size_bytes`, `mtime_ns`, `full_hash` | The exports file as it was copied; it is removed only while all of these still match |
+| `archive_hash` | The bytes filed in the archive; the archive copy and the published copy must both hold exactly these |
+| `manifest_node_id`, `manifest_path`, `manifest_size_bytes`, `manifest_mtime_ns`, `manifest_hash`, `manifest_copy_path` | The `.dam.json` beside the file and its archive copy; NULL, empty or zero without one |
+| `state`, `note` | `PENDING`, `REMOVED`, or `KEPT` (left in exports for good; `note` says why) |
+| `created_at`, `updated_at` | |
+
+A partial unique index allows one `PENDING` row per `source_node_id`.
 
 ### Archive re-path journal (migration 00078)
 

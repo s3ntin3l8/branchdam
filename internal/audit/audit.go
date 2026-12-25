@@ -82,6 +82,7 @@ const (
 	EventInboxDismissed      = "inbox.dismissed"
 	EventInboxRetried        = "inbox.retried"
 	EventInboxFiled          = "inbox.filed"
+	EventMovedToArchive      = "asset.moved_to_archive"
 	EventAgentDeleteIgnored  = "agent.deletion_ignored"
 	EventAgentDeleteApplied  = "agent.deletion_applied"
 	EventAgentRestoreApplied = "agent.restore_applied"

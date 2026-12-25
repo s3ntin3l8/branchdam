@@ -288,8 +288,20 @@ and never authorises pruning.
 **Resolve setup:** set the render target to the inbox, or to the agent's folder. The existing render
 hook already writes the manifest beside the render. The agent folder must upload both files.
 
-**Renders already in exports** stay untouched. "Move to archive" files one as a final or an edit,
-verifies the copy, and removes the exports file once the published copy exists.
+**Renders already in exports** stay untouched until an admin chooses "Move to archive" on the asset
+page (`POST /assets/{id}/move-to-archive`), which files one as a final or as an edit of a chosen
+original. It works on a live photo or video in a writable exports location that publishing does not
+manage, needs `publish.enabled`, and answers 409 otherwise. A RAW file is not a render: it is published
+as a JPEG preview, so it cannot be moved.
+
+- **Filing** is that of finals (§5.4) and edits (§5.3): stage, verify, move into place, commit. A
+  `.dam.json` beside the render is taken along.
+- **Carried over:** tags, descriptions and notes, fields, people, collection membership and origin.
+- **Published** by a manual "publish" choice on the archive copy.
+- **Removal** is stored in `archive_moves`, so it survives a restart. The reconciler removes the
+  exports file only when the new copy is `PUBLISHED`, the archive and published files hold the
+  verified bytes, and the old file still has its size, mtime and hash. A changed file is left there.
+  A manifest another video shares stays too.
 
 ## 6. The review list
 
@@ -411,7 +423,7 @@ publishing collection needs a token too.
 | `GET /inbox` | Items by state, with match candidates |
 | `POST /inbox/{id}/file` | `{as: "edit", originalId}` or `{as: "final"}` |
 | `POST /inbox/{id}/dismiss`, `POST /inbox/{id}/retry` | |
-| `POST /assets/{id}/move-to-archive` | For unmanaged exports (§5.4) |
+| `POST /assets/{id}/move-to-archive` | `{as: "final"}` or `{as: "edit", originalId}`, for unmanaged exports (§5.4) |
 
 ### 7.4 Review list (admin writes)
 
@@ -447,6 +459,7 @@ Every foreign key is `RESTRICT`. No triggers, no `CASCADE`.
 | `publish_dirty` | `node_id` PK, `created_at` |
 | `inbox_items` | `id`, `file_name`, `path`, `origin_kind`, `agent_id`, `full_hash`, `state`, `reason`, `candidates_json`, `filed_node_id` |
 | `edit_versions` | `node_id` PK, `original_node_id`, `export_name`, `sequence`; UNIQUE (`original_node_id`, `export_name`, `sequence`) |
+| `archive_moves` | `id`, `source_node_id`, `archive_node_id`, `path`, size, mtime and hash of the exports file and its manifest, `state` (`PENDING`, `REMOVED`, `KEPT`) |
 | `finals` | `node_id` PK, `rendered_at`, `manifest_node_id` |
 | `retire_candidates` | `id`, `node_id`, `trigger` (`REJECTED`, `USED_IN_FINAL`, `DEVICE_DELETE`), `evidence_json`, `state` (`OPEN`, `KEPT`, `UNPUBLISHED`, `TRASHED`, `WITHDRAWN`), `resolved_by`, timestamps; one `OPEN` row per node and trigger |
 

@@ -3,4 +3,4 @@
 # migration to the next number after the one on main (never renumber that one),
 # update what refers to the old number, put your file's name here (without .sql),
 # and run `sqlc generate`.
-00139_edit_state
+00140_archive_moves

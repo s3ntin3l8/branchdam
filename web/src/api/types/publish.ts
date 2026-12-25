@@ -64,6 +64,13 @@ export interface AssetPublish {
   choice: "" | "publish" | "unpublish";
   pinned: boolean;
   detail?: string;
+  // "available" for a file in exports that publishing does not manage,
+  // "pending" while one moved to the archive waits to be removed.
+  move?: "available" | "pending";
+  // Why an earlier move left the file in exports.
+  moveNote?: string;
+  // An available move may file it as a final (a video).
+  moveFinal?: boolean;
 }
 
 export type PublishedCopyState = "PENDING" | "PUBLISHED" | "REMOVING" | "REMOVED" | "CONFLICT" | "FAILED";
@@ -138,4 +145,11 @@ export interface PublishApplyRulesInput {
 export interface CollectionPublishInput {
   enabled: boolean;
   token: string;
+}
+
+// POST /api/v1/assets/{id}/move-to-archive (routes_move.go).
+export type MoveToArchiveRequest = { as: "final" } | { as: "edit"; originalId: number };
+
+export interface MoveToArchiveResponse {
+  nodeId: number;
 }

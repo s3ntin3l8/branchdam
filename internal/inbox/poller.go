@@ -419,7 +419,7 @@ func (p *Poller) match(ctx context.Context, box storage.Location, item sqlcgen.I
 		return false, nil
 	}
 	if err == nil && len(found) == 1 {
-		if err = p.fileEdit(ctx, box, item, info, hash, found[0], how, review{}); err == nil {
+		if err = p.fileEdit(ctx, p.inboxFiling(box, item, info, hash), found[0], how, review{}, renderManifest{}); err == nil {
 			return true, nil
 		}
 		if ctx.Err() != nil {

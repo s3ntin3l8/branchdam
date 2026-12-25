@@ -55,10 +55,12 @@ func manifestPath(path string) string {
 // value is "none".
 type renderManifest struct {
 	item sqlcgen.InboxItem
-	info fs.FileInfo
-	data []byte
-	hash string
-	refs []projectfile.Reference
+	// stageName is the manifest's hidden staging file.
+	stageName string
+	info      fs.FileInfo
+	data      []byte
+	hash      string
+	refs      []projectfile.Reference
 }
 
 func (p *Poller) openItems(ctx context.Context) (map[string]sqlcgen.InboxItem, error) {
@@ -172,7 +174,7 @@ func (p *Poller) matchFinal(ctx context.Context, box storage.Location, item sqlc
 		return false, false, nil
 	}
 	if err == nil {
-		err = p.fileFinal(ctx, box, item, info, hash, manifest)
+		err = p.fileFinal(ctx, p.inboxFiling(box, item, info, hash).withManifest(manifest), manifest)
 	}
 	switch {
 	case err == nil:
@@ -206,30 +208,41 @@ func (p *Poller) readManifest(ctx context.Context, path string) (renderManifest,
 	if err != nil || info.Size() != item.SizeBytes || info.ModTime().UnixNano() != item.MtimeNs {
 		return renderManifest{}, false, nil //nolint:nilerr // left for the next pass
 	}
-	f, err := p.guard.OpenRead(path)
-	if err != nil {
-		return renderManifest{}, false, err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(ctxReader{ctx, f}, projectfile.MaxTextProjectBytes+1))
-	if err != nil {
-		return renderManifest{}, false, err
-	}
-	if len(data) > projectfile.MaxTextProjectBytes {
-		return renderManifest{}, false, fmt.Errorf("render manifest is larger than %d bytes", projectfile.MaxTextProjectBytes)
-	}
-	refs, err := (&projectfile.DAMJSONParser{}).Parse(ctx, bytes.NewReader(data))
-	if err != nil {
-		return renderManifest{}, false, err
-	}
-	hash, err := hashing.FullHash(bytes.NewReader(data))
+	m, err := p.parseManifest(ctx, path)
 	if err != nil {
 		return renderManifest{}, false, err
 	}
 	if !unchanged(path, info) {
 		return renderManifest{}, false, nil
 	}
-	return renderManifest{item: item, info: info, data: data, hash: hash, refs: refs}, true, nil
+	m.item, m.info, m.stageName = item, info, fmt.Sprintf(".inbox-%d.part", item.ID)
+	return m, true, nil
+}
+
+// parseManifest reads the render manifest at path: its bytes, their hash and
+// the clips it names.
+func (p *Poller) parseManifest(ctx context.Context, path string) (renderManifest, error) {
+	f, err := p.guard.OpenRead(path)
+	if err != nil {
+		return renderManifest{}, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(ctxReader{ctx, f}, projectfile.MaxTextProjectBytes+1))
+	if err != nil {
+		return renderManifest{}, err
+	}
+	if len(data) > projectfile.MaxTextProjectBytes {
+		return renderManifest{}, fmt.Errorf("render manifest is larger than %d bytes", projectfile.MaxTextProjectBytes)
+	}
+	refs, err := (&projectfile.DAMJSONParser{}).Parse(ctx, bytes.NewReader(data))
+	if err != nil {
+		return renderManifest{}, err
+	}
+	hash, err := hashing.FullHash(bytes.NewReader(data))
+	if err != nil {
+		return renderManifest{}, err
+	}
+	return renderManifest{data: data, hash: hash, refs: refs}, nil
 }
 
 // FileFinalByHand files a held video as a finished film. A manifest beside it
@@ -252,7 +265,7 @@ func (p *Poller) FileFinalByHand(ctx context.Context, itemID int64) error {
 			}
 			manifest = m
 		}
-		return p.fileFinal(ctx, box, item, info, hash, manifest)
+		return p.fileFinal(ctx, p.inboxFiling(box, item, info, hash).withManifest(manifest), manifest)
 	})
 }
 
@@ -352,13 +365,12 @@ func (p *Poller) stageBytes(staged string, data []byte) error {
 }
 
 // fileFinal files the video, and its manifest if it has one: stage, move into
-// place, commit, remove the inbox files, then link the clips. On any failure
-// before the commit nothing stays in the archive and the inbox files are
+// place, commit, hand the sources to in.from, then link the clips. On any
+// failure before the commit nothing stays in the archive and the sources are
 // untouched. No filesystem call runs inside the transaction. The caller holds
 // p.mu.
-func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo,
-	hash string, manifest renderManifest,
-) (err error) {
+func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManifest) (err error) {
+	item, info, hash := in.item, in.info, in.hash
 	archive, err := p.finalsArchive()
 	if err != nil {
 		return err
@@ -389,7 +401,7 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 		}
 	}()
 
-	staged, arrivedFast, err := p.stage(ctx, item, dir, hash)
+	staged, arrivedFast, err := p.stage(ctx, in, dir)
 	if staged != "" {
 		unrecorded = append(unrecorded, staged)
 	}
@@ -403,12 +415,18 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 	if synced != hash {
 		return ErrFileChanged
 	}
+	if err := p.fault("hash"); err != nil {
+		return err
+	}
 	var stagedManifest string
 	if manifest.info != nil {
-		stagedManifest = filepath.Join(dir, fmt.Sprintf(".inbox-%d.part", manifest.item.ID))
+		stagedManifest = filepath.Join(dir, manifest.stageName)
 		unrecorded = append(unrecorded, stagedManifest)
 		if err := p.stageBytes(stagedManifest, manifest.data); err != nil {
 			return fmt.Errorf("stage manifest: %w", err)
+		}
+		if err := p.fault("manifest-stage"); err != nil {
+			return err
 		}
 	}
 
@@ -424,7 +442,9 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 	if err != nil {
 		return err
 	}
-	move := func(from, name string) (string, fs.FileInfo, pipeline.Result, error) {
+	// step prefixes the fault seams: "" for the film, "manifest-" for its
+	// manifest.
+	move := func(from, name, step string) (string, fs.FileInfo, pipeline.Result, error) {
 		target := filepath.Join(dir, name)
 		if err := p.guard.MoveNoReplace(from, target, p.log, p.moveOps); err != nil {
 			// A link whose old name could not be dropped left this file
@@ -436,6 +456,9 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 			return "", nil, pipeline.Result{}, fmt.Errorf("move into place: %w", err)
 		}
 		unrecorded = append(unrecorded, target)
+		if err := p.fault(step + "move"); err != nil {
+			return "", nil, pipeline.Result{}, err
+		}
 		placed, err := os.Lstat(target)
 		if err != nil {
 			return "", nil, pipeline.Result{}, err
@@ -450,9 +473,12 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 		if err != nil {
 			return "", nil, pipeline.Result{}, fmt.Errorf("index: %w", err)
 		}
+		if err := p.fault(step + "index"); err != nil {
+			return "", nil, pipeline.Result{}, err
+		}
 		return target, placed, *result, nil
 	}
-	target, placed, result, err := move(staged, videoName)
+	target, placed, result, err := move(staged, videoName, "")
 	if err != nil {
 		return err
 	}
@@ -460,7 +486,7 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 	var manifestPlaced fs.FileInfo
 	var manifestResult pipeline.Result
 	if manifest.info != nil {
-		manifestTarget, manifestPlaced, manifestResult, err = move(stagedManifest, manifestName)
+		manifestTarget, manifestPlaced, manifestResult, err = move(stagedManifest, manifestName, "manifest-")
 		if err != nil {
 			return err
 		}
@@ -469,46 +495,40 @@ func (p *Poller) fileFinal(ctx context.Context, box storage.Location, item sqlcg
 		return err
 	}
 
-	nodeID, err := p.commitFinal(ctx, archive, item, info, result, arrivedFast, manifest, manifestResult)
+	nodeID, err := p.commitFinal(ctx, archive, in, result, arrivedFast, manifest, manifestResult)
 	if err != nil {
 		return err
 	}
 	recorded = true
 	p.log.Info("inbox: filed a final", "item", item.ID, "node", nodeID)
 
-	// The film is filed. From here a failure only leaves an inbox copy.
-	p.removeFinalSource(ctx, box, item, info, target, placed)
+	// The film is filed. From here a failure only leaves the sources.
+	var filedManifest *placedFile
 	if manifest.info != nil {
-		p.removeFinalSource(ctx, box, manifest.item, manifest.info, manifestTarget, manifestPlaced)
+		filedManifest = &placedFile{path: manifestTarget, hash: manifest.hash, info: manifestPlaced}
+	}
+	if err := in.from.finish(ctx, placedFile{nodeID: nodeID, path: target, hash: result.FullHash, info: placed},
+		filedManifest); err != nil {
+		p.log.Warn("inbox: finish filing", "item", item.ID, "err", err)
+	}
+	if manifest.info != nil {
 		pipeline.ResolveNodeEdges(ctx, p.deps, manifestTarget, nil)
 	}
 	pipeline.ResolveNodeEdges(ctx, p.deps, target, nil)
 	return nil
 }
 
-func (p *Poller) removeFinalSource(ctx context.Context, box storage.Location, item sqlcgen.InboxItem, info fs.FileInfo,
-	archivePath string, proof fs.FileInfo,
-) {
-	err := errors.New("the inbox file changed after it was filed")
-	if p.inInbox(box, item.Path) && unchanged(item.Path, info) {
-		err = p.removeFiled(box, item, info, archivePath, proof)
-	}
-	if err == nil {
-		return
-	}
-	p.log.Warn("inbox: remove filed file", "item", item.ID, "err", err)
-	if err := p.removeFailed(context.WithoutCancel(ctx), item.ID); err != nil {
-		p.log.Warn("inbox: record remove failure", "item", item.ID, "err", err)
-	}
-}
-
 // commitFinal records the placed film, its manifest and the clips it names,
-// and marks both items filed, in one transaction.
-func (p *Poller) commitFinal(ctx context.Context, loc storage.Location, item sqlcgen.InboxItem, info fs.FileInfo,
+// and what their sources say, in one transaction.
+func (p *Poller) commitFinal(ctx context.Context, loc storage.Location, in filing,
 	result pipeline.Result, arrivedFast string, manifest renderManifest, manifestResult pipeline.Result,
 ) (int64, error) {
+	item, info := in.item, in.info
 	var nodeID int64
 	err := p.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := in.from.release(ctx, q); err != nil {
+			return err
+		}
 		node, err := pipeline.InsertNodeTx(ctx, q, loc.ID, result, p.userID, p.log)
 		if err != nil {
 			return err
@@ -528,12 +548,12 @@ func (p *Poller) commitFinal(ctx context.Context, loc storage.Location, item sql
 		}); err != nil {
 			return err
 		}
-		if err := q.SetInboxNodeOrigin(ctx, sqlcgen.SetInboxNodeOriginParams{NodeID: node.ID, AgentID: item.AgentID}); err != nil {
+		if err := in.from.setOrigin(ctx, q, item, node.ID); err != nil {
 			return err
 		}
 		manifestNode := sql.NullInt64{}
 		if manifest.info != nil {
-			id, err := p.manifestNodeTx(ctx, q, loc.ID, manifest, manifestResult)
+			id, err := p.manifestNodeTx(ctx, q, loc.ID, in.from, manifest, manifestResult)
 			if err != nil {
 				return err
 			}
@@ -558,25 +578,13 @@ func (p *Poller) commitFinal(ctx context.Context, loc storage.Location, item sql
 		if err := dirty.MarkTx(ctx, q, node.ID); err != nil {
 			return err
 		}
-		file := func(item sqlcgen.InboxItem, hash string, nodeID int64) error {
-			rows, err := q.FileInboxItem(ctx, sqlcgen.FileInboxItemParams{
-				ID: item.ID, FromState: item.State, SizeBytes: item.SizeBytes, MtimeNs: item.MtimeNs,
-				Reason:      sql.NullString{String: ReasonFinal, Valid: true},
-				FullHash:    sql.NullString{String: hash, Valid: true},
-				FiledNodeID: sql.NullInt64{Int64: nodeID, Valid: true},
-			})
-			if err == nil && rows == 0 {
-				err = ErrItemChanged
-			}
-			return err
-		}
-		if err := file(item, result.FullHash, node.ID); err != nil {
-			return err
-		}
+		var filedManifest *placedFile
 		if manifest.info != nil {
-			if err := file(manifest.item, manifest.hash, manifestNode.Int64); err != nil {
-				return err
-			}
+			filedManifest = &placedFile{nodeID: manifestNode.Int64, path: manifestResult.Path, hash: manifest.hash}
+		}
+		video := placedFile{nodeID: node.ID, path: result.Path, hash: result.FullHash}
+		if err := in.from.record(ctx, q, video, filedManifest, ReasonFinal); err != nil {
+			return err
 		}
 		return p.fault("commit")
 	})
@@ -587,7 +595,7 @@ func (p *Poller) commitFinal(ctx context.Context, loc storage.Location, item sql
 // timeline have identical manifests, and only one live node may hold those
 // bytes: the later film points at the first.
 func (p *Poller) manifestNodeTx(ctx context.Context, q *sqlcgen.Queries, locationID int64,
-	manifest renderManifest, result pipeline.Result,
+	from provenance, manifest renderManifest, result pipeline.Result,
 ) (int64, error) {
 	existing, err := q.ListArchiveNodesByContentHash(ctx, &manifest.hash)
 	if err != nil {
@@ -600,5 +608,5 @@ func (p *Poller) manifestNodeTx(ctx context.Context, q *sqlcgen.Queries, locatio
 	if err != nil {
 		return 0, err
 	}
-	return node.ID, q.SetInboxNodeOrigin(ctx, sqlcgen.SetInboxNodeOriginParams{NodeID: node.ID, AgentID: manifest.item.AgentID})
+	return node.ID, from.setOrigin(ctx, q, manifest.item, node.ID)
 }
