@@ -17,6 +17,7 @@ vi.mock("../api/client", async (importOriginal) => {
     api: {
       config: vi.fn(),
       getSettings: vi.fn(),
+      getPublishStatus: vi.fn().mockResolvedValue({ enabled: false, counts: { pending: 0, published: 0, removing: 0, removed: 0, conflict: 0, failed: 0 }, pendingWork: 0, problems: [] }),
       immichPeopleStatus: vi.fn().mockResolvedValue({ configured: false, running: false, lastStartedAt: 0, lastFinishedAt: 0, lastError: "", imported: 0, unmatched: 0 }),
       previewNamingTemplate: vi.fn(),
       putSettings: vi.fn(),
@@ -424,7 +425,7 @@ describe("SettingsPage", () => {
   it("saves an edited field via PUT {set} and refetches on success", async () => {
     const user = userEvent.setup();
     vi.mocked(api.config).mockResolvedValue({ version: "v1.2.3" });
-    vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse());
+    vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
     vi.mocked(api.putSettings).mockResolvedValue(settingsResponse());
 
     renderWithClient();
@@ -453,8 +454,12 @@ describe("SettingsPage", () => {
         f.key === "immich.apiUrl" ? { ...f, value: "http://immich.example:2283" } : f
       ),
     });
-    vi.mocked(api.getSettings).mockResolvedValueOnce(settingsResponse()).mockResolvedValue(updated);
-    vi.mocked(api.putSettings).mockResolvedValue(updated);
+    // Switched by the save, not by call count: the page may read the settings more than once before it.
+    vi.mocked(api.getSettings).mockResolvedValue(settingsResponse());
+    vi.mocked(api.putSettings).mockImplementation(async () => {
+      vi.mocked(api.getSettings).mockResolvedValue(updated);
+      return updated;
+    });
 
     renderWithClient();
 
