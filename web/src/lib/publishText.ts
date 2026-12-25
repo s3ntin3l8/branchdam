@@ -1,0 +1,26 @@
+import type { AssetPublish, PublishReason } from "../api/types";
+
+const REASONS: Record<Exclude<PublishReason, "rule">, string> = {
+  manual_publish: "Published by hand",
+  manual_unpublish: "Hidden: unpublished by hand",
+  original_unpublished: "Hidden: the original was unpublished",
+  rejected: "Hidden: rejected",
+  original_published: "Published with its original",
+  adopted: "Kept from before publishing was turned on",
+  not_selected: "No one published it and no collection selects it",
+  replaced_by_edit: "Hidden: an edit is shown in its place",
+  raw: "A RAW file is never published itself",
+  not_active: "Only active files are published",
+  companion: "Companion files are not published",
+  published_copy: "This is the copy in Immich's folder",
+  rule_error: "A collection's filters cannot run, so this file stays as it is",
+};
+
+// publishReasonText says in plain words why a file is or is not published.
+export function publishReasonText({ reason, rules }: Pick<AssetPublish, "reason" | "rules">): string {
+  if (reason !== "rule") return REASONS[reason];
+  const names = rules.map((r) => r.name).join(", ");
+  return rules.length === 1 ? `Published by the collection ${names}` : `Published by the collections ${names}`;
+}
+
+export const PUBLISHING_OFF_NOTE = "Publishing is off: nothing changes in Immich until it is turned on.";

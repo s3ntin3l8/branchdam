@@ -991,6 +991,11 @@ type VNodePlaceGroup struct {
 	City        string
 }
 
+type VPublishState struct {
+	NodeID int64
+	State  string
+}
+
 type VersionEdge struct {
 	ParentID int64
 	NodeID   int64

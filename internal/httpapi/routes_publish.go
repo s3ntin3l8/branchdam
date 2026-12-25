@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -69,6 +70,10 @@ type publishStateDTO struct {
 	State  string           `json:"state" enum:"published,not_published"`
 	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,adopted,not_selected,replaced_by_edit,raw,not_active,companion,published_copy,rule_error"`
 	Rules  []publishRuleDTO `json:"rules"`
+	// Choice is this file's own manual choice, "" when it has none; Pinned
+	// keeps the original published beside its edits.
+	Choice string `json:"choice" enum:",publish,unpublish"`
+	Pinned bool   `json:"pinned"`
 }
 
 type AssetPublishInput struct {
@@ -140,6 +145,12 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 	if published {
 		dto.State = publishStatePublished
 	}
+	override, err := s.db.Reader.GetPublishOverride(ctx, in.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error500InternalServerError("load publish override", err)
+	}
+	dto.Choice = strings.ToLower(override.Action.String)
+	dto.Pinned = override.Pinned == 1
 	for _, r := range outcome.Rules[in.ID] {
 		dto.Rules = append(dto.Rules, publishRuleDTO{ID: r.ID, Name: r.Name})
 	}
