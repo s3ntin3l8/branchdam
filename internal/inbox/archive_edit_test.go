@@ -473,3 +473,13 @@ func TestMatchEditLeavesAVideoWithAManifestAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveSweepLinksNothingFromACappedPage(t *testing.T) {
+	e := newSweepEnv(t)
+	e.p.candidateCap = 1
+	e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	path := filepath.Join(e.archive, "IMG_1_bw.jpg")
+	e.photo(t, path, camera("R5", shot)...)
+	e.settle()
+	e.wantNoVersion(t, e.node(t, path).ID)
+}
