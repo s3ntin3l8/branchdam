@@ -29,16 +29,17 @@ func TestAgentCapabilitiesMatchRoutes(t *testing.T) {
 	srv.log = slog.New(slog.NewJSONHandler(logs, nil))
 	handler := srv.Handler()
 
+	// Literal names, not the cap* constants: clients match on these strings.
 	routes := map[string]string{
-		capUpload:          "POST /api/v1/agent/upload",
-		capTUSUpload:       "POST " + tusAgentBasePath,
-		capRemovals:        "GET /api/v1/agent/removals",
-		capRebase:          "POST /api/v1/agent/rebase",
-		capNodeStatus:      "POST /api/v1/agent/node-status",
-		capCatalogSnapshot: "POST /api/v1/agent/catalog-snapshot",
-		capResolveSnapshot: "POST /api/v1/agent/resolve-snapshot",
-		capCheckContent:    "GET /api/v1/agent/check-content",
-		capTelemetry:       "POST /api/v1/agent/telemetry",
+		"upload":          "POST /api/v1/agent/upload",
+		"tusUpload":       "POST " + tusAgentBasePath,
+		"removals":        "GET /api/v1/agent/removals",
+		"rebase":          "POST /api/v1/agent/rebase",
+		"nodeStatus":      "POST /api/v1/agent/node-status",
+		"catalogSnapshot": "POST /api/v1/agent/catalog-snapshot",
+		"resolveSnapshot": "POST /api/v1/agent/resolve-snapshot",
+		"checkContent":    "GET /api/v1/agent/check-content",
+		"telemetry":       "POST /api/v1/agent/telemetry",
 	}
 	caps := srv.agentCapabilities()
 	assert.Len(t, caps, len(routes))

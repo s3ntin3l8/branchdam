@@ -234,7 +234,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 | `checkContent` | `GET /api/v1/agent/check-content` |
 | `telemetry` | `POST /api/v1/agent/telemetry` |
 
-`clientVersion` is stored per device (the first 64 bytes). When it is a semantic version below
+`clientVersion` is stored per device (at most 64 bytes). When it is a semantic version below
 `minClientVersion`, the handshake still answers `200` with `ok: true`; the server logs a warning and
 the Companion pairing page marks the device "Client outdated".
 
