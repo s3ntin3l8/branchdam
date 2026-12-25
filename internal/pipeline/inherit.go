@@ -312,16 +312,21 @@ func RefreshNodeAfterInPlaceWrite(ctx context.Context, database *db.DB, guard *s
 	}
 
 	return database.InTx(rctx, func(q *sqlcgen.Queries) error {
-		if err := q.RefreshMediaNodeAfterInPlaceWrite(rctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
-			ID:        node.ID,
-			SizeBytes: stat.Size(),
-			MtimeUnix: stat.ModTime().Unix(),
-			FastHash:  &fastHash,
-		}); err != nil {
-			return err
-		}
-		return q.InvalidateThumbnail(rctx, node.ID)
+		return refreshRowAfterWrite(rctx, q, node.ID, stat.Size(), stat.ModTime().Unix(), fastHash)
 	})
+}
+
+// refreshRowAfterWrite points a node's row at the bytes the server wrote.
+func refreshRowAfterWrite(ctx context.Context, q *sqlcgen.Queries, nodeID, size, mtimeUnix int64, fastHash string) error {
+	if err := q.RefreshMediaNodeAfterInPlaceWrite(ctx, sqlcgen.RefreshMediaNodeAfterInPlaceWriteParams{
+		ID:        nodeID,
+		SizeBytes: size,
+		MtimeUnix: mtimeUnix,
+		FastHash:  &fastHash,
+	}); err != nil {
+		return err
+	}
+	return q.InvalidateThumbnail(ctx, nodeID)
 }
 
 // nodeLocker serializes concurrent in-place writes to the same child node file
@@ -334,6 +339,7 @@ func RefreshNodeAfterInPlaceWrite(ctx context.Context, database *db.DB, guard *s
 // the node for the server's own write: the path is registered in inPlaceRewrites
 // around the write and the refresh, and commitOne discards a Result whose hashing
 // overlapped that (see rewriteTracker), whether it lands before or after the refresh.
+// If the refresh fails, commitOne makes it from the next Result of the written file.
 type nodeLocker struct {
 	mu    sync.Mutex
 	locks map[int64]*refCountedLock
@@ -649,24 +655,44 @@ func InheritMetadata(ctx context.Context, deps InheritDeps, childID int64) (map[
 // to date. The path is registered as being rewritten for both steps, so a
 // scan or watcher Commit landing in between does not version the node. writeCtx
 // bounds the exiftool run only; the refresh runs under refreshCtx.
+//
+// A write that reaches the disk without a refresh, whether the refresh failed
+// or WriteTags failed after replacing the file, is remembered so that a later
+// Commit refreshes the row (see unrefreshedWrite). A WriteTags error is
+// returned even when the row was refreshed.
 func writeTagsAndRefresh(writeCtx, refreshCtx context.Context, deps InheritDeps, child sqlcgen.MediaNode, tags map[string]string) error {
-	defer inPlaceRewrites.begin(child.FilePath)()
+	end := inPlaceRewrites.begin(child.FilePath)
+	failed := true
+	defer func() { end(failed) }()
 
-	if err := deps.Prober.WriteTags(writeCtx, child.FilePath, tags); err != nil {
-		return err
+	// What the file held, to tell whether a failed write still replaced it. A
+	// read error leaves it empty.
+	carried, _ := readTagValues(refreshCtx, deps, child.FilePath)
+	before, _ := os.Stat(child.FilePath)
+	writeErr := deps.Prober.WriteTags(writeCtx, child.FilePath, tags)
+	written, _ := os.Stat(child.FilePath)
+	if writeErr != nil && !failedWriteReachedDisk(refreshCtx, deps, child.FilePath, before, written, carried, tags) {
+		return writeErr
 	}
-	if afterInPlaceWrite != nil {
+	if writeErr == nil && afterInPlaceWrite != nil {
 		afterInPlaceWrite(child)
 	}
-	if err := RefreshNodeAfterInPlaceWrite(refreshCtx, deps.DB, deps.Guard, child); err != nil {
-		return &ErrPostWriteRefreshFailed{Err: err}
+	if err := refreshAfterWrite(refreshCtx, deps.DB, deps.Guard, child); err != nil {
+		noteUnrefreshedWrite(refreshCtx, deps, child, written)
+		// Callers retry the refresh on ErrPostWriteRefreshFailed. Join drops a
+		// nil writeErr.
+		return errors.Join(writeErr, &ErrPostWriteRefreshFailed{Err: err})
 	}
-	return nil
+	failed = writeErr != nil
+	return writeErr
 }
 
 // afterInPlaceWrite is a test seam between the in-place file write and the
 // node's refresh. It is nil outside tests.
 var afterInPlaceWrite func(child sqlcgen.MediaNode)
+
+// refreshAfterWrite is RefreshNodeAfterInPlaceWrite; tests make it fail.
+var refreshAfterWrite = RefreshNodeAfterInPlaceWrite
 
 // InheritMetadataResult runs InheritMetadata and also reports whether the
 // child's resolved place is settled on the file (written or already carried).

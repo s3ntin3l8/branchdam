@@ -15,8 +15,8 @@ import (
 // ERROR and clears the node's probe_fingerprint, marking it for a re-read.
 //
 // The mark does not repair the row by itself: internal/reprobe leaves a file
-// whose size or mtime differ from its node's to the scan, which versions it
-// (#1620).
+// whose size or mtime differ from its node's to the scan, whose Commit
+// refreshes the row in place (see unrefreshedWrite).
 func RetryPostWriteRefresh(ctx context.Context, database *db.DB, guard *storage.Guard, log *slog.Logger, nodeID int64) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)

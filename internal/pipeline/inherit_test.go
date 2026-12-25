@@ -533,6 +533,10 @@ for arg in "$@"; do
   fi
 done
 if [ "$mode" = write ]; then
+  if [ -n "$EXIFTOOL_EDIT_AND_FAIL" ]; then
+    echo "edited by someone else" >> "$path"
+    exit 1
+  fi
   for arg in "$@"; do
     case "$arg" in
       ?*=*)
@@ -541,6 +545,9 @@ if [ "$mode" = write ]; then
         ;;
     esac
   done
+  if [ -n "$EXIFTOOL_FAIL_AFTER_WRITE" ]; then
+    exit 1
+  fi
   echo "1 image files updated"
   exit 0
 fi

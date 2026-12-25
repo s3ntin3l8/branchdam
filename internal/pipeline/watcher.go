@@ -665,6 +665,7 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 				w.updateJob(ctx, job.ID, &seen, &hashed, &failed, &edgesCreated)
 				return
 			}
+			mark := inPlaceRewrites.mark()
 			bumped, abandoned := w.consumeOne(ctx, loc, item, &seen, &hashed, &failed, &edgesCreated)
 			if abandoned {
 				// No per-item updateJob call here -- that would reintroduce
@@ -672,6 +673,9 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 				// of file I/O. The final counts land in one updateJob call
 				// once the backlog is fully drained, above.
 				continue
+			}
+			if !item.remove {
+				requeueIfRewriteFails(work, item.rec.Path, mark)
 			}
 			// Every item updates the job's counters -- a failure must still
 			// be persisted (files_failed), not dropped with the callback.
@@ -737,6 +741,19 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 		w.log.Warn("pipeline: finalize watch job", "jobID", job.ID, "err", ferr)
 	}
 	return watchErr
+}
+
+// requeueIfRewriteFails queues path again if a server rewrite that overlapped
+// its handling since mark fails. Commit discarded that read, and a change by
+// another program during the write raises no second event.
+func requeueIfRewriteFails(work *watchWork, path string, mark uint64) {
+	inPlaceRewrites.afterFailure(path, mark, func() {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return // gone or replaced: its own event covers that
+		}
+		work.enqueue(watchItem{rec: indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()}})
+	})
 }
 
 // consumeOne dispatches one dequeued item: if ctx is already done, it's
