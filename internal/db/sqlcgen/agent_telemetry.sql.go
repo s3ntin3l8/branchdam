@@ -179,6 +179,40 @@ func (q *Queries) ListAgentScratchTelemetry(ctx context.Context) ([]ListAgentScr
 	return items, nil
 }
 
+const listDevicePairingClientVersions = `-- name: ListDevicePairingClientVersions :many
+SELECT agent_id, client_version
+FROM device_pairing_seen
+WHERE client_version <> ''
+`
+
+type ListDevicePairingClientVersionsRow struct {
+	AgentID       string
+	ClientVersion string
+}
+
+func (q *Queries) ListDevicePairingClientVersions(ctx context.Context) ([]ListDevicePairingClientVersionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDevicePairingClientVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDevicePairingClientVersionsRow{}
+	for rows.Next() {
+		var i ListDevicePairingClientVersionsRow
+		if err := rows.Scan(&i.AgentID, &i.ClientVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPhonePairings = `-- name: ListPhonePairings :many
 SELECT
     p.agent_id,
@@ -318,6 +352,29 @@ func (q *Queries) ListUnreportedPairings(ctx context.Context) ([]ListUnreportedP
 		return nil, err
 	}
 	return items, nil
+}
+
+const setDevicePairingClientVersion = `-- name: SetDevicePairingClientVersion :execrows
+UPDATE device_pairing_seen
+SET client_version = ?2
+WHERE agent_id = ?1
+  AND client_version <> ?2
+`
+
+type SetDevicePairingClientVersionParams struct {
+	AgentID       string
+	ClientVersion string
+}
+
+// Records the clientVersion of the device's latest handshake. Run after
+// TouchDevicePairingSeen, which creates the row for a live pairing. Reports
+// 0 rows when nothing changed.
+func (q *Queries) SetDevicePairingClientVersion(ctx context.Context, arg SetDevicePairingClientVersionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setDevicePairingClientVersion, arg.AgentID, arg.ClientVersion)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setDevicePairingKind = `-- name: SetDevicePairingKind :exec

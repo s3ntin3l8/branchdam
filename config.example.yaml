@@ -84,6 +84,10 @@ agent:
   # (Companion pairing page). The key is read once at startup to fill the default of a
   # pairing that has none yet (true -> trash, false -> ask) and nowhere else.
   trashOnDeviceDeletion: false
+  # Oldest companion app/agent version you consider current (MAJOR.MINOR.PATCH).
+  # Older devices are still served, but logged and marked "Client outdated" on
+  # the Companion pairing page.
+  # minClientVersion: "1.4.0"
   # Per-device pairing is the only auth path for /api/v1/agent/* routes.
   # Paired devices bypass Authentik ForwardAuth at the Traefik layer
   # (see docs/forward-auth.md). No shared key — each device gets its own.

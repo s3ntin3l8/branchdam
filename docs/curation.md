@@ -78,7 +78,10 @@ finished films without publishing every clip.
 ### 3.1 Groups
 
 A group is an original plus every live node reached from it through active, `AUTO_ACCEPTED` or
-`CONFIRMED` edges of type `DERIVED_FROM`, `FINAL_EXPORT` or `CAMERA_PAIR`, with these exceptions:
+`CONFIRMED` edges of type `DERIVED_FROM`, `FINAL_EXPORT` or `CAMERA_PAIR`. A re-saved file keeps its
+group: the new version also counts the edges of the versions it superseded. A rejection of the same
+relationship between the same two files on another version drops a resolver's link and any older
+confirmation. These exceptions apply:
 
 - **Published copies** are not members.
 - **Finals** are their own group. They link to their clips with `USED_IN` (§5.4).

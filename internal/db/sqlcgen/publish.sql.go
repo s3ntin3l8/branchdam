@@ -89,35 +89,56 @@ func (q *Queries) GetPublishOverride(ctx context.Context, nodeID int64) (Publish
 }
 
 const listPublishChildIDs = `-- name: ListPublishChildIDs :many
-SELECT DISTINCT e.target_node_id
-FROM media_edges e
-WHERE e.source_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-  AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
-ORDER BY e.target_node_id
-LIMIT ?2
+WITH RECURSIVE versions(node_id, version_id) AS (
+    SELECT CAST(value AS INTEGER) AS node_id, CAST(value AS INTEGER) AS version_id
+    FROM json_each(CAST(?2 AS TEXT))
+    UNION
+    SELECT v.node_id, n.id
+    FROM versions v
+    JOIN media_nodes n ON n.superseded_by = v.version_id
+),
+targets(id) AS (
+    SELECT e.target_node_id AS id
+    FROM versions v
+    JOIN media_edges e ON e.source_node_id = v.version_id
+    WHERE e.is_active = 1
+      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
+      AND (v.version_id = v.node_id OR e.resolver <> 'immich_export')
+    UNION
+    SELECT n.superseded_by
+    FROM targets t
+    JOIN media_nodes n ON n.id = t.id
+    WHERE n.superseded_by IS NOT NULL
+)
+SELECT m.id
+FROM targets t
+JOIN media_nodes m ON m.id = t.id
+WHERE m.superseded_by IS NULL
+ORDER BY m.id
+LIMIT ?1
 `
 
 type ListPublishChildIDsParams struct {
-	NodeIds string
 	Limit   int64
+	NodeIds string
 }
 
-// The nodes one group-forming edge below the given ones.
+// The nodes one group-forming edge below the given ones or below a version one
+// of them superseded, each as its latest version.
 func (q *Queries) ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listPublishChildIDs, arg.NodeIds, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listPublishChildIDs, arg.Limit, arg.NodeIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []int64{}
 	for rows.Next() {
-		var target_node_id int64
-		if err := rows.Scan(&target_node_id); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, target_node_id)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -133,7 +154,7 @@ const listPublishNodes = `-- name: ListPublishNodes :many
 SELECT n.id, n.file_ext,
        CAST(n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AS INTEGER) AS is_live,
        CAST(n.lifecycle_state = 'ACTIVE' AS INTEGER) AS is_active,
-       CAST(n.superseded_by IS NOT NULL AS INTEGER) AS is_superseded,
+       CAST(COALESCE(n.superseded_by, 0) AS INTEGER) AS successor_id,
        CAST(COALESCE(o.action, '') AS TEXT) AS choice,
        CAST(COALESCE(o.pinned, 0) AS INTEGER) AS pinned,
        CAST(EXISTS (SELECT 1 FROM v_asset_fields_effective f
@@ -153,16 +174,16 @@ ORDER BY n.id
 `
 
 type ListPublishNodesRow struct {
-	ID           int64
-	FileExt      string
-	IsLive       int64
-	IsActive     int64
-	IsSuperseded int64
-	Choice       string
-	Pinned       int64
-	Rejected     int64
-	IsCopy       int64
-	IsFrame      int64
+	ID          int64
+	FileExt     string
+	IsLive      int64
+	IsActive    int64
+	SuccessorID int64
+	Choice      string
+	Pinned      int64
+	Rejected    int64
+	IsCopy      int64
+	IsFrame     int64
 }
 
 // publish_overrides and the reads that load a publish group
@@ -183,7 +204,7 @@ func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListP
 			&i.FileExt,
 			&i.IsLive,
 			&i.IsActive,
-			&i.IsSuperseded,
+			&i.SuccessorID,
 			&i.Choice,
 			&i.Pinned,
 			&i.Rejected,
@@ -204,23 +225,42 @@ func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListP
 }
 
 const listPublishParentEdges = `-- name: ListPublishParentEdges :many
-SELECT e.source_node_id, e.target_node_id, e.relationship_type, e.resolver
-FROM media_edges e
-WHERE e.target_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-  AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
-ORDER BY e.target_node_id, e.source_node_id, e.id
+WITH RECURSIVE versions(node_id, version_id) AS (
+    SELECT CAST(value AS INTEGER) AS node_id, CAST(value AS INTEGER) AS version_id
+    FROM json_each(CAST(?1 AS TEXT))
+    UNION
+    SELECT v.node_id, n.id
+    FROM versions v
+    JOIN media_nodes n ON n.superseded_by = v.version_id
+)
+SELECT e.source_node_id, v.node_id AS target_node_id, e.target_node_id AS edge_target_id,
+       e.relationship_type, e.resolver, e.review_state,
+       CAST(COALESCE(e.reviewed_at, 0) AS INTEGER) AS reviewed
+FROM versions v
+JOIN media_edges e ON e.target_node_id = v.version_id
+WHERE e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
+  AND ((e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+       OR e.review_state = 'REJECTED')
+  AND (v.version_id = v.node_id OR e.resolver <> 'immich_export')
+ORDER BY v.node_id, e.source_node_id, e.id
 `
 
 type ListPublishParentEdgesRow struct {
 	SourceNodeID     int64
 	TargetNodeID     int64
+	EdgeTargetID     int64
 	RelationshipType string
 	Resolver         string
+	ReviewState      string
+	Reviewed         int64
 }
 
-// The group-forming edges into the given nodes.
+// The group-forming edges into the given nodes or into a version one of them
+// superseded, so a re-saved file stays in its group. target_node_id is the
+// given node, edge_target_id the version the edge is on. source_node_id may
+// itself be superseded. REJECTED edges are returned too: a rejection on one
+// version holds against a link on another. A published copy's edge is not
+// inherited.
 func (q *Queries) ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPublishParentEdges, nodeIds)
 	if err != nil {
@@ -233,8 +273,11 @@ func (q *Queries) ListPublishParentEdges(ctx context.Context, nodeIds string) ([
 		if err := rows.Scan(
 			&i.SourceNodeID,
 			&i.TargetNodeID,
+			&i.EdgeTargetID,
 			&i.RelationshipType,
 			&i.Resolver,
+			&i.ReviewState,
+			&i.Reviewed,
 		); err != nil {
 			return nil, err
 		}

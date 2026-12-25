@@ -7,7 +7,7 @@
 SELECT n.id, n.file_ext,
        CAST(n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AS INTEGER) AS is_live,
        CAST(n.lifecycle_state = 'ACTIVE' AS INTEGER) AS is_active,
-       CAST(n.superseded_by IS NOT NULL AS INTEGER) AS is_superseded,
+       CAST(COALESCE(n.superseded_by, 0) AS INTEGER) AS successor_id,
        CAST(COALESCE(o.action, '') AS TEXT) AS choice,
        CAST(COALESCE(o.pinned, 0) AS INTEGER) AS pinned,
        CAST(EXISTS (SELECT 1 FROM v_asset_fields_effective f
@@ -26,24 +26,61 @@ WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
 ORDER BY n.id;
 
 -- name: ListPublishParentEdges :many
--- The group-forming edges into the given nodes.
-SELECT e.source_node_id, e.target_node_id, e.relationship_type, e.resolver
-FROM media_edges e
-WHERE e.target_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
-  AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
-ORDER BY e.target_node_id, e.source_node_id, e.id;
+-- The group-forming edges into the given nodes or into a version one of them
+-- superseded, so a re-saved file stays in its group. target_node_id is the
+-- given node, edge_target_id the version the edge is on. source_node_id may
+-- itself be superseded. REJECTED edges are returned too: a rejection on one
+-- version holds against a link on another. A published copy's edge is not
+-- inherited.
+WITH RECURSIVE versions(node_id, version_id) AS (
+    SELECT CAST(value AS INTEGER) AS node_id, CAST(value AS INTEGER) AS version_id
+    FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT))
+    UNION
+    SELECT v.node_id, n.id
+    FROM versions v
+    JOIN media_nodes n ON n.superseded_by = v.version_id
+)
+SELECT e.source_node_id, v.node_id AS target_node_id, e.target_node_id AS edge_target_id,
+       e.relationship_type, e.resolver, e.review_state,
+       CAST(COALESCE(e.reviewed_at, 0) AS INTEGER) AS reviewed
+FROM versions v
+JOIN media_edges e ON e.target_node_id = v.version_id
+WHERE e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
+  AND ((e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+       OR e.review_state = 'REJECTED')
+  AND (v.version_id = v.node_id OR e.resolver <> 'immich_export')
+ORDER BY v.node_id, e.source_node_id, e.id;
 
 -- name: ListPublishChildIDs :many
--- The nodes one group-forming edge below the given ones.
-SELECT DISTINCT e.target_node_id
-FROM media_edges e
-WHERE e.source_node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
-  AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
-ORDER BY e.target_node_id
+-- The nodes one group-forming edge below the given ones or below a version one
+-- of them superseded, each as its latest version.
+WITH RECURSIVE versions(node_id, version_id) AS (
+    SELECT CAST(value AS INTEGER) AS node_id, CAST(value AS INTEGER) AS version_id
+    FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT))
+    UNION
+    SELECT v.node_id, n.id
+    FROM versions v
+    JOIN media_nodes n ON n.superseded_by = v.version_id
+),
+targets(id) AS (
+    SELECT e.target_node_id AS id
+    FROM versions v
+    JOIN media_edges e ON e.source_node_id = v.version_id
+    WHERE e.is_active = 1
+      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+      AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR')
+      AND (v.version_id = v.node_id OR e.resolver <> 'immich_export')
+    UNION
+    SELECT n.superseded_by
+    FROM targets t
+    JOIN media_nodes n ON n.id = t.id
+    WHERE n.superseded_by IS NOT NULL
+)
+SELECT m.id
+FROM targets t
+JOIN media_nodes m ON m.id = t.id
+WHERE m.superseded_by IS NULL
+ORDER BY m.id
 LIMIT sqlc.arg('limit');
 
 -- name: SetPublishAction :exec

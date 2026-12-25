@@ -83,6 +83,9 @@ type storageLocationHealthDTO struct {
 	// non-zero count here, and the error that killed it.
 	WatcherRestartCount int    `json:"watcherRestartCount"`
 	WatcherLastError    string `json:"watcherLastError,omitempty"`
+	// UnwatchedDirectories is how many directories the running watcher could
+	// not watch (typically the inotify watch limit).
+	UnwatchedDirectories int `json:"unwatchedDirectories"`
 }
 
 // storageQueueHealthDTO is the storage-health view of both ingest worker
@@ -456,11 +459,13 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 		var watcherDropped int64
 		var watcherRestarts int
 		var watcherLastError string
+		var unwatched int
 		if wh, ok := watcherMap[loc.ID]; ok {
 			watcherBacklog = wh.BacklogLen
 			watcherDropped = wh.DroppedEvents
 			watcherRestarts = wh.RestartCount
 			watcherLastError = wh.LastError
+			unwatched = wh.UnwatchedDirectories
 		}
 		dtos[i] = storageLocationHealthDTO{
 			ID:                   loc.ID,
@@ -487,6 +492,7 @@ func (s *Server) handleStorageHealth(ctx context.Context, _ *struct{}) (*storage
 			MaxConcurrentReads:   s.readLimiter.Limit(loc.ID),
 			WatcherRestartCount:  watcherRestarts,
 			WatcherLastError:     watcherLastError,
+			UnwatchedDirectories: unwatched,
 		}
 	}
 	// Probe every location's root path concurrently (see

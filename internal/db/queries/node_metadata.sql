@@ -50,9 +50,9 @@ WHERE source = 'exiftool'
 -- historical data that grows monotonically with editing activity. Pruning
 -- these rows bounds table size without deleting media_nodes rows themselves
 -- (the "rows are never deleted" invariant for media_nodes stands).
--- An ARCHIVED node WITHOUT a successor is a user soft-delete that can be
--- restored, and agent-supplied *_evidence rows cannot be re-derived from
--- disk, so those keep their metadata.
+-- An ARCHIVED node WITHOUT a successor (its bytes were replaced by content
+-- held elsewhere) can still be restored, and agent-supplied *_evidence rows
+-- cannot be re-derived from disk, so those keep their metadata.
 DELETE FROM node_metadata
 WHERE node_id IN (
     SELECT id FROM media_nodes

@@ -101,7 +101,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 
 ## 9. Scans, settings, secrets
 
-- The `MISSING` sweep runs only after a **clean** walk. A walk error or cancelled context must never mark files missing; that is the data-loss mode `ScanDeps.WalkFn` exists to test. Paths that were seen but are uncertain (stale `last_seen_at`, sent to the pool) are excluded from the sweep.
+- The `MISSING` sweep runs only after a **clean** walk. A walk error or cancelled context must never mark files missing; that is the data-loss mode `ScanDeps.WalkFn` exists to test. Paths that were seen but are uncertain (stale `last_seen_at`, sent to the pool) are excluded from the sweep. A clean walk may still have skipped paths it could not read: nodes and duplicate copies at or under a skipped path stay untouched (whole path components, `skippedPaths.covers`).
 - Settings overrides (`app_settings`) sit on top of `config.yaml`.
   - A bad or since-invalidated override must fall back instead of stopping the server from starting.
   - Every registry field declares `ApplyLive`, `ApplyRestart` or `ApplyNever` (not settable here, `Editable:false`), and that declaration must match what the code actually re-reads.

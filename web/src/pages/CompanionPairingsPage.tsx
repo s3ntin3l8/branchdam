@@ -463,6 +463,14 @@ export default function CompanionPairingsPage() {
                   <td className="px-4 py-3 text-xs text-neutral-400">{formatUnixTime(p.createdAtUnix)}</td>
                   <td className={`px-4 py-3 text-xs font-medium ${pairingStatusColor(p)}`}>
                     {pairingStatusLabel(p)}
+                    {p.clientOutdated && !p.revokedAtUnix && (
+                      <p
+                        className="mt-1 whitespace-nowrap text-amber-400"
+                        title="Older than agent.minClientVersion. Update the app on this device."
+                      >
+                        Client outdated (v{p.clientVersion?.replace(/^v/, "")})
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-1">

@@ -50,7 +50,11 @@ function DetailsCell({ detailsJson }: { detailsJson?: string }) {
 function dayStartUnix(date: string, addDays = 0): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!m) return undefined;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + addDays);
+  // setFullYear, not the Date constructor, which reads years below 100 as
+  // 19xx and so would disagree with what parseDate accepted.
+  const d = new Date(0);
+  d.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + addDays);
+  d.setHours(0, 0, 0, 0);
   return Number.isNaN(d.getTime()) ? undefined : Math.floor(d.getTime() / 1000);
 }
 

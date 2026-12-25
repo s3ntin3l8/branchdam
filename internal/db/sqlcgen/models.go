@@ -194,8 +194,9 @@ type DevicePairingKind struct {
 }
 
 type DevicePairingSeen struct {
-	AgentID    string
-	LastSeenAt int64
+	AgentID       string
+	LastSeenAt    int64
+	ClientVersion string
 }
 
 type DeviceRemoval struct {

@@ -66,9 +66,9 @@ func TestCommit_VersionCollisionCarriesCollectionItems(t *testing.T) {
 	}
 }
 
-// The other supersede site: changed bytes at an ARCHIVED path insert an
-// archived successor, which also takes over the items.
-func TestCommit_ArchivedSuccessorCarriesCollectionItems(t *testing.T) {
+// The other supersede site: a new file at a path whose ARCHIVED row has no
+// successor supersedes it, and the ACTIVE node takes over the items.
+func TestCommit_SuccessorOfArchivedRowCarriesCollectionItems(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	database := openTestDB(t)

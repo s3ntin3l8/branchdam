@@ -233,6 +233,7 @@ export function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const showCapacity = !loc.isVirtual && !loc.isDegraded;
   const droppedEvents = loc.watcherDroppedEvents ?? 0;
+  const unwatched = loc.unwatchedDirectories ?? 0;
   const split = capacitySplit(loc);
   const hasTrash = (loc.trashedBytes ?? 0) > 0;
   // Disk cells are nodes, branchDAM, optional trash, used and free. Without a
@@ -413,6 +414,15 @@ export function LocationGaugeCard({ loc }: { loc: StorageLocationHealth }) {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {loc.watch && unwatched > 0 && (
+        <div className={`${locationWarningClass} p-3 text-xs`}>
+          <p className="font-semibold">
+            {unwatched.toLocaleString()} {unwatched === 1 ? "directory" : "directories"} not watched (raise
+            fs.inotify.max_user_watches)
+          </p>
         </div>
       )}
 
