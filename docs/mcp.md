@@ -40,7 +40,7 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
      `LocalUserView{IsAdmin: true}` unconditionally
      (`internal/auth/pat.go`).
    - The grantable scopes are only `admin`, `pats:write`,
-     `pairings:write` and `*` (`PATGrantableScopes`).
+     `pairings:write`, `metrics:read` and `*` (`PATGrantableScopes`).
    - Handing an LLM a PAT today hands it delete, user management,
      settings and restart.
 2. **Scope is chosen by URL prefix.** `patScopeFor` in

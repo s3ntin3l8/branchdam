@@ -134,8 +134,9 @@ func (s *Server) processingBacklogs(ctx context.Context, q *sqlcgen.Queries, sco
 	if c != nil {
 		cfg := transcribe.Config{
 			Enabled: c.Transcribe.Enabled, URL: c.Transcribe.URL,
-			Model: c.Transcribe.Model, Languages: c.Transcribe.Languages,
-			MaxDurationMin: c.Transcribe.MaxDurationMin, WordTimestamps: c.Transcribe.WordTimestamps,
+			Model: c.Transcribe.Model, Language: c.Transcribe.Language, Languages: c.Transcribe.Languages,
+			MaxDurationMin: c.Transcribe.MaxDurationMin,
+			WordTimestamps: c.Transcribe.WordTimestamps, SpeechFilter: c.Transcribe.SpeechFilter,
 		}
 		if cfg.Usable() {
 			if transcription, err = q.CountTranscribeScanBacklog(ctx, sqlcgen.CountTranscribeScanBacklogParams{

@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
 
 // metricValue returns the sample of family{label="value"} in a scrape.
@@ -217,4 +218,25 @@ func TestMetricsIdleWorkersReportNoBacklog(t *testing.T) {
 	for _, worker := range []string{"transcription", "ocr", "faces", "thumbnails"} {
 		assert.EqualValues(t, 0, metricValue(t, body, "branchdam_worker_backlog", "worker", worker), worker)
 	}
+}
+
+// With a fixed language hint the worker ignores the allowed-language list, so
+// a transcript in another language must not count as backlog.
+func TestMetricsTranscriptionBacklogHonoursLanguageHint(t *testing.T) {
+	t.Parallel()
+	f := newProcFixture(t, func(d *Deps) {
+		d.Config.Transcribe.Enabled = true
+		d.Config.Transcribe.URL = "http://127.0.0.1:1"
+		d.Config.Transcribe.Model = "whisper"
+		d.Config.Transcribe.Language = "de"
+		d.Config.Transcribe.Languages = []string{"en"}
+	})
+	n := f.node(nil)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.UpsertTranscript(ctx, sqlcgen.UpsertTranscriptParams{
+			NodeID: n.ID, Language: "fr", Model: "whisper", Stamp: procStamp(n), State: "DONE",
+			FilterVersion: transcribe.FilterVersion,
+		})
+	})
+	assert.EqualValues(t, 0, metricValue(t, f.scrape(), "branchdam_worker_backlog", "worker", "transcription"))
 }
