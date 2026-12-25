@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -23,12 +24,32 @@ import (
 // UPDATE on the writer's sole connection, not a batch operation.
 const thumbnailInvalidateTimeout = 5 * time.Second
 
+// thumbnailSettleSeconds is how long after a node's last write a versioned
+// thumbnail URL is still revalidated: updated_at has one-second resolution, so
+// a thumbnail written twice in one second keeps its version.
+const thumbnailSettleSeconds = 5
+
+// thumbnailCacheControl lets the browser keep the response only when version
+// names the node's current thumbnail and can never name another image.
+// fileModUnix is the mtime of the cached JPEG being served: the worker writes
+// the file before it stamps the row, so a file newer than the row is an image
+// the old version must not be stored under.
+func thumbnailCacheControl(node sqlcgen.MediaNode, version string, fileModUnix int64) string {
+	if thumbnailVersionMatches(node, version) &&
+		clock.Unix()-node.UpdatedAt > thumbnailSettleSeconds &&
+		fileModUnix <= node.UpdatedAt {
+		return "private, max-age=31536000, immutable"
+	}
+	return "private, no-cache"
+}
+
 // handleThumbnail serves a node's cached JPEG thumbnail. Registered
 // directly on the mux (see server.go), not through Huma, since a raw
 // image/jpeg byte stream doesn't fit Huma's JSON-body response model --
 // same reasoning as the SSE handler. Not gated by auth.RequireAdmin (that
 // gates mutating methods only), so any authenticated browser principal can
-// read it, same as every other GET under /api/v1.
+// read it, same as every other GET under /api/v1. A ?v= naming the current
+// thumbnail makes the response immutable (thumbnailCacheControl).
 func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -45,7 +66,7 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.serveThumbnail(w, r, node, func() { http.NotFound(w, r) })
+	s.serveThumbnail(w, r, node, r.URL.Query().Get("v"), func() { http.NotFound(w, r) })
 }
 
 // handleAgentThumbnail serves the same cached JPEG to a paired device, keyed
@@ -78,15 +99,16 @@ func (s *Server) handleAgentThumbnail(w http.ResponseWriter, r *http.Request) {
 		notFound()
 		return
 	}
-	s.serveThumbnail(w, r, node, notFound)
+	s.serveThumbnail(w, r, node, "", notFound)
 }
 
 // serveThumbnail writes node's cached thumbnail, or a 404 when it is not
 // READY, its path is reserved, or its cache file is gone (self-healing the latter). Callers have
 // already decided the principal may see the node; notFound writes the
 // caller's own 404 (plain for the browser route, the agent problem+json
-// envelope for the device route).
-func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode, notFound func()) {
+// envelope for the device route). version is the URL's ?v=, "" for a route
+// that does not take one.
+func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode, version string, notFound func()) {
 	if node.ThumbState != "READY" || s.reservedCache(node.FilePath) {
 		notFound()
 		return
@@ -139,15 +161,26 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, node sql
 	}
 	defer func() { _ = f.Close() }()
 
+	cacheControl := "private, no-cache"
+	etag := node.NodeUuid + "-" + strconv.FormatInt(node.UpdatedAt, 10) + "-" + node.ThumbVersion
+	if info, err := f.Stat(); err == nil {
+		cacheControl = thumbnailCacheControl(node, version, info.ModTime().Unix())
+		if version != "" {
+			etag += "-" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+		}
+	}
+
 	// ETag keys off node_uuid + updated_at + thumb_version rather than a file
 	// hash: cheap (no re-read). Every thumb_state or thumb_version write bumps
 	// updated_at, and thumb_version separates a background regeneration from
-	// the original generation within the same second. no-cache makes the
-	// browser revalidate on each use (a 304 when unchanged), so a regenerated
+	// the original generation within the same second. A versioned URL adds the
+	// file's mtime: two writes in one second would otherwise share the tag, and
+	// the 304 would mark the browser's older image immutable. Under no-cache the
+	// browser revalidates on each use (a 304 when unchanged), so a regenerated
 	// thumbnail replaces the cached one even though the URL stays the same.
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("ETag", `"`+node.NodeUuid+"-"+strconv.FormatInt(node.UpdatedAt, 10)+"-"+node.ThumbVersion+`"`)
-	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("ETag", `"`+etag+`"`)
+	w.Header().Set("Cache-Control", cacheControl)
 	http.ServeContent(w, r, "", time.Unix(node.UpdatedAt, 0), f)
 }
 

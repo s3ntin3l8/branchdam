@@ -17,6 +17,7 @@ import type { AuditNode, EdgeAuditEntry, ReviewSort } from "../../api/types";
 import { edgeSummary, formatTimestamp } from "./formatters";
 import { sortFromUrl } from "./sort";
 import type { RecentDecision, ReviewAction } from "./types";
+import { thumbnailVersion } from "../../lib/thumbnailVersion";
 
 function EvidenceRows({ rows }: { rows: EvidenceRow[] }) {
   return (
@@ -105,7 +106,7 @@ export function NodePanel({
           <Thumbnail
             assetId={nodeId}
             thumbState={node?.thumbState ?? "PENDING"}
-            version={node?.thumbUpdatedAt?.toString()}
+            version={thumbnailVersion(node)}
             alt={name}
             className="h-20 w-20 shrink-0 rounded object-cover"
           />

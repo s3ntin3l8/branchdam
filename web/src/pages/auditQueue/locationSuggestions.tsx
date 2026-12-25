@@ -16,6 +16,7 @@ import { formatRelativeCapture } from "../../lib/locationSuggestion";
 import { PAGE_SIZE } from "./constants";
 import { EvidencePanel, ReviewSortSelect } from "./edgeReview";
 import { formatCaptureDelta, formatPlace, formatTimestamp } from "./formatters";
+import { thumbnailVersion } from "../../lib/thumbnailVersion";
 
 // LocationSuggestionNodePanel renders one side of a suggestion row: the
 // clip (thumbnail, file name, capture metadata) a location is proposed
@@ -44,7 +45,7 @@ function SuggestionNodePanel({
           <Thumbnail
             assetId={nodeId}
             thumbState={node.thumbState}
-            version={node.thumbUpdatedAt?.toString()}
+            version={thumbnailVersion(node)}
             alt={name}
             className="h-20 w-20 shrink-0 rounded object-cover"
           />

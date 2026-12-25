@@ -16,6 +16,7 @@ import {
   useUpdateTagRule,
 } from "../../hooks/queries";
 import type { ScanJob, TagRule, TagRuleInput, TagRuleSuggestion } from "../../api/types";
+import { thumbnailVersion } from "../../lib/thumbnailVersion";
 
 // Tag rules (docs/smart-search.md "Tag rules"): a CLIP text prompt that tags
 // every asset whose best frame scores at or above a threshold. The editor
@@ -91,7 +92,7 @@ function TagRulePreviewGrid({ prompt, threshold }: { prompt: string; threshold: 
               <Thumbnail
                 assetId={m.assetId}
                 thumbState="READY"
-                version={m.thumbUpdatedAt?.toString()}
+                version={thumbnailVersion(m)}
                 alt={m.fileName}
                 className="aspect-square w-full rounded object-cover"
               />

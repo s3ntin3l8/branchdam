@@ -7,7 +7,7 @@ interface ThumbnailProps {
   thumbState: ThumbState;
   alt: string;
   className?: string;
-  // Content version (e.g. the asset hash) appended as a cache-buster.
+  // thumbnailVersion(node) (lib/thumbnailVersion.ts), appended as ?v=; the server keeps only that format.
   version?: string;
 }
 
