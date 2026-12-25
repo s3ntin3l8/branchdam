@@ -80,6 +80,7 @@ describe("collectionHref", () => {
       hasMetadataConflicts: true,
       editedNotExported: true,
       final: true,
+      editOutdated: true,
       minAltitude: "15.5",
       maxAltitude: "120",
       hdr: "hlg",

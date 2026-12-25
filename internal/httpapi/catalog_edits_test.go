@@ -35,8 +35,15 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 			"exported-src.jpg", "exported-out.jpg", "unedited.jpg", "trashed-export-src.jpg", "trashed-export-out.jpg",
 			"retired-src.jpg", "retired-out.jpg",
 		} {
+			// Edits are dated 1766102400: every export is newer, except
+			// pending-out.jpg.
+			mtime := int64(1766102500)
+			if name == "pending-out.jpg" {
+				mtime = 1766102300
+			}
 			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
-				NodeUuid: name, StorageLocationID: loc.ID, FilePath: loc.RootPath + "/" + name,
+				MtimeUnix: mtime,
+				NodeUuid:  name, StorageLocationID: loc.ID, FilePath: loc.RootPath + "/" + name,
 				FileName: name, FileExt: "jpg", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
 			})
 			if err != nil {
@@ -137,6 +144,28 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 		assert.Equal(t, want, names("editedNotExported=true"))
 		assert.Equal(t, want, names("editedNotExported=true&lifecycleState=ACTIVE"))
 		assert.Contains(t, names(""), "pending-src.jpg")
+
+		// exported-src.jpg has a newer export and matches neither filter.
+		assert.Equal(t, []string{"pending-src.jpg"}, names("editOutdated=true"))
+		assert.Equal(t, []string{}, names("editOutdated=true&editedNotExported=true"))
+		assert.NotContains(t, names("editedNotExported=true"), "exported-src.jpg")
+		assert.NotContains(t, names("editOutdated=true"), "exported-src.jpg")
+		total := getJSON[struct {
+			Total int64 `json:"total"`
+		}](t, handler, withSessionCookie(http.MethodGet, "/api/v1/assets?includeCompanions=true&editOutdated=true", cookie, nil))
+		assert.Equal(t, int64(1), total.Total)
+	})
+
+	t.Run("publish state", func(t *testing.T) {
+		admin, _ := mintSessionForUser(t, database, srv.localAuth.users, "boss", true, "local")
+		for name, want := range map[string][2]bool{
+			"bare.jpg": {true, false}, "pending-src.jpg": {false, true},
+			"exported-src.jpg": {false, false}, "unedited.jpg": {false, false},
+		} {
+			got := getJSON[publishStateDTO](t, handler, withSessionCookie(http.MethodGet,
+				fmt.Sprintf("/api/v1/assets/%d/publish", ids[name]), admin, nil))
+			assert.Equal(t, want, [2]bool{got.AwaitingExport, got.Outdated}, name)
+		}
 	})
 
 	t.Run("saved collection", func(t *testing.T) {
@@ -145,5 +174,11 @@ func TestCatalogEditsDetailAndEditedNotExportedFilter(t *testing.T) {
 		path := fmt.Sprintf("/api/v1/collections/%d", created.ID)
 		count := getJSON[collectionCountOut](t, handler, withSessionCookie(http.MethodGet, path+"/count", cookie, nil))
 		assert.Equal(t, int64(4), count.Total)
+
+		outdated := getJSON[collectionDTO](t, handler, withSessionCookie(http.MethodPost, "/api/v1/collections", cookie,
+			[]byte(`{"name":"Outdated","query":{"editOutdated":true}}`)))
+		count = getJSON[collectionCountOut](t, handler, withSessionCookie(http.MethodGet,
+			fmt.Sprintf("/api/v1/collections/%d/count", outdated.ID), cookie, nil))
+		assert.Equal(t, int64(1), count.Total)
 	})
 }

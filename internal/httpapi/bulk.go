@@ -61,6 +61,7 @@ type BulkAssetFilter struct {
 	HasMetadataConflicts bool       `json:"hasMetadataConflicts,omitempty"`
 	EditedNotExported    bool       `json:"editedNotExported,omitempty"`
 	Final                bool       `json:"final,omitempty"`
+	EditOutdated         bool       `json:"editOutdated,omitempty"`
 	Pick                 stringList `json:"pick,omitempty"`
 	Origin               stringList `json:"origin,omitempty"`
 	Device               stringList `json:"device,omitempty"`
@@ -342,18 +343,18 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 		Label:                filter.Label,
 		Undescribed:          filter.Undescribed,
 		HasMetadataConflicts: filter.HasMetadataConflicts,
-		EditedNotExported:    filter.EditedNotExported,
-		Final:                filter.Final,
-		Pick:                 filter.Pick,
-		Origin:               filter.Origin,
-		Device:               filter.Device,
-		Published:            filter.Published,
-		MinQuality:           filter.MinQuality,
-		HDR:                  filter.HDR,
-		ColorProfile:         filter.ColorProfile,
-		Orientation:          filter.Orientation,
-		FPS:                  filter.FPS,
-		Smart:                filter.Smart,
+		EditedNotExported:    filter.EditedNotExported, EditOutdated: filter.EditOutdated,
+		Final:        filter.Final,
+		Pick:         filter.Pick,
+		Origin:       filter.Origin,
+		Device:       filter.Device,
+		Published:    filter.Published,
+		MinQuality:   filter.MinQuality,
+		HDR:          filter.HDR,
+		ColorProfile: filter.ColorProfile,
+		Orientation:  filter.Orientation,
+		FPS:          filter.FPS,
+		Smart:        filter.Smart,
 	}
 	// ListAssetsInput carries the altitude bounds as query strings; format them
 	// the way the MCP backend does so a bulk filter reads them identically.

@@ -74,6 +74,7 @@ export const FILTER_CHIP_ORDER = [
   "hasMetadataConflicts",
   "editedNotExported",
   "final",
+  "editOutdated",
   "unlinkedOnly",
   "includeCompanions",
   "undescribed",

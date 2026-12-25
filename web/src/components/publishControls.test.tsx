@@ -55,6 +55,8 @@ beforeEach(() => {
     rules: [{ id: 4, name: "Phone photos" }],
     choice: "",
     pinned: false,
+    awaitingExport: false,
+    outdated: false,
   });
   vi.mocked(api.previewPublish).mockResolvedValue({ toPublish: 142, toUnpublish: 3, byReason: {}, token: "t1" });
   vi.mocked(api.setCollectionPublish).mockResolvedValue(COLLECTION);
@@ -137,10 +139,25 @@ describe("publish controls", () => {
       rules: [],
       choice: "",
       pinned: false,
+      awaitingExport: true,
+      outdated: false,
       detail: "awaiting export: the RAW has no embedded preview",
     });
     renderWithClient(<AssetPublishPanel assetId={1} publishState={undefined} />);
     expect(await screen.findByText("Awaiting export: the RAW has no embedded preview")).toBeInTheDocument();
+    // The RAW reason already says it; the edit line would repeat it.
+    expect(screen.queryByText(/this file has edits/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ awaitingExport: true, outdated: false }, /^Awaiting export:/],
+    [{ awaitingExport: false, outdated: true }, /^Outdated:/],
+  ])("shows the edit state %o", async (state, line) => {
+    vi.mocked(api.getAssetPublish).mockResolvedValue({
+      nodeId: 1, state: "published", reason: "rule", rules: [], choice: "", pinned: false, ...state,
+    });
+    renderWithClient(<AssetPublishPanel assetId={1} publishState={undefined} />);
+    expect(await screen.findByText(line)).toBeInTheDocument();
   });
 
   it("shows a non-admin the state and no controls", async () => {

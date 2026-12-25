@@ -505,7 +505,9 @@ handler gets `403 AUTH_FORBIDDEN`. Everything commits in one transaction.
 
 Response (`200`): `{"applied": 1, "skippedUnknownNode": 0, "skippedInvalid": 0, "removed": 0}`.
 
-- `catalog.app` is on an allow-list (`luminar-neo`; `catalog.Apps`). `catalog.key`
+- `catalog.app` is on an allow-list (`luminar-neo`, and `xmp-sidecar` for the
+  edits a desktop agent reads from XMP sidecars; `catalog.Apps`). Both project
+  the same way. `catalog.key`
   is 1 to 128 printable characters; `(app, key)` identifies one catalog.
 - Every item field except `nodeUuid` is optional or null. `rating` is an
   integer 0 to 5 (0 or absent is none). `pick` is `"pick"`, `"reject"` or null.

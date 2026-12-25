@@ -367,6 +367,21 @@ func contractFixtures(t *testing.T) map[string]any {
 			},
 		}},
 	}
+	// The desktop agent's snapshot of XMP sidecar edits.
+	fx["catalog_snapshot_request_xmp_sidecar"] = CatalogSnapshotRequest{
+		Catalog:  CatalogRef{App: "xmp-sidecar", Key: "1a3c5e7f9b2d4f6a8c0e2b4d6f8a0c2e"},
+		Complete: true,
+		Items: []CatalogSnapshotItem{{
+			NodeUUID:   fxNodeUUID,
+			Rating:     ptr(4),
+			Pick:       ptr("reject"),
+			ColorLabel: ptr("Green"),
+			Edit: &CatalogSnapshotEdit{
+				EditedAt: ptr(int64(1797718673)),
+				Tools:    []string{"lc:settings"},
+			},
+		}},
+	}
 	fx["catalog_snapshot_response"] = CatalogSnapshotResult{
 		Applied: 1, SkippedUnknownNode: 2, SkippedInvalid: 3, Removed: 4,
 	}

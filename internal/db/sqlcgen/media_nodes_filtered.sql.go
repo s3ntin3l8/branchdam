@@ -50,26 +50,27 @@ CROSS JOIN (SELECT CAST(?11 AS TEXT) AS name_query,
                    CAST(?30 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?31 AS BOOLEAN) AS edited_not_exported,
                    CAST(?32 AS BOOLEAN) AS final_only,
-                   CAST(?33 AS TEXT) AS pick_query,
-                   CAST(?34 AS TEXT) AS origin_query,
-                   CAST(?35 AS TEXT) AS device_query,
-                   CAST(?36 AS TEXT) AS published_query,
-                   CAST(?37 AS INTEGER) AS undescribed,
+                   CAST(?33 AS BOOLEAN) AS edit_outdated,
+                   CAST(?34 AS TEXT) AS pick_query,
+                   CAST(?35 AS TEXT) AS origin_query,
+                   CAST(?36 AS TEXT) AS device_query,
+                   CAST(?37 AS TEXT) AS published_query,
+                   CAST(?38 AS INTEGER) AS undescribed,
                    CAST(?9 AS TEXT) AS smart_query,
                    CAST(?10 AS TEXT) AS transcript_matches,
-                   CAST(?38 AS INTEGER) AS collection_id,
-                   CAST(?39 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?40 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?41 AS TEXT) AS camera_make_filter,
-                   CAST(?42 AS TEXT) AS camera_model_filter,
-                   CAST(?43 AS TEXT) AS graph_status_filter,
-                   CAST(?44 AS TEXT) AS storage_location_id_filter,
-                   CAST(?45 AS TEXT) AS media_extensions,
-                   CAST(?46 AS TEXT) AS photo_extensions,
-                   CAST(?47 AS TEXT) AS frame_kind,
-                   CAST(?48 AS INTEGER) AS min_duration,
-                   CAST(?49 AS INTEGER) AS max_duration,
-                   CAST(?50 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?39 AS INTEGER) AS collection_id,
+                   CAST(?40 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?41 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?42 AS TEXT) AS camera_make_filter,
+                   CAST(?43 AS TEXT) AS camera_model_filter,
+                   CAST(?44 AS TEXT) AS graph_status_filter,
+                   CAST(?45 AS TEXT) AS storage_location_id_filter,
+                   CAST(?46 AS TEXT) AS media_extensions,
+                   CAST(?47 AS TEXT) AS photo_extensions,
+                   CAST(?48 AS TEXT) AS frame_kind,
+                   CAST(?49 AS INTEGER) AS min_duration,
+                   CAST(?50 AS INTEGER) AS max_duration,
+                   CAST(?51 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -106,7 +107,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?51 OR ?51 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?52 OR ?52 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -200,21 +201,11 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
@@ -421,6 +412,7 @@ type ListMediaNodesFilteredParams struct {
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
 	FinalOnly                  bool
+	EditOutdated               bool
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
@@ -512,6 +504,7 @@ func (q *Queries) ListMediaNodesFiltered(ctx context.Context, arg ListMediaNodes
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
 		arg.FinalOnly,
+		arg.EditOutdated,
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
@@ -609,13 +602,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?32, '[]')) AS j
+    FROM json_each(coalesce(?33, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?33, '[]')) AS j
+    FROM json_each(coalesce(?34, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
@@ -669,29 +662,30 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?25 AS BOOLEAN) AS edited_not_exported,
                    CAST(?26 AS BOOLEAN) AS final_only,
-                   CAST(?27 AS TEXT) AS pick_query,
-                   CAST(?28 AS TEXT) AS origin_query,
-                   CAST(?29 AS TEXT) AS device_query,
-                   CAST(?30 AS TEXT) AS published_query,
-                   CAST(?31 AS INTEGER) AS undescribed,
-                   CAST(?32 AS TEXT) AS smart_query,
-                   CAST(?33 AS TEXT) AS transcript_matches,
-                   CAST(?34 AS INTEGER) AS collection_id,
-                   CAST(?35 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?36 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?37 AS TEXT) AS camera_make_filter,
-                   CAST(?38 AS TEXT) AS camera_model_filter,
-                   CAST(?39 AS TEXT) AS graph_status_filter,
-                   CAST(?40 AS TEXT) AS storage_location_id_filter,
-                   CAST(?41 AS TEXT) AS media_extensions,
-                   CAST(?42 AS TEXT) AS photo_extensions,
-                   CAST(?43 AS TEXT) AS frame_kind,
-                   CAST(?44 AS INTEGER) AS min_duration,
-                   CAST(?45 AS INTEGER) AS max_duration,
-                   CAST(?46 AS BOOLEAN) AS include_companions,
-                   CAST(?47 AS TEXT) AS sort_key,
-                   CAST(?48 AS TEXT) AS group_by,
-                   CAST(?49 AS INTEGER) AS tz_seconds) AS p
+                   CAST(?27 AS BOOLEAN) AS edit_outdated,
+                   CAST(?28 AS TEXT) AS pick_query,
+                   CAST(?29 AS TEXT) AS origin_query,
+                   CAST(?30 AS TEXT) AS device_query,
+                   CAST(?31 AS TEXT) AS published_query,
+                   CAST(?32 AS INTEGER) AS undescribed,
+                   CAST(?33 AS TEXT) AS smart_query,
+                   CAST(?34 AS TEXT) AS transcript_matches,
+                   CAST(?35 AS INTEGER) AS collection_id,
+                   CAST(?36 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?37 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?38 AS TEXT) AS camera_make_filter,
+                   CAST(?39 AS TEXT) AS camera_model_filter,
+                   CAST(?40 AS TEXT) AS graph_status_filter,
+                   CAST(?41 AS TEXT) AS storage_location_id_filter,
+                   CAST(?42 AS TEXT) AS media_extensions,
+                   CAST(?43 AS TEXT) AS photo_extensions,
+                   CAST(?44 AS TEXT) AS frame_kind,
+                   CAST(?45 AS INTEGER) AS min_duration,
+                   CAST(?46 AS INTEGER) AS max_duration,
+                   CAST(?47 AS BOOLEAN) AS include_companions,
+                   CAST(?48 AS TEXT) AS sort_key,
+                   CAST(?49 AS TEXT) AS group_by,
+                   CAST(?50 AS INTEGER) AS tz_seconds) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -728,7 +722,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?50 OR ?50 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?51 OR ?51 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -822,21 +816,11 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
@@ -998,6 +982,7 @@ type ListMediaNodesFilteredUnstackedParams struct {
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
 	FinalOnly                  bool
+	EditOutdated               bool
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
@@ -1079,6 +1064,7 @@ func (q *Queries) ListMediaNodesFilteredUnstacked(ctx context.Context, arg ListM
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
 		arg.FinalOnly,
+		arg.EditOutdated,
 		arg.Pick,
 		arg.Origin,
 		arg.Device,
@@ -1181,13 +1167,13 @@ WITH
 smart AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS sid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS sscore
-    FROM json_each(coalesce(?32, '[]')) AS j
+    FROM json_each(coalesce(?33, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 ),
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?33, '[]')) AS j
+    FROM json_each(coalesce(?34, '[]')) AS j
     LIMIT -1 -- Materialize once, like hits.
 )
 SELECT media_nodes.id, media_nodes.node_uuid, media_nodes.storage_location_id, media_nodes.file_path, media_nodes.file_name, media_nodes.file_ext, media_nodes.size_bytes, media_nodes.mtime_unix, media_nodes.fast_hash, media_nodes.full_hash, media_nodes.phash, media_nodes.indexing_status, media_nodes.graph_status, media_nodes.lifecycle_state, media_nodes.superseded_by, media_nodes.original_document_id, media_nodes.document_id, media_nodes.derived_from_id, media_nodes.captured_at_unix, media_nodes.camera_model, media_nodes.filename_stem, media_nodes.first_seen_at, media_nodes.last_seen_at, media_nodes.created_at, media_nodes.updated_at, media_nodes.camera_serial, media_nodes.lens_model, media_nodes.thumb_state, media_nodes.thumb_attempts, media_nodes.source_path_hash, media_nodes.uploaded_by_user_id, media_nodes.thumb_next_attempt_unix, media_nodes.thumb_capability, media_nodes.capture_clock_offset_seconds, media_nodes.captured_at_corrected_unix, media_nodes.camera_make, media_nodes.upload_camera_model, media_nodes.upload_captured_at_unix, media_nodes.probe_fingerprint, media_nodes.thumb_version, media_nodes.ingest_full_hash, media_nodes.ingest_fast_hash, media_nodes.ingest_size_bytes, media_nodes.preview_clip_state, media_nodes.preview_clip_version, media_nodes.preview_clip_attempts, media_nodes.preview_clip_next_attempt_unix, media_nodes.capture_utc_offset_min,
@@ -1241,26 +1227,27 @@ CROSS JOIN (SELECT CAST(?4 AS TEXT) AS name_query,
                    CAST(?24 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?25 AS BOOLEAN) AS edited_not_exported,
                    CAST(?26 AS BOOLEAN) AS final_only,
-                   CAST(?27 AS TEXT) AS pick_query,
-                   CAST(?28 AS TEXT) AS origin_query,
-                   CAST(?29 AS TEXT) AS device_query,
-                   CAST(?30 AS TEXT) AS published_query,
-                   CAST(?31 AS INTEGER) AS undescribed,
-                   CAST(?32 AS TEXT) AS smart_query,
-                   CAST(?33 AS TEXT) AS transcript_matches,
-                   CAST(?34 AS INTEGER) AS collection_id,
-                   CAST(?35 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?36 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?37 AS TEXT) AS camera_make_filter,
-                   CAST(?38 AS TEXT) AS camera_model_filter,
-                   CAST(?39 AS TEXT) AS graph_status_filter,
-                   CAST(?40 AS TEXT) AS storage_location_id_filter,
-                   CAST(?41 AS TEXT) AS media_extensions,
-                   CAST(?42 AS TEXT) AS photo_extensions,
-                   CAST(?43 AS TEXT) AS frame_kind,
-                   CAST(?44 AS INTEGER) AS min_duration,
-                   CAST(?45 AS INTEGER) AS max_duration,
-                   CAST(?46 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?27 AS BOOLEAN) AS edit_outdated,
+                   CAST(?28 AS TEXT) AS pick_query,
+                   CAST(?29 AS TEXT) AS origin_query,
+                   CAST(?30 AS TEXT) AS device_query,
+                   CAST(?31 AS TEXT) AS published_query,
+                   CAST(?32 AS INTEGER) AS undescribed,
+                   CAST(?33 AS TEXT) AS smart_query,
+                   CAST(?34 AS TEXT) AS transcript_matches,
+                   CAST(?35 AS INTEGER) AS collection_id,
+                   CAST(?36 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?37 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?38 AS TEXT) AS camera_make_filter,
+                   CAST(?39 AS TEXT) AS camera_model_filter,
+                   CAST(?40 AS TEXT) AS graph_status_filter,
+                   CAST(?41 AS TEXT) AS storage_location_id_filter,
+                   CAST(?42 AS TEXT) AS media_extensions,
+                   CAST(?43 AS TEXT) AS photo_extensions,
+                   CAST(?44 AS TEXT) AS frame_kind,
+                   CAST(?45 AS INTEGER) AS min_duration,
+                   CAST(?46 AS INTEGER) AS max_duration,
+                   CAST(?47 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -1297,7 +1284,7 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?47 OR ?47 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?48 OR ?48 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -1391,21 +1378,11 @@ WHERE NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
@@ -1510,6 +1487,7 @@ type ListMediaNodesFilteredUnstackedDefaultParams struct {
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
 	FinalOnly                  bool
+	EditOutdated               bool
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
@@ -1588,6 +1566,7 @@ func (q *Queries) ListMediaNodesFilteredUnstackedDefault(ctx context.Context, ar
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
 		arg.FinalOnly,
+		arg.EditOutdated,
 		arg.Pick,
 		arg.Origin,
 		arg.Device,

@@ -3,6 +3,7 @@
 
 const APP_NAMES: Record<string, string> = {
   "luminar-neo": "Luminar Neo",
+  "xmp-sidecar": "XMP sidecar",
 };
 
 // catalogAppName is the display name of a catalog application. An app with

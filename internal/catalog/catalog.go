@@ -34,7 +34,7 @@ import (
 
 // Apps is the allow-list of catalog.app values. Adding a catalog is one more
 // entry.
-var Apps = []string{"luminar-neo"}
+var Apps = []string{"luminar-neo", "xmp-sidecar"}
 
 // Limits of one snapshot and its items.
 const (

@@ -74,6 +74,8 @@ export interface AssetQueryParams {
   editedNotExported?: boolean;
   // final keeps finished films (docs/curation.md 5.4).
   final?: boolean;
+  // editOutdated keeps assets whose export is older than their latest edit settings.
+  editOutdated?: boolean;
   // pick keeps assets whose effective pick field (user > catalog > assistant >
   // embedded) matches any value.
   pick?: AssetPick | AssetPick[];

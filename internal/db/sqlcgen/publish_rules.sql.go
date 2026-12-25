@@ -50,7 +50,7 @@ WITH
 transcript AS (
     SELECT CAST(json_extract(j.value, '$[0]') AS INTEGER) AS tid,
            CAST(json_extract(j.value, '$[1]') AS REAL) AS tscore
-    FROM json_each(coalesce(?29, '[]')) AS j
+    FROM json_each(coalesce(?30, '[]')) AS j
     LIMIT -1
 )
 SELECT media_nodes.id
@@ -78,25 +78,26 @@ CROSS JOIN (SELECT CAST(?1 AS TEXT) AS name_query,
                    CAST(?21 AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(?22 AS BOOLEAN) AS edited_not_exported,
                    CAST(?23 AS BOOLEAN) AS final_only,
-                   CAST(?24 AS TEXT) AS pick_query,
-                   CAST(?25 AS TEXT) AS origin_query,
-                   CAST(?26 AS TEXT) AS device_query,
-                   CAST(?27 AS TEXT) AS published_query,
-                   CAST(?28 AS INTEGER) AS undescribed,
-                   CAST(?29 AS TEXT) AS transcript_matches,
-                   CAST(?30 AS INTEGER) AS collection_id,
-                   CAST(?31 AS BOOLEAN) AS hand_picked_only,
-                   CAST(?32 AS TEXT) AS lifecycle_state_filter,
-                   CAST(?33 AS TEXT) AS camera_make_filter,
-                   CAST(?34 AS TEXT) AS camera_model_filter,
-                   CAST(?35 AS TEXT) AS graph_status_filter,
-                   CAST(?36 AS TEXT) AS storage_location_id_filter,
-                   CAST(?37 AS TEXT) AS media_extensions,
-                   CAST(?38 AS TEXT) AS photo_extensions,
-                   CAST(?39 AS TEXT) AS frame_kind,
-                   CAST(?40 AS INTEGER) AS min_duration,
-                   CAST(?41 AS INTEGER) AS max_duration,
-                   CAST(?42 AS BOOLEAN) AS include_companions) AS p
+                   CAST(?24 AS BOOLEAN) AS edit_outdated,
+                   CAST(?25 AS TEXT) AS pick_query,
+                   CAST(?26 AS TEXT) AS origin_query,
+                   CAST(?27 AS TEXT) AS device_query,
+                   CAST(?28 AS TEXT) AS published_query,
+                   CAST(?29 AS INTEGER) AS undescribed,
+                   CAST(?30 AS TEXT) AS transcript_matches,
+                   CAST(?31 AS INTEGER) AS collection_id,
+                   CAST(?32 AS BOOLEAN) AS hand_picked_only,
+                   CAST(?33 AS TEXT) AS lifecycle_state_filter,
+                   CAST(?34 AS TEXT) AS camera_make_filter,
+                   CAST(?35 AS TEXT) AS camera_model_filter,
+                   CAST(?36 AS TEXT) AS graph_status_filter,
+                   CAST(?37 AS TEXT) AS storage_location_id_filter,
+                   CAST(?38 AS TEXT) AS media_extensions,
+                   CAST(?39 AS TEXT) AS photo_extensions,
+                   CAST(?40 AS TEXT) AS frame_kind,
+                   CAST(?41 AS INTEGER) AS min_duration,
+                   CAST(?42 AS INTEGER) AS max_duration,
+                   CAST(?43 AS BOOLEAN) AS include_companions) AS p
 LEFT JOIN (
     SELECT CAST(media_nodes_fts.rowid AS INTEGER) AS rid,
     CAST(media_nodes_fts.rank AS REAL) AS score
@@ -104,7 +105,7 @@ LEFT JOIN (
     LIMIT -1
 ) AS h ON h.rid = media_nodes.id
 LEFT JOIN transcript AS th ON th.tid = media_nodes.id
-WHERE media_nodes.id IN (SELECT value FROM json_each(CAST(?43 AS TEXT)))
+WHERE media_nodes.id IN (SELECT value FROM json_each(CAST(?44 AS TEXT)))
   AND NOT EXISTS (SELECT 1 FROM node_purges AS np WHERE np.node_id = media_nodes.id)
   AND media_nodes.superseded_by IS NULL
   AND ((EXISTS (SELECT 1 FROM saved_search_items AS inc
@@ -128,7 +129,7 @@ WHERE media_nodes.id IN (SELECT value FROM json_each(CAST(?43 AS TEXT)))
        OR media_nodes.graph_status IN (SELECT value FROM json_each(p.graph_status_filter)))
   AND (p.storage_location_id_filter IS NULL OR json_array_length(p.storage_location_id_filter) = 0
        OR media_nodes.storage_location_id IN (SELECT value FROM json_each(p.storage_location_id_filter)))
-  AND (media_nodes.uploaded_by_user_id = ?44 OR ?44 IS NULL)
+  AND (media_nodes.uploaded_by_user_id = ?45 OR ?45 IS NULL)
   -- media_types (frame_kind param) is a JSON array of photo, video, audio,
   -- timelapse, panorama; any-of semantics. A photo cannot be either end of a
   -- live FRAME_OF edge. A frame kind matches the set representative, plus its
@@ -210,21 +211,11 @@ WHERE media_nodes.id IN (SELECT value FROM json_each(CAST(?43 AS TEXT)))
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
@@ -314,6 +305,7 @@ type ListPublishRuleNodeIDsParams struct {
 	HasMetadataConflicts       bool
 	EditedNotExported          bool
 	FinalOnly                  bool
+	EditOutdated               bool
 	Pick                       sql.NullString
 	Origin                     sql.NullString
 	Device                     sql.NullString
@@ -367,6 +359,7 @@ func (q *Queries) ListPublishRuleNodeIDs(ctx context.Context, arg ListPublishRul
 		arg.HasMetadataConflicts,
 		arg.EditedNotExported,
 		arg.FinalOnly,
+		arg.EditOutdated,
 		arg.Pick,
 		arg.Origin,
 		arg.Device,

@@ -301,3 +301,23 @@ func (p *Prober) WriteTags(ctx context.Context, path string, tags map[string]str
 	}
 	return nil
 }
+
+// editSettingsKey is how exiftool reports LightCraft's lc:settings.
+const editSettingsKey = "XMP:Settings"
+
+// takeEditSettings removes the develop settings from a sidecar's row, so they
+// are neither stored nor recorded as a metadata conflict, and returns the
+// sidecar's mtime when they are not empty.
+func takeEditSettings(row map[string]any, sidecar string) *int64 {
+	value, ok := row[editSettingsKey]
+	delete(row, editSettingsKey)
+	if !ok || value == nil || strings.TrimSpace(fmt.Sprint(value)) == "" {
+		return nil
+	}
+	info, err := os.Lstat(sidecar)
+	if err != nil {
+		return nil
+	}
+	at := info.ModTime().Unix()
+	return &at
+}

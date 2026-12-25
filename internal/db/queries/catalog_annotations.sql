@@ -109,3 +109,12 @@ DELETE FROM asset_tags WHERE node_id = ?1 AND tag = ?2 AND source = 'catalog';
 SELECT app, edited_at, edit_tools_json FROM catalog_annotations
 WHERE node_id = sqlc.arg(node_id) AND edited_at IS NOT NULL
 ORDER BY revision DESC, id DESC;
+
+-- name: GetEditState :one
+-- One file's develop state (v_edit_state); no row means no settings.
+SELECT node_id,
+       CAST(COALESCE(settings_at, 0) AS INTEGER) AS settings_at,
+       CAST(exported_at IS NOT NULL AS INTEGER) AS has_export,
+       CAST(COALESCE(exported_at, 0) AS INTEGER) AS exported_at
+FROM v_edit_state
+WHERE node_id = sqlc.arg(node_id);

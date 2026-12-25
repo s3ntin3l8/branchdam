@@ -185,6 +185,38 @@ func TestCatalogSnapshotProjectsAndRemoves(t *testing.T) {
 	require.Equal(t, "user", f.fields(t, f.nodeA.ID)["rating"].Effective.Source)
 }
 
+func TestCatalogSnapshotFromXMPSidecar(t *testing.T) {
+	t.Parallel()
+	f := newCatalogFixture(t)
+	post := func() {
+		rr := f.post(t, map[string]any{
+			"catalog": map[string]any{"app": "xmp-sidecar", "key": "k"}, "complete": true,
+			"items": []map[string]any{{
+				"nodeUuid": f.nodeA.NodeUuid, "rating": 4, "pick": "pick",
+				"edit": map[string]any{"editedAt": 1797718673},
+			}},
+		})
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	}
+	post()
+	fd := f.fields(t, f.nodeA.ID)
+	require.Equal(t, "4", fd["rating"].Effective.Value)
+	require.Equal(t, "catalog", fd["rating"].Effective.Source)
+	require.Equal(t, "pick", fd["pick"].Effective.Value)
+	state, err := f.srv.db.Reader.GetEditState(context.Background(), f.nodeA.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(1797718673), state.SettingsAt)
+	require.Zero(t, state.HasExport)
+
+	// A user's own value still wins.
+	rr := httptest.NewRecorder()
+	f.handler.ServeHTTP(rr, withSessionCookie(http.MethodPut, fmt.Sprintf("/api/v1/assets/%d/fields/rating", f.nodeA.ID), f.cookie, []byte(`{"value":"1"}`)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	post()
+	require.Equal(t, "1", f.fields(t, f.nodeA.ID)["rating"].Effective.Value)
+	require.Equal(t, "user", f.fields(t, f.nodeA.ID)["rating"].Effective.Source)
+}
+
 func TestCatalogSnapshotRemovalScopedToCatalog(t *testing.T) {
 	t.Parallel()
 	f := newCatalogFixture(t)

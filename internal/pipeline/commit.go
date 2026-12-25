@@ -1173,6 +1173,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 			if err := clearStaleConflictMetadata(ctx, q, node.ID, internal, prior); err != nil {
 				return err
 			}
+			if err := clearStaleEditSettings(ctx, q, node.ID, internal, prior); err != nil {
+				return err
+			}
 			if !r.ContainerOrientationUnknown {
 				if err := clearStaleContainerOrientation(ctx, q, node.ID, internal, prior); err != nil {
 					return err
@@ -1306,6 +1309,22 @@ func clearStaleAudioPictureMetadata(ctx context.Context, q *sqlcgen.Queries, nod
 		if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: row.source, Key: row.key}); err != nil {
 			return fmt.Errorf("delete stale audio picture metadata %s/%s: %w", row.source, row.key, err)
 		}
+	}
+	return nil
+}
+
+// editSettingsAtKey is the internal metadata row that marks a file whose XMP
+// sidecar holds develop settings, with the sidecar's mtime (v_edit_state).
+const editSettingsAtKey = "internal:lc_settings_at"
+
+// clearStaleEditSettings deletes the develop settings marker a probe no longer
+// finds. Call it only after a probe that ran exiftool.
+func clearStaleEditSettings(ctx context.Context, q *sqlcgen.Queries, nodeID int64, internal map[string]string, prior map[metadataRowKey]string) error {
+	if _, stored := prior[metadataRowKey{"internal", editSettingsAtKey}]; !stored || internal[editSettingsAtKey] != "" {
+		return nil
+	}
+	if err := q.DeleteNodeMetadataKey(ctx, sqlcgen.DeleteNodeMetadataKeyParams{NodeID: nodeID, Source: "internal", Key: editSettingsAtKey}); err != nil {
+		return fmt.Errorf("delete node_metadata %s: %w", editSettingsAtKey, err)
 	}
 	return nil
 }
@@ -1600,6 +1619,9 @@ func internalMetadata(r Result) map[string]string {
 	if r.CameraModelRaw != "" {
 		kv[cameramodel.RawKey] = r.CameraModelRaw
 	}
+	if r.EditSettingsAt != nil {
+		kv[editSettingsAtKey] = strconv.FormatInt(*r.EditSettingsAt, 10)
+	}
 	if r.ContainerOrientation != 0 {
 		kv[probe.ContainerOrientationMetadataKey] = strconv.Itoa(r.ContainerOrientation)
 	}
@@ -1680,6 +1702,7 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 		CapturedAtSource:     exif.CapturedAtSource,
 		CaptureFileOffsetMin: exif.CapturedAtOffsetMin,
 		ContainerOrientation: exif.ContainerOrientation,
+		EditSettingsAt:       exif.EditSettingsAt,
 		ExifRaw:              selectExifRaw(exif.Raw),
 		MetadataConflicts:    exif.MetadataConflicts,
 		ExifProbed:           true,
@@ -1716,6 +1739,9 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 			return err
 		}
 		if err := clearStaleConflictMetadata(ctx, q, nodeID, internal, prior); err != nil {
+			return err
+		}
+		if err := clearStaleEditSettings(ctx, q, nodeID, internal, prior); err != nil {
 			return err
 		}
 		if !r.ContainerOrientationUnknown {

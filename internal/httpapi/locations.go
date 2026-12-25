@@ -549,6 +549,7 @@ type ListLocationPointsInput struct {
 	HasMetadataConflicts bool          `query:"hasMetadataConflicts"`
 	EditedNotExported    bool          `query:"editedNotExported"`
 	Final                bool          `query:"final"`
+	EditOutdated         bool          `query:"editOutdated"`
 	Pick                 []string      `query:"pick,explode" maxLength:"16"`
 	Origin               []string      `query:"origin,explode" maxLength:"16" enum:"mobile,agent,browser,scan,inbox"`
 	Device               []string      `query:"device,explode" maxLength:"128"`
@@ -589,21 +590,21 @@ func (in *ListLocationPointsInput) toListAssetsInput() ListAssetsInput {
 		Label:                in.Label,
 		Undescribed:          in.Undescribed,
 		HasMetadataConflicts: in.HasMetadataConflicts,
-		EditedNotExported:    in.EditedNotExported,
-		Final:                in.Final,
-		Pick:                 in.Pick,
-		Origin:               in.Origin,
-		Device:               in.Device,
-		Published:            in.Published,
-		MinQuality:           in.MinQuality,
-		MinAltitude:          in.MinAltitude,
-		MaxAltitude:          in.MaxAltitude,
-		HDR:                  in.HDR,
-		ColorProfile:         in.ColorProfile,
-		Orientation:          in.Orientation,
-		FPS:                  in.FPS,
-		Smart:                in.Smart,
-		Collection:           in.Collection,
+		EditedNotExported:    in.EditedNotExported, EditOutdated: in.EditOutdated,
+		Final:        in.Final,
+		Pick:         in.Pick,
+		Origin:       in.Origin,
+		Device:       in.Device,
+		Published:    in.Published,
+		MinQuality:   in.MinQuality,
+		MinAltitude:  in.MinAltitude,
+		MaxAltitude:  in.MaxAltitude,
+		HDR:          in.HDR,
+		ColorProfile: in.ColorProfile,
+		Orientation:  in.Orientation,
+		FPS:          in.FPS,
+		Smart:        in.Smart,
+		Collection:   in.Collection,
 	}
 }
 

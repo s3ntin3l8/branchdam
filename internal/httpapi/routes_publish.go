@@ -76,6 +76,10 @@ type publishStateDTO struct {
 	Pinned bool   `json:"pinned"`
 	// Detail says why a RAW's preview is not published, or was not updated.
 	Detail string `json:"detail,omitempty"`
+	// AwaitingExport: the file has develop settings or catalog edits and no
+	// export. Outdated: they changed after its newest export.
+	AwaitingExport bool `json:"awaitingExport"`
+	Outdated       bool `json:"outdated"`
 }
 
 type AssetPublishInput struct {
@@ -162,6 +166,15 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 		if row.State == publish.StateRemoved && publish.IsAwaitingExport(row.Error) {
 			dto.State, dto.Reason = publishStateNotPublished, string(publish.ReasonAwaitingExport)
 		}
+	}
+	edit, err := s.db.Reader.GetEditState(ctx, in.ID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, huma.Error500InternalServerError("load edit state", err)
+	default:
+		dto.AwaitingExport = edit.HasExport == 0
+		dto.Outdated = edit.HasExport != 0 && edit.SettingsAt > edit.ExportedAt
 	}
 	for _, r := range outcome.Rules[in.ID] {
 		dto.Rules = append(dto.Rules, publishRuleDTO{ID: r.ID, Name: r.Name})

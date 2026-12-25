@@ -123,7 +123,8 @@ Those corrections do not mark the group dirty, so the rewrite can wait for the d
 **Awaiting export:** a file with develop settings or catalog edits but no exported edit publishes
 its original and is marked "awaiting export". The mark clears when an edit arrives. An export older
 than the latest settings change is marked "outdated". Sources are `catalog_annotations.edited_at`
-and `lc:settings` in the XMP sidecar.
+and `lc:settings` in the XMP sidecar, dated by the sidecar's mtime: any later write to that
+sidecar, a rating included, counts as a settings change.
 
 ### 3.4 Rules
 

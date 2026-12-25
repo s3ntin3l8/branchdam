@@ -103,6 +103,10 @@ type ExifResult struct {
 	RelativeAltitude *float64
 	AbsoluteAltitude *float64
 
+	// EditSettingsAt is the mtime of the XMP sidecar that holds develop
+	// settings (lc:settings), nil for none. The settings are never kept.
+	EditSettingsAt *int64
+
 	Orientation int // EXIF:Orientation (1-8, 0 if absent/invalid)
 	// ContainerOrientation is the EXIF-equivalent orientation (1-8) a
 	// HEIC/HEIF container's irot and imir state, set only when Orientation is
@@ -226,11 +230,13 @@ func (p *Prober) Exif(ctx context.Context, path string) (*ExifResult, error) {
 	}
 	row := rows[0]
 
-	sidecar, err := p.readSidecarRow(ctx, path)
+	sidecar, settingsAt, err := p.readSidecarRow(ctx, path)
 	if err != nil {
 		return nil, err
 	}
+	delete(row, editSettingsKey)
 	result := exifResultWithSidecar(row, sidecar)
+	result.EditSettingsAt = settingsAt
 	if result.Orientation == 0 && mediatype.IsHEIC(filepath.Ext(path)) {
 		// A second read: the -n one above gives irot as a bare number whose
 		// unit differs between exiftool releases.
@@ -522,32 +528,32 @@ func (p *Prober) ExifOrientation(ctx context.Context, path string) (int, error) 
 // "x.xmp" is "x.xmp" itself, which would merge the file's own row into
 // itself at twice the subprocess cost. The symlink/FIFO rejection lives in
 // SidecarPath.
-func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]any, error) {
+func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]any, *int64, error) {
 	if IsSidecarPath(path) {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	sidecar := SidecarPath(path)
 	if sidecar == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	response, err := p.readExiftool(ctx, exiftoolArgs(sidecar))
 	if err != nil {
-		return nil, fmt.Errorf("probe: exiftool sidecar %s: %w", sidecar, err)
+		return nil, nil, fmt.Errorf("probe: exiftool sidecar %s: %w", sidecar, err)
 	}
 	if response.status != 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var rows []map[string]any
 	if err := json.Unmarshal(response.stdout, &rows); err != nil || len(rows) == 0 {
-		return nil, nil //nolint:nilerr // an unreadable sidecar contributes no metadata
+		return nil, nil, nil //nolint:nilerr // an unreadable sidecar contributes no metadata
 	}
 	if own, ok := ownedSidecar(sidecar); ok {
 		dropOwnedValues(rows[0], own)
 	}
-	return rows[0], nil
+	return rows[0], takeEditSettings(rows[0], sidecar), nil
 }
 
 // exifTimeLayout matches exiftool's "YYYY:MM:DD HH:MM:SS[+-]HH:MM" (or Z) format.
