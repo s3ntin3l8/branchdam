@@ -326,8 +326,10 @@ succeeded."
 
 **Transport-level Idempotency:** Clients may supply a client-minted `eventUuid` (UUIDv7 recommended).
 When `eventUuid` is provided, `POST /api/v1/agent/events` performs duplicate detection backed by the
-`event_queue.event_uuid` unique constraint. If an event with the same `eventUuid` was already accepted,
-the endpoint returns `202 Accepted` with the existing `eventId` without enqueuing a duplicate row.
+`event_queue.event_uuid` unique constraint. If this device already had an event with the same `eventUuid`
+and `eventType` accepted, the endpoint returns `202 Accepted` with the existing `eventId` without enqueuing
+a duplicate row. A different `eventType`, or an `eventUuid` another device already used, returns
+`409 EVENT_UUID_CONFLICT`.
 If `eventUuid` is omitted (legacy callers), the server mints a new UUIDv7.
 
 **Processing and retries.** `internal/agent.Drainer` applies queued events asynchronously,
