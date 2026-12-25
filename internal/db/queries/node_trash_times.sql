@@ -48,8 +48,15 @@ SELECT node_id, trashed_at, trashed_by_agent_id FROM node_trash_times WHERE node
 -- ?1 are then the only verified copy, and no purge may delete them. The
 -- walks follow ListPrunableNodes' edges: CONFIRMED or AUTO_ACCEPTED cache
 -- relationships. Unlike there, a node on the walk need not be live.
+-- The seed is empty unless ?1 is such a file, so any other node walks no edge.
 WITH RECURSIVE below(id) AS (
-    SELECT CAST(sqlc.arg(node_id) AS INTEGER) AS id
+    SELECT t.id AS id
+    FROM media_nodes t
+    JOIN storage_locations ts ON ts.id = t.storage_location_id
+    JOIN full_hash_provenance tp ON tp.node_id = t.id
+    WHERE t.id = CAST(sqlc.arg(node_id) AS INTEGER)
+      AND ts.tier = 'TIER3_MASTER_ARCHIVE'
+      AND tp.source = 'SERVER' AND tp.full_hash = t.full_hash
     UNION
     SELECT e.target_node_id AS id
     FROM media_edges e
@@ -73,15 +80,6 @@ above(root, id) AS (
 SELECT p.id
 FROM media_nodes p
 WHERE p.id IN (SELECT root FROM above)
-  AND EXISTS (
-    SELECT 1
-    FROM media_nodes t
-    JOIN storage_locations ts ON ts.id = t.storage_location_id
-    JOIN full_hash_provenance tp ON tp.node_id = t.id
-    WHERE t.id = CAST(sqlc.arg(node_id) AS INTEGER)
-      AND ts.tier = 'TIER3_MASTER_ARCHIVE'
-      AND tp.source = 'SERVER' AND tp.full_hash = t.full_hash
-  )
   AND NOT EXISTS (
     SELECT 1
     FROM above a

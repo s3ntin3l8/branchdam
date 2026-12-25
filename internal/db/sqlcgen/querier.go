@@ -2382,6 +2382,7 @@ type Querier interface {
 	// ?1 are then the only verified copy, and no purge may delete them. The
 	// walks follow ListPrunableNodes' edges: CONFIRMED or AUTO_ACCEPTED cache
 	// relationships. Unlike there, a node on the walk need not be live.
+	// The seed is empty unless ?1 is such a file, so any other node walks no edge.
 	ListPrunedNodesHeldByCopy(ctx context.Context, nodeID int64) ([]int64, error)
 	// Every file the daily full pass looks at: the sources of copies, and the
 	// files a person made a choice about.
