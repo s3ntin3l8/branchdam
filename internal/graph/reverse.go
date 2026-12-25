@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 
@@ -24,8 +23,9 @@ const ReferenceCandidateCap = 200
 // ResolveDependents looks up live UNLINKED nodes (or NEEDS_REVIEW only
 // through CLIP proposals, reverseCandidate) that could resolve against
 // a newly committed parent node (stored references naming parent.FileName,
-// same-stem siblings, or children whose OriginalDocumentID matches
-// parent.DocumentID) and re-runs ResolveAndCommit for each.
+// same-stem siblings, children whose OriginalDocumentID matches
+// parent.DocumentID, or files from the same camera and capture time) and
+// re-runs ResolveAndCommit for each.
 //
 // revisited (may be nil) records dependent node IDs already re-resolved in
 // the caller's batch so a batch of related files does not repeat the work.
@@ -99,6 +99,10 @@ func (e *Engine) ResolveDependents(ctx context.Context, parent Node, revisited m
 				add(r)
 			}
 		}
+	}
+
+	for _, r := range e.spatialTemporalDependents(ctx, parent) {
+		add(r)
 	}
 
 	created := 0
@@ -281,7 +285,7 @@ func (e *Engine) ResolveCaptureTimeChange(ctx context.Context, id int64) error {
 	if mediatype.IsCameraRawVideo(node.FileExt) {
 		model = node.CameraModel
 	}
-	peers, err := e.lookup.BySpatialTemporal(ctx, node.CameraSerial, model, *node.CapturedAt, 2*time.Second, id)
+	peers, err := e.lookup.BySpatialTemporal(ctx, node.CameraSerial, model, *node.CapturedAt, spatialTemporalWindow, id)
 	if err != nil {
 		return err
 	}

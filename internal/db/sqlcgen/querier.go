@@ -2460,6 +2460,12 @@ type Querier interface {
 	// a camera serial, or a model when one serial is missing, within the
 	// corrected capture-time window. Model lookup is enabled for video and for editor-export stills.
 	ListTier3Candidates(ctx context.Context, arg ListTier3CandidatesParams) ([]MediaNode, error)
+	// The model fallback: with a parent serial, only children without one.
+	ListTier3ReverseCandidatesByModel(ctx context.Context, arg ListTier3ReverseCandidatesByModelParams) ([]MediaNode, error)
+	// Reverse lookups for the spatial-temporal resolver: the possible children of
+	// a newly ingested parent. Two queries, not one with OR, so each is a range
+	// scan of its own (camera, captured_at_corrected_unix) index.
+	ListTier3ReverseCandidatesBySerial(ctx context.Context, arg ListTier3ReverseCandidatesBySerialParams) ([]MediaNode, error)
 	// Spoken-word transcription (internal/transcribe, docs/transcription.md):
 	// the worker's candidates and bookkeeping, the transcript rows, and the
 	// full-text index over the spoken words. ASCII only.
