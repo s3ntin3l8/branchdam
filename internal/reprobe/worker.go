@@ -46,7 +46,9 @@ import (
 )
 
 // DefaultInterval is how long the worker sleeps after a pass that
-// refreshed nothing. An idle pass is one query.
+// refreshed nothing. An idle pass is cheap but not free: it checks for a
+// running scan, deletes stale reprobe_attempts rows (a writer transaction that
+// reads every row against its node) and lists candidates.
 const DefaultInterval = 10 * time.Minute
 
 // DefaultBatchSize bounds how many candidates one query hands the worker.

@@ -37,8 +37,6 @@ type Querier interface {
 
 // Group is an original and the files derived from it.
 type Group struct {
-	// Root is the original's id (for a RAW+JPEG pair, the RAW).
-	Root int64
 	// Members is ordered by id.
 	Members []Member
 }
@@ -63,7 +61,7 @@ func LoadGroup(ctx context.Context, q Querier, nodeID int64, allStates bool) (Gr
 		return Group{}, ErrNodeNotFound
 	}
 	if !l.eligible(self) {
-		return Group{Root: nodeID, Members: []Member{toMember(self)}}, nil
+		return Group{Members: []Member{toMember(self)}}, nil
 	}
 	if err := l.ancestors(ctx, []int64{nodeID}); err != nil {
 		return Group{}, err
@@ -225,7 +223,7 @@ func (l *loader) group(root int64, members map[int64]bool) Group {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	g := Group{Root: root, Members: make([]Member, 0, len(ids))}
+	g := Group{Members: make([]Member, 0, len(ids))}
 	for _, id := range ids {
 		n := l.nodes[id]
 		m := toMember(n)
