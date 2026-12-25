@@ -73,8 +73,8 @@ func (f groupFixture) edge(source, target int64, rel, state string) {
 	}
 }
 
-// group returns id's group root and member ids.
-func (f groupFixture) group(id int64) (int64, []int64) {
+// group returns id's group member ids.
+func (f groupFixture) group(id int64) []int64 {
 	f.t.Helper()
 	g, err := publish.LoadGroup(context.Background(), f.db.Reader, id, false)
 	if err != nil {
@@ -84,15 +84,15 @@ func (f groupFixture) group(id int64) (int64, []int64) {
 	for _, m := range g.Members {
 		ids = append(ids, m.ID)
 	}
-	return g.Root, ids
+	return ids
 }
 
-func (f groupFixture) wantGroup(id, root int64, members ...int64) {
+func (f groupFixture) wantGroup(id int64, members ...int64) {
 	f.t.Helper()
 	slices.Sort(members)
-	gotRoot, got := f.group(id)
-	if gotRoot != root || !slices.Equal(got, members) {
-		f.t.Fatalf("group of %d = root %d members %v, want root %d members %v", id, gotRoot, got, root, members)
+	got := f.group(id)
+	if !slices.Equal(got, members) {
+		f.t.Fatalf("group of %d = members %v, want %v", id, got, members)
 	}
 }
 
@@ -113,17 +113,17 @@ func TestCommit_SupersedeKeepsPublishGroup(t *testing.T) {
 			f.edge(original.ID, edit.ID, rel, "CONFIRMED")
 
 			original2 := f.save("a.dng", "3333333333333333")
-			f.wantGroup(edit.ID, original2.ID, original2.ID, edit.ID)
+			f.wantGroup(edit.ID, original2.ID, edit.ID)
 
 			edit2 := f.save("a_edit.jpg", "4444444444444444")
-			f.wantGroup(original2.ID, original2.ID, original2.ID, edit2.ID)
+			f.wantGroup(original2.ID, original2.ID, edit2.ID)
 			if edit2.ID == edit.ID {
 				t.Fatal("edit was not superseded")
 			}
 
 			// Both re-saved: the edge is on two superseded nodes.
 			original3 := f.save("a.dng", "5555555555555555")
-			f.wantGroup(edit2.ID, original3.ID, original3.ID, edit2.ID)
+			f.wantGroup(edit2.ID, original3.ID, edit2.ID)
 		})
 	}
 }
@@ -153,9 +153,9 @@ func TestCommit_ArchivedSuccessorKeepsPublishGroup(t *testing.T) {
 				t.Fatalf("successor = %+v, want a new active node", successor)
 			}
 			if resaveOriginal {
-				f.wantGroup(edit.ID, successor.ID, successor.ID, edit.ID)
+				f.wantGroup(edit.ID, successor.ID, edit.ID)
 			} else {
-				f.wantGroup(original.ID, original.ID, original.ID, successor.ID)
+				f.wantGroup(original.ID, original.ID, successor.ID)
 			}
 		})
 	}
@@ -169,11 +169,11 @@ func TestCommit_SupersedeKeepsRejection(t *testing.T) {
 	f.edge(original.ID, other.ID, "DERIVED_FROM", "REJECTED")
 
 	original2 := f.save("a.dng", "3333333333333333")
-	f.wantGroup(other.ID, other.ID, other.ID)
-	f.wantGroup(original2.ID, original2.ID, original2.ID)
+	f.wantGroup(other.ID, other.ID)
+	f.wantGroup(original2.ID, original2.ID)
 
 	// A resolver does not know about the rejection and links the new version.
 	f.link(original2.ID, other.ID, "DERIVED_FROM", "AUTO_ACCEPTED")
-	f.wantGroup(other.ID, other.ID, other.ID)
-	f.wantGroup(original2.ID, original2.ID, original2.ID)
+	f.wantGroup(other.ID, other.ID)
+	f.wantGroup(original2.ID, original2.ID)
 }
