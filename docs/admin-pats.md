@@ -109,6 +109,7 @@ wrapper (`patScopeFor` in `internal/httpapi/server.go`):
 | `/mcp` | any of `mcp:read`, `mcp:review`, `mcp:enrich` (or `*`); review tools also need an admin owner, see below |
 | `/api/v1/users/me/pats*` | `pats:write` |
 | `/api/v1/companion/pairings*` | `pairings:write` |
+| `/api/v1/metrics` | `metrics:read` (see [Metrics](operations.md#metrics)) |
 | everything else (non-agent) | `admin` |
 
 `/mcp` uses an any-of gate (`PATService.MiddlewareAnyOf`). The
@@ -120,7 +121,7 @@ When `mcp.enabled` is false, `/mcp` answers 404 after that gate. A
 request with no PAT is 401, including a valid session cookie.
 
 An MCP-only token on any other path gets 403: its scopes satisfy
-neither `admin`, `pats:write` nor `pairings:write`.
+none of `admin`, `pats:write`, `pairings:write` or `metrics:read`.
 
 So a `["pairings:write"]` token drives the pairing API but gets 403 at
 the PAT-management endpoints and at `/mcp`, and the bootstrap PAT's

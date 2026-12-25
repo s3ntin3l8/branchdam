@@ -249,14 +249,14 @@ describe("AccountPage: personal access tokens", () => {
     expect(await screen.findByText("Revoked")).toBeInTheDocument();
   });
 
-  it("offers an admin all seven scopes and sends the MCP ones that are ticked", async () => {
+  it("offers an admin all eight scopes and sends the MCP ones that are ticked", async () => {
     vi.mocked(api.me).mockResolvedValue(admin);
     vi.mocked(api.createPat).mockRejectedValue(new Error("nope"));
     renderPage();
 
     const form = await screen.findByRole("form", { name: "Create token" });
     const scopes = within(form).getByRole("group", { name: "Scopes" });
-    expect(within(scopes).getAllByRole("checkbox")).toHaveLength(7);
+    expect(within(scopes).getAllByRole("checkbox")).toHaveLength(8);
     const mcp = within(scopes).getByRole("group", { name: "AI assistant (MCP)" });
     expect(within(mcp).getAllByRole("checkbox")).toHaveLength(3);
     expect(within(form).getByRole("checkbox", { name: "admin" })).toBeChecked();

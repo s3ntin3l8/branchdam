@@ -154,6 +154,7 @@ type Querier interface {
 	// pagination totals match the visible rows. No join: the filters only
 	// touch actor_audit columns, and the LEFT JOIN does not drop rows.
 	CountActorAudit(ctx context.Context, arg CountActorAuditParams) (int64, error)
+	CountAgentEventsByStatus(ctx context.Context) ([]CountAgentEventsByStatusRow, error)
 	// Facet count queries for GET /api/v1/assets/facets.
 	// Each query takes a JSON array of media_nodes.id values representing the
 	// current filtered set (excluding that facet's own filter) and returns only
@@ -202,6 +203,9 @@ type Querier interface {
 	// in step with the list's personId=none predicate (media_nodes.sql).
 	CountAssetsWithoutNamedPerson(ctx context.Context, ids interface{}) (int64, error)
 	CountAttributionUsers(ctx context.Context) (int64, error)
+	// ListCaptureTZBackfillCandidates nodes that have no zone applied yet. The
+	// job re-reads the others too, but they are not waiting for it.
+	CountCaptureTZBackfillPending(ctx context.Context) (int64, error)
 	// Count only nodes that ListPendingThumbnails can claim once reset.
 	// Run in the same writer transaction as RequeueTerminalThumbnails.
 	CountClaimableTerminalThumbnails(ctx context.Context) (int64, error)
@@ -209,6 +213,11 @@ type Querier interface {
 	CountClipScanBacklog(ctx context.Context, arg CountClipScanBacklogParams) (int64, error)
 	// Scan outcomes for one model (status: indexed and failed counts).
 	CountClipScanStates(ctx context.Context, model string) ([]CountClipScanStatesRow, error)
+	// The geotag telemetry read's backlog: ListDJITrackCandidates without its
+	// cursor and limit. Keep it in step with that query.
+	CountDJITrackCandidates(ctx context.Context, arg CountDJITrackCandidatesParams) (int64, error)
+	// Live videos whose embedded telemetry is permanently skipped.
+	CountDJITrackSkipped(ctx context.Context) (int64, error)
 	CountDevicePairings(ctx context.Context) (int64, error)
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 	// once this reaches 0 even if deferred rows remain PENDING.
@@ -255,10 +264,18 @@ type Querier interface {
 	// so it must not be a statement per row. Keep the count, list and reset
 	// predicates in step with each other and with the claim queries. ASCII only.
 	CountFailedTranscript(ctx context.Context, arg CountFailedTranscriptParams) (int64, error)
+	// The geotag location pass's backlog: ListGeotagCandidates without its
+	// cursor and limit. Keep it in step with that query
+	// (TestMetricsGeotagCountsMatchWorkerQueries).
+	CountGeotagCandidates(ctx context.Context, version int64) (int64, error)
 	// Storage health's backlog: every node ListHashBackfillCandidates would
 	// ever claim, including the ones waiting out a retry -- they block pruning
 	// just the same.
 	CountHashBackfillBacklog(ctx context.Context, allTiers int64) (int64, error)
+	// Backs GET /api/v1/metrics (internal/httpapi/metrics.go). COUNT queries only.
+	CountImmichSyncByStatus(ctx context.Context) ([]CountImmichSyncByStatusRow, error)
+	// 1 when the newest job of the kind ended FAILED, so a later good run clears it.
+	CountLatestScanJobFailed(ctx context.Context, kind string) (int64, error)
 	CountLiveNodesAtPath(ctx context.Context, filePath string) (int64, error)
 	CountLocationSuggestions(ctx context.Context, state string) (int64, error)
 	// Counterpart to ListLoginAudit -- must apply identical WHERE so
@@ -355,6 +372,11 @@ type Querier interface {
 	CountOtherActiveLocalAdmins(ctx context.Context, id int64) (int64, error)
 	CountPairingAudit(ctx context.Context, pairingID int64) (int64, error)
 	CountPendingAgentEvents(ctx context.Context) (int64, error)
+	CountPendingCameraNameReapply(ctx context.Context) (int64, error)
+	// Both queues internal/captureclock drains: one row per camera still being
+	// projected and one per node waiting for its edges to be re-resolved.
+	CountPendingCaptureClockWork(ctx context.Context) (int64, error)
+	CountPendingCaptureOffsets(ctx context.Context) (int64, error)
 	CountPendingDeviceRemovals(ctx context.Context, agentID string) (int64, error)
 	CountPreviewClipStates(ctx context.Context) ([]CountPreviewClipStatesRow, error)
 	CountPublishDirty(ctx context.Context) (int64, error)
@@ -414,6 +436,8 @@ type Querier interface {
 	CountSummaryBacklog(ctx context.Context, arg CountSummaryBacklogParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)
 	CountThumbStates(ctx context.Context) ([]CountThumbStatesRow, error)
+	// What ListPendingThumbnails claims, rows waiting out a retry included.
+	CountThumbnailBacklog(ctx context.Context) (int64, error)
 	// How many nodes ListTranscribeScanCandidates would still return (status).
 	CountTranscribeScanBacklog(ctx context.Context, arg CountTranscribeScanBacklogParams) (int64, error)
 	// Unnamed clusters ListFaceClusterSummaries leaves out for having fewer

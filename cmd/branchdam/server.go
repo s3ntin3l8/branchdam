@@ -22,12 +22,14 @@ func newHTTPServer(ctx context.Context, log *slog.Logger, cfg *config.Config, st
 	patPepper, tusStore := st.patPepper, st.tusStore
 	pairingService, localAuthDeps := au.pairing, au.localAuth
 
+	thumbWorkerRunning := bg.thumbWorker != nil
 	srv := httpapi.New(httpapi.Deps{
 		Config: cfg, Settings: settingsStore, Log: log, DB: database, Guard: guard, Prober: in.prober,
 		Pool: in.hashPool, ProbePool: in.probePool, Dedup: in.ingestDedup, ReadLimiter: in.readLimiter,
 		Engine: in.engine, Hub: in.hub, SPA: spa, Version: version,
 		Tracker: in.scanTracker, Shutdown: ctx.Done(), ThumbCache: bg.thumbCache,
 		HashBackfillPolicy: cfg.Workers.FullHashPolicy,
+		ThumbWorkerRunning: &thumbWorkerRunning,
 		Inbox:              bg.inboxPoller,
 		RequestRestart:     requestRestart,
 		Pairing:            pairingService,
