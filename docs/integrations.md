@@ -139,7 +139,14 @@ This covers exports only. For camera originals, see branchDAM's own face recogni
 The API key needs **`person.read` and `asset.read`**, in addition to the library scan
 permission. Every six hours branchDAM reads named, non-hidden people from `GET /api/people`
 (trimming surrounding name whitespace) and paginates `POST /api/search/metadata` with `personIds`, `page` and `size: 250`.
-An administrator can queue a pass immediately with `POST /api/v1/immich/people/sync`.
+An administrator can queue a pass immediately with **Sync people now** under Settings >
+Connections, or with `POST /api/v1/immich/people/sync`.
+`GET /api/v1/immich/people/status` (administrators only) reports the current or last pass:
+`configured`, `running` (also true while a queued pass waits to start), `lastStartedAt` and
+`lastFinishedAt` (unix seconds, 0 when there is none), `lastError` (empty when the last pass
+worked), `imported` (people with at least one file tagged) and `unmatched` (Immich assets with
+no matching live file). The same block on the Connections page shows this result. It is held
+in memory, so a restart clears it.
 The worker stages all network pages before writing batches of 200 nodes. Failed fetches
 leave the previous snapshot intact. Settings reload cancels the old fetch, and shutdown
 joins the worker before closing the database.

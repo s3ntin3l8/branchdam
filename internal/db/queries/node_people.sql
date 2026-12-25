@@ -66,3 +66,7 @@ WHERE e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
   AND NOT EXISTS (SELECT 1 FROM node_people_hidden h WHERE h.node_id = e.source_node_id AND h.person_name = p.person_name)
 GROUP BY e.source_node_id, p.person_name
 ON CONFLICT (node_id, person_name) DO NOTHING;
+
+-- name: IsNodePersonHidden :one
+SELECT EXISTS (SELECT 1 FROM node_people_hidden
+               WHERE node_id = sqlc.arg('node_id') AND person_name = sqlc.arg('person_name'));

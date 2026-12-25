@@ -50,6 +50,8 @@ type Supervisor struct {
 	peopleKick   chan struct{}
 	peopleEvents <-chan struct{}
 	peopleNotify func()
+	peopleQueued bool         // a triggered import has not started yet; guarded by mu
+	peopleStatus PeopleStatus // guarded by mu
 	closing      bool
 	mu           sync.Mutex
 	rootCtx      context.Context // set by Start; every worker's context is derived from this

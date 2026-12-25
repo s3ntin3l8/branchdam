@@ -8,6 +8,19 @@ export interface AssetPerson {
 
 export interface PersonCount { name: string; count: number }
 
+// GET /api/v1/immich/people/status (internal/httpapi/routes_immich.go). Times
+// are unix seconds, 0 when there is none; lastError is empty when the last
+// finished import worked.
+export interface ImmichPeopleStatus {
+  configured: boolean;
+  running: boolean;
+  lastStartedAt: number;
+  lastFinishedAt: number;
+  lastError: string;
+  imported: number;
+  unmatched: number;
+}
+
 // Face recognition (internal/httpapi/faces.go). Embeddings never leave the
 // server; crops are at /api/v1/faces/appearances/{id}/crop.
 export type FaceState = "ASSIGNED" | "NEEDS_REVIEW" | "UNNAMED" | "REJECTED";

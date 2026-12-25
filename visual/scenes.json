@@ -983,8 +983,16 @@
       "name": "settings-connections",
       "path": "/settings/connections",
       "tags": ["check"],
-      "settle": "[data-testid=\"settings-page\"] [data-testid^=\"field-row-\"]",
+      "settle": "[data-testid=\"settings-page\"]:has([data-testid^=\"field-row-\"]):not(:has([data-testid=\"immich-people-loading\"]))",
       "target": "[data-testid=\"settings-page\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-connections-immich-people",
+      "path": "/settings/connections",
+      "tags": ["check"],
+      "settle": "section[aria-labelledby=\"immich-people-heading\"] p:has-text(\"Never synced\")",
+      "target": "section[aria-labelledby=\"immich-people-heading\"]",
       "padding": 24
     },
     {

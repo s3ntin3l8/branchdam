@@ -131,6 +131,23 @@ func (q *Queries) InsertPeopleLineage(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const isNodePersonHidden = `-- name: IsNodePersonHidden :one
+SELECT EXISTS (SELECT 1 FROM node_people_hidden
+               WHERE node_id = ?1 AND person_name = ?2)
+`
+
+type IsNodePersonHiddenParams struct {
+	NodeID     int64
+	PersonName string
+}
+
+func (q *Queries) IsNodePersonHidden(ctx context.Context, arg IsNodePersonHiddenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isNodePersonHidden, arg.NodeID, arg.PersonName)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listImmichPeopleNodes = `-- name: ListImmichPeopleNodes :many
 SELECT DISTINCT node_id FROM node_people WHERE source = 'immich' ORDER BY node_id
 `
