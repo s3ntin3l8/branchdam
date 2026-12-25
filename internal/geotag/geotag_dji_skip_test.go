@@ -113,6 +113,7 @@ func TestDJITelemetryOrdinaryErrorIsRetried(t *testing.T) {
 	w := NewWorker(e.db, e.guard, nil, WithTelemetryReader(reader))
 
 	e.run1(w)
+	pastBackoff(t)
 	e.run1(w)
 	if reader.calls != 2 {
 		t.Fatalf("calls = %d, want 2", reader.calls)
@@ -141,6 +142,7 @@ func TestDJITelemetryTooLargeKeepsSRTTrack(t *testing.T) {
 	e.writeFile("DJI_0102.srt", []byte(
 		"1\n00:00:00,500 --> 00:00:00,533\n[latitude: 30.335100] [longitude: -81.655500] [rel_alt: 15.000 abs_alt: -13.300]\n",
 	))
+	pastBackoff(t)
 	e.run1(w)
 	if reader.calls != 1 {
 		t.Fatalf("calls after .srt became readable = %d, want 1", reader.calls)

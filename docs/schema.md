@@ -1231,7 +1231,11 @@ first). MCP `get_asset` carries the same list as `fields`.
    rebuilds the track. An embedded stream whose output exceeds
    `probe.MaxTelemetryOutputBytes` is recorded as `DJI:TrackSkipped`
    (the track stamp and `probe.Version`) and not read again until either
-   changes; a paired `.srt` still produces its track. Edge evidence is
+   changes; a paired `.srt` still produces its track. Any other failed
+   read, or one over 2 minutes, is recorded on the video as
+   `DJI:TelemetryError` (JSON `stamp`, `attempts`, `retryAt`): while the
+   track stamp is unchanged the video is not read again before `retryAt`,
+   which backs off from 1 hour, doubling to 7 days. Edge evidence is
    never used for coordinates, because a paired device can write it. The
    `.srt` edge must be an active `PROXY_OF` from an mp4/mov to an `.srt` in
    the same directory with the same stem (the resolver's rule). Any review

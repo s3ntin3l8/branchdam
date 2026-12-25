@@ -216,7 +216,8 @@ type Querier interface {
 	// The geotag telemetry read's backlog: ListDJITrackCandidates without its
 	// cursor and limit. Keep it in step with that query.
 	CountDJITrackCandidates(ctx context.Context, arg CountDJITrackCandidatesParams) (int64, error)
-	// Live videos whose embedded telemetry is permanently skipped.
+	// Live videos whose embedded telemetry is permanently skipped, or whose last
+	// telemetry read failed and is waiting for a retry.
 	CountDJITrackSkipped(ctx context.Context) (int64, error)
 	CountDevicePairings(ctx context.Context) (int64, error)
 	// PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
@@ -1564,7 +1565,8 @@ type Querier interface {
 	// is missing or stale. A DJI:TrackSkipped value of the current track stamp
 	// joined with probe_version stands in for DJI:TrackStamp: the embedded stream
 	// is permanently unreadable, and emb_skipped tells the worker not to read it
-	// when a stale .srt stamp still nominates the video. When include_unpaired is
+	// when a stale .srt stamp still nominates the video. A DJI:TelemetryError value
+	// of the current track stamp hides the video until its retryAt. When include_unpaired is
 	// 0, only videos with a paired .srt are returned.
 	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
 	// What a person kept or unpublished, which the pass must not list again.

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -139,6 +140,46 @@ func TestMetricsGeotagCountsMatchWorkerQueries(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.EqualValues(t, len(videos), videoCount)
+
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: videos[0].ID, Source: "internal", Key: "DJI:TelemetryError",
+			Value: fmt.Sprintf(`{"stamp":%q,"attempts":1,"retryAt":%d}`, videos[0].TrackStamp, clock.Unix()+3600),
+		})
+	})
+	videos, err = q.ListDJITrackCandidates(ctx, sqlcgen.ListDJITrackCandidatesParams{
+		IncludeUnpaired: int64(1), ProbeVersion: probe.Version, Lim: 100,
+	})
+	require.NoError(t, err)
+	require.Len(t, videos, 1)
+	videoCount, err = q.CountDJITrackCandidates(ctx, sqlcgen.CountDJITrackCandidatesParams{
+		IncludeUnpaired: int64(1), ProbeVersion: probe.Version,
+	})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, videoCount)
+	failed, err := q.CountDJITrackSkipped(ctx)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, failed)
+
+	// An expired marker is not a failure, and a TrackSkipped value, which is
+	// not JSON, still counts beside it.
+	expired, skipped := f.node(nil), f.node(nil)
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		for id, kv := range map[int64][2]string{
+			expired.ID: {"DJI:TelemetryError", `{"stamp":"old","attempts":1,"retryAt":1}`},
+			skipped.ID: {"DJI:TrackSkipped", "1:1||v"},
+		} {
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+				NodeID: id, Source: "internal", Key: kv[0], Value: kv[1],
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	failed, err = q.CountDJITrackSkipped(ctx)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, failed)
 }
 
 func TestMetricsAuthz(t *testing.T) {

@@ -669,7 +669,9 @@ figure is the one on the [Processing](#processing) page. Of the others:
 
 - `geotag` backlog counts assets whose location is out of date plus videos
   whose DJI telemetry is unread. Failed counts videos whose embedded telemetry
-  is skipped for good (over the size limit).
+  is skipped for good (over the size limit), plus videos whose last telemetry
+  read (embedded or `.srt`) failed or timed out and is waiting out its retry
+  backoff.
 - `captureOffset`, `captureClock` and `cameraNames` count queue rows (one row
   per camera for a clock change, one in total for a camera name re-apply). They
   retry and record no failures, so their failed figure is always 0: alert on a
