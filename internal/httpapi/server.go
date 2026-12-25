@@ -725,7 +725,7 @@ func tileOrigins(tileURL string) []string {
 }
 
 // Handler returns the root mux wrapped in the middleware chain: recover ->
-// securityHeaders -> log -> auth.Route -> openAPIMiddleware -> mux. auth.Route is innermost
+// securityHeaders -> log -> compress -> auth.Route -> openAPIMiddleware -> mux. auth.Route is innermost
 // among global wrappers because it decides WHICH identity extraction runs before any handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -1018,6 +1018,8 @@ func (s *Server) Handler() http.Handler {
 	routed = readinessBypass(mux, routed)
 	routed = s.crossSiteGuard(routed)
 	routed = s.pairingForwardedMiddleware(routed)
+	// Inside the access log, so its byte count is what went on the wire.
+	routed = compressMiddleware(routed)
 
 	if cfg := s.cfg(); cfg == nil || cfg.HTTP.AccessLog {
 		routed = accessLogMiddleware(s.log, mux, routed)
@@ -1343,6 +1345,7 @@ func (s *Server) spaHandler() http.Handler {
 		return http.NotFoundHandler()
 	}
 	fileServer := http.FileServer(http.FS(s.spa))
+	compressed := &spaGzipCache{fsys: s.spa}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		if p == "" {
@@ -1369,6 +1372,9 @@ func (s *Server) spaHandler() http.Handler {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
+		}
+		if compressed.serve(w, r, p) {
+			return
 		}
 		fileServer.ServeHTTP(w, r)
 	})

@@ -55,6 +55,29 @@ base stage, not an oversight. This is why video thumbnail support wasn't bundled
 original thumbnail-cache work (PRs #218–#223): it was a scope decision about the image, not a
 missing feature.
 
+## Response compression
+
+The server gzips responses itself when the client sends
+`Accept-Encoding: gzip`, so no reverse proxy setting is needed. It compresses
+JSON API responses and the web app's HTML, JavaScript, CSS, SVG and JSON
+files (also plain text and CSV) of at least 1 KiB, and sends
+`Vary: Accept-Encoding` with them. Web app files are compressed once per
+process; API responses on each request.
+
+It leaves these uncompressed:
+
+- the event stream (`/api/v1/events`) and `/mcp`;
+- thumbnails, preview clips, face crops, media streaming and original
+  downloads, and any other image (except SVG), video or audio response;
+- uploads, backups, range responses, `HEAD` requests and `204`/`304`
+  responses;
+- responses that carry a credential, because the length of a compressed secret
+  can leak it: sign-in, session, MFA, password reset, user administration,
+  access token, pairing and agent handshake routes, `/.well-known/`, the
+  publish preview, `/api/v1/config`, `/api/v1/settings`, and any response that
+  sets a cookie;
+- responses with a strong `ETag` or an existing `Content-Encoding`.
+
 ## Upgrades
 
 This deployment tracks `ghcr.io/s3ntin3l8/branchdam:latest` on purpose (see
