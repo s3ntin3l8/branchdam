@@ -45,6 +45,34 @@ func TestRehashRestoresVerificationForTrueAssertion(t *testing.T) {
 	}
 }
 
+// TestRehashVerifiesNodeOutsideTier3WithoutAuthorisingPrune: a node a device
+// pointed at a file outside Tier 3 is re-read and reports verified, but a
+// purge is still authorised by a Tier-3 master alone.
+func TestRehashVerifiesNodeOutsideTier3WithoutAuthorisingPrune(t *testing.T) {
+	t.Parallel()
+	srv, database, guard, staging, exports, _ := serverWithGuard(t)
+	content := []byte("the bytes the agent actually wrote")
+	truth, err := hashing.FullHash(bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeUUID, _, cacheID := agentAssertedMaster(t, srv, database, staging, exports, content, truth)
+	if nodeStatusVerified(t, srv, nodeUUID) {
+		t.Fatal("an asserted hash counted as verified before any re-hash")
+	}
+
+	stats, err := rehash.NewWorker(database, guard, nil).ProcessBatch(context.Background())
+	if err != nil || stats.Matched != 1 {
+		t.Fatalf("ProcessBatch = %+v, %v; want one match", stats, err)
+	}
+	if !nodeStatusVerified(t, srv, nodeUUID) {
+		t.Error("node-status verified = false after a matching re-hash outside Tier 3")
+	}
+	if planIncludes(t, database, cacheID) {
+		t.Error("prune.Plan offered a cache node sourced from a verified non-Tier-3 node")
+	}
+}
+
 // TestAgentRebaseRecordsAgentProvenanceOnKnownNode covers the other
 // rebase branch: a device setting the first full_hash of a node it created
 // records it as agent-asserted.

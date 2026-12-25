@@ -206,7 +206,8 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND p.source = 'AGENT'
   AND p.rehash_state IN ('ERROR', 'MISMATCH')
   AND p.full_hash = n.full_hash
-  AND l.tier = 'TIER3_MASTER_ARCHIVE'
+  AND l.is_virtual = 0
+  AND l.is_active = 1
 `
 
 func (q *Queries) CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
@@ -334,7 +335,8 @@ WHERE p.source = 'AGENT'
   AND (p.rehash_state IS NULL
        OR (p.rehash_state = 'ERROR' AND p.rehash_checked_at < ?1)
        OR (p.rehash_state = 'MISMATCH' AND p.rehash_retry_at <= ?2))
-  AND s.tier = 'TIER3_MASTER_ARCHIVE'
+  AND s.is_virtual = 0
+  AND s.is_active = 1
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
 `
 
@@ -951,7 +953,8 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND p.source = 'AGENT'
   AND p.rehash_state IN ('ERROR', 'MISMATCH')
   AND p.full_hash = n.full_hash
-  AND l.tier = 'TIER3_MASTER_ARCHIVE'
+  AND l.is_virtual = 0
+  AND l.is_active = 1
 ORDER BY n.id
 LIMIT ?3 OFFSET ?2
 `
@@ -1467,7 +1470,8 @@ WHERE source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH') AND node_id IN 
       AND p.source = 'AGENT'
       AND p.rehash_state IN ('ERROR', 'MISMATCH')
       AND p.full_hash = n.full_hash
-      AND l.tier = 'TIER3_MASTER_ARCHIVE')
+      AND l.is_virtual = 0
+      AND l.is_active = 1)
 `
 
 // ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only

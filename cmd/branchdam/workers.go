@@ -105,16 +105,16 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 		prune.WithReconcile(pipeline.ReconcilePurgedTrash(database, guard, onTrashPurged)))
 	trashWorker.Start(ctx, 0)
 
-	// Re-hashes Tier-3 masters whose full_hash a paired device only
-	// asserted, so they can authorise pruning again (#505). Reads go
-	// through guard.OpenRead; always started, an idle pass is one indexed
-	// query.
 	// Takes in finished exports from the inbox location, if one is
 	// configured (docs/curation.md 5.1). An idle pass is one directory
 	// listing.
 	inboxPoller := inbox.NewPoller(database, guard, log, inbox.WithNotify(hub.Broadcast))
 	inboxPoller.Start(ctx, 0)
 
+	// Re-hashes files whose full_hash a paired device only asserted, so
+	// they count as verified; only a Tier-3 master authorises pruning
+	// (#505). Reads go through guard.OpenRead; always started, an idle
+	// pass is one indexed query.
 	rehashWorker := rehash.NewWorker(database, guard, log)
 	rehashWorker.Start(ctx, 0)
 

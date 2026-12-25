@@ -2,12 +2,13 @@
 // asserted (#505). An agent event or POST /api/v1/agent/rebase can carry a
 // fullHash the server never computed; full_hash_provenance records it as
 // 'AGENT', and such a hash authorises neither Tier-1 pruning nor
-// node-status "verified". Worker re-reads each such file on a Tier-3 master
-// archive location through storage.Guard.OpenRead (the read path: reads
+// node-status "verified". Worker re-reads each such file on any active,
+// non-virtual location through storage.Guard.OpenRead (the read path: reads
 // only, refused outside every configured location) and hashes it with
-// hashing.FullHash:
+// hashing.FullHash. A match outside Tier 3 verifies the hash only: a purge
+// is still authorised by a Tier-3 master alone (ListPrunableNodes).
 //
-//   - a match flips the row to 'SERVER', and the hash starts authorising;
+//   - a match flips the row to 'SERVER', and the hash counts as verified;
 //   - a mismatch is logged and recorded (MISMATCH, with the computed value),
 //     and the asserted hash keeps authorising nothing -- the stored
 //     media_nodes.full_hash is never replaced by what was read, since the
@@ -16,7 +17,8 @@
 //     twice as long after each further one, capped at
 //     MaxMismatchRetryAfter -- so restoring a good copy of the file
 //     verifies it;
-//   - a read failure is recorded (ERROR) and retried after RetryAfter.
+//   - a read failure, or a file that changed or was replaced while it was
+//     read, is recorded (ERROR) and retried after RetryAfter.
 //
 // Bounded: one file at a time, at most BatchSize files per claim query.
 // Resumable: every outcome is persisted per row, so a restart skips what is
@@ -33,6 +35,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -80,8 +83,7 @@ const (
 	stateError    = "ERROR"
 )
 
-// Worker re-hashes agent-asserted Tier-3 full_hash values. See the package
-// doc.
+// Worker re-hashes agent-asserted full_hash values. See the package doc.
 type Worker struct {
 	db    *db.DB
 	guard *storage.Guard
@@ -92,6 +94,10 @@ type Worker struct {
 	retryAfter         time.Duration
 	mismatchRetryAfter time.Duration
 	now                func() time.Time
+
+	// afterHash runs between the read and the post-read stat. Tests use it
+	// to change the file mid-read; nil in production.
+	afterHash func(path string)
 
 	// cursor is the last node id handled, so consecutive batches walk the
 	// candidates in id order instead of re-claiming a row that just failed.
@@ -297,7 +303,7 @@ func (w *Worker) processOne(ctx context.Context, row sqlcgen.ListRehashCandidate
 	switch {
 	case hashErr != nil:
 		stats.Errored++
-		w.log.Warn("rehash: could not read agent-asserted master; will retry",
+		w.log.Warn("rehash: could not read agent-asserted file; will retry",
 			"nodeUuid", row.NodeUuid, "path", row.FilePath, "retryAfter", w.retryAfter, "err", hashErr)
 		return w.record(ctx, row, func(q *sqlcgen.Queries) (int64, error) {
 			return q.RecordRehashError(ctx, sqlcgen.RecordRehashErrorParams{
@@ -353,15 +359,47 @@ func (w *Worker) record(ctx context.Context, row sqlcgen.ListRehashCandidatesRow
 	return nil
 }
 
+// errChanged marks a read whose file was not stable, so the hash may not
+// describe what is at the path now.
+var errChanged = errors.New("rehash: file changed while being hashed")
+
 // hashFile opens path through the Guard's read path and hashes it,
-// abandoning the read as soon as ctx is cancelled.
+// abandoning the read as soon as ctx is cancelled. Size and mtime must be
+// the same before and after the read, and the path must still name the file
+// that was read. They are not compared with the node's row: that row holds
+// what a device reported, which need not be the server's view of the file.
 func (w *Worker) hashFile(ctx context.Context, path string) (string, error) {
 	f, err := w.guard.OpenRead(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close() //nolint:errcheck // read-only handle
-	return hashing.FullHash(&ctxReader{ctx: ctx, r: f})
+
+	before, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("stat: %w", err)
+	}
+	if !before.Mode().IsRegular() {
+		return "", fmt.Errorf("not a regular file: %s", before.Mode().Type())
+	}
+	hash, err := hashing.FullHash(&ctxReader{ctx: ctx, r: f})
+	if err != nil {
+		return "", err
+	}
+	if w.afterHash != nil {
+		w.afterHash(path)
+	}
+	after, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("stat: %w", err)
+	}
+	// os.Stat follows a symlink the way Guard.OpenRead did.
+	current, err := os.Stat(path)
+	if err != nil || !os.SameFile(after, current) ||
+		after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return "", errChanged
+	}
+	return hash, nil
 }
 
 // ctxReader fails the next Read once ctx is cancelled, so shutdown never

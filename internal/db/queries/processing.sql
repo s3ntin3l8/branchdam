@@ -550,7 +550,8 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND p.source = 'AGENT'
   AND p.rehash_state IN ('ERROR', 'MISMATCH')
   AND p.full_hash = n.full_hash
-  AND l.tier = 'TIER3_MASTER_ARCHIVE';
+  AND l.is_virtual = 0
+  AND l.is_active = 1;
 
 -- name: ListFailedRehash :many
 SELECT n.id AS node_id, n.file_path,
@@ -566,7 +567,8 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND p.source = 'AGENT'
   AND p.rehash_state IN ('ERROR', 'MISMATCH')
   AND p.full_hash = n.full_hash
-  AND l.tier = 'TIER3_MASTER_ARCHIVE'
+  AND l.is_virtual = 0
+  AND l.is_active = 1
 ORDER BY n.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 
@@ -587,7 +589,8 @@ WHERE source = 'AGENT' AND rehash_state IN ('ERROR', 'MISMATCH') AND node_id IN 
       AND p.source = 'AGENT'
       AND p.rehash_state IN ('ERROR', 'MISMATCH')
       AND p.full_hash = n.full_hash
-      AND l.tier = 'TIER3_MASTER_ARCHIVE');
+      AND l.is_virtual = 0
+      AND l.is_active = 1);
 
 -- name: GetWorkerFingerprint :one
 SELECT fingerprint
@@ -687,7 +690,8 @@ WHERE p.source = 'AGENT'
   AND (p.rehash_state IS NULL
        OR (p.rehash_state = 'ERROR' AND p.rehash_checked_at < sqlc.arg(retry_before))
        OR (p.rehash_state = 'MISMATCH' AND p.rehash_retry_at <= sqlc.arg(now_unix)))
-  AND s.tier = 'TIER3_MASTER_ARCHIVE'
+  AND s.is_virtual = 0
+  AND s.is_active = 1
   AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN');
 
 -- name: CountRehashDone :one

@@ -750,6 +750,62 @@ func TestProcessingHashStatusRehashDueAndSticky(t *testing.T) {
 	}
 }
 
+// The rehash figures cover every active, non-virtual tier, like the worker's
+// claim query.
+func TestProcessingRehashCoversEveryReadableTier(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"ERROR", "MISMATCH"} {
+		t.Run(state, func(t *testing.T) {
+			f := newProcFixture(t, nil)
+			cache := f.seed(db.WorkerRehash, state)
+			inactive := f.seed(db.WorkerRehash, state)
+			virtual := f.seed(db.WorkerRehash, state)
+			move := func(id int64, name, flags string) {
+				var loc int64
+				f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+					row, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+						Name: name, RootPath: t.TempDir(), Tier: "TIER1_LOCAL_SCRATCH",
+					})
+					loc = row.ID
+					return err
+				})
+				ctx := context.Background()
+				if _, err := f.srv.db.ExecInTx(ctx, `UPDATE media_nodes SET storage_location_id = ? WHERE id = ?`, loc, id); err != nil {
+					t.Fatal(err)
+				}
+				if flags != "" {
+					if _, err := f.srv.db.ExecInTx(ctx, `UPDATE storage_locations SET `+flags+` WHERE id = ?`, loc); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			move(cache.ID, "cache", "")
+			move(inactive.ID, "inactive", "is_active = 0")
+			move(virtual.ID, "virtual", "is_virtual = 1")
+
+			got := f.list("?worker=rehash")
+			if got.Total != 1 || len(got.Items) != 1 || got.Items[0].AssetID != cache.ID || got.Counts[db.WorkerRehash] != 1 {
+				t.Fatalf("list = %+v, want only asset %d", got, cache.ID)
+			}
+			if n := f.retry(`{"worker":"rehash"}`); n != 1 {
+				t.Fatalf("requeued = %d, want 1", n)
+			}
+			rr := httptest.NewRecorder()
+			f.srv.Handler().ServeHTTP(rr, adminReq(http.MethodGet, "/api/v1/processing/hash-status", nil))
+			var status ProcessingHashStatusOutput
+			if err := json.Unmarshal(rr.Body.Bytes(), &status.Body); rr.Code != http.StatusOK || err != nil {
+				t.Fatalf("hash-status: %d, err=%v, body=%s", rr.Code, err, rr.Body)
+			}
+			if status.Body.Rehash.Backlog != 1 {
+				t.Fatalf("backlog = %d, want 1", status.Body.Rehash.Backlog)
+			}
+			if !f.claimed(db.WorkerRehash, cache.ID) || f.claimed(db.WorkerRehash, inactive.ID) || f.claimed(db.WorkerRehash, virtual.ID) {
+				t.Fatal("claim query disagrees with the Processing figures")
+			}
+		})
+	}
+}
+
 func TestProcessingRoutesRequireAdmin(t *testing.T) {
 	t.Parallel()
 	f := newProcFixture(t, nil)
