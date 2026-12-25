@@ -56,8 +56,10 @@ automatically.
 `transcribe.enabled`, `url`, `model`, `language`, `languages`, `maxDurationMin` and
 `wordTimestamps` and `speechFilter` are live. `concurrency` applies on restart. The HTTP call's deadline scales with
 the clip (plus upload slack), so a long clip the cap allows is not cut off by
-a fixed timeout. When the engine is unreachable or answers 5xx, the pass
-records nothing and waits; the node is retried on the next pass.
+a fixed timeout. When a request times out or gets a 5xx answer and the engine
+also fails its health check, the pass records nothing and waits; the node is
+retried on the next pass. If the health check passes, the per-file timeout or
+engine error counts as a failed attempt for that file (`FAILED`, at most three).
 
 ## Filtering invented speech
 

@@ -651,10 +651,7 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		return scanResult{}, ctx.Err()
 	}
 	if err != nil {
-		if errors.Is(err, ErrUnavailable) {
-			return scanResult{}, err
-		}
-		return scanResult{state: "FAILED", reason: "transcribe: " + err.Error()}, nil
+		return w.transcribeFailed(ctx, eng, row.ID, err)
 	}
 	language := strings.ToLower(strings.TrimSpace(res.Language))
 	if allowed := cfg.allowedLanguages(); len(allowed) > 0 && language != "" && !containsLanguage(allowed, language) {
@@ -673,10 +670,7 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 			return scanResult{}, ctx.Err()
 		}
 		if err2 != nil {
-			if errors.Is(err2, ErrUnavailable) {
-				return scanResult{}, err2
-			}
-			return scanResult{state: "FAILED", reason: "transcribe: " + err2.Error()}, nil
+			return w.transcribeFailed(ctx, eng, row.ID, err2)
 		}
 		res = res2
 		language = strings.ToLower(strings.TrimSpace(res.Language))
@@ -699,6 +693,24 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		state: "DONE", language: language, segments: segments,
 		words: words, wordsRequested: cfg.WordTimestamps,
 	}, nil
+}
+
+// transcribeFailed decides what a failed engine call means. A timeout or 5xx
+// (ErrUnavailable) from an engine that fails its health check too is an
+// outage: the error is returned and nothing is recorded. From an engine that
+// still answers, the failure belongs to this file and is recorded as FAILED,
+// so MaxAttempts applies. That reason is fixed text, because the error names
+// the engine URL and non-admins can read reasons; the log keeps it.
+func (w *Worker) transcribeFailed(ctx context.Context, eng Transcriber, nodeID int64, err error) (scanResult, error) {
+	reason := "transcribe: " + err.Error()
+	if errors.Is(err, ErrUnavailable) {
+		if eng.Ping(ctx) != nil {
+			return scanResult{}, err
+		}
+		w.log.Warn("transcribe: engine failed on this file", "node", nodeID, "err", err)
+		reason = "transcribe: engine timed out or returned a server error"
+	}
+	return scanResult{state: "FAILED", reason: reason}, nil
 }
 
 // transcribeWithFallback removes optional request fields in order when an

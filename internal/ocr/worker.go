@@ -564,10 +564,22 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 		lines, err := eng.Recognize(rctx, f.jpeg)
 		cancel()
 		if err != nil {
-			if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return scanResult{}, err
 			}
-			return scanResult{state: "FAILED", reason: "recognize: " + err.Error()}, nil
+			reason := "recognize: " + err.Error()
+			// A timeout or 5xx from an engine that still answers its health
+			// check belongs to this file: record it, so MaxAttempts applies.
+			// The stored reason is fixed text, because the error names the
+			// engine URL and non-admins can read reasons; the log keeps it.
+			if errors.Is(err, ErrUnavailable) {
+				if eng.Ping(ctx) != nil {
+					return scanResult{}, err
+				}
+				w.log.Warn("ocr: engine failed on this file", "node", row.ID, "err", err)
+				reason = "recognize: engine timed out or returned a server error"
+			}
+			return scanResult{state: "FAILED", reason: reason}, nil
 		}
 		for _, line := range lines {
 			text := strings.TrimSpace(line.Text)

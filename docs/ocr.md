@@ -94,7 +94,9 @@ lowering `ocr.minConfidence` re-queues skipped assets. A failed scan
 is retried up to three times for the same file stamp; changing `ocr.url` (or
 installing `ffmpeg` and restarting) resets `FAILED` items' `attempts` to `0` at
 the start of the next usable pass (via `worker_fingerprints`). If the engine is
-unreachable the worker records nothing and tries again next pass.
+unreachable the worker records nothing and tries again next pass. A per-file
+timeout or engine error (5xx) from an engine that still passes its health check
+counts as a failed attempt for that file.
 
 ## Settings
 

@@ -594,7 +594,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 		}
 		_ = f.Close()
 	}
-	scan := clipScan{qualityOnly: qualityOnly}
+	scan := clipScan{qualityOnly: qualityOnly, log: w.log, node: row.ID}
 	if mediatype.IsVideo(row.FileExt) {
 		dur, err := w.timeouts.Duration(ctx, w.frames, row.FilePath)
 		if err != nil {
@@ -665,6 +665,8 @@ func failedUnlessShutdown(ctx context.Context, err error) (scanResult, error) {
 // vector, never the decoded frames themselves.
 type clipScan struct {
 	qualityOnly bool
+	log         *slog.Logger
+	node        int64
 	metrics     []quality.Metrics
 	frames      []Frame
 	// failed is why encoding gave up; later frames are still measured.
@@ -683,10 +685,22 @@ func (s *clipScan) add(ctx context.Context, enc Encoder, img image.Image, ms int
 	}
 	vec, err := enc.EncodeImage(ctx, buf.Bytes())
 	if err != nil {
-		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
-		s.failed = "encode: " + err.Error()
+		reason := "encode: " + err.Error()
+		// A timeout or 5xx from an engine that still answers its health
+		// check belongs to this file: record it, so MaxAttempts applies.
+		// The stored reason is fixed text, because the error names the
+		// engine URL and non-admins can read reasons; the log keeps it.
+		if errors.Is(err, ErrUnavailable) {
+			if enc.Ping(ctx) != nil {
+				return err
+			}
+			s.log.Warn("smartsearch: engine failed on this file", "node", s.node, "err", err)
+			reason = "encode: engine timed out or returned a server error"
+		}
+		s.failed = reason
 		return nil
 	}
 	s.frames = append(s.frames, Frame{Ms: ms, Vec: vec})

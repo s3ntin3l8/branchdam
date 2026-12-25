@@ -19,8 +19,8 @@ import (
 
 // fakeEngine records the requests and answers with a fixed German
 // transcript. down makes Ping and Transcribe report ErrUnavailable;
-// transcribeErr is a plain per-file failure; pingOnly lets a test fail
-// mid-pass.
+// transcribeErr is a plain per-file failure; pingOnly is an outage that starts
+// mid-pass: Transcribe fails, and so does every Ping after it.
 type fakeEngine struct {
 	mu            sync.Mutex
 	down          bool
@@ -49,7 +49,9 @@ type fakeEngine struct {
 }
 
 func (f *fakeEngine) Ping(context.Context) error {
-	if f.down {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down || (f.pingOnly && f.calls > 0) {
 		return fmt.Errorf("ping: %w", ErrUnavailable)
 	}
 	return nil
@@ -488,7 +490,7 @@ func TestWorkerEngineUnavailableWritesNothing(t *testing.T) {
 		t.Fatalf("engine down wrote %v", e.transcripts())
 	}
 
-	// The same holds when only the upload fails: the ping succeeded.
+	// The same holds when the engine dies during the upload, after the ping.
 	// An unavailable engine must not trigger either optional-field retry.
 	e.setConfig(func(c *Config) { c.SpeechFilter, c.WordTimestamps = true, true })
 	e.engine.down = false
