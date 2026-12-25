@@ -23,6 +23,7 @@ vi.mock("../api/client", async (importOriginal) => {
       getThumbnailStatus: vi.fn().mockResolvedValue({
         thumbnails: { pending: 0, ready: 3, unsupported: 0, failed: 0 },
         previewClips: { pending: 0, ready: 2, unsupported: 0, failed: 0 },
+        previewClipsEnabled: true,
       }),
       listSettingsLUTs: vi.fn().mockResolvedValue({
         luts: [{ profile: "dlog_m", label: "D-Log M", configured: false }],

@@ -515,6 +515,8 @@ type NodePathHistory struct {
 	NodeID     int64
 	FilePath   string
 	ReplacedAt int64
+	Origin     sql.NullString
+	Verified   sql.NullInt64
 }
 
 type NodePeopleHidden struct {
@@ -872,6 +874,7 @@ type User struct {
 	MfaPendingSecret          sql.NullString
 	MfaPendingSecretCreatedAt sql.NullInt64
 	IdpAdminLostAt            sql.NullInt64
+	IdpAdminConfirmedAt       sql.NullInt64
 }
 
 type UserPat struct {

@@ -351,6 +351,7 @@ func (w *ClipWorker) processOne(ctx context.Context, job clipJob) (string, error
 			// alone until the next bump.
 		default:
 			params.State, params.Version = outcome, w.cache.clipCapability()
+			params.Attempts = attempts
 		}
 	}
 

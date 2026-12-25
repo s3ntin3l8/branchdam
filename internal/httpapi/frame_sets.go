@@ -6,10 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -198,25 +195,11 @@ func (s *Server) handleListAssetFrames(ctx context.Context, in *ListAssetFramesI
 }
 
 // frameThumbnailURL is the asset's thumbnail URL with the same cache-buster the
-// SPA builds (web/src/lib/thumbnailVersion.ts).
+// SPA builds (thumbnailURLVersion).
 func frameThumbnailURL(a assetDTO) string {
-	hash := a.FullHash
-	if hash == nil {
-		hash = a.FastHash
-	}
-	var parts []string
-	if hash != nil && *hash != "" {
-		parts = append(parts, *hash)
-	}
-	if a.ThumbVersion != "" {
-		parts = append(parts, a.ThumbVersion)
-	}
-	if a.ThumbUpdatedAt != 0 {
-		parts = append(parts, strconv.FormatInt(a.ThumbUpdatedAt, 10))
-	}
 	u := fmt.Sprintf("/api/v1/assets/%d/thumbnail", a.ID)
-	if len(parts) > 0 {
-		u += "?v=" + url.QueryEscape(strings.Join(parts, "-"))
+	if v := thumbnailURLVersion(a.ThumbUpdatedAt); v != "" {
+		u += "?v=" + v
 	}
 	return u
 }

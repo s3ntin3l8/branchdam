@@ -57,6 +57,19 @@ func transcribeTimeout(d time.Duration) time.Duration {
 	return transcribeDurationFactor*d + transcribeUploadSlack
 }
 
+// audioExtractFloor is the least time ffmpeg gets to extract a clip's audio;
+// the clip's own length is added on top.
+const audioExtractFloor = 5 * time.Minute
+
+// audioExtractTimeout returns the deadline for extracting the audio of a clip
+// of duration d, assuming a long one when ffprobe could not tell.
+func audioExtractTimeout(floor, d time.Duration) time.Duration {
+	if d <= 0 {
+		d = 30 * time.Minute
+	}
+	return floor + d
+}
+
 // CandidateExtensionsJSON is the JSON array of file extensions the worker
 // accepts, from the shared mediatype registry. The candidate queries take it
 // as a parameter so the extension list lives in exactly one place.
@@ -207,8 +220,11 @@ type Worker struct {
 	log       *slog.Logger
 	notify    func()
 	batchSize int
-	pool      *workers.Pool[int64]
-	pooled    bool // pool running (Start); otherwise Run processes inline
+	// probeTimeout and audioFloor bound the ffprobe and ffmpeg calls.
+	probeTimeout time.Duration
+	audioFloor   time.Duration
+	pool         *workers.Pool[int64]
+	pooled       bool // pool running (Start); otherwise Run processes inline
 
 	kick      chan struct{}
 	startOnce sync.Once
@@ -234,6 +250,12 @@ func WithMediaProbe(p MediaProbe) Option { return func(w *Worker) { w.media = p 
 // WithAudioExtractor overrides audio extraction (tests).
 func WithAudioExtractor(a AudioExtractor) Option { return func(w *Worker) { w.audio = a } }
 
+// WithMediaTimeouts overrides the ffprobe budget and the audio extraction
+// floor (tests).
+func WithMediaTimeouts(probeTimeout, audioFloor time.Duration) Option {
+	return func(w *Worker) { w.probeTimeout, w.audioFloor = probeTimeout, audioFloor }
+}
+
 // WithBatchSize overrides DefaultBatchSize.
 func WithBatchSize(n int) Option {
 	return func(w *Worker) {
@@ -255,17 +277,19 @@ func NewWorker(database *db.DB, guard *storage.Guard, prober *probe.Prober,
 		concurrency = 1
 	}
 	w := &Worker{
-		db:        database,
-		guard:     guard,
-		media:     probeMedia{prober: prober},
-		audio:     probeAudio{prober: prober, dir: probe.DefaultAudioTempDir},
-		cfg:       cfg,
-		engine:    func(c Config) Transcriber { return New(c.URL) },
-		log:       log,
-		notify:    func() {},
-		batchSize: DefaultBatchSize,
-		pool:      workers.New[int64](concurrency, 2*concurrency),
-		kick:      make(chan struct{}, 1),
+		db:           database,
+		guard:        guard,
+		media:        probeMedia{prober: prober},
+		audio:        probeAudio{prober: prober, dir: probe.DefaultAudioTempDir},
+		cfg:          cfg,
+		engine:       func(c Config) Transcriber { return New(c.URL) },
+		log:          log,
+		notify:       func() {},
+		batchSize:    DefaultBatchSize,
+		probeTimeout: probe.ProbeTimeout,
+		audioFloor:   audioExtractFloor,
+		pool:         workers.New[int64](concurrency, 2*concurrency),
+		kick:         make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -562,10 +586,16 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 		}
 		_ = f.Close()
 	}
-	info, err := w.media.Probe(ctx, row.FilePath)
+	pctx, pcancel := context.WithTimeout(ctx, w.probeTimeout)
+	info, err := w.media.Probe(pctx, row.FilePath)
+	probeTimedOut := errors.Is(pctx.Err(), context.DeadlineExceeded)
+	pcancel()
 	if err != nil {
 		if ctx.Err() != nil {
 			return scanResult{}, ctx.Err()
+		}
+		if probeTimedOut {
+			return scanResult{state: "FAILED", reason: fmt.Sprintf("probe: timed out after %s", w.probeTimeout)}, nil
 		}
 		if errors.Is(err, probe.ErrToolUnavailable) {
 			return scanResult{state: "FAILED", reason: "ffprobe is not installed"}, nil
@@ -582,10 +612,18 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 			maxDurationMin: int64(cfg.MaxDurationMinutes()),
 		}, nil
 	}
-	audioPath, err := w.audio.ExtractAudio(ctx, row.FilePath)
+	clip := time.Duration(info.DurationSeconds * float64(time.Second))
+	limit := audioExtractTimeout(w.audioFloor, clip)
+	actx, acancel := context.WithTimeout(ctx, limit)
+	audioPath, err := w.audio.ExtractAudio(actx, row.FilePath)
+	extractTimedOut := errors.Is(actx.Err(), context.DeadlineExceeded)
+	acancel()
 	if err != nil {
 		if ctx.Err() != nil {
 			return scanResult{}, ctx.Err()
+		}
+		if extractTimedOut {
+			return scanResult{state: "FAILED", reason: fmt.Sprintf("extract audio: timed out after %s", limit)}, nil
 		}
 		if errors.Is(err, probe.ErrToolUnavailable) {
 			return scanResult{state: "FAILED", reason: "ffmpeg is not installed"}, nil
@@ -606,7 +644,6 @@ func (w *Worker) scan(ctx context.Context, eng Transcriber, cfg Config, row sqlc
 	// Bound the HTTP call relative to the clip (upload, decode and CPU
 	// transcription), not with a fixed timeout that a long-but-allowed clip
 	// could never meet.
-	clip := time.Duration(info.DurationSeconds * float64(time.Second))
 	tctx, cancel := context.WithTimeout(ctx, transcribeTimeout(clip))
 	res, err := transcribeWithFallback(tctx, eng, f, audioPath, cfg, cfg.languageHint())
 	cancel()

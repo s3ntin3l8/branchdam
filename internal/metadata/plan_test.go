@@ -24,16 +24,16 @@ func TestPlan(t *testing.T) {
 	t.Run("full inheritance into an empty child", func(t *testing.T) {
 		got := Plan(parent, childWithParent)
 		want := map[string]string{
-			"EXIF:DateTimeOriginal":   "2023:05:01 12:34:56",
-			"EXIF:OffsetTimeOriginal": "+02:00",
-			"Composite:GPSLatitude":   "-33.9151",
-			"Composite:GPSLongitude":  "18.4115",
-			"EXIF:Make":               "SONY",
-			"EXIF:Model":              "ILCE-7M4",
-			"EXIF:LensModel":          "FE 24-70mm F2.8 GM",
-			"EXIF:SerialNumber":       "1234567",
-			"XMP-dc:Identifier":       "uuid-child",
-			"XMP-xmpMM:DerivedFrom":   "uuid-parent",
+			"EXIF:DateTimeOriginal":           "2023:05:01 12:34:56",
+			"EXIF:OffsetTimeOriginal":         "+02:00",
+			"Composite:GPSLatitude":           "-33.9151",
+			"Composite:GPSLongitude":          "18.4115",
+			"EXIF:Make":                       "SONY",
+			"EXIF:Model":                      "ILCE-7M4",
+			"EXIF:LensModel":                  "FE 24-70mm F2.8 GM",
+			"EXIF:SerialNumber":               "1234567",
+			"XMP-dc:Identifier":               "uuid-child",
+			"XMP-xmpMM:DerivedFromDocumentID": "uuid-parent",
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("Plan = %v, want %v", got, want)
@@ -49,8 +49,8 @@ func TestPlan(t *testing.T) {
 		if _, ok := got["EXIF:DateTimeOriginal"]; ok {
 			t.Errorf("did not expect EXIF:DateTimeOriginal (absent on parent), got %v", got)
 		}
-		if got["XMP-xmpMM:DerivedFrom"] != "uuid-parent" {
-			t.Errorf("DerivedFrom = %q, want parent's uuid", got["XMP-xmpMM:DerivedFrom"])
+		if got["XMP-xmpMM:DerivedFromDocumentID"] != "uuid-parent" {
+			t.Errorf("DerivedFrom = %q, want parent's uuid", got["XMP-xmpMM:DerivedFromDocumentID"])
 		}
 	})
 
@@ -71,8 +71,8 @@ func TestPlan(t *testing.T) {
 		if got["XMP-dc:Identifier"] != "uuid-child" {
 			t.Errorf("Identifier = %q, want child's uuid", got["XMP-dc:Identifier"])
 		}
-		if got["XMP-xmpMM:DerivedFrom"] != "uuid-parent" {
-			t.Errorf("DerivedFrom = %q, want parent's uuid", got["XMP-xmpMM:DerivedFrom"])
+		if got["XMP-xmpMM:DerivedFromDocumentID"] != "uuid-parent" {
+			t.Errorf("DerivedFrom = %q, want parent's uuid", got["XMP-xmpMM:DerivedFromDocumentID"])
 		}
 	})
 

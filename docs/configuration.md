@@ -135,6 +135,7 @@ Agent authentication is per-device pairing only — no shared `apiKey` field exi
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `groups` | list of string | empty | Groups permitted write (mutating-method) access on browser-routed endpoints, matched against `X-Authentik-Groups`. **Empty means every authenticated forward-auth user has write access** — the solo-homelab default — and logs a startup WARN naming `authz.groups` so the choice isn't silent. Local-session users (`auth.mode` `local`/`both`) are never covered by this list or its empty default: their admin status is the `users.is_admin` column alone, and a non-admin local user is read-only apart from their own MFA enrolment. Must match the Authentik group name exactly; there's no validation against Authentik's own group list. |
+| `adminConfirmMaxAge` | duration | `720h` | How long a forward-auth user (forward-link or forward-JIT) stays an admin for their personal access tokens after the last browser request that asserted an admin group (see [admin-pats.md](admin-pats.md)). `0` disables the check; a negative value fails startup. The confirmation is recorded at most once an hour, so a window of about an hour or less expires while the user is still browsing. Local accounts are unaffected. Set only in `config.yaml`; restart to change. |
 
 ## `auth`
 
@@ -698,8 +699,9 @@ whole video when shorter). The asset list's peek plays it instead of the origina
 `preview_clip_state` is `NONE`, `PENDING`, `READY`, `UNSUPPORTED` (no `ffmpeg`, no video stream,
 or camera raw video `ffmpeg` cannot decode) or `FAILED` (five attempts failed). `UNSUPPORTED` and
 `FAILED` are retried after a restart once the clip version or the availability of `ffmpeg` or
-`ffprobe` differs, or through **Settings → Processing & performance → Retry failed thumbnails**. Settings shows the
-counts for thumbnails and clips.
+`ffprobe` differs, or through **Settings → Processing & performance → Retry failed thumbnails**. The
+[Processing page](operations.md#processing) lists `FAILED` clips and retries them one at a time or
+together. Settings shows the counts for thumbnails and clips.
 
 ### Display LUTs
 
@@ -733,8 +735,9 @@ list per profile with the cameras that have live footage in it (`camera`, `count
 
 After a restart with a different `maxEdgePx`, the worker regenerates the existing `READY`
 thumbnails in the background, after any `PENDING` ones. Each old JPEG is served until its
-replacement is written. Thumbnail URLs include the generation version and browsers revalidate
-thumbnails on each use, so they pick up the new one. A thumbnail whose regeneration fails (for example, its source is unreachable) keeps the old
+replacement is written. Thumbnail URLs include the regeneration stamp, so they pick up the
+new one; the browser keeps a response only while that stamp names the current thumbnail, and
+revalidates every other request. A thumbnail whose regeneration fails (for example, its source is unreachable) keeps the old
 JPEG and is retried after 30 seconds, 1, 2 and 4 minutes. After the fifth failure it is left as
 it is until the size or the generation rules change again. A file with nothing decodable in it is
 not retried.

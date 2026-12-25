@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -166,6 +167,7 @@ func TestUploadRefile_RedatesFromFileNameAndMoves(t *testing.T) {
 	assert.Equal(t, probe.CaptureSourceFilename, nodeMetaValue(t, srv, node.ID, probe.CaptureTimeSourceMetadataKey))
 	assert.FileExists(t, got.FilePath)
 	assert.NoFileExists(t, node.FilePath)
+	assertPathHistory(t, srv.db, node.ID, db.PathOriginRefile, 1)
 	// The new folder is August, not the upload month.
 	assert.Contains(t, got.FilePath, "2026-08-12")
 

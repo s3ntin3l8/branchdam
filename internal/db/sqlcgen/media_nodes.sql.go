@@ -2896,7 +2896,7 @@ func (q *Queries) ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg
 }
 
 const listUnseenActiveNodesForSweep = `-- name: ListUnseenActiveNodesForSweep :many
-SELECT file_path, file_name
+SELECT id, file_path, file_name
 FROM media_nodes
 WHERE storage_location_id = ?1
   AND lifecycle_state = 'ACTIVE'
@@ -2909,6 +2909,7 @@ type ListUnseenActiveNodesForSweepParams struct {
 }
 
 type ListUnseenActiveNodesForSweepRow struct {
+	ID       int64
 	FilePath string
 	FileName string
 }
@@ -2925,7 +2926,7 @@ func (q *Queries) ListUnseenActiveNodesForSweep(ctx context.Context, arg ListUns
 	items := []ListUnseenActiveNodesForSweepRow{}
 	for rows.Next() {
 		var i ListUnseenActiveNodesForSweepRow
-		if err := rows.Scan(&i.FilePath, &i.FileName); err != nil {
+		if err := rows.Scan(&i.ID, &i.FilePath, &i.FileName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2974,12 +2975,14 @@ WHERE storage_location_id = ?1
   AND lifecycle_state = 'ACTIVE'
   AND last_seen_at < ?2
   AND file_path NOT IN (SELECT value FROM json_each(CAST(?3 AS TEXT)))
+  AND id NOT IN (SELECT value FROM json_each(CAST(?4 AS TEXT)))
 `
 
 type MarkUnseenNodesMissingParams struct {
 	StorageLocationID int64
 	LastSeenAt        int64
 	KeepActivePaths   string
+	KeepIds           string
 }
 
 // Phase 1 (#31): at the end of a clean full scan, every ACTIVE node under the
@@ -2993,12 +2996,19 @@ type MarkUnseenNodesMissingParams struct {
 // not proof it's gone. KeepActive paths are passed as a JSON array string
 // to json_each(sqlc.arg(keep_active_paths)) to remain within SQLite
 // per-statement parameter bounds.
+// KeepIds is a JSON array of the ids of unseen nodes at or under a path the walk
+// could not read. The pipeline matches those in Go, on the stored path bytes.
 // Scoped by storage_location_id so a scan of one mount never touches another.
 // unixepoch() is 1s granularity, so a node last seen in a scan that happened
 // to end in the SAME wall-clock second as this scan's start may survive one
 // extra scan -- it is swept the next round, which is delayed-not-wrong.
 func (q *Queries) MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markUnseenNodesMissing, arg.StorageLocationID, arg.LastSeenAt, arg.KeepActivePaths)
+	result, err := q.db.ExecContext(ctx, markUnseenNodesMissing,
+		arg.StorageLocationID,
+		arg.LastSeenAt,
+		arg.KeepActivePaths,
+		arg.KeepIds,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -3353,7 +3363,7 @@ type UpdateMediaNodePromotedColumnsParams struct {
 // (e.g. inherit-metadata) forced a version collision on the next scan; now
 // that the write refreshes fast_hash instead (RefreshMediaNodeAfterInPlaceWrite),
 // the node takes commitOne's Touched branch and would otherwise keep its
-// insert-time values forever -- including a XMP-xmpMM:DerivedFrom written by
+// insert-time values forever -- including a XMP-xmpMM:DerivedFromDocumentID written by
 // inherit-metadata that never reaches media_nodes.derived_from_id.
 //
 // captured_at_unix (#204) is included on the same overwrite-on-differ

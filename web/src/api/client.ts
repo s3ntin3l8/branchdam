@@ -584,10 +584,11 @@ export const api = {
   // directly off the mux (see internal/httpapi/thumbnail.go), not through
   // Huma's JSON response path. The browser's own session cookie carries
   // auth, same as any other same-origin image request.
-  // version is a cache-buster (content hash): these URLs are otherwise
-  // stable. The server marks streams cacheable for an hour, so a rewritten
+  // version is a cache-buster (streamVersion for streams): these URLs are
+  // otherwise stable. The server marks streams cacheable for an hour, so a rewritten
   // file would keep showing the old bytes until the cache expired.
-  // Thumbnails are revalidated by ETag on each fetch.
+  // For thumbnails pass thumbnailVersion(node): the server lets the browser
+  // keep only that format, and revalidates anything else by ETag.
   thumbnailUrl: (id: number, version?: string) =>
     `/api/v1/assets/${id}/thumbnail${version ? `?v=${encodeURIComponent(version)}` : ""}`,
   // A plain URL for a <video src>; revalidated by ETag like thumbnails.

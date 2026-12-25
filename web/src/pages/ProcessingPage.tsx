@@ -78,6 +78,12 @@ function useWorkerFigures(enabled: boolean) {
       skipped: thumbs.data.thumbnails.unsupported,
       off: false,
     },
+    previewClips: thumbs.data && {
+      done: thumbs.data.previewClips.ready,
+      backlog: thumbs.data.previewClips.pending,
+      skipped: thumbs.data.previewClips.unsupported,
+      off: thumbs.data.previewClipsEnabled === false,
+    },
     hashBackfill: hashes.data && {
       done: hashes.data.hashBackfill.done,
       backlog: hashes.data.hashBackfill.backlog,

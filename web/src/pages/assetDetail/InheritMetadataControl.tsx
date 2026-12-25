@@ -8,7 +8,7 @@ import type { Asset, InheritMetadataResponse } from "../../api/types";
 // "N tag(s) inherited" count so re-running against an already-fully-tagged
 // child (or one with no eligible parent field at all) doesn't read as
 // having inherited something.
-const identityTags = new Set(["XMP-dc:Identifier", "XMP-xmpMM:DerivedFrom"]);
+const identityTags = new Set(["XMP-dc:Identifier", "XMP-xmpMM:DerivedFromDocumentID"]);
 
 // AssetInheritMetadataControl backs POST /api/v1/assets/{id}/inherit-metadata
 // (#54). The endpoint rewrites the child's file in place, so the button no

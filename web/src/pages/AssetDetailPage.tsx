@@ -271,7 +271,7 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
                   <Thumbnail
                     assetId={item.id}
                     thumbState={item.thumbState}
-                    version={item.thumbUpdatedAt?.toString()}
+                    version={thumbnailVersion(item)}
                     alt={item.fileName}
                     className="h-20 w-full rounded object-cover"
                   />

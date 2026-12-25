@@ -17,6 +17,7 @@ import Thumbnail from "./Thumbnail";
 import { captureTimeTitle, formatCaptureTime } from "../lib/captureTime";
 import { formatRelativeCapture, suggestionContextPoints } from "../lib/locationSuggestion";
 import type { AssetLocation, AssetTrackGeoJSON, LocationSuggestion } from "../api/types";
+import { thumbnailVersion } from "../lib/thumbnailVersion";
 
 const TrackMap = lazy(() => import("./TrackMap"));
 const LocationMap = lazy(() => import("./LocationMap"));
@@ -183,7 +184,7 @@ function LocationSuggestionReview({
                 <Thumbnail
                   assetId={node.id}
                   thumbState={node.thumbState}
-                  version={node.thumbUpdatedAt?.toString()}
+                  version={thumbnailVersion(node)}
                   alt=""
                   className="h-10 w-10 shrink-0 rounded object-cover"
                 />

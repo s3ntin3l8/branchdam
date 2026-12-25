@@ -455,6 +455,28 @@ type PATService struct {
 	db     *db.DB
 	pepper []byte
 	now    func() int64
+	// adminConfirmMaxAge is authz.adminConfirmMaxAge; 0 disables it.
+	adminConfirmMaxAge time.Duration
+}
+
+// WithAdminConfirmMaxAge sets how long a forward-auth owner stays an
+// admin for their tokens after the last browser request that asserted an
+// admin group. 0 (the default) never expires it. Call before serving.
+func (s *PATService) WithAdminConfirmMaxAge(d time.Duration) *PATService {
+	s.adminConfirmMaxAge = d
+	return s
+}
+
+// confirmationStale reports whether a forward-auth owner's admin status
+// is too old to count. Local accounts have no identity provider, and the
+// server's own service accounts (auth_provider "system", which share
+// source "forward-link") never make browser requests.
+func (s *PATService) confirmationStale(source, authProvider string, confirmedAt sql.NullInt64) bool {
+	if s.adminConfirmMaxAge <= 0 || authProvider == "system" ||
+		(source != "forward-link" && source != "forward-jit") {
+		return false
+	}
+	return !confirmedAt.Valid || s.now()-confirmedAt.Int64 > int64(s.adminConfirmMaxAge/time.Second)
 }
 
 // NewPATService constructs a PATService backed by database. pepper
@@ -596,7 +618,8 @@ func (s *PATService) Mint(ctx context.Context, userID int64, name string, scopes
 		}
 		// Disabled owners fail closed for every scope list. A live
 		// non-admin may mint only the scopes in nonAdminScopes.
-		admin := status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid
+		admin := status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid &&
+			!s.confirmationStale(status.Source, status.AuthProvider, status.IdpAdminConfirmedAt)
 		if status.DisabledAt.Valid || (!admin && !nonAdminMintable(scopes)) {
 			return ErrPATOwnerNotAdmin
 		}
@@ -680,7 +703,8 @@ func (s *PATService) Lookup(ctx context.Context, presented string) (PATLookupRes
 	if row.OwnerDisabledAt.Valid {
 		return PATLookupResult{}, ErrAccountDisabled
 	}
-	admin := row.OwnerIsAdmin == 1 && !row.OwnerIdpAdminLostAt.Valid
+	admin := row.OwnerIsAdmin == 1 && !row.OwnerIdpAdminLostAt.Valid &&
+		!s.confirmationStale(row.OwnerSource, row.OwnerAuthProvider, row.OwnerIdpAdminConfirmedAt)
 	if !admin && !MCPOnlyScopes(scopes) {
 		return PATLookupResult{}, sql.ErrNoRows
 	}

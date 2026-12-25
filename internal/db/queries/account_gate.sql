@@ -17,7 +17,8 @@
 -- reused username cannot be told apart from the earlier holder. Giving
 -- admin status back needs the exact JIT key; the caller checks it. Local
 -- accounts are separate identities, never matched.
-SELECT id, source, username, email, is_admin, disabled_at, idp_admin_lost_at
+SELECT id, source, external_uid, username, email, is_admin, disabled_at, idp_admin_lost_at,
+       idp_admin_confirmed_at
 FROM users
 WHERE (source = 'forward-jit' AND username = ?2)
    OR (auth_provider = 'authentik' AND source <> 'local' AND external_uid IN (?1, ?2))
@@ -29,3 +30,10 @@ WHERE (source = 'forward-jit' AND username = ?2)
 -- Records (non-NULL) or clears (NULL) the loss of the IdP admin group on
 -- a forward-jit row. See 00118.
 UPDATE users SET idp_admin_lost_at = ?2 WHERE id = ?1 AND source = 'forward-jit';
+
+-- name: SetIdPAdminConfirmed :exec
+-- Stamps a browser request that asserted an admin group on a forward-auth
+-- row. See 00127. At most one write per row and hour: ?3 is now - 3600.
+UPDATE users SET idp_admin_confirmed_at = ?2
+WHERE id = ?1 AND source IN ('forward-link', 'forward-jit')
+  AND (idp_admin_confirmed_at IS NULL OR idp_admin_confirmed_at <= ?3);

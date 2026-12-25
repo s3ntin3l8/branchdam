@@ -413,7 +413,7 @@ WHERE id = ?1;
 -- (e.g. inherit-metadata) forced a version collision on the next scan; now
 -- that the write refreshes fast_hash instead (RefreshMediaNodeAfterInPlaceWrite),
 -- the node takes commitOne's Touched branch and would otherwise keep its
--- insert-time values forever -- including a XMP-xmpMM:DerivedFrom written by
+-- insert-time values forever -- including a XMP-xmpMM:DerivedFromDocumentID written by
 -- inherit-metadata that never reaches media_nodes.derived_from_id.
 --
 -- captured_at_unix (#204) is included on the same overwrite-on-differ
@@ -498,7 +498,7 @@ UPDATE media_nodes SET lifecycle_state = 'ACTIVE', updated_at = unixepoch() WHER
 -- Returns active nodes whose last_seen_at predates a scan's started_at so the
 -- pipeline can exclude housekeeping filenames (which the walk intentionally
 -- skips) from the MISSING sweep using mediatype.IsHousekeepingFile.
-SELECT file_path, file_name
+SELECT id, file_path, file_name
 FROM media_nodes
 WHERE storage_location_id = ?1
   AND lifecycle_state = 'ACTIVE'
@@ -516,6 +516,8 @@ WHERE storage_location_id = ?1
 -- not proof it's gone. KeepActive paths are passed as a JSON array string
 -- to json_each(sqlc.arg(keep_active_paths)) to remain within SQLite
 -- per-statement parameter bounds.
+-- KeepIds is a JSON array of the ids of unseen nodes at or under a path the walk
+-- could not read. The pipeline matches those in Go, on the stored path bytes.
 -- Scoped by storage_location_id so a scan of one mount never touches another.
 -- unixepoch() is 1s granularity, so a node last seen in a scan that happened
 -- to end in the SAME wall-clock second as this scan's start may survive one
@@ -525,7 +527,8 @@ SET lifecycle_state = 'MISSING', updated_at = unixepoch()
 WHERE storage_location_id = ?1
   AND lifecycle_state = 'ACTIVE'
   AND last_seen_at < ?2
-  AND file_path NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(keep_active_paths) AS TEXT)));
+  AND file_path NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(keep_active_paths) AS TEXT)))
+  AND id NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(keep_ids) AS TEXT)));
 
 -- name: GetMediaNodeByUUID :one
 SELECT id, node_uuid, storage_location_id, file_path, file_name, file_ext,

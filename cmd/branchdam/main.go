@@ -951,7 +951,7 @@ func main() {
 		HashBackfillPolicy: cfg.Workers.FullHashPolicy,
 		RequestRestart:     requestRestart,
 		Pairing:            pairingService,
-		PAT:                auth.NewPATService(database, patPepper),
+		PAT:                auth.NewPATService(database, patPepper).WithAdminConfirmMaxAge(time.Duration(cfg.Authz.AdminConfirmMaxAge)),
 		LocalAuth:          localAuthDeps,
 		Attribution:        attributionSvc,
 		Audit:              auditSvc,

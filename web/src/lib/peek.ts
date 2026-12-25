@@ -3,7 +3,7 @@
 import { api } from "../api/client";
 import type { Asset, DisplayLut } from "../api/types";
 import { isVideo } from "./assetView";
-import { thumbnailVersion } from "./thumbnailVersion";
+import { streamVersion } from "./streamVersion";
 import { isPreviewableVideo } from "./videoMetadata";
 
 // clip marks the server's preview clip, which has its own timeline (and is
@@ -19,7 +19,7 @@ export function previewSource(a: Asset): PreviewSource {
   // /stream refuses these two.
   const served = a.lifecycleState !== "MISSING" && a.lifecycleState !== "ARCHIVED";
   if (served && isPreviewableVideo(a.fileExt.replace(/^\./, ""))) {
-    return { kind: "video", url: api.streamUrl(a.id, thumbnailVersion(a)), lut: a.displayLut ?? undefined };
+    return { kind: "video", url: api.streamUrl(a.id, streamVersion(a)), lut: a.displayLut ?? undefined };
   }
   return { kind: "thumbnail" };
 }

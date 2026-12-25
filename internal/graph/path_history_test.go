@@ -64,7 +64,7 @@ func TestProjectSidecarResolver_LiveNodeAtOldPathWinsOverHistory(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := db.RecordNodePathHistory(ctx, q, movedNode.ID, oldPath, movedPath); err != nil {
+		if err := db.RecordNodePathHistory(ctx, q, movedNode.ID, oldPath, movedPath, db.PathOriginScan, true); err != nil {
 			return err
 		}
 		liveNode, err = q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
@@ -124,7 +124,7 @@ func TestProjectSidecarResolver_AmbiguousPreviousPathSkipsWithWarning(t *testing
 		if err != nil {
 			return err
 		}
-		if err := db.RecordNodePathHistory(ctx, q, nodeA.ID, sharedOldPath, pathA); err != nil {
+		if err := db.RecordNodePathHistory(ctx, q, nodeA.ID, sharedOldPath, pathA, db.PathOriginScan, true); err != nil {
 			return err
 		}
 		nodeB, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
@@ -140,7 +140,7 @@ func TestProjectSidecarResolver_AmbiguousPreviousPathSkipsWithWarning(t *testing
 		if err != nil {
 			return err
 		}
-		return db.RecordNodePathHistory(ctx, q, nodeB.ID, sharedOldPath, pathB)
+		return db.RecordNodePathHistory(ctx, q, nodeB.ID, sharedOldPath, pathB, db.PathOriginScan, true)
 	}); err != nil {
 		t.Fatalf("seed nodes: %v", err)
 	}
@@ -196,10 +196,10 @@ func TestProjectSidecarResolver_AmbiguousRewrittenHistoryFallsBackToRawHistory(t
 			return err
 		}
 		nodeXID = nodeX.ID
-		if err := db.RecordNodePathHistory(ctx, q, nodeX.ID, scratchPath, archivePath); err != nil {
+		if err := db.RecordNodePathHistory(ctx, q, nodeX.ID, scratchPath, archivePath, db.PathOriginScan, true); err != nil {
 			return err
 		}
-		if err := db.RecordNodePathHistory(ctx, q, nodeX.ID, archivePath, pathX); err != nil {
+		if err := db.RecordNodePathHistory(ctx, q, nodeX.ID, archivePath, pathX, db.PathOriginScan, true); err != nil {
 			return err
 		}
 
@@ -216,7 +216,7 @@ func TestProjectSidecarResolver_AmbiguousRewrittenHistoryFallsBackToRawHistory(t
 		if err != nil {
 			return err
 		}
-		return db.RecordNodePathHistory(ctx, q, nodeY.ID, archivePath, pathY)
+		return db.RecordNodePathHistory(ctx, q, nodeY.ID, archivePath, pathY, db.PathOriginScan, true)
 	}); err != nil {
 		t.Fatalf("seed nodes: %v", err)
 	}

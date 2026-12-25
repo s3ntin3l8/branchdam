@@ -17,6 +17,7 @@ import (
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/config"
+	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
@@ -107,6 +108,7 @@ func runRepathAndScanDamJSON(t *testing.T, srv *Server, loc *sqlcgen.StorageLoca
 	})
 	require.NoError(t, err)
 	require.Len(t, hist, 1, "expected pre-repath path in node_path_history")
+	assertPathHistory(t, srv.db, master.ID, db.PathOriginRepath, 1)
 
 	// Write a .dam.json referencing rawRef and scan the location with ProjectSidecarResolver.
 	damPath := filepath.Join(dir, "edit.dam.json")
@@ -207,4 +209,5 @@ func TestAgentRebase_RecordsPathHistoryAndNoOpSkips(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, prev, 1)
 	assert.Equal(t, nodeID, prev[0].ID)
+	assertPathHistory(t, database, nodeID, db.PathOriginAgent, 0)
 }

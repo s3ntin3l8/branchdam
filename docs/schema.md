@@ -68,7 +68,7 @@ the migration.
    SQLite (rowid alias, smaller indexes, cheaper joins), but it can't be the *only* ID: Pillar 3
    requires the offline workstation agent to mint node IDs in its own `queue.db` **before the
    server has seen the file**, so lineage survives path rebasing `LOCAL_STAGING → CENTRAL_TIER3`;
-   and Pillar 4 writes `node_id` into `XMP-dc:Identifier`/`XMP-xmpMM:DerivedFrom` on assets
+   and Pillar 4 writes `node_id` into `XMP-dc:Identifier`/`XMP-xmpMM:DerivedFromDocumentID` on assets
    pushed to Immich and Google Photos, where an autoincrement integer is a globally meaningless
    value baked into third-party services. **Fix:** `id INTEGER PRIMARY KEY` for internal joins,
    plus `node_uuid TEXT NOT NULL UNIQUE` (UUIDv7) as the external identity used by the API
@@ -161,6 +161,13 @@ A clean walk that sees at least one file marks unseen copy rows with `missing = 
 A zero-file walk preserves the copy inventory because a storage mount may be unavailable
 (#225). An observation revision prevents an overlapping scan from marking a copy missing
 after another scan has seen it again.
+
+A walk that could not read a subdirectory (or stat a single entry) still completes and
+sweeps the rest of the location. Nothing at or under a skipped path is marked missing,
+neither nodes nor copies; the match is on whole path components, so a skipped `a/b` does
+not cover `a/bc`. The scan job's `last_error` says how many directories and files
+could not be read (a path that merely vanished mid-walk is not counted), and the server log
+names each one. A later pass that can read it sweeps it as usual.
 Rechecking a file whose content
 changed also clears the old copy from the present inventory. If a copy returns, a new hash
 match can reactivate the same row. The asset detail API returns present copies for the holder's
@@ -290,6 +297,9 @@ Every migration after `00001_init.sql`, in order:
 | `00121_node_origins.sql` | `node_origins` (`node_id` PK -> media_nodes RESTRICT, `kind` `mobile`/`agent`/`browser`/`scan`/`inbox` or NULL, `agent_id` NULL, `created_at`), index on `agent_id`; backfilled from `node_creators` joined with `device_pairing_kind` | Where each file came from (see "Node origins") |
 | `00122_inbox.sql` | `storage_locations.inbox` (`INTEGER NOT NULL DEFAULT 0`, 0/1); `inbox_items` (`id`, `file_name`, `path`, `origin_kind` default `share`, `agent_id`, `size_bytes`, `mtime_ns`, `full_hash`, `state` `WAITING`/`HELD`/`FILED`/`DISMISSED`/`FAILED`, `reason`, `candidates_json`, `filed_node_id` FK RESTRICT, `created_at`, `updated_at`); partial unique index on `path` `WHERE state <> 'FILED'` | The inbox (see "Inbox"). Down drops the table and the column |
 | `00124_reprobe_attempts.sql` | `reprobe_attempts` (`node_id` PK -> `media_nodes` RESTRICT, `size_bytes`, `mtime_unix`, `fingerprint`, `attempts`, `retry_at`, `last_error`, `checked_at`) | `internal/reprobe` records a file it failed to re-read so it is retried with backoff (1 h, doubling up to 7 days) instead of on every pass. A row counts only while `size_bytes`/`mtime_unix` equal the node's and `fingerprint` the prober's; otherwise the node is a candidate at once and `attempts` restarts. Listed and re-queued (`retry_at = 0`) on the Processing page. Auxiliary table: the row is deleted when the node refreshes or the file turns out to have changed, and at the start of a pass when it no longer matches. Down drops the table |
+| `00125_node_path_history_origin.sql` | `node_path_history.origin` and `.verified` (both nullable, see `node_path_history` below) | Backfills `origin = 'repath'`, `verified = 1` on rows within 5 minutes before a `repath.applied` event of their location, unless that window holds more rows than the run moved; a node a device created (`node_creators`) is never attributed, since only such a node can have been moved by a device. Then sets `full_hash_provenance` of live Tier-3 nodes back to `AGENT` (`was_server = 1`, re-hash bookkeeping reset) when a path change newer than the row has origin NULL or `agent`; `full_hash` is untouched and `internal/rehash` re-reads the file. Startup logs the count. Down drops the columns; the downgrade stays |
+| `00126_downgrade_dormant_legacy_moves.sql` | None (data only) | Applies 00125's `full_hash_provenance` downgrade to the Tier-3 nodes it skipped, those `ARCHIVED`, `TRASHED` or `MISSING`, so restoring one cannot bring back a `SERVER` vouch for a path the server never read. `internal/rehash` re-reads them once they are live. Down is a no-op |
+| `00127_user_idp_admin_confirmed.sql` | `users.idp_admin_confirmed_at` (`INTEGER`, nullable) | Last browser request in which a `source='forward-link'` or `'forward-jit'` user asserted an admin group, written at most once an hour. Once older than `authz.adminConfirmMaxAge`, or NULL, `is_admin` does not count for the user's personal access tokens. Current admins are backfilled with the migration time. Down drops the column |
 
 ### Camera names
 
@@ -1799,7 +1809,7 @@ A row in either table for a location stops any scan job from being created for i
 
 ### Node path history (migration 00091)
 
-`node_path_history` (`id INTEGER PRIMARY KEY`, `node_id INTEGER NOT NULL REFERENCES media_nodes(id) ON DELETE RESTRICT`, `file_path TEXT NOT NULL`, `replaced_at INTEGER NOT NULL`, `UNIQUE(file_path, node_id)`) records a node's previous `file_path` in the same writer transaction whenever its path changes to a different value (`UpdateNodePathForRepath`, `RebaseMissingNodePath`, and `RebaseNodePathByUUID`). `db.RecordNodePathHistory` skips empty or unchanged paths and inserts with `ON CONFLICT(file_path, node_id) DO NOTHING`, keeping the first timestamp. Indexed on `file_path` (`idx_node_path_history_file_path`). `ListLiveNodesByPreviousPath` lets `resolveReferenceTarget` match project-file and render-manifest references against a moved node's previous paths (rewritten path first, then raw path) after exact and `pathRewrites` lookups miss and before the basename fallback.
+`node_path_history` (`id INTEGER PRIMARY KEY`, `node_id INTEGER NOT NULL REFERENCES media_nodes(id) ON DELETE RESTRICT`, `file_path TEXT NOT NULL`, `replaced_at INTEGER NOT NULL`, `origin TEXT`, `verified INTEGER`, `UNIQUE(file_path, node_id)`) records a node's previous `file_path` in the same writer transaction whenever its path changes to a different value (`UpdateNodePathForRepath`, `RebaseMissingNodePath`, and `RebaseNodePathByUUID`). `db.RecordNodePathHistory` skips empty or unchanged paths; on `ON CONFLICT(file_path, node_id)` it replaces `replaced_at`, `origin` and `verified`, so a row describes the latest move away from that path. `origin` (`CHECK IN ('repath','refile','watcher','scan','agent')`) is who changed the path: `internal/repath`, `internal/uploadrefile`, the watcher's move detection, the commit path's move detection (`scan`), or a device (`agent`: `/agent/rebase` and the node-moved and path-rebased events). `verified` (`CHECK IN (0,1)`) is whether the server verified the bytes at the new path: 1 for `repath`, `refile` and a watcher or scan move matched by full hash, 0 for a move matched by fast hash alone and for every `agent` move. Both are NULL for rows written before `00124`, except repath rows that migration could prove from a `repath.applied` audit event. Indexed on `file_path` (`idx_node_path_history_file_path`). `ListLiveNodesByPreviousPath` lets `resolveReferenceTarget` match project-file and render-manifest references against a moved node's previous paths (rewritten path first, then raw path) after exact and `pathRewrites` lookups miss and before the basename fallback.
 
 ### Worker fingerprints (migration 00076)
 

@@ -176,6 +176,25 @@ func (q *Queries) CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) 
 	return count, err
 }
 
+const countFailedPreviewClip = `-- name: CountFailedPreviewClip :one
+
+SELECT COUNT(*)
+FROM media_nodes n
+JOIN preview_clip_candidates c ON c.node_id = n.id
+WHERE (n.id = ?1 OR ?1 IS NULL)
+  AND n.preview_clip_state = 'FAILED'
+`
+
+// Preview clips: a row is eligible while preview_clip_candidates holds the
+// node (live, server-readable video master without a proxy). UNSUPPORTED is
+// not a failure, as for thumbnails. No reason is stored.
+func (q *Queries) CountFailedPreviewClip(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailedPreviewClip, nodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFailedRehash = `-- name: CountFailedRehash :one
 SELECT COUNT(*)
 FROM full_hash_provenance p
@@ -860,6 +879,64 @@ func (q *Queries) ListFailedOcr(ctx context.Context, arg ListFailedOcrParams) ([
 	return items, nil
 }
 
+const listFailedPreviewClip = `-- name: ListFailedPreviewClip :many
+SELECT n.id AS node_id, n.file_path,
+       CAST('failed after ' || COALESCE(NULLIF(n.preview_clip_attempts, 0), 5) || ' attempts' AS TEXT) AS error,
+       CAST(COALESCE(NULLIF(n.preview_clip_attempts, 0), 5) AS INTEGER) AS attempts,
+       CAST(0 AS INTEGER) AS last_attempt_at
+FROM media_nodes n
+JOIN preview_clip_candidates c ON c.node_id = n.id
+WHERE (n.id = ?1 OR ?1 IS NULL)
+  AND n.preview_clip_state = 'FAILED'
+ORDER BY n.id
+LIMIT ?3 OFFSET ?2
+`
+
+type ListFailedPreviewClipParams struct {
+	NodeID sql.NullInt64
+	Off    int64
+	Lim    int64
+}
+
+type ListFailedPreviewClipRow struct {
+	NodeID        int64
+	FilePath      string
+	Error         string
+	Attempts      int64
+	LastAttemptAt int64
+}
+
+// FAILED means all 5 attempts (thumbs.DefaultMaxAttempts) were used; older
+// rows recorded 0 attempts with it.
+func (q *Queries) ListFailedPreviewClip(ctx context.Context, arg ListFailedPreviewClipParams) ([]ListFailedPreviewClipRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFailedPreviewClip, arg.NodeID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFailedPreviewClipRow{}
+	for rows.Next() {
+		var i ListFailedPreviewClipRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.FilePath,
+			&i.Error,
+			&i.Attempts,
+			&i.LastAttemptAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFailedRehash = `-- name: ListFailedRehash :many
 SELECT n.id AS node_id, n.file_path,
        CAST(p.rehash_state AS TEXT) AS error,
@@ -1351,6 +1428,24 @@ type RetryOcrParams struct {
 
 func (q *Queries) RetryOcr(ctx context.Context, arg RetryOcrParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, retryOcr, arg.NodeID, arg.Exts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const retryPreviewClip = `-- name: RetryPreviewClip :execrows
+UPDATE media_nodes
+SET preview_clip_state = 'PENDING', preview_clip_version = '',
+    preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
+WHERE preview_clip_state = 'FAILED' AND id IN (
+    SELECT c.node_id FROM preview_clip_candidates c
+    WHERE c.node_id = ?1 OR ?1 IS NULL)
+`
+
+// No updated_at: it is the thumbnail's cache key (preview_clips.sql).
+func (q *Queries) RetryPreviewClip(ctx context.Context, nodeID sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryPreviewClip, nodeID)
 	if err != nil {
 		return 0, err
 	}

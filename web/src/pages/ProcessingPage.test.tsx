@@ -29,6 +29,7 @@ const counts: ProcessingFailuresResponse["counts"] = {
   faces: 0,
   summaries: 0,
   thumbnails: 1,
+  previewClips: 0,
   hashBackfill: 0,
   rehash: 0,
   reprobe: 0,
@@ -60,7 +61,8 @@ const faceStatus = {
 };
 const thumbnailStatus = {
   thumbnails: { pending: 62, ready: 61, unsupported: 63, failed: 1 },
-  previewClips: { pending: 0, ready: 0, unsupported: 0, failed: 0 },
+  previewClips: { pending: 92, ready: 91, unsupported: 93, failed: 0 },
+  previewClipsEnabled: true,
 };
 const hashStatus = { hashBackfill: { done: 71, backlog: 72 }, rehash: { done: 81, backlog: 82 } };
 const enableWorkerHint = "Turn this worker on in Settings to process failed items.";
@@ -116,6 +118,7 @@ describe("ProcessingPage", () => {
     await waitFor(() => expect(cells("ocr")).toEqual(["21", "22", "23", "2"]));
     await waitFor(() => expect(cells("summaries")).toEqual(["41", "42", "—", "0"]));
     await waitFor(() => expect(cells("thumbnails")).toEqual(["61", "62", "63", "1"]));
+    await waitFor(() => expect(cells("previewClips")).toEqual(["91", "92", "93", "0"]));
     await waitFor(() => expect(cells("hashBackfill")).toEqual(["71", "72", "—", "0"]));
     await waitFor(() => expect(cells("rehash")).toEqual(["81", "82", "—", "0"]));
   });
@@ -135,6 +138,15 @@ describe("ProcessingPage", () => {
     }
     expect(await ocrRow.findByRole("button", { name: "Retry all failed: OCR" })).toBeEnabled();
     expect(await screen.findByRole("button", { name: "Retry OCR for /archive/a.arw" })).toBeEnabled();
+  });
+
+  it("marks preview clips off when their worker is disabled", async () => {
+    vi.mocked(api.getThumbnailStatus).mockResolvedValue({ ...thumbnailStatus, previewClipsEnabled: false });
+    vi.mocked(api.listProcessingFailures).mockResolvedValue({ items, total: 2, counts: { ...counts, previewClips: 1 } });
+    renderPage();
+    const row = within(screen.getByTestId("processing-worker-previewClips"));
+    expect(await row.findByText("Off")).toBeInTheDocument();
+    expect(await row.findByText(enableWorkerHint)).toBeInTheDocument();
   });
 
   it("does not mark OCR off while its status is loading", async () => {

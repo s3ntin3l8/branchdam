@@ -220,6 +220,10 @@ type Querier interface {
 	// failures (CountFailedOcr, ListFailedOcr, RetryOcr match
 	// ListOcrScanCandidates).
 	CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error)
+	// Preview clips: a row is eligible while preview_clip_candidates holds the
+	// node (live, server-readable video master without a proxy). UNSUPPORTED is
+	// not a failure, as for thumbnails. No reason is stored.
+	CountFailedPreviewClip(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedSummary(ctx context.Context, arg CountFailedSummaryParams) (int64, error)
@@ -1015,6 +1019,10 @@ type Querier interface {
 	// Demoting an admin therefore invalidates their non-MCP tokens on the
 	// next request: the token surfaces as sql.ErrNoRows, which the
 	// middleware turns into 401, identical to a revoked token.
+	// A forward-auth owner's stale admin confirmation (00127) depends on
+	// authz.adminConfirmMaxAge, so it is not filtered here: the owner_source,
+	// owner_auth_provider and owner_idp_admin_confirmed_at columns are for
+	// PATService.Lookup, which every other reader of this query must copy.
 	// Lookup repeats the admin-or-MCP-only check so a query change cannot
 	// silently widen it.
 	//
@@ -1622,6 +1630,9 @@ type Querier interface {
 	ListFailedFace(ctx context.Context, arg ListFailedFaceParams) ([]ListFailedFaceRow, error)
 	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
 	ListFailedOcr(ctx context.Context, arg ListFailedOcrParams) ([]ListFailedOcrRow, error)
+	// FAILED means all 5 attempts (thumbs.DefaultMaxAttempts) were used; older
+	// rows recorded 0 attempts with it.
+	ListFailedPreviewClip(ctx context.Context, arg ListFailedPreviewClipParams) ([]ListFailedPreviewClipRow, error)
 	ListFailedRehash(ctx context.Context, arg ListFailedRehashParams) ([]ListFailedRehashRow, error)
 	ListFailedReprobe(ctx context.Context, arg ListFailedReprobeParams) ([]ListFailedReprobeRow, error)
 	ListFailedSummary(ctx context.Context, arg ListFailedSummaryParams) ([]ListFailedSummaryRow, error)
@@ -2614,6 +2625,8 @@ type Querier interface {
 	// not proof it's gone. KeepActive paths are passed as a JSON array string
 	// to json_each(sqlc.arg(keep_active_paths)) to remain within SQLite
 	// per-statement parameter bounds.
+	// KeepIds is a JSON array of the ids of unseen nodes at or under a path the walk
+	// could not read. The pipeline matches those in Go, on the stored path bytes.
 	// Scoped by storage_location_id so a scan of one mount never touches another.
 	// unixepoch() is 1s granularity, so a node last seen in a scan that happened
 	// to end in the SAME wall-clock second as this scan's start may survive one
@@ -2980,6 +2993,8 @@ type Querier interface {
 	RetryHashBackfill(ctx context.Context, arg RetryHashBackfillParams) (int64, error)
 	RetryInboxItem(ctx context.Context, id int64) (int64, error)
 	RetryOcr(ctx context.Context, arg RetryOcrParams) (int64, error)
+	// No updated_at: it is the thumbnail's cache key (preview_clips.sql).
+	RetryPreviewClip(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 	// that one timestamp moves. Never source, full_hash, state or counters.
 	RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
@@ -3066,6 +3081,9 @@ type Querier interface {
 	SetDevicePairingKind(ctx context.Context, arg SetDevicePairingKindParams) error
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
+	// Stamps a browser request that asserted an admin group on a forward-auth
+	// row. See 00127. At most one write per row and hour: ?3 is now - 3600.
+	SetIdPAdminConfirmed(ctx context.Context, arg SetIdPAdminConfirmedParams) error
 	// Records (non-NULL) or clears (NULL) the loss of the IdP admin group on
 	// a forward-jit row. See 00118.
 	SetIdPAdminLost(ctx context.Context, arg SetIdPAdminLostParams) error
@@ -3219,7 +3237,7 @@ type Querier interface {
 	// (e.g. inherit-metadata) forced a version collision on the next scan; now
 	// that the write refreshes fast_hash instead (RefreshMediaNodeAfterInPlaceWrite),
 	// the node takes commitOne's Touched branch and would otherwise keep its
-	// insert-time values forever -- including a XMP-xmpMM:DerivedFrom written by
+	// insert-time values forever -- including a XMP-xmpMM:DerivedFromDocumentID written by
 	// inherit-metadata that never reaches media_nodes.derived_from_id.
 	//
 	// captured_at_unix (#204) is included on the same overwrite-on-differ
