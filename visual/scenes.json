@@ -1009,7 +1009,7 @@
       "name": "settings-connections",
       "path": "/settings/connections",
       "tags": ["check"],
-      "settle": "[data-testid=\"settings-page\"]:has([data-testid^=\"field-row-\"]):not(:has([data-testid=\"immich-people-loading\"]))",
+      "settle": "[data-testid=\"settings-page\"]:has([data-testid^=\"field-row-\"]):not(:has([data-testid=\"immich-people-loading\"])):not(:has([data-testid=\"publishing-loading\"]))",
       "target": "[data-testid=\"settings-page\"]",
       "padding": 24
     },
@@ -1019,6 +1019,23 @@
       "tags": ["check"],
       "settle": "section[aria-labelledby=\"immich-people-heading\"] p:has-text(\"Never synced\")",
       "target": "section[aria-labelledby=\"immich-people-heading\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-publishing",
+      "path": "/settings/connections",
+      "tags": ["check"],
+      "steps": [{ "click": "[data-testid=\"publishing-card\"] button:text-is(\"Preview\")" }],
+      "settle": "[data-testid=\"publishing-card\"] li >> nth=2",
+      "target": "[data-testid=\"publishing-card\"]",
+      "padding": 24
+    },
+    {
+      "name": "settings-publishing-active",
+      "path": "/settings/connections",
+      "tags": ["check"],
+      "settle": "[data-testid=\"publishing-card\"] li a",
+      "target": "[data-testid=\"publishing-card\"]",
       "padding": 24
     },
     {

@@ -1,5 +1,6 @@
 import { ImmichPeopleCard } from "../../components/settings/ImmichPeopleCard";
 import { PathRewritesEditor } from "../../components/settings/PathRewritesEditor";
+import { PublishingCard } from "../../components/settings/PublishingCard";
 import { SettingsGroups, SettingsLoadState } from "../../components/settings/SettingsGroups";
 import { SettingsLinkCard, SettingsPageTitle } from "../../components/settings/SettingsPageParts";
 import { useSettingsEditor } from "../../components/settings/useSettingsEditor";
@@ -16,6 +17,7 @@ export default function ConnectionsPage() {
         label="Open Companion Pairing"
       />
       <SettingsGroups editor={editor} page="connections" />
+      <PublishingCard />
       <ImmichPeopleCard />
       <PathRewritesEditor
         field={editor.fieldFor("pathRewrites")}

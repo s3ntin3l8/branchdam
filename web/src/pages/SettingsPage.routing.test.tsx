@@ -17,6 +17,7 @@ vi.mock("../api/client", async (importOriginal) => {
     api: {
       config: vi.fn(),
       getSettings: vi.fn(),
+      getPublishStatus: vi.fn().mockResolvedValue({ enabled: false, counts: { pending: 0, published: 0, removing: 0, removed: 0, conflict: 0, failed: 0 }, pendingWork: 0, problems: [] }),
       immichPeopleStatus: vi.fn().mockResolvedValue({ configured: false, running: false, lastStartedAt: 0, lastFinishedAt: 0, lastError: "", imported: 0, unmatched: 0 }),
       previewNamingTemplate: vi.fn(),
       putSettings: vi.fn(),

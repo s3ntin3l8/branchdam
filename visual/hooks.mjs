@@ -50,6 +50,21 @@ const FLAT_DEM_TILE_PNG = Buffer.from(
 
 export async function beforeScene({ context, page, scene }) {
   if (scene.name === "asset-duplicate-copies") await hideAltitude(context);
+  if (scene.name === "settings-publishing-active") {
+    // Publishing stays off in the demo (activation would change every other scene), so only the status says it
+    // is on. Its counts and problems are the demo's seeded copies.
+    await context.route("**/api/v1/publish/status", async (route) => {
+      try {
+        const response = await route.fetch();
+        if (!response.ok()) return await route.fulfill({ response });
+        await route.fulfill({ response, json: { ...(await response.json()), enabled: true } });
+      } catch {
+        // A refetch still in flight when the scene's context closes loses its response; an unhandled rejection here
+        // would kill the whole capture.
+        await route.abort().catch(() => {});
+      }
+    });
+  }
   if (scene.name === "ingest-leave-uploads") {
     // Never answered, so the run stays in flight and nothing is written to the demo.
     await context.route("**/api/v1/upload", () => {});
