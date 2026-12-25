@@ -61,6 +61,9 @@ export interface StorageLocationHealth {
   watcherDroppedEvents?: number;
   watcherRestartCount?: number;
   watcherLastError?: string;
+  // Directories the running watcher could not watch (inotify limit). Always
+  // sent by the server; optional here so fixtures that predate it stay valid.
+  unwatchedDirectories?: number;
 }
 
 // QueueStageDepth is one ingest stage's worker-pool depth: how many jobs are

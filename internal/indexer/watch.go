@@ -21,7 +21,7 @@ import (
 // its own implementation -- the pipeline's watcher supervisor does exactly
 // that in tests, to simulate a watcher that dies or reports an overflow.
 type WatchFunc func(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func()) error
+	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func(unwatched int), onUnwatched func(n int)) error
 
 // Watch watches root and all its subdirectories for changes, calling
 // onEvent for each path once activity on it has been quiet for debounce --
@@ -41,25 +41,93 @@ type WatchFunc func(ctx context.Context, root string, debounce time.Duration, lo
 // so the watcher has lost track of what changed on disk and the caller
 // has to reconcile it (the pipeline answers with a differential sweep).
 //
-// onReady, when non-nil, is called once every directory under root is
-// watched, before the first event is handled: from that moment on every
+// onReady, when non-nil, is called once every directory under root has had
+// its watch attempted, with the number that could not be watched (typically
+// the inotify watch limit; those report no changes until a scan), before the first event is handled: from that moment on every
 // change is reported, so a caller reconciling what happened before the
 // watch existed (the pipeline's restart heal) has to start after it.
 // Watch returns an error only before onReady -- once the watches are
 // installed, it ends only with ctx's error or a closed fsnotify channel.
+//
+// onUnwatched, when non-nil, is called after onReady when that number
+// changes: positive for directories created later that could not be watched,
+// negative when unwatched ones are removed or renamed away.
 func Watch(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
-	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func()) error {
+	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func(unwatched int), onUnwatched func(n int)) error {
+	return watch(ctx, root, debounce, log, onEvent, onRemove, onOverflow, onReady, onUnwatched,
+		func(w *fsnotify.Watcher) addFunc { return w.Add })
+}
+
+// addFunc adds one directory to a watcher.
+type addFunc func(path string) error
+
+// watch is Watch with the directory add injectable, so a test can make it
+// fail the way the inotify watch limit does.
+func watch(ctx context.Context, root string, debounce time.Duration, log *slog.Logger,
+	onEvent func(Record) error, onRemove func(path string) error, onOverflow func(error), onReady func(unwatched int), onUnwatched func(n int),
+	newAdd func(*fsnotify.Watcher) addFunc) error {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("indexer: create watcher: %w", err)
 	}
 	defer func() { _ = watcher.Close() }()
 
-	if err := addRecursive(watcher, root, log); err != nil {
+	// The directories currently not watched. A set, not a running count, so a
+	// renamed or recreated directory is not counted twice. A permission error
+	// is not counted: the walk already logs that directory as unreadable, and
+	// raising the inotify limit would not help it.
+	unwatched := make(map[string]struct{})
+	rawAdd := newAdd(watcher)
+	add := func(path string) error {
+		err := rawAdd(path)
+		switch {
+		case err == nil:
+			delete(unwatched, path)
+		case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission):
+			unwatched[path] = struct{}{}
+		}
+		return err
+	}
+	// One summary Warn per watch attempt, at the first failure -- during the
+	// initial walk or for a directory created later. A library over the
+	// inotify limit would otherwise log thousands of lines.
+	warned := false
+	warnUnwatched := func(n int, firstErr error) {
+		if warned || n == 0 {
+			return
+		}
+		warned = true
+		if log != nil {
+			log.Warn("indexer: could not watch some directories (inotify limit? raise fs.inotify.max_user_watches); run a full scan to cover them",
+				"root", root, "unwatched", n, "err", firstErr)
+		}
+	}
+
+	// The location root itself must be watchable; only failures below it are
+	// counted and skipped.
+	if err := add(root); err != nil {
 		return fmt.Errorf("indexer: watch %q: %w", root, err)
 	}
+	_, firstErr, err := addRecursive(add, root, log)
+	if err != nil {
+		return fmt.Errorf("indexer: watch %q: %w", root, err)
+	}
+	warnUnwatched(len(unwatched), firstErr)
+	reported := len(unwatched)
 	if onReady != nil {
-		onReady()
+		onReady(reported)
+	}
+	// report passes on how the set changed since the last report.
+	report := func(firstErr error) {
+		n := len(unwatched) - reported
+		if n == 0 {
+			return
+		}
+		reported = len(unwatched)
+		warnUnwatched(len(unwatched), firstErr)
+		if onUnwatched != nil {
+			onUnwatched(n)
+		}
 	}
 
 	deb := newDebouncer(debounce)
@@ -74,7 +142,11 @@ func Watch(ctx context.Context, root string, debounce time.Duration, log *slog.L
 			if !ok {
 				return nil
 			}
-			handleEvent(watcher, root, event, deb, log, onEvent, onRemove)
+			if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
+				forgetUnder(unwatched, event.Name)
+				report(nil)
+			}
+			handleEvent(add, root, event, deb, log, onEvent, onRemove, report)
 
 		case werr, ok := <-watcher.Errors:
 			if !ok {
@@ -130,7 +202,7 @@ func isHiddenBelow(root, path string) bool {
 	return false
 }
 
-func handleEvent(watcher *fsnotify.Watcher, root string, event fsnotify.Event, deb *debouncer, log *slog.Logger, onEvent func(Record) error, onRemove func(path string) error) {
+func handleEvent(add addFunc, root string, event fsnotify.Event, deb *debouncer, log *slog.Logger, onEvent func(Record) error, onRemove func(path string) error, report func(firstErr error)) {
 	// Skip .trash, hidden paths, *.part staging files, and camera/OS housekeeping files
 	if isHiddenBelow(root, event.Name) || isPartFile(filepath.Base(event.Name)) || mediatype.IsHousekeepingFile(filepath.Base(event.Name)) {
 		return
@@ -144,9 +216,20 @@ func handleEvent(watcher *fsnotify.Watcher, root string, event fsnotify.Event, d
 	// stay unindexed until a manual full scan.
 	if event.Has(fsnotify.Create) {
 		if info, err := os.Lstat(event.Name); err == nil && info.IsDir() {
-			if err := addRecursive(watcher, event.Name, log); err != nil && log != nil {
+			// The new directory itself first, so events in it start arriving
+			// before the walk below. addRecursive leaves its root to us.
+			addErr := add(event.Name)
+			_, firstErr, err := addRecursive(add, event.Name, log)
+			if err != nil && log != nil {
 				log.Warn("indexer: watch new directory", "err", err)
 			}
+			if addErr != nil && !errors.Is(addErr, fs.ErrNotExist) {
+				firstErr = addErr
+				if log != nil {
+					log.Debug("indexer: could not watch directory", "path", event.Name, "err", addErr)
+				}
+			}
+			report(firstErr)
 			_ = filepath.WalkDir(event.Name, func(p string, d fs.DirEntry, werr error) error {
 				if werr != nil {
 					return nil //nolint:nilerr // best-effort walk; skip unreadable entries
@@ -166,6 +249,16 @@ func handleEvent(watcher *fsnotify.Watcher, root string, event fsnotify.Event, d
 	}
 
 	triggerPath(deb, log, event.Name, onEvent, onRemove)
+}
+
+// forgetUnder drops dir and everything beneath it from set.
+func forgetUnder(set map[string]struct{}, dir string) {
+	prefix := dir + string(filepath.Separator)
+	for path := range set {
+		if path == dir || strings.HasPrefix(path, prefix) {
+			delete(set, path)
+		}
+	}
 }
 
 // triggerPath debounces one path and, once quiet, reports it: onEvent for a
@@ -216,18 +309,21 @@ func triggerPath(deb *debouncer, log *slog.Logger, path string, onEvent func(Rec
 	})
 }
 
-// addRecursive adds a watch on root and every subdirectory beneath it.
+// addRecursive adds a watch on every subdirectory beneath root; the caller
+// adds root itself, since what a failure there means differs between them.
 // fs.WalkDir never follows symlinks for recursion (a symlink's DirEntry.
 // IsDir() is always false, even when it points at a directory), so a
 // symlinked directory is naturally never watched here -- following one is a
 // storage.Guard-mediated decision, not this package's.
 //
-// A failure at the root itself is returned; below it, an unreadable
-// subdirectory or a failed watch add (e.g. the inotify watch limit) is
-// logged and skipped so one bad directory can't stop the watcher from
-// starting. Directories skipped this way are covered by the next full scan.
-func addRecursive(watcher *fsnotify.Watcher, root string, log *slog.Logger) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+// An error reading root is returned as err. Below it, an unreadable
+// subdirectory is logged and skipped, and a failed watch add (e.g. the
+// inotify watch limit) is counted in unwatched, with the first such error in
+// firstErr (permission errors excepted), so one bad directory can't stop the watcher from starting.
+// Directories skipped this way are covered by the next full scan. A
+// directory that vanished mid-walk is not counted.
+func addRecursive(add addFunc, root string, log *slog.Logger) (unwatched int, firstErr, err error) {
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
 				return err
@@ -240,22 +336,24 @@ func addRecursive(watcher *fsnotify.Watcher, root string, log *slog.Logger) erro
 			}
 			return nil
 		}
-		if !d.IsDir() {
+		if !d.IsDir() || path == root {
 			return nil
 		}
-		if path != root && (d.Name() == ".trash" || d.Name()[0] == '.') {
+		if d.Name() == ".trash" || d.Name()[0] == '.' {
 			return filepath.SkipDir
 		}
-		if addErr := watcher.Add(path); addErr != nil {
-			if path == root {
-				return addErr
+		if addErr := add(path); addErr != nil && !errors.Is(addErr, fs.ErrNotExist) && !errors.Is(addErr, fs.ErrPermission) {
+			unwatched++
+			if firstErr == nil {
+				firstErr = addErr
 			}
 			if log != nil {
-				log.Warn("indexer: could not watch directory (inotify limit?); run a full scan to cover it", "path", path, "err", addErr)
+				log.Debug("indexer: could not watch directory", "path", path, "err", addErr)
 			}
 		}
 		return nil
 	})
+	return unwatched, firstErr, err
 }
 
 // debouncer coalesces repeated triggers for the same key within delay into
