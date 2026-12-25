@@ -120,13 +120,28 @@ func (s *EditSweeper) Pass(ctx context.Context) {
 	// Media first: a new file reads its sidecar as it is indexed, so only
 	// the other owners of a sidecar need a refresh.
 	indexed := map[string]bool{}
-	for _, rec := range media {
-		if ctx.Err() != nil {
-			break
+	for rest := media; len(rest) > 0 && ctx.Err() == nil; {
+		n := 1
+		for n < len(rest) && unordered(rest[0], rest[n]) {
+			n++
 		}
-		err := s.ingest(ctx, rec, true)
-		indexed[rec.Path] = err == nil
-		record(rec.Path, err)
+		// Every file of the group is matched before any of them is recorded,
+		// so none is taken as another's original.
+		var group []*sweptFile
+		for _, rec := range rest[:n] {
+			f, err := s.prepare(ctx, rec, true)
+			if err != nil {
+				record(rec.Path, err)
+				continue
+			}
+			group = append(group, f)
+		}
+		for _, f := range group {
+			err := s.commit(ctx, f)
+			indexed[f.rec.Path] = err == nil
+			record(f.rec.Path, err)
+		}
+		rest = rest[n:]
 	}
 	finder := newSidecarOwnerFinder()
 	for _, rec := range sidecars {
@@ -156,28 +171,33 @@ func (s *EditSweeper) Pass(ctx context.Context) {
 }
 
 // originalsFirst orders new files so an original is recorded before an export
-// named after it: RAWs first, then shorter stems. Between equal stems the file
-// written first (to the second) goes first, since an export is saved after its
-// original, and on a tie there a delivery format goes last.
+// named after it: RAWs first, then shorter stems, then, to the second, the
+// file written first, since an export is saved after its original.
 func originalsFirst(recs []indexer.Record) {
-	key := func(r indexer.Record) (raw, stem int, mtime int64, delivery int) {
-		name := filepath.Base(r.Path)
-		ext := filepath.Ext(name)
-		if !mediatype.IsRaw(ext) {
-			raw = 1
-		}
-		switch strings.ToLower(ext) {
-		case ".jpg", ".jpeg", ".webp", ".avif", ".mp4":
-			delivery = 1
-		}
-		return raw, len(name) - len(ext), r.ModTime.Unix(), delivery
-	}
 	slices.SortStableFunc(recs, func(a, b indexer.Record) int {
-		aRaw, aStem, aTime, aDelivery := key(a)
-		bRaw, bStem, bTime, bDelivery := key(b)
-		return cmp.Or(cmp.Compare(aRaw, bRaw), cmp.Compare(aStem, bStem),
-			cmp.Compare(aTime, bTime), cmp.Compare(aDelivery, bDelivery))
+		aRaw, aStem := orderKey(a)
+		bRaw, bStem := orderKey(b)
+		return cmp.Or(cmp.Compare(aRaw, bRaw), cmp.Compare(len(aStem), len(bStem)),
+			cmp.Compare(a.ModTime.Unix(), b.ModTime.Unix()), cmp.Compare(aStem, bStem))
 	})
+}
+
+// unordered reports whether nothing says which of two new files is the
+// original: the same stem, the same kind, written in the same second.
+func unordered(a, b indexer.Record) bool {
+	aRaw, aStem := orderKey(a)
+	bRaw, bStem := orderKey(b)
+	return aRaw == bRaw && aStem == bStem && a.ModTime.Unix() == b.ModTime.Unix()
+}
+
+// orderKey is a file's rank by kind (RAWs first) and its lower-cased stem.
+func orderKey(r indexer.Record) (raw int, stem string) {
+	name := filepath.Base(r.Path)
+	ext := filepath.Ext(name)
+	if !mediatype.IsRaw(ext) {
+		raw = 1
+	}
+	return raw, strings.ToLower(strings.TrimSuffix(name, ext))
 }
 
 // collect walks the location (Lstat only) and returns the settled files there
@@ -287,48 +307,75 @@ func (s *EditSweeper) sidecar(ctx context.Context, finder *sidecarOwnerFinder, r
 			return fmt.Errorf("refresh %s: %w", owner.Path, err)
 		}
 	}
-	return s.ingest(ctx, rec, false)
+	f, err := s.prepare(ctx, rec, false)
+	if err != nil {
+		return err
+	}
+	return s.commit(ctx, f)
 }
 
-// ingest indexes one new or changed file as a scan does. With matchEdit, a
-// new node gets the lineage of the one original it matches, in the same
-// transaction; a file with none goes to the graph engine like any other.
+// sweptFile is a file read and matched, waiting to be recorded. Its path stays
+// claimed until commit.
+type sweptFile struct {
+	rec     indexer.Record
+	result  *Result
+	link    EditLink
+	release func()
+}
+
+// prepare reads one new or changed file as a scan does and, with matchEdit,
+// looks for the one original it is an edit of. A file it returns must be
+// passed to commit.
 //
 // It hashes and probes on the caller's goroutine, not on deps.Pool and
 // deps.ProbePool: one file at a time keeps originals recorded before their
 // exports and leaves the pools to scans and uploads. A large first pass is
 // therefore slow and holds the INCREMENTAL job until it ends.
-func (s *EditSweeper) ingest(ctx context.Context, rec indexer.Record, matchEdit bool) error {
+func (s *EditSweeper) prepare(ctx context.Context, rec indexer.Record, matchEdit bool) (f *sweptFile, err error) {
+	unclaim := func() {}
 	if s.deps.Dedup != nil {
 		if !s.deps.Dedup.Claim(rec.Path) {
-			return errors.New("the path is being processed")
+			return nil, errors.New("the path is being processed")
 		}
-		defer s.deps.Dedup.Release(rec.Path)
+		unclaim = func() { s.deps.Dedup.Release(rec.Path) }
 	}
+	defer func() {
+		if err != nil {
+			unclaim()
+		}
+	}()
 	release := func() {}
 	if s.deps.ReadLimiter != nil {
 		rel, ok := s.deps.ReadLimiter.Acquire(ctx, s.location.ID)
 		if !ok {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 		release = rel
 	}
 	result, err := s.deps.hashStage(ctx, s.location, rec, false)
 	release()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	probeFile(ctx, s.deps, rec, result, false)
 
-	var link EditLink
+	f = &sweptFile{rec: rec, result: result, release: unclaim}
 	if matchEdit && s.deps.EditLinker != nil {
-		if link, err = s.deps.EditLinker.MatchEdit(ctx, *result); err != nil {
-			return fmt.Errorf("match an original: %w", err)
+		if f.link, err = s.deps.EditLinker.MatchEdit(ctx, *result); err != nil {
+			return nil, fmt.Errorf("match an original: %w", err)
 		}
 	}
+	return f, nil
+}
 
+// commit records a prepared file. A new node with a link gets its lineage in
+// the same transaction; a file with none goes to the graph engine like any
+// other.
+func (s *EditSweeper) commit(ctx context.Context, f *sweptFile) error {
+	defer f.release()
+	rec, result, link := f.rec, f.result, f.link
 	linked := false
-	err = s.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
+	err := s.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var stats Stats
 		if err := commitOne(ctx, q, s.location.ID, *result, &stats, s.deps.StartedByUserID,
 			map[string]*unrefreshedWrite{}, s.log); err != nil {

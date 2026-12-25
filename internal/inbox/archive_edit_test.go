@@ -216,21 +216,23 @@ func TestArchiveSweepSidecars(t *testing.T) {
 }
 
 // Equal stems give no order by name: the file written first is the original,
-// and between files written together the delivery format is the export.
+// and between files written together neither is guessed to be.
 func TestArchiveSweepOrdersEqualStems(t *testing.T) {
 	for _, tc := range []struct {
-		name, original, export string
-		apart                  time.Duration
+		name, first, second string
+		apart               time.Duration
 	}{
-		{"together", "IMG_1.tif", "IMG_1.jpg", 0},
+		{"tiff original", "IMG_1.tif", "IMG_1.jpg", time.Hour},
 		{"jpeg original", "IMG_1.jpg", "IMG_1.tif", time.Hour},
+		{"jpeg and tiff together", "IMG_1.jpg", "IMG_1.tif", 0},
+		{"tiff and png together", "IMG_1.tif", "IMG_1.png", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newSweepEnv(t)
-			orig := filepath.Join(e.archive, tc.original)
-			export := filepath.Join(e.archive, tc.export)
+			first := filepath.Join(e.archive, tc.first)
+			second := filepath.Join(e.archive, tc.second)
 			written := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-			for i, path := range []string{orig, export} {
+			for i, path := range []string{first, second} {
 				// exiftool goes by content, so both can be JPEGs.
 				e.photo(t, path+".jpg", camera("R5", shot)...)
 				if err := os.Rename(path+".jpg", path); err != nil {
@@ -242,10 +244,35 @@ func TestArchiveSweepOrdersEqualStems(t *testing.T) {
 				}
 			}
 			e.settle()
-			origID := e.node(t, orig).ID
-			e.edge(t, origID, e.node(t, export).ID)
-			e.wantNoVersion(t, origID)
+			firstID, secondID := e.node(t, first).ID, e.node(t, second).ID
+			e.wantNoVersion(t, firstID)
+			if tc.apart == 0 {
+				e.wantNoVersion(t, secondID)
+				return
+			}
+			e.edge(t, firstID, secondID)
 		})
+	}
+}
+
+// Files written together are still edits of an original already recorded.
+func TestArchiveSweepFilesExportsWrittenTogether(t *testing.T) {
+	e := newSweepEnv(t)
+	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	written := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	paths := []string{filepath.Join(e.archive, "IMG_1-bw.jpg"), filepath.Join(e.archive, "IMG_1-bw.tif")}
+	for _, path := range paths {
+		e.photo(t, path+".jpg", camera("R5", shot)...)
+		if err := os.Rename(path+".jpg", path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, written, written); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.settle()
+	for _, path := range paths {
+		e.edge(t, orig.ID, e.node(t, path).ID)
 	}
 }
 
