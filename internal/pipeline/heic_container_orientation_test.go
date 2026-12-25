@@ -81,3 +81,45 @@ func TestReconcileDropsStaleContainerOrientation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The inherit-metadata re-read (PersistExifMetadata) drops the row too.
+func TestPersistExifMetadataDropsStaleContainerOrientation(t *testing.T) {
+	database := openTestDB(t)
+	ctx := t.Context()
+	var nodeID int64
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{Name: "a", RootPath: "/a", Tier: "TIER3_MASTER_ARCHIVE"})
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: "persist-irot", StorageLocationID: loc.ID, FilePath: "/a/x.heic", FileName: "x.heic",
+			FileExt: "heic", IndexingStatus: "INDEXED_FULL", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		nodeID = node.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		exif probe.ExifResult
+		want string
+	}{
+		{probe.ExifResult{ContainerOrientation: 6}, "6"},
+		{probe.ExifResult{ContainerOrientationUnknown: true}, "6"},
+		{probe.ExifResult{}, ""},
+	} {
+		if err := PersistExifMetadata(ctx, database, nodeID, &step.exif, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+			rows, err := metadataByKey(ctx, q, nodeID)
+			if got := rows[metadataRowKey{"internal", probe.ContainerOrientationMetadataKey}]; got != step.want {
+				t.Errorf("after %+v: row = %q, want %q", step.exif, got, step.want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

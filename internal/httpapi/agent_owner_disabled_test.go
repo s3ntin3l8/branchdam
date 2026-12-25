@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -135,6 +136,18 @@ func TestAgentOwnerDisabled(t *testing.T) {
 		return got
 	}
 	assert.Equal(t, map[int64]bool{owned.ID: true, ownerless.ID: false, revoked.ID: true}, listed())
+	detail := func(id int64) bool {
+		t.Helper()
+		rec := doAdmin(t, srv, http.MethodGet, fmt.Sprintf("/api/v1/companion/pairings/%d", id), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var out struct {
+			OwnerDisabled bool `json:"ownerDisabled"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.OwnerDisabled
+	}
+	assert.True(t, detail(owned.ID))
+	assert.False(t, detail(ownerless.ID))
 
 	setDisabled(false)
 	code, body = handshake(owned.AgentID, ownedKey.Plaintext, ownedKey.Plaintext)

@@ -666,6 +666,12 @@ export default function CompanionPairingsPage() {
                 The new key activates immediately. The previous key continues to authenticate until the
                 grace period ends, so the device has time to pick up the new key on its next handshake.
               </p>
+              {data?.pairings.find((x) => x.id === rotateForId)?.ownerDisabled && (
+                <p role="alert" className="text-xs text-amber-400">
+                  This device&rsquo;s owner is disabled, so its handshakes are refused. If the grace period
+                  ends before the owner is re-enabled, the device has to be paired again.
+                </p>
+              )}
               <label className="block text-xs text-neutral-400">
                 Grace period (minutes)
                 <input
