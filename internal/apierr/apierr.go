@@ -70,7 +70,7 @@ const (
 	// CodeHashConflict: the node already has a different full hash. 409.
 	CodeHashConflict = "HASH_CONFLICT"
 	// CodeEventConflict: eventUuid was already used with a different
-	// eventType. 409.
+	// eventType, or by another device. 409.
 	CodeEventConflict = "EVENT_UUID_CONFLICT"
 	// CodeSnapshotConflict: a Resolve snapshot conflicts with existing
 	// graph state; nothing was changed. 409.

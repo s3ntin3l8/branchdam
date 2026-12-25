@@ -93,7 +93,7 @@ The constants live in `internal/apierr`.
 | `CHECKSUM_MISMATCH` | 400 | Uploaded bytes don't match `X-Blake3-Hash`. | Yes, re-send the bytes |
 | `NODE_NOT_FOUND` | 404 | No live node with that UUID (an `ARCHIVED` superseded version or a `TRASHED` node included). | No |
 | `HASH_CONFLICT` | 409 | The node already has a different `fullHash`, or (rebase of an unknown `nodeUuid`) another live node already holds that content; the body then also carries `existingNodeUuid`. | No -- adopt `existingNodeUuid` |
-| `EVENT_UUID_CONFLICT` | 409 | `eventUuid` was already used with a different `eventType`. | No |
+| `EVENT_UUID_CONFLICT` | 409 | `eventUuid` was already used with a different `eventType`, or `eventUuid` already used by another device. | No |
 | `SNAPSHOT_CONFLICT` | 409 | A Resolve snapshot conflicts with existing graph state; nothing changed. | No (fix the snapshot) |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over the signed-body limit, a Resolve snapshot over 10 000 entries, a catalog snapshot over 50 000 items, or an upload over 50 GB. | No |
 | `TOO_MANY_IMPORTS` | 429 | The agent already has 8 `running` imports tracked in the server's in-memory registry. | Yes, once an import finishes or is paused |
