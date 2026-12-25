@@ -21,6 +21,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/fields"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
 	"github.com/s3ntin3l8/branchdam/internal/testutil"
@@ -361,4 +363,69 @@ func TestPublishDirtyDescription(t *testing.T) {
 	path := fmt.Sprintf("/api/v1/assets/%d/annotations/description", a)
 	l.ok(http.MethodPut, path, map[string]any{"text": "a harbour"})
 	assert.Empty(t, l.exported())
+}
+
+// A device's catalog snapshot projects a rating onto the file.
+func TestPublishDirtyCatalog(t *testing.T) {
+	t.Parallel()
+	l, _ := newDirtyLib(t)
+	a := l.file("a.jpg")
+	l.rule(map[string]any{"minRating": 3})
+	require.Empty(t, l.exported())
+
+	node, err := l.srv.db.Reader.GetMediaNodeByID(context.Background(), a)
+	require.NoError(t, err)
+	rec := agentRequest(t, l.srv.Handler(), http.MethodPost, "/api/v1/agent/catalog-snapshot", routeTestAgentKey, map[string]any{
+		"catalog": map[string]any{"app": "luminar-neo", "key": "k1"}, "complete": true,
+		"items": []map[string]any{{"nodeUuid": node.NodeUuid, "rating": 5}},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []string{"a.jpg"}, l.exported())
+}
+
+// A probe that finds a rating in the file marks it through the embedded
+// refresh.
+func TestPublishDirtyEmbeddedRefresh(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	l, _ := newDirtyLib(t)
+	a := l.file("a.jpg")
+	l.rule(map[string]any{"minRating": 3})
+	require.Empty(t, l.exported())
+
+	_, err := l.srv.db.ExecInTx(ctx,
+		"INSERT INTO node_metadata (node_id, key, value, source) VALUES (?, 'XMP:Rating', '5', 'exiftool')", a)
+	require.NoError(t, err)
+	require.NoError(t, l.srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := fields.RefreshEmbeddedTx(ctx, q, []int64{a})
+		return err
+	}))
+	assert.Equal(t, []string{"a.jpg"}, l.exported())
+}
+
+// pairResolver proposes one fixed edge.
+type pairResolver struct{ parent, child int64 }
+
+func (pairResolver) Name() string { return "test-pair" }
+func (pairResolver) Tier() int    { return 1 }
+func (r pairResolver) Resolve(context.Context, graph.Node, graph.Lookup) ([]graph.Candidate, error) {
+	return []graph.Candidate{{
+		ParentID: r.parent, ChildID: r.child, Rel: "DERIVED_FROM",
+		Confidence: 0.95, Tier: 1, Resolver: "test-pair", Evidence: map[string]any{},
+	}}, nil
+}
+
+// An edge found by the graph engine, on files that are already published.
+func TestPublishDirtyEngineEdge(t *testing.T) {
+	t.Parallel()
+	l, _ := newDirtyLib(t)
+	original, edit := l.file("a.jpg"), l.file("b.jpg")
+	l.rule(map[string]any{"mediaType": "photo"})
+	require.Equal(t, []string{"a.jpg", "b.jpg"}, l.exported())
+
+	engine := graph.NewEngine(l.srv.db, nil, pairResolver{parent: original, child: edit})
+	_, created, err := engine.ResolveAndCommit(context.Background(), graph.Node{ID: edit, FileExt: "jpg"})
+	require.NoError(t, err)
+	require.Equal(t, 1, created)
+	assert.Equal(t, []string{"b.jpg"}, l.exported())
 }

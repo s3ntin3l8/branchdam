@@ -132,7 +132,9 @@ type DB struct {
 }
 
 // OnCommit sets the one function InTx and InTxResult call after a successful
-// commit, outside the transaction. It must not block.
+// commit, outside the transaction. It must not block. It has a single consumer
+// (publish.Worker.Start): a second call replaces the first function, which
+// stays installed for the life of the DB.
 func (d *DB) OnCommit(fn func()) { d.onCommit.Store(&fn) }
 
 func (d *DB) committed() {

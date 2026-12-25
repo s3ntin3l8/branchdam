@@ -33,10 +33,10 @@ type Scanner interface {
 }
 
 // Worker makes the exports folder match the publish decisions
-// (docs/curation.md 4). It does nothing while publishing is off. No
-// filesystem call runs inside a transaction, the archive file is only read,
-// and every write goes through storage.Guard into a writable Tier-2 export
-// location.
+// (docs/curation.md 4). While publishing is off it touches no file and only
+// keeps publish_dirty empty, see Pass. No filesystem call runs inside a
+// transaction, the archive file is only read, and every write goes through
+// storage.Guard into a writable Tier-2 export location.
 type Worker struct {
 	db         *db.DB
 	guard      *storage.Guard
@@ -186,6 +186,10 @@ func (w *Worker) Wait() { w.wg.Wait() }
 // file that has a copy or a manual choice (and every live file while a rule
 // publishes). One Immich scan follows a pass
 // that changed exports.
+//
+// While publishing is off a pass only drops the dirty marks, in a writer
+// transaction if there are any, and the first pass after it is turned on is a
+// full one.
 func (w *Worker) Pass(ctx context.Context, full bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
