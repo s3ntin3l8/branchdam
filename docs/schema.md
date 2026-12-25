@@ -318,6 +318,7 @@ Every migration after `00001_init.sql`, in order:
 | `00138_retire_candidates.sql` | `retire_candidates` (`node_id` FK RESTRICT, `trigger` `REJECTED`/`USED_IN_FINAL`/`DEVICE_DELETE`, `evidence_json`, `state` `OPEN`/`KEPT`/`UNPUBLISHED`/`TRASHED`/`WITHDRAWN`, `resolved_by` -> `users`, `resolved_at`), one `OPEN` row per node and trigger | The review list (`docs/curation.md` 6). Down drops the table |
 | `00139_edit_state.sql` | View `v_edit_state` (`node_id`, `settings_at`, `exported_at`) and partial index `idx_node_metadata_lc_settings` | Files with develop settings or catalog edits, behind `editedNotExported` and `editOutdated`. Down drops both |
 | `00140_archive_moves.sql` | table `archive_moves` | The pending removal of a file moved from exports to the archive; see "Archive moves" below. Down drops the table |
+| `00141_delete_default_hide_and_review.sql` | `device_pairings.delete_default` also allows `hide_and_review` (column replaced, values kept) | A device can hide deleted files and put them up for review instead of trashing them (`docs/curation.md` 6.3). Down maps `hide_and_review` to `ask` |
 
 ### Camera names
 

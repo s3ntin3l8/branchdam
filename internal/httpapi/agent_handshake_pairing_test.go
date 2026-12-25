@@ -134,6 +134,7 @@ func TestAgentHandshake_ReturnsPairingDeleteDefault(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	var action string
 	handshake := func() string {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/handshake",
 			bytes.NewBufferString(`{"agentId":"`+p.AgentID+`"}`))
@@ -144,8 +145,10 @@ func TestAgentHandshake_ReturnsPairingDeleteDefault(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
 		var hs struct {
 			DeleteDefault string `json:"deleteDefault"`
+			DeleteAction  string `json:"deleteAction"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &hs))
+		action = hs.DeleteAction
 		return hs.DeleteDefault
 	}
 
@@ -153,4 +156,10 @@ func TestAgentHandshake_ReturnsPairingDeleteDefault(t *testing.T) {
 	_, err = pairSvc.SetDeleteDefault(ctx, p.ID, "trash", "test-admin")
 	require.NoError(t, err)
 	assert.Equal(t, "trash", handshake())
+
+	// "Hide and review" reaches older apps as "ask".
+	_, err = pairSvc.SetDeleteDefault(ctx, p.ID, "hide_and_review", "test-admin")
+	require.NoError(t, err)
+	assert.Equal(t, "ask", handshake())
+	assert.Equal(t, "hide_and_review", action)
 }

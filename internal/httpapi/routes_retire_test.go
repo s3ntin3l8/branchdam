@@ -421,3 +421,55 @@ func TestRetireActionsNeedAnAdmin(t *testing.T) {
 	require.ErrorAs(t, err, &status)
 	assert.Equal(t, http.StatusForbidden, status.GetStatus())
 }
+
+func (e *retireEnv) deviceDelete(id int64) {
+	e.t.Helper()
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.InsertRetireCandidate(context.Background(), sqlcgen.InsertRetireCandidateParams{
+			NodeID: id, TriggerName: retire.TriggerDeviceDelete,
+			EvidenceJson: retire.Evidence{AgentIDs: []string{"phone-1"}}.String(),
+		})
+	})
+}
+
+func TestRetireDeviceDelete(t *testing.T) {
+	t.Parallel()
+	e := newRetireEnv(t, true)
+	kept, unpublished, trashed := e.node("a.jpg"), e.node("b.jpg"), e.node("c.jpg")
+	for _, id := range []int64{kept, unpublished, trashed} {
+		e.deviceDelete(id)
+	}
+	// The pass neither withdraws a device delete nor rewrites its evidence.
+	e.sync()
+	items := e.list("?trigger=DEVICE_DELETE")
+	require.Len(t, items, 3)
+	assert.Equal(t, []string{"phone-1"}, items[0].AgentIDs)
+
+	for action, id := range map[string]int64{"keep": items[0].ID, "unpublish": items[1].ID, "trash": items[2].ID} {
+		out := e.act(action, id)
+		assert.Equal(t, 1, out.Body.Succeeded, "%s: %+v", action, out.Body.Results)
+	}
+	assert.Empty(t, e.list(""))
+	assert.Equal(t, "ACTIVE", e.state(kept))
+	assert.Equal(t, "TRASHED", e.state(trashed))
+	override, err := e.srv.db.Reader.GetPublishOverride(context.Background(), unpublished)
+	require.NoError(t, err)
+	assert.Equal(t, sql.NullString{String: "UNPUBLISH", Valid: true}, override.Action)
+}
+
+// A trash and restore keeps a device delete, so the file stays hidden.
+func TestRetireDeviceDeleteOutlivesTrash(t *testing.T) {
+	t.Parallel()
+	e := newRetireEnv(t, true)
+	a := e.node("a.jpg")
+	e.deviceDelete(a)
+	id := e.list("")[0].ID
+	ctx := context.Background()
+	e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, a) })
+	e.sync()
+	assert.Empty(t, e.list(""), "a trashed file is not listed")
+	assert.Equal(t, 1, e.act("keep", id).Body.Failed)
+	e.tx(func(q *sqlcgen.Queries) error { return q.UnarchiveMediaNode(ctx, a) })
+	e.sync()
+	assert.Len(t, e.list(""), 1)
+}

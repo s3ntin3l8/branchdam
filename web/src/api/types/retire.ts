@@ -17,6 +17,8 @@ export interface RetireCandidate {
   trigger: RetireTrigger;
   state: RetireState;
   finalNodeIds: number[];
+  // The devices that deleted a DEVICE_DELETE file.
+  agentIds: string[];
   usedInFinal: boolean;
   pairedWith?: RetireFile;
   resolvedBy?: number;

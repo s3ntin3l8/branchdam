@@ -424,12 +424,18 @@ func carryOverCollectionItems(ctx context.Context, q *sqlcgen.Queries, supersede
 }
 
 // carryOverPublishOverride copies a superseded node's manual publish choice
-// and pin to its successor, in the transaction that links them.
+// and pin to its successor, in the transaction that links them, along with an
+// open device delete that hides it.
 func carryOverPublishOverride(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
 	if err := q.CopyPublishOverride(ctx, sqlcgen.CopyPublishOverrideParams{
 		SupersededID: supersededID, SuccessorID: successorID,
 	}); err != nil {
 		return fmt.Errorf("carry over publish override of node %d: %w", supersededID, err)
+	}
+	if err := q.MoveOpenDeviceDelete(ctx, sqlcgen.MoveOpenDeviceDeleteParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over device delete of node %d: %w", supersededID, err)
 	}
 	return nil
 }

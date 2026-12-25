@@ -1006,9 +1006,10 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 		return fmt.Errorf("%w: missing or malformed nodeUuid in node deleted payload", ErrInvalidNodeUUID)
 	}
 	switch p.Scope {
-	case "", DeleteScopeHere, DeleteScopeEverywhere:
+	case "", DeleteScopeHere, DeleteScopeEverywhere, DeleteScopeReview:
 	default:
-		return fmt.Errorf("%w: scope must be %q or %q", ErrMalformedPayload, DeleteScopeHere, DeleteScopeEverywhere)
+		return fmt.Errorf("%w: scope must be %q, %q or %q", ErrMalformedPayload,
+			DeleteScopeHere, DeleteScopeEverywhere, DeleteScopeReview)
 	}
 
 	node, aliased, err := LookupNodeByUUID(ctx, q, ev.AgentID, p.NodeUUID)
@@ -1028,11 +1029,14 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 		// device need not own the node, and an alias uuid acts on the
 		// canonical node it was deduplicated onto (LookupNodeByUUID
 		// already returned that node).
+	case DeleteScopeReview:
+		// Like everywhere, the device need not own the node.
+		return d.openDeviceDelete(ctx, q, ev.AgentID, node)
 	default:
 		// An older client that cannot say which: its pairing's default
-		// decides, with the rules that predate the scope. Only a "trash"
-		// default acts; "ignore" and "ask" keep the node, because an old
-		// client cannot be asked.
+		// decides, with the rules that predate the scope. Only "trash" and
+		// "hide_and_review" act; "ignore" and "ask" keep the node, because an
+		// old client cannot be asked.
 		if aliased {
 			// Deleting the device's duplicate copy must never trash the
 			// canonical node the duplicate was aliased onto.
@@ -1044,7 +1048,11 @@ func (d *Drainer) applyNodeDeleted(ctx context.Context, q *sqlcgen.Queries, ev s
 		if err := RequireNodeOwner(ctx, q, ev.AgentID, p.NodeUUID); err != nil {
 			return err
 		}
-		if d.pairingDeleteDefault(ctx, q, ev.AgentID) != deleteDefaultTrash {
+		switch d.pairingDeleteDefault(ctx, q, ev.AgentID) {
+		case deleteDefaultTrash:
+		case deleteDefaultHide:
+			return d.openDeviceDelete(ctx, q, ev.AgentID, node)
+		default:
 			return d.auditDeviceDeletion(ctx, q, ev.AgentID, node.ID, audit.EventAgentDeleteIgnored)
 		}
 	}
@@ -1122,6 +1130,12 @@ func (d *Drainer) applyNodeRestored(ctx context.Context, q *sqlcgen.Queries, ev 
 			return fmt.Errorf("%w: node uuid %s", ErrNodeNotFound, p.NodeUUID)
 		}
 		return fmt.Errorf("lookup node for restore: %w", err)
+	}
+
+	// A restore also takes back this device's "hide and review" delete.
+	done, err := d.restoreDeviceDelete(ctx, q, ev.AgentID, node)
+	if err != nil || done {
+		return err
 	}
 
 	switch node.LifecycleState {

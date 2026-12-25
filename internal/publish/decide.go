@@ -13,8 +13,10 @@ const (
 	ReasonManualUnpublish     Reason = "manual_unpublish"
 	ReasonOriginalUnpublished Reason = "original_unpublished"
 	ReasonRejected            Reason = "rejected"
-	ReasonOriginalPublished   Reason = "original_published"
-	ReasonRule                Reason = "rule"
+	// A device delete hides the file until a person decides on it.
+	ReasonDeviceDeleted     Reason = "device_deleted"
+	ReasonOriginalPublished Reason = "original_published"
+	ReasonRule              Reason = "rule"
 	// An automatic export adopted when publishing was turned on, kept until
 	// the rules are applied to existing exports.
 	ReasonAdopted Reason = "adopted"
@@ -67,6 +69,8 @@ type Member struct {
 	Action    Action
 	Pinned    bool
 	Rejected  bool
+	// DeviceDeleted marks a file with an open device-delete candidate.
+	DeviceDeleted bool
 	// Adopted keeps a file published that nothing else publishes. Only a
 	// trash, a reject or a manual unpublish removes it.
 	Adopted bool
@@ -204,7 +208,8 @@ func Decide(members []Member, matches []Match) Result {
 	// The motion half of a Live Photo follows its still. A RAW still stands
 	// for its camera JPEG.
 	for i, m := range members {
-		if m.MotionOf == 0 || excluded(m) != "" || res.Files[i].Reason == ReasonInReview {
+		// A video deleted on a device by itself keeps its own decision.
+		if m.MotionOf == 0 || excluded(m) != "" || m.DeviceDeleted || res.Files[i].Reason == ReasonInReview {
 			continue
 		}
 		j, ok := index[m.MotionOf]
@@ -235,7 +240,7 @@ func Decide(members []Member, matches []Match) Result {
 // it out: only a person's choice, a reject or a trash overrides adoption.
 func keepsAdopted(m Member, r Reason) bool {
 	switch r {
-	case ReasonManualUnpublish, ReasonOriginalUnpublished, ReasonRejected, ReasonInReview:
+	case ReasonManualUnpublish, ReasonOriginalUnpublished, ReasonRejected, ReasonDeviceDeleted, ReasonInReview:
 		return false
 	}
 	return !m.Trashed
@@ -272,6 +277,8 @@ func signalDecision(m Member, g groupSignals, rejected, ruleMatches bool) Decisi
 		return decide(false, ReasonOriginalUnpublished)
 	case rejected:
 		return decide(false, ReasonRejected)
+	case m.DeviceDeleted:
+		return decide(false, ReasonDeviceDeleted)
 	case g.published:
 		return decide(true, ReasonOriginalPublished)
 	case ruleMatches:

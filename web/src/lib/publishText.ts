@@ -5,6 +5,7 @@ const REASONS: Record<Exclude<PublishReason, "rule">, string> = {
   manual_unpublish: "Hidden: unpublished by hand",
   original_unpublished: "Hidden: the original was unpublished",
   rejected: "Hidden: rejected",
+  device_deleted: "Hidden: deleted on a device, waiting for review",
   original_published: "Published with its original",
   adopted: "Kept from before publishing was turned on",
   not_selected: "No one published it and no collection selects it",

@@ -183,8 +183,12 @@ type AgentHandshakeOutput struct {
 		// DeleteDefault is the calling pairing's default for a device delete:
 		// "ignore", "trash" or "ask". The device shows it read-only and, on
 		// "ask", queues deletes it could not ask about and asks the user
-		// later. Admin-editable on the Companion pairing page.
+		// later. Admin-editable on the Companion pairing page. A device set
+		// to "hide_and_review" gets "ask" here, for apps that predate it.
 		DeleteDefault string `json:"deleteDefault"`
+		// DeleteAction is the pairing's full setting: DeleteDefault's values
+		// or "hide_and_review".
+		DeleteAction string `json:"deleteAction"`
 		// CurrentKeyID is the row id of the paired-device key this request
 		// authenticated with. Omitted for a caller that is not a paired
 		// device key.
@@ -395,6 +399,10 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "load pairing", err)
+	}
+	out.Body.DeleteAction = out.Body.DeleteDefault
+	if out.Body.DeleteDefault == pairing.DeleteDefaultHideAndReview {
+		out.Body.DeleteDefault = pairing.DeleteDefaultAsk
 	}
 
 	locs, err := s.agentHandshakeStorageLocations(ctx)

@@ -171,7 +171,7 @@ describe("CompanionPairingsPage", () => {
     expect(select).toHaveValue("ask");
     expect(
       within(select).getAllByRole("option").map((o) => o.textContent),
-    ).toEqual(["Ignore on server", "Move to server trash", "Ask on the device"]);
+    ).toEqual(["Ignore on server", "Move to server trash", "Ask on the device", "Hide and review"]);
 
     fireEvent.change(select, { target: { value: "trash" } });
     await waitFor(() => {
