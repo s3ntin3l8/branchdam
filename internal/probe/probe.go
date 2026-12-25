@@ -173,6 +173,9 @@ var exiftoolWriteAllowlist = map[string]bool{
 	"XMP-photoshop:State":           true,
 	"XMP-photoshop:Country":         true,
 	"XMP-iptcCore:CountryCode":      true,
+	// The numeric orientation of a JPEG made from a RAW's embedded preview
+	// (internal/publish). "#" writes the number, not exiftool's name for it.
+	"EXIF:Orientation#": true,
 }
 
 // ErrTagNotAllowed is returned by exiftoolWriteArgs when a caller asks to

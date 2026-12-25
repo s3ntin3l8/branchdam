@@ -931,7 +931,13 @@ type Immich struct {
 // the publish.enabled settings row.
 type Publish struct {
 	Enabled bool
+	// MinPreviewEdge is the shortest long edge, in pixels, a RAW's embedded
+	// preview needs to be published. Set in the settings UI.
+	MinPreviewEdge int
 }
+
+// DefaultMinPreviewEdge is Publish.MinPreviewEdge until it is changed.
+const DefaultMinPreviewEdge = 2000
 
 // StorageLocation is one row to seed into storage_locations at startup.
 type StorageLocation struct {
@@ -1086,6 +1092,7 @@ func defaultConfig() Config {
 		Immich: Immich{
 			AutoExport: true,
 		},
+		Publish: Publish{MinPreviewEdge: DefaultMinPreviewEdge},
 		Metadata: Metadata{
 			AutoInherit:  true,
 			AutoLocation: true,

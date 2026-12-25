@@ -12,6 +12,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -46,6 +47,8 @@ type Worker struct {
 	scanner    Scanner
 	notify     func()
 	rules      RuleFilter
+	prober     *probe.Prober
+	minEdge    func() int
 
 	interval  time.Duration
 	fullEvery time.Duration
@@ -61,9 +64,10 @@ type Worker struct {
 	dropped  bool // marks were dropped since the last full pass
 	// seen holds the marks the last pass left behind, by generation, so only
 	// a new mark starts a pass before the next tick.
-	seen map[int64]int64
-	wake chan struct{}
-	wg   sync.WaitGroup
+	seen     map[int64]int64
+	wake     chan struct{}
+	lastEdge int // the minimum preview edge of the last full pass
+	wg       sync.WaitGroup
 }
 
 // Option configures a Worker.
@@ -78,6 +82,12 @@ func WithNotify(fn func()) Option { return func(w *Worker) { w.notify = fn } }
 // WithRules sets how publish rules are run. Without it every rule fails, so
 // nothing a rule decides changes.
 func WithRules(f RuleFilter) Option { return func(w *Worker) { w.rules = f } }
+
+// WithPreviews lets the worker publish a RAW from its embedded preview.
+// minEdge is the shortest long edge a preview may have, read on every pass.
+func WithPreviews(p *probe.Prober, minEdge func() int) Option {
+	return func(w *Worker) { w.prober, w.minEdge = p, minEdge }
+}
 
 // NewWorker builds a Worker. enabled and exportPath are read on every pass.
 func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, enabled func() bool, exportPath func() string, opts ...Option) *Worker {
@@ -199,6 +209,9 @@ func (w *Worker) Pass(ctx context.Context, full bool) error {
 	// What was dropped is only found again by looking at everything.
 	full = full || w.dropped
 	w.changed = false
+	// A changed minimum re-checks every preview, published or not.
+	edge := w.minPreviewEdge()
+	full = full || edge != w.lastEdge
 	err := w.pass(ctx, full)
 	if w.changed {
 		if w.scanner != nil {
@@ -212,6 +225,7 @@ func (w *Worker) Pass(ctx context.Context, full bool) error {
 	}
 	if err == nil && full {
 		w.lastFull, w.dropped = clock.Real().UTC(), false
+		w.lastEdge = edge
 	}
 	return err
 }

@@ -179,3 +179,21 @@ func TestDecideRules(t *testing.T) {
 	_, ok := got.File(9)
 	assert.False(t, ok)
 }
+
+// An original RAW with no camera JPEG is published from its preview, until an
+// edit shows.
+func TestDecideRawPreview(t *testing.T) {
+	t.Parallel()
+	raw := Member{ID: 1, Original: true, Raw: true, Active: true, Action: ActionPublish}
+	d, ok := Decide([]Member{raw}, nil).File(1)
+	assert.True(t, ok)
+	assert.True(t, d.Published)
+
+	edit := Member{ID: 2, Active: true}
+	d, _ = Decide([]Member{raw, edit}, nil).File(1)
+	assert.Equal(t, ReasonReplacedByEdit, d.Reason)
+
+	jpg := Member{ID: 3, Original: true, Active: false}
+	d, _ = Decide([]Member{raw, jpg}, nil).File(1)
+	assert.Equal(t, ReasonRaw, d.Reason)
+}

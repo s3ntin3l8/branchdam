@@ -14,7 +14,7 @@ import (
 
 // tagAssignmentRe matches exiftool's -TAG=VALUE write syntax, e.g.
 // "-EXIF:Make=SONY" or "-overwrite_original" style bare write flags.
-var tagAssignmentRe = regexp.MustCompile(`^-[A-Za-z0-9:_-]+=`)
+var tagAssignmentRe = regexp.MustCompile(`^-[A-Za-z0-9:_-]+#?=`)
 
 // adversarialPaths includes paths crafted to look like exiftool flags, to
 // prove "--" actually stops them from being parsed as such rather than
@@ -170,6 +170,7 @@ func TestExiftoolWriteArgsAllowlist(t *testing.T) {
 		"XMP-photoshop:State":           "Berlin",
 		"XMP-photoshop:Country":         "Germany",
 		"XMP-iptcCore:CountryCode":      "DE",
+		"EXIF:Orientation#":             "6",
 	}
 	args, err := exiftoolWriteArgs(allowlistOK, "/path/shot.jpg")
 	if err != nil {

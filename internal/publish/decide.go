@@ -2,6 +2,8 @@
 // (docs/curation.md 3). Decide is pure; LoadGroup reads a group.
 package publish
 
+import "slices"
+
 // Reason names the rule that decided one file.
 type Reason string
 
@@ -21,6 +23,9 @@ const (
 	ReasonReplacedByEdit Reason = "replaced_by_edit"
 	ReasonRaw            Reason = "raw"
 	ReasonOlderVersion   Reason = "older_edit_version"
+	// The RAW would be published from its preview, but the worker could not
+	// use it (too small, or none).
+	ReasonAwaitingExport Reason = "awaiting_export"
 	// The file takes no part in publishing at all.
 	ReasonNotActive     Reason = "not_active"
 	ReasonCompanion     Reason = "companion"
@@ -158,10 +163,15 @@ func Decide(members []Member, matches []Match) Result {
 	res.Files = make([]Decision, len(members))
 	index := make(map[int64]int, len(members))
 	editShown := false
+	cameraJPEG := slices.ContainsFunc(members, func(m Member) bool {
+		return m.Original && !m.Raw && m.MotionOf == 0 && !m.Copy && !m.Companion
+	})
 	for i, m := range members {
 		d := signalDecision(m, g, rejected[m.ID], len(res.Rules) > 0)
-		// A RAW is never published itself; its camera JPEG is a member.
-		if d.Published && m.Raw {
+		// A RAW is never published itself. An original RAW with no camera
+		// JPEG stays published here and the worker writes its embedded
+		// preview; any other RAW is left out.
+		if d.Published && m.Raw && (!m.Original || cameraJPEG) {
 			d.Published, d.Reason = false, ReasonRaw
 		}
 		if d.Published && m.EditOf != 0 && m.Sequence < latest[editKey{m.EditOf, m.EditName}] {

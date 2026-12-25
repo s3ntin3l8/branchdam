@@ -111,7 +111,7 @@ func (q *Queries) CountPublishedCopiesByState(ctx context.Context) ([]CountPubli
 }
 
 const getPublishedCopyBySource = `-- name: GetPublishedCopyBySource :one
-SELECT id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted FROM published_copies WHERE source_node_id = ?1
+SELECT id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted, input_hash FROM published_copies WHERE source_node_id = ?1
 `
 
 func (q *Queries) GetPublishedCopyBySource(ctx context.Context, sourceNodeID int64) (PublishedCopy, error) {
@@ -133,6 +133,7 @@ func (q *Queries) GetPublishedCopyBySource(ctx context.Context, sourceNodeID int
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Adopted,
+		&i.InputHash,
 	)
 	return i, err
 }
@@ -376,16 +377,17 @@ INSERT INTO published_copies (
     source_node_id, path, method, source_hash, size_bytes, mtime_unix,
     state, error, retry_count, next_retry_unix
 ) VALUES (
-    ?1, ?2, 'LINK', ?3,
-    ?4, ?5, ?6, ?7,
-    ?8, ?9
+    ?1, ?2, ?3, ?4,
+    ?5, ?6, ?7, ?8,
+    ?9, ?10
 )
-RETURNING id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted
+RETURNING id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted, input_hash
 `
 
 type ReservePublishedCopyParams struct {
 	SourceNodeID  int64
 	Path          string
+	Method        string
 	SourceHash    string
 	SizeBytes     int64
 	MtimeUnix     int64
@@ -399,6 +401,7 @@ func (q *Queries) ReservePublishedCopy(ctx context.Context, arg ReservePublished
 	row := q.db.QueryRowContext(ctx, reservePublishedCopy,
 		arg.SourceNodeID,
 		arg.Path,
+		arg.Method,
 		arg.SourceHash,
 		arg.SizeBytes,
 		arg.MtimeUnix,
@@ -424,6 +427,7 @@ func (q *Queries) ReservePublishedCopy(ctx context.Context, arg ReservePublished
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Adopted,
+		&i.InputHash,
 	)
 	return i, err
 }
@@ -450,23 +454,28 @@ func (q *Queries) SetPublishedCopyForeign(ctx context.Context, arg SetPublishedC
 const setPublishedCopyPending = `-- name: SetPublishedCopyPending :exec
 UPDATE published_copies
 SET state = 'PENDING', source_hash = ?1, size_bytes = ?2,
-    mtime_unix = ?3, error = '', updated_at = unixepoch()
-WHERE id = ?4
+    mtime_unix = ?3, input_hash = ?4, error = '',
+    updated_at = unixepoch()
+WHERE id = ?5
 `
 
 type SetPublishedCopyPendingParams struct {
 	SourceHash string
 	SizeBytes  int64
 	MtimeUnix  int64
+	InputHash  string
 	ID         int64
 }
 
-// What is about to be written, recorded before the file exists.
+// What is about to be written, recorded before the file exists. For a
+// preview the hash, size and mtime are those of the written file, and
+// input_hash says what it was made from.
 func (q *Queries) SetPublishedCopyPending(ctx context.Context, arg SetPublishedCopyPendingParams) error {
 	_, err := q.db.ExecContext(ctx, setPublishedCopyPending,
 		arg.SourceHash,
 		arg.SizeBytes,
 		arg.MtimeUnix,
+		arg.InputHash,
 		arg.ID,
 	)
 	return err

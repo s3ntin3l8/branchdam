@@ -12,6 +12,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
 
 // The states and methods of a published_copies row.
@@ -25,6 +26,8 @@ const (
 
 	methodLink = "LINK"
 	methodCopy = "COPY"
+	// MethodPreview is a JPEG made from a RAW's embedded preview.
+	MethodPreview = "PREVIEW"
 )
 
 const (
@@ -65,6 +68,9 @@ func (w *Worker) apply(ctx context.Context, nodeID int64, publish bool) error {
 	if !publish {
 		return w.unpublish(ctx, row, node)
 	}
+	if mediatype.IsRaw(node.FileExt) {
+		return w.publishPreview(ctx, row, found, node)
+	}
 	if !found {
 		return w.publishNew(ctx, node)
 	}
@@ -73,13 +79,13 @@ func (w *Worker) apply(ctx context.Context, nodeID int64, publish bool) error {
 
 // publishNew renders and reserves the path of a first publish.
 func (w *Worker) publishNew(ctx context.Context, node sqlcgen.MediaNode) error {
-	path, err := w.freePath(ctx, node)
+	path, err := w.freePath(ctx, node, node.FileName)
 	if err != nil {
 		return err
 	}
 	src, srcErr := w.readSource(node)
 	params := sqlcgen.ReservePublishedCopyParams{
-		SourceNodeID: node.ID, Path: path, State: StatePending,
+		SourceNodeID: node.ID, Path: path, Method: methodLink, State: StatePending,
 		SourceHash: src.hash, SizeBytes: src.size, MtimeUnix: src.mtime,
 	}
 	if srcErr != nil {

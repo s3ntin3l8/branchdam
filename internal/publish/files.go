@@ -29,10 +29,10 @@ const (
 	copyResolver  = "immich_export"
 )
 
-// freePath renders <exportPath>/yyyy/yyyy-mm-dd/<file name> from the corrected
+// freePath renders <exportPath>/yyyy/yyyy-mm-dd/<fileName> from the corrected
 // capture time in UTC, with _2, _3 and so on while the path is reserved by
 // another copy, has a live node, or exists on disk.
-func (w *Worker) freePath(ctx context.Context, node sqlcgen.MediaNode) (string, error) {
+func (w *Worker) freePath(ctx context.Context, node sqlcgen.MediaNode, fileName string) (string, error) {
 	root := strings.TrimRight(w.exportPath(), "/")
 	if root == "" {
 		root = defaultExportPath
@@ -47,7 +47,7 @@ func (w *Worker) freePath(ctx context.Context, node sqlcgen.MediaNode) (string, 
 	day := time.Unix(unix, 0).UTC()
 	dir := filepath.Join(root, day.Format("2006"), day.Format("2006-01-02"))
 
-	name := filepath.Base(node.FileName)
+	name := filepath.Base(fileName)
 	if name == "." || name == ".." || name == string(filepath.Separator) {
 		return "", fmt.Errorf("publish: node %d has no usable file name", node.ID)
 	}
@@ -182,6 +182,14 @@ func partPath(row sqlcgen.PublishedCopy) string {
 
 func (w *Worker) removePart(row sqlcgen.PublishedCopy) error {
 	part := partPath(row)
+	// exiftool's own temporary file, left by a crash while tagging a preview.
+	if err := w.removeStaged(part + "_exiftool_tmp"); err != nil {
+		return err
+	}
+	return w.removeStaged(part)
+}
+
+func (w *Worker) removeStaged(part string) error {
 	info, err := lstatFile(part)
 	if err != nil || info == nil {
 		return err
@@ -300,13 +308,18 @@ func (w *Worker) stagedCopy(ctx context.Context, row sqlcgen.PublishedCopy, sour
 	if err := w.interrupted("staged"); err != nil {
 		return mtimeUnix, err
 	}
-	err = w.guard.RenameNoReplace(part, row.Path)
+	return mtimeUnix, w.moveIntoPlace(part, row.Path)
+}
+
+// moveIntoPlace gives a staged file its final name without overwriting.
+func (w *Worker) moveIntoPlace(part, path string) error {
+	err := w.guard.RenameNoReplace(part, path)
 	if storage.IsRenameNoReplaceUnsupported(err) {
-		if err = w.guard.Link(part, row.Path); err == nil {
-			return mtimeUnix, w.guard.Remove(part)
+		if err = w.guard.Link(part, path); err == nil {
+			return w.guard.Remove(part)
 		}
 	}
-	return mtimeUnix, err
+	return err
 }
 
 // copyNodeTx returns the node of the file at the row's path: the one already
@@ -343,7 +356,7 @@ func (w *Worker) copyNodeTx(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	// into exports.
 	node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
 		NodeUuid: uuid.String(), StorageLocationID: locationID, FilePath: row.Path, FileName: name,
-		FileExt: source.FileExt, SizeBytes: info.Size(), MtimeUnix: info.ModTime().Unix(), FastHash: &fast,
+		FileExt: copyExt(row, source), SizeBytes: info.Size(), MtimeUnix: info.ModTime().Unix(), FastHash: &fast,
 		IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
 		FilenameStem:   sql.NullString{String: stem, Valid: stem != ""},
 		CapturedAtUnix: source.CapturedAtUnix, CameraMake: source.CameraMake,
