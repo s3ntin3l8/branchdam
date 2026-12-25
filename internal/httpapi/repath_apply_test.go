@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -252,11 +253,14 @@ func TestRepathApply_RecoversFromCrash(t *testing.T) {
 
 func TestRepathApply_WithoutHardlinks(t *testing.T) {
 	t.Parallel()
-	for _, noReplace := range []bool{true, false} {
+	for _, tc := range []struct {
+		linkErr   error
+		noReplace bool
+	}{{syscall.EPERM, true}, {syscall.EPERM, false}, {fs.ErrPermission, false}} {
 		srv, loc, dir := setupUploadTestArchive(t)
 		master, xmp := seedTrio(t, srv, loc.ID, dir, "ACTIVE")
-		srv.repath.Link = func(string, string) error { return syscall.EPERM }
-		if !noReplace {
+		srv.repath.Link = func(string, string) error { return tc.linkErr }
+		if !tc.noReplace {
 			srv.repath.RenameNoReplace = func(string, string) error { return syscall.ENOSYS }
 		}
 		items := previewMoves(t, srv, loc.ID)

@@ -36,10 +36,9 @@ type Poller struct {
 	// touches it.
 	root fs.FileInfo
 
-	// rename and link are test seams; nil means the Guard's RenameNoReplace
-	// and Link.
-	rename func(oldpath, newpath string) error
-	link   func(oldname, newname string) error
+	// moveOps is the test seam of putBack's no-clobber moves; the zero value
+	// uses the Guard's methods.
+	moveOps storage.MoveOps
 
 	wg        sync.WaitGroup
 	startOnce sync.Once
@@ -446,72 +445,12 @@ func (p *Poller) stillProven(archivePath string, proof fs.FileInfo) error {
 // visible name of its own and is taken in like any other file. With both names
 // taken it stays at aside.
 func (p *Poller) putBack(box storage.Location, item sqlcgen.InboxItem, aside string) error {
-	err := p.renameNoReplace(aside, item.Path)
+	err := p.guard.MoveNoReplace(aside, item.Path, p.log, p.moveOps)
 	if !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	return p.renameNoReplace(aside, filepath.Join(box.RootPath,
-		"recovered-"+strconv.FormatInt(item.ID, 10)+"-"+item.FileName))
-}
-
-// renameNoReplace renames from to to unless to exists, failing with
-// fs.ErrExist then. Without renameat2 support (some network mounts) it
-// hardlinks and drops the old name, which replaces nothing either. Without
-// hardlinks too it reserves the name exclusively and renames onto it; a file
-// an editor writes there between those two steps is replaced.
-func (p *Poller) renameNoReplace(from, to string) error {
-	rename := p.rename
-	if rename == nil {
-		rename = p.guard.RenameNoReplace
-	}
-	err := rename(from, to)
-	if !storage.IsRenameNoReplaceUnsupported(err) {
-		return err
-	}
-	link := p.link
-	if link == nil {
-		link = p.guard.Link
-	}
-	switch err := link(from, to); {
-	case err == nil:
-		return p.dropLinked(from, to)
-	case !storage.IsLinkUnsupported(err):
-		return err
-	}
-	return p.renameOntoReservation(from, to)
-}
-
-// dropLinked removes from after from was linked as to. It keeps from, and
-// reports fs.ErrExist, if to no longer names the same file: from may then be
-// the only copy left.
-func (p *Poller) dropLinked(from, to string) error {
-	old, err := os.Lstat(from)
-	if err != nil {
-		return err
-	}
-	if now, err := os.Lstat(to); err != nil || !os.SameFile(old, now) {
-		return fmt.Errorf("%s was replaced after linking: %w", to, fs.ErrExist)
-	}
-	return p.guard.Remove(from)
-}
-
-func (p *Poller) renameOntoReservation(from, to string) error {
-	reserved, err := p.guard.CreateExcl(to, 0o644)
-	if err != nil {
-		return err
-	}
-	mine, statErr := reserved.Stat()
-	if err := errors.Join(statErr, reserved.Close()); err != nil {
-		return err
-	}
-	if err := p.guard.Rename(from, to); err != nil {
-		// Remove the reservation only while it is still our empty file.
-		if now, lerr := os.Lstat(to); lerr == nil && now.Size() == 0 && os.SameFile(mine, now) {
-			err = errors.Join(err, p.guard.Remove(to))
-		}
-		return err
-	}
-	return nil
+	return p.guard.MoveNoReplace(aside, filepath.Join(box.RootPath,
+		"recovered-"+strconv.FormatInt(item.ID, 10)+"-"+item.FileName), p.log, p.moveOps)
 }
 
 func (p *Poller) removeFailed(ctx context.Context, id int64) error {

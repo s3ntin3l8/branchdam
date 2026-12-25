@@ -511,41 +511,21 @@ func (r *Runner) preflight(loc sqlcgen.StorageLocation, g []Item, sourceNames ma
 // place gives the file at from the name to, never replacing an existing file.
 // Normally both names exist afterwards; without hardlink support the file is
 // renamed and only to does.
+//
+// Unlike Guard.MoveNoReplace alone it links first: until the journalled rows
+// are committed, the old name should stay. So only a link that cannot work
+// here (no hardlinks, or a source the server cannot open) falls back to a
+// rename; any other error rolls the group back.
 func (r *Runner) place(from, to string) error {
 	link := r.Link
 	if link == nil {
 		link = r.guard.Link
 	}
 	err := link(from, to)
-	if !storage.IsLinkUnsupported(err) {
+	if !storage.IsLinkUnsupported(err) && !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	rename := r.RenameNoReplace
-	if rename == nil {
-		rename = r.guard.RenameNoReplace
-	}
-	err = rename(from, to)
-	if !storage.IsRenameNoReplaceUnsupported(err) {
-		return err
-	}
-	// Last resort on filesystems with neither: reserve the name exclusively,
-	// so the plain (overwriting) rename can only replace our own empty file.
-	reserved, err := r.guard.CreateExcl(to, 0o644)
-	if err != nil {
-		return err
-	}
-	mine, statErr := reserved.Stat()
-	if err := errors.Join(statErr, reserved.Close()); err != nil {
-		return err
-	}
-	if err := r.guard.Rename(from, to); err != nil {
-		// Remove the reservation only while it is still our empty file.
-		if now, lerr := os.Lstat(to); lerr == nil && now.Size() == 0 && os.SameFile(mine, now) {
-			err = errors.Join(err, r.guard.Remove(to))
-		}
-		return err
-	}
-	return nil
+	return r.guard.MoveNoReplace(from, to, r.log, storage.MoveOps{RenameNoReplace: r.RenameNoReplace, SkipLink: true})
 }
 
 // removeSecondName removes victim only if it is a second name of the file at
