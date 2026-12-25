@@ -97,6 +97,7 @@ type RetireActionsInput struct {
 	Body struct {
 		IDs    []int64 `json:"ids" minItems:"1" maxItems:"500"`
 		Action string  `json:"action" enum:"keep,unpublish,trash"`
+		DryRun bool    `json:"dryRun,omitempty" doc:"Trash only: report what would happen and change nothing"`
 	}
 }
 
@@ -105,6 +106,8 @@ type retireResultDTO struct {
 	NodeID int64  `json:"nodeId,omitempty"`
 	OK     bool   `json:"ok"`
 	Error  string `json:"error,omitempty"`
+	// Note says what a successful trash leaves on disk.
+	Note string `json:"note,omitempty"`
 }
 
 type RetireActionsOutput struct {
@@ -112,6 +115,8 @@ type RetireActionsOutput struct {
 		Succeeded int               `json:"succeeded"`
 		Failed    int               `json:"failed"`
 		Results   []retireResultDTO `json:"results"`
+		// Trash totals the files a trash action moves, for the confirmation.
+		Trash *retireTrashDTO `json:"trash,omitempty"`
 	}
 }
 
@@ -200,23 +205,42 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 		return nil, err
 	}
 	removeFromDevices := false
+	retentionDays := 0
 	if cfg := s.cfg(); cfg != nil {
 		removeFromDevices = cfg.Trash.RemoveFromDevicesDefault
+		retentionDays = cfg.Trash.RetentionDays
 	}
 
 	out := &RetireActionsOutput{}
 	out.Body.Results = []retireResultDTO{}
 	ids := slices.Clone(in.Body.IDs)
 	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if in.Body.Action == retireActionTrash {
+		out.Body.Trash = newRetireTrashDTO(retentionDays)
+	}
+	if in.Body.DryRun {
+		if in.Body.Action != retireActionTrash {
+			return nil, huma.Error422UnprocessableEntity("dryRun is for the trash action only")
+		}
+		if err := s.previewRetireTrash(ctx, ids, userID, out); err != nil {
+			return nil, huma.Error500InternalServerError("preview trash", err)
+		}
+		return out, nil
+	}
 	var done, trashed, withdrawn []int64
-	for _, id := range slices.Compact(ids) {
+	var took []retireTook
+	for _, id := range ids {
 		result := retireResultDTO{ID: id}
-		nodeID, err := s.runRetireAction(ctx, id, in.Body.Action, userID, removeFromDevices)
+		nodeID, nodeIDs, err := s.runRetireAction(ctx, id, in.Body.Action, userID, removeFromDevices)
 		result.NodeID = nodeID
 		var refusal retireRefusal
 		switch {
 		case err == nil:
 			result.OK = true
+			if in.Body.Action == retireActionTrash {
+				took = append(took, retireTook{len(out.Body.Results), nodeIDs})
+			}
 			out.Body.Succeeded++
 			done = append(done, nodeID)
 			if in.Body.Action == retireActionTrash {
@@ -234,6 +258,15 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 			out.Body.Failed++
 		}
 		out.Body.Results = append(out.Body.Results, result)
+	}
+
+	// After the whole batch: a later item can change which file is the only
+	// copy of a pruned one.
+	if len(took) > 0 {
+		if err := s.reportRetireFiles(context.WithoutCancel(ctx), took, out); err != nil {
+			s.log.Warn("retire: count the trashed files", "err", err)
+			out.Body.Trash = nil
+		}
 	}
 
 	// A refusal can withdraw a candidate, so tell clients either way.
@@ -263,7 +296,7 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 
 // runRetireAction runs one item in one writer transaction, so every guard is
 // read in the transaction that acts on it.
-func (s *Server) runRetireAction(ctx context.Context, id int64, action string, userID int64, removeFromDevices bool) (int64, error) {
+func (s *Server) runRetireAction(ctx context.Context, id int64, action string, userID int64, removeFromDevices bool) (int64, []int64, error) {
 	moveCtx, moves := pipeline.WithMoveLog(ctx)
 	var nodeID int64
 	var refused error
@@ -287,9 +320,9 @@ func (s *Server) runRetireAction(ctx context.Context, id int64, action string, u
 	})
 	if err != nil {
 		moves.Undo(s.guard, s.log)
-		return nodeID, err
+		return nodeID, nil, err
 	}
-	return nodeID, refused
+	return nodeID, moves.Trashed(), refused
 }
 
 func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c sqlcgen.RetireCandidate, action string,
@@ -341,20 +374,22 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 		if facts.UsedInFinal(c.NodeID) {
 			return retireRefusal{msg: "this file is used in a film, so it is never trashed here"}
 		}
-		if _, err := pipeline.TrashAssetTx(ctx, q, s.guard, s.log, c.NodeID, false); err != nil {
+		before := len(moves.Trashed())
+		if _, err := pipeline.TrashAssetTx(ctx, q, s.guard, s.log, c.NodeID, false, pipeline.WithArchiveMove()); err != nil {
 			return err
 		}
 		// The trash takes companions (a camera JPEG included) and exports
 		// along. Check what it really took; refusing rolls it all back.
-		took, err := retire.LoadFactsFor(ctx, q, moves.Trashed())
+		now := moves.Trashed()[before:]
+		took, err := retire.LoadFactsFor(ctx, q, now)
 		if err != nil {
 			return err
 		}
-		if took.AnyUsedInFinal(moves.Trashed()) {
+		if took.AnyUsedInFinal(now) {
 			return retireRefusal{msg: "a companion or export of this file is used in a film, so it is not trashed here"}
 		}
 		if removeFromDevices {
-			if err := pipeline.QueueDeviceRemovalsTx(ctx, q, moves.Trashed()); err != nil {
+			if err := pipeline.QueueDeviceRemovalsTx(ctx, q, now); err != nil {
 				return err
 			}
 		}

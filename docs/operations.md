@@ -290,6 +290,23 @@ A scan or watch event that finds a file whose size/mtime changed *while it was b
 copy still in flight) skips it without counting a failure; the next scan, or the writer's next
 filesystem event, indexes it once it has settled.
 
+## Trash
+
+Trashing moves a file into its storage location's `.trash/` and marks the node `TRASHED`. The hourly
+trash purge deletes it `trash.retentionDays` (30 by default, `0` turns the purge off) after the
+recorded trash time, and until then it can be restored.
+
+On a Tier-3 archive a trash is **logical only**: the file stays where it is and no space is freed.
+The one exception is "move to trash" for a batch confirmed on the review list
+(`POST /api/v1/retire/actions`), which moves archive files and their companions into the archive's
+`.trash/`. Send `dryRun: true` first to get the number of files, their total size and the deletion
+date. A single-asset, device or automatic trash never moves an archive file, and on a read-only
+location even the review list leaves it in place and says so in the item's `note`.
+
+No purge, automatic or by hand, deletes a file that is the only verified copy of a file pruned from
+local scratch (see [Pruning](#pruning)). The retention purge keeps it in `.trash/` and logs
+`trash: expired file kept, not deleted` on each pass; restore it to clear the warning.
+
 ## Archive re-path planning
 
 `POST /api/v1/repath/plan` computes a read-only dry-run plan showing how files on a single

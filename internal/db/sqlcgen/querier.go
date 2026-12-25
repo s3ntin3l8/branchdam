@@ -2376,6 +2376,13 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
+	// The purge guard: the pruned Tier-1 nodes (MISSING on local scratch) for
+	// which node ?1, a Tier-3 file with a server-verified full_hash, is a
+	// verified master and no live verified Tier-3 master is left. The bytes of
+	// ?1 are then the only verified copy, and no purge may delete them. The
+	// walks follow ListPrunableNodes' edges: CONFIRMED or AUTO_ACCEPTED cache
+	// relationships. Unlike there, a node on the walk need not be live.
+	ListPrunedNodesHeldByCopy(ctx context.Context, nodeID int64) ([]int64, error)
 	// Every file the daily full pass looks at: the sources of copies, and the
 	// files a person made a choice about.
 	ListPublishCandidateNodeIDs(ctx context.Context) ([]int64, error)

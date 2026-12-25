@@ -218,6 +218,8 @@ func purgeSkipReason(err error) string {
 		return "already deleted"
 	case errors.Is(err, pipeline.ErrPurgeReadOnly):
 		return "on a read-only storage location"
+	case errors.Is(err, pipeline.ErrPurgeOnlyVerifiedCopy):
+		return "the only verified copy of a file pruned from local scratch"
 	case errors.Is(err, pipeline.ErrPurgeFileChanged):
 		return "the file at its path changed since it was trashed"
 	default:

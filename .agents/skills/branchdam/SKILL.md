@@ -27,6 +27,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 - Files in `internal/db/queries/*.sql` must be **ASCII-only, comments included**. sqlc v1.31.1 corrupts every later statement after a multi-byte character. `TestQueryFilesAreASCII` enforces this.
 - In a recursive CTE, the anchor `SELECT` must alias every column (`SELECT sqlc.arg(x) AS id`). Otherwise you get `*ast.ResTarget has nil name`.
 - After editing a migration or query, run `sqlc generate` and commit `internal/db/sqlcgen/`. The `sqlc-diff` hook does nothing when `sqlc` isn't installed; the CI `sqlc diff` job (sqlc v1.31.1) is what fails a stale `sqlcgen/`.
+- A new migration takes the next number after the highest on the current `origin/main` and updates `internal/db/migrations/LATEST` to its file name (without `.sql`). On a conflict in `LATEST`, renumber your own migration, never the one already on `main`. Never give `LATEST` a merge driver such as `merge=union`: the conflict is the point.
 - A table-rebuild migration must be `-- +goose NO TRANSACTION` (`PRAGMA foreign_keys` is a no-op inside a transaction), run its own `BEGIN`/`COMMIT`, and verify `pragma_foreign_key_check` through a CHECK-constrained temp table (a bare PRAGMA's rows are discarded). It must recreate every partial index that filters on `lifecycle_state`. Adding a lifecycle state means widening every `NOT IN ('ARCHIVED','TRASHED')` predicate. See `00032`.
 - Check the guards in a correlated `UPDATE ... SET (subquery) WHERE id IN (...)` before simplifying them. Several backfill migrations (`00027`, `00039`) say their guard is load-bearing. In optional-filter clauses, write `col = sqlc.narg(x) OR sqlc.narg(x) IS NULL`, comparison first: sqlc infers the parameter type from the comparison, and leading with `IS NULL` turns every parameter into `interface{}` (`media_nodes.sql`).
 
@@ -36,7 +37,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 - Reads of media use `Guard.OpenRead`.
 - The only sanctioned `os.*` write paths outside Guard are app state on the `/data` volume: the thumbnail cache (`internal/thumbs`, which still reads source media through `Guard.OpenRead`) and the database.
 - Tier semantics:
-  - Tier 3 (`TIER3_MASTER_ARCHIVE`) is *writable* by default for server-governed ingest. A user or agent **trash** of a Tier-3 or read-only node is still logical only: the row becomes `TRASHED` and the bytes stay where they are (`pipeline/trash.go`).
+  - Tier 3 (`TIER3_MASTER_ARCHIVE`) is *writable* by default for server-governed ingest. A **trash** of a Tier-3 or read-only node is logical only: the row becomes `TRASHED` and the bytes stay where they are (`pipeline/trash.go`). The one exception is a batch a person confirms on the review list (`POST /api/v1/retire/actions`, `trash`): it passes `pipeline.WithArchiveMove()`, which moves a writable archive's files and their companions into its `.trash/`, where the retention purge deletes them. No other caller may pass it (single asset, bulk, device and automatic trashes stay logical), and a read-only location stays logical either way.
   - Virtual locations have no bytes and match by lexical prefix.
   - `Guard.ReloadLocations` refuses locations without a row id (`ID > 0`).
 - `indexer.Walk`/`Watch` use `Lstat` only and never follow symlinks into traversal. Keep it that way.
@@ -74,7 +75,7 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 
   A missing or wrong provenance row either blocks pruning silently or lets a device authorize deleting the last copy.
 - `prune.Execute` re-runs `Lstat` and checks mtime/size for candidates and Tier-3 ancestors, then re-reads the verified ancestor set on the writer immediately before `Guard.Remove`. If the set changed, it abandons the purge. Never cache the ancestor set across that boundary.
-- The `.trash/` retention purge ages files by `node_trash_times.trashed_at`, not by file mtime. Nothing in that path may turn into an early unlink.
+- The `.trash/` retention purge ages files by `node_trash_times.trashed_at`, not by file mtime. Nothing in that path may turn into an early unlink. No purge (retention or permanent delete) removes the only verified copy of a pruned Tier-1 file (`ListPrunedNodesHeldByCopy`); it keeps the file and reports it.
 
 ## 7. Auth: agent input is untrusted, browser authz is per route
 

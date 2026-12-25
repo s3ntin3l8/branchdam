@@ -120,7 +120,7 @@ func TrashAssetQueueRemovals(
 	ml := &moveLog{}
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var innerErr error
-		node, innerErr = trashAssetTx(ctx, q, guard, log, nodeID, keepExports, ml)
+		node, innerErr = trashAssetTx(ctx, q, guard, log, nodeID, keepExports, trashOptions{}, ml)
 		if innerErr != nil {
 			return innerErr
 		}
@@ -137,6 +137,26 @@ func TrashAssetQueueRemovals(
 	return node, err
 }
 
+// TrashOption changes how one trash treats the files.
+type TrashOption func(*trashOptions)
+
+type trashOptions struct{ archiveMove bool }
+
+// WithArchiveMove moves the files of a writable Tier-3 archive into its
+// .trash/ too, so the retention purge later deletes them. Without it an
+// archive trash is logical only. The one caller is the review list's
+// confirmed "move to trash" (docs/curation.md 6.5): never pass it for a
+// single-asset, bulk, device or automatic trash. A read-only location stays
+// logical either way.
+func WithArchiveMove() TrashOption {
+	return func(o *trashOptions) { o.archiveMove = true }
+}
+
+// keepsBytes reports whether a trash leaves a file on loc where it is.
+func (o trashOptions) keepsBytes(loc storage.Location) bool {
+	return loc.ReadOnly || (loc.Tier == "TIER3_MASTER_ARCHIVE" && !o.archiveMove)
+}
+
 // TrashAssetTx is the inner transactional body of TrashAssetQueueRemovals, extracted so
 // callers already inside a transaction (the agent drainer's applyNodeDeleted
 // runs inside ProcessPending's InTx) can avoid the nested-tx deadlock that
@@ -149,6 +169,7 @@ func TrashAssetTx(
 	log *slog.Logger,
 	nodeID int64,
 	keepExports bool,
+	opts ...TrashOption,
 ) (sqlcgen.MediaNode, error) {
 	// Without a caller-supplied MoveLog (WithMoveLog) this owns its own and
 	// undoes it when ITS steps fail. With one, the caller undoes it when its
@@ -156,7 +177,11 @@ func TrashAssetTx(
 	// later step or the commit failing), which this cannot see.
 	// TrashAssetQueueRemovals does NOT go through here -- it calls trashAssetTx directly.
 	ml, owned := moveLogFrom(ctx)
-	node, err := trashAssetTx(ctx, q, guard, log, nodeID, keepExports, ml)
+	var o trashOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	node, err := trashAssetTx(ctx, q, guard, log, nodeID, keepExports, o, ml)
 	if err != nil && owned {
 		ml.undo(guard, log)
 	}
@@ -170,6 +195,7 @@ func trashAssetTx(
 	log *slog.Logger,
 	nodeID int64,
 	keepExports bool,
+	opts trashOptions,
 	ml *moveLog,
 ) (sqlcgen.MediaNode, error) {
 	loaded, err := q.GetMediaNodeByID(ctx, nodeID)
@@ -193,9 +219,9 @@ func trashAssetTx(
 			// Virtual locations have no bytes on disk to move. The TRASHED
 			// state still records intent; the file path is just a
 			// bookkeeping row.
-		case loc.ReadOnly || loc.Tier == "TIER3_MASTER_ARCHIVE":
-			// Tier 3 master archives and read-only tiers must NEVER be
-			// physically written to by a user-initiated "trash" (AGENTS.md
+		case opts.keepsBytes(loc):
+			// Tier 3 master archives (unless WithArchiveMove) and read-only
+			// tiers must NEVER be physically written to by a "trash" (AGENTS.md
 			// invariant 3: Tier 3 IS writable by default -- for
 			// server-governed ingest -- so a Tier-3 trash is a logical-only
 			// operation: the row is marked TRASHED so it disappears from
@@ -220,7 +246,7 @@ func trashAssetTx(
 		}
 	}
 
-	if err := trashLinkedCompanions(ctx, q, guard, log, loaded.ID, trashedAt, ml); err != nil {
+	if err := trashLinkedCompanions(ctx, q, guard, log, loaded.ID, trashedAt, opts, ml); err != nil {
 		return sqlcgen.MediaNode{}, fmt.Errorf("trash linked companions: %w", err)
 	}
 
@@ -411,28 +437,58 @@ func TrashTimeLookup(database *db.DB, log *slog.Logger) func(ctx context.Context
 		log = slog.New(slog.DiscardHandler)
 	}
 	return func(ctx context.Context, locRoot, path string) (time.Time, bool, error) {
-		unknown := func(nodeUUID, reason string) (time.Time, bool, error) {
+		row, nodeUUID, reason, err := trashCopyOwner(ctx, database, locRoot, path)
+		if err != nil {
+			return time.Time{}, false, err
+		}
+		if reason != "" {
 			log.DebugContext(ctx, "trash purge: no recorded trash time for .trash/ copy, aging it by mtime",
 				"path", path, "nodeUuid", nodeUUID, "reason", reason)
 			return time.Time{}, false, nil
 		}
-		nodeUUID, ok := nodeUUIDFromTrashName(path)
-		if !ok {
-			return unknown("", "no node_uuid in file name")
-		}
-		row, err := database.Reader.GetTrashedNodeTrashTime(ctx, nodeUUID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return unknown(nodeUUID, "no TRASHED node with a recorded trash time")
-		}
-		if err != nil {
-			return time.Time{}, false, fmt.Errorf("look up trash time for %s: %w", nodeUUID, err)
-		}
-		rel, err := filepath.Rel(locRoot, row.FilePath)
-		if err != nil || !filepath.IsLocal(rel) || trashPathFor(locRoot, rel, nodeUUID) != filepath.Clean(path) {
-			return unknown(nodeUUID, "node's trash path is not this file")
-		}
 		return time.Unix(row.TrashedAt.Int64, 0).UTC(), true, nil
 	}
+}
+
+// TrashHoldLookup is the retention purge's guard (prune.TrashHoldFunc): a
+// non-empty reason means the .trash/ copy at path is the only verified copy of
+// a pruned local-scratch file and must not be deleted.
+func TrashHoldLookup(database *db.DB) func(ctx context.Context, locRoot, path string) (string, error) {
+	return func(ctx context.Context, locRoot, path string) (string, error) {
+		row, _, unowned, err := trashCopyOwner(ctx, database, locRoot, path)
+		if err != nil || unowned != "" {
+			return "", err
+		}
+		held, err := database.Reader.ListPrunedNodesHeldByCopy(ctx, row.ID)
+		if err != nil {
+			return "", fmt.Errorf("check pruned copies of node %d: %w", row.ID, err)
+		}
+		if len(held) == 0 {
+			return "", nil
+		}
+		return fmt.Sprintf("node %d is the only verified copy of pruned node(s) %v", row.ID, held), nil
+	}
+}
+
+// trashCopyOwner finds the TRASHED node whose .trash/ copy path is. A
+// non-empty unowned says why there is none.
+func trashCopyOwner(ctx context.Context, database *db.DB, locRoot, path string) (row sqlcgen.GetTrashedNodeTrashTimeRow, nodeUUID, unowned string, err error) {
+	nodeUUID, ok := nodeUUIDFromTrashName(path)
+	if !ok {
+		return row, "", "no node_uuid in file name", nil
+	}
+	row, err = database.Reader.GetTrashedNodeTrashTime(ctx, nodeUUID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, nodeUUID, "no TRASHED node with a recorded trash time", nil
+	}
+	if err != nil {
+		return row, nodeUUID, "", fmt.Errorf("look up trash time for %s: %w", nodeUUID, err)
+	}
+	rel, err := filepath.Rel(locRoot, row.FilePath)
+	if err != nil || !filepath.IsLocal(rel) || trashPathFor(locRoot, rel, nodeUUID) != filepath.Clean(path) {
+		return row, nodeUUID, "node's trash path is not this file", nil //nolint:nilerr // a path outside locRoot is just not this node's copy
+	}
+	return row, nodeUUID, "", nil
 }
 
 // nodeUUIDFromTrashName extracts the node_uuid trashPathFor embeds in a
@@ -503,6 +559,10 @@ func WithMoveLog(ctx context.Context) (context.Context, *MoveLog) {
 // QueueDeviceRemovalsTx.
 func (m *moveLog) Trashed() []int64 { return m.trashed }
 
+// DryRun stops the trashes that use this log from touching any file. The
+// caller must roll its transaction back.
+func (m *moveLog) DryRun() { m.dryRun = true }
+
 // Undo renames every recorded move back (newest first, best effort).
 func (m *moveLog) Undo(guard *storage.Guard, log *slog.Logger) { m.undo(guard, log) }
 
@@ -525,6 +585,9 @@ type moveLog struct {
 	// trashed lists every node this call flipped to TRASHED (the master,
 	// cascaded exports and companions), for QueueDeviceRemovalsTx.
 	trashed []int64
+	// dryRun makes a trash record what it would flip without moving a file;
+	// the caller rolls its transaction back.
+	dryRun bool
 	// ops is the test seam of the no-clobber moves back; the zero value uses
 	// the Guard's methods.
 	ops storage.MoveOps
@@ -591,18 +654,24 @@ func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string
 	if nodeUUID == "" {
 		return fmt.Errorf("moveToTrashLogged requires a non-empty nodeUUID for filename-uniqueness")
 	}
+	if ml != nil && ml.dryRun {
+		return nil
+	}
 	// Embed the node_uuid in the trash filename so the same rel_path can
 	// be trashed by N nodes with N distinct, recoverable copies.
 	trashPath := trashPathFor(rootPath, relPath, nodeUUID)
-	if err := guard.MkdirAll(filepath.Dir(trashPath), 0o755); err != nil {
-		return fmt.Errorf("mkdir .trash parent: %w", err)
-	}
+	// Stat before making .trash/: on an unmounted location the source reads
+	// as missing, and a directory made in the empty mountpoint would let the
+	// purge's reconcile pass take the location for mounted.
 	if _, statErr := os.Stat(filePath); statErr != nil {
 		if os.IsNotExist(statErr) {
 			log.Warn("trash: source file already missing on disk, marking TRASHED anyway", "path", filePath)
 			return nil
 		}
 		return fmt.Errorf("stat source %s: %w", filePath, statErr)
+	}
+	if err := guard.MkdirAll(filepath.Dir(trashPath), 0o755); err != nil {
+		return fmt.Errorf("mkdir .trash parent: %w", err)
 	}
 	if err := guard.Rename(filePath, trashPath); err != nil {
 		return fmt.Errorf("rename %s -> %s: %w", filePath, trashPath, err)
@@ -835,11 +904,11 @@ func purgeLinkedExports(ctx context.Context, q *sqlcgen.Queries, guard *storage.
 // (.srt/.lrf on PROXY_OF, .xmp on PROJECT_SIDECAR, .aac on DERIVED_FROM
 // from a video) that has no other live (ACTIVE/HIDDEN) parent. Companions
 // cascade regardless of keepExports and use the same Guard rules as the parent
-// (virtual/read-only/Tier-3 are marked TRASHED logically without touching disk
-// bytes). Already-TRASHED, ARCHIVED, and MISSING companions are skipped and get
+// (virtual, read-only and, without WithArchiveMove, Tier-3 are marked TRASHED
+// logically without touching disk bytes). Already-TRASHED, ARCHIVED, and MISSING companions are skipped and get
 // no cascade row. httpapi loadFrameSets replays these skip rules to count a
 // frame set; change them there too.
-func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, ml *moveLog) error {
+func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *storage.Guard, log *slog.Logger, parentID, trashedAt int64, opts trashOptions, ml *moveLog) error {
 	companions, err := q.ListCompanionsOfNode(ctx, parentID)
 	if err != nil {
 		return fmt.Errorf("list companions of node %d: %w", parentID, err)
@@ -867,7 +936,7 @@ func trashLinkedCompanions(ctx context.Context, q *sqlcgen.Queries, guard *stora
 				switch {
 				case compLoc.IsVirtual:
 					// Virtual locations have no bytes on disk.
-				case compLoc.ReadOnly || compLoc.Tier == "TIER3_MASTER_ARCHIVE":
+				case opts.keepsBytes(compLoc):
 					log.Warn("trash: skipping physical move for read-only/tier3 companion; row marked TRASHED logically only",
 						"companionID", comp.ID, "tier", compLoc.Tier, "path", comp.FilePath)
 				default:

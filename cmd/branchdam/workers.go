@@ -102,6 +102,7 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 	trashWorker := prune.NewTrashWorker(guard, func() int {
 		return settingsStore.Effective().Trash.RetentionDays
 	}, log, prune.WithTrashTimes(pipeline.TrashTimeLookup(database, log)),
+		prune.WithTrashHold(pipeline.TrashHoldLookup(database)),
 		prune.WithReconcile(pipeline.ReconcilePurgedTrash(database, guard, onTrashPurged)))
 	trashWorker.Start(ctx, 0)
 

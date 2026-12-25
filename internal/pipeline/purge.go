@@ -29,6 +29,10 @@ var (
 	// not the one the node recorded, or a live node now owns that path.
 	ErrPurgeFileChanged = errors.New("pipeline: the file at the asset's path changed since it was trashed; not deleting it")
 
+	// ErrPurgeOnlyVerifiedCopy: the file is the only verified copy of a
+	// pruned local-scratch file.
+	ErrPurgeOnlyVerifiedCopy = errors.New("pipeline: asset is the only verified copy of a pruned file; not deleting it")
+
 	// errPurgeUnresolvable marks a storage-location resolution failure in
 	// planPurge so a companion on an unmounted/removed location can be purged
 	// logically without blocking the parent's purge.
@@ -62,8 +66,9 @@ type PurgeResult struct {
 //
 // The bytes are the node's .trash/ copy (a legacy-named copy is left to
 // the retention purge, see planPurge). A Tier-3
-// master's trash is logical-only (trashAssetTx never moves it), so its
-// bytes are still at the original path: that file is unlinked only when no
+// master's trash is logical-only unless the review list moved it
+// (WithArchiveMove), so its bytes are then still at the original path: that
+// file is unlinked only when no
 // live node owns the path and its size and mtime still match the node, so
 // a file re-ingested or replaced there is never deleted
 // (ErrPurgeFileChanged). For the parent node, a read-only location is
@@ -81,6 +86,9 @@ type PurgeResult struct {
 // original: it sits at a live path the scanner and a restore both act on,
 // so its re-check (live owner, size, mtime) and unlink run inside the
 // claim, like trashAssetTx's own moves.
+//
+// A node whose bytes are the only verified copy of a pruned local-scratch
+// file is refused (ErrPurgeOnlyVerifiedCopy), companions included.
 func PurgeTrashedAsset(
 	ctx context.Context,
 	database *db.DB,
@@ -174,6 +182,26 @@ func PurgeTrashedAsset(
 		}
 		if purged {
 			return fmt.Errorf("%w (id=%d)", ErrAssetPurged, nodeID)
+		}
+		// Every guard runs before the first unlink: a rollback cannot bring
+		// back a Tier-3 original.
+		guarded := []int64{}
+		if plan.original || len(plan.trashCopies) > 0 {
+			guarded = append(guarded, nodeID)
+		}
+		for id, target := range compPlans {
+			if target.plan.original || len(target.plan.trashCopies) > 0 {
+				guarded = append(guarded, id)
+			}
+		}
+		for _, id := range guarded {
+			held, err := q.ListPrunedNodesHeldByCopy(ctx, id)
+			if err != nil {
+				return fmt.Errorf("check pruned copies of node %d: %w", id, err)
+			}
+			if len(held) > 0 {
+				return fmt.Errorf("%w (id=%d, pruned=%v)", ErrPurgeOnlyVerifiedCopy, id, held)
+			}
 		}
 		if plan.original {
 			removed, err := unlinkTier3Original(ctx, q, guard, cur)
@@ -381,7 +409,7 @@ func planPurge(guard *storage.Guard, node sqlcgen.MediaNode) (purgePlan, error) 
 			return plan, fmt.Errorf("stat %s: %w", legacy, err)
 		}
 	}
-	// Only a Tier-3 trash leaves the bytes at the original path. On any
+	// Only a logical Tier-3 trash leaves the bytes at the original path. On any
 	// other tier the trash moved them, so a file there now is someone
 	// else's (put back by hand, not yet scanned) and is never touched.
 	if len(plan.trashCopies) == 0 && !legacyExists && loc.Tier == "TIER3_MASTER_ARCHIVE" {
