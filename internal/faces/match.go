@@ -62,43 +62,55 @@ func (t *Track) Embedding() Vec { return t.Sum.Normalize() }
 // it starts a new one. Two faces in the same frame never join the same
 // track (they are two people). Deterministic for a given input.
 func GroupTracks(frames []Frame) []Track {
-	var tracks []Track
-	for fi, fr := range frames {
-		used := map[int]bool{}
-		for _, face := range fr.Faces {
-			best, bestSim := -1, TrackSimilarity
-			for ti := range tracks {
-				if used[ti] {
-					continue
-				}
-				if s := tracks[ti].Embedding().Dot(face.Embedding); s >= bestSim {
-					if best == -1 || s > bestSim {
-						best, bestSim = ti, s
-					}
-				}
-			}
-			box := normalize(face.Box, fr.Width, fr.Height)
-			if best == -1 {
-				tracks = append(tracks, Track{
-					Sum: face.Embedding.Add(nil), Frames: 1, BestScore: face.Score, BestMs: fr.Ms,
-					BestFrame: fi, BestBox: box, FirstMs: fr.Ms, LastMs: fr.Ms,
-					Sightings: []Sighting{{Ms: fr.Ms, Box: box, Score: face.Score}},
-				})
-				used[len(tracks)-1] = true
+	var g grouper
+	for _, fr := range frames {
+		g.add(fr)
+	}
+	return g.tracks
+}
+
+// grouper is GroupTracks one frame at a time.
+type grouper struct {
+	tracks []Track
+	n      int // frames added
+}
+
+func (g *grouper) add(fr Frame) {
+	fi := g.n
+	g.n++
+	used := map[int]bool{}
+	for _, face := range fr.Faces {
+		best, bestSim := -1, TrackSimilarity
+		for ti := range g.tracks {
+			if used[ti] {
 				continue
 			}
-			t := &tracks[best]
-			t.Sum = t.Sum.Add(face.Embedding)
-			t.Frames++
-			t.LastMs = fr.Ms
-			t.Sightings = append(t.Sightings, Sighting{Ms: fr.Ms, Box: box, Score: face.Score})
-			if face.Score > t.BestScore {
-				t.BestScore, t.BestMs, t.BestFrame, t.BestBox = face.Score, fr.Ms, fi, box
+			if s := g.tracks[ti].Embedding().Dot(face.Embedding); s >= bestSim {
+				if best == -1 || s > bestSim {
+					best, bestSim = ti, s
+				}
 			}
-			used[best] = true
 		}
+		box := normalize(face.Box, fr.Width, fr.Height)
+		if best == -1 {
+			g.tracks = append(g.tracks, Track{
+				Sum: face.Embedding.Add(nil), Frames: 1, BestScore: face.Score, BestMs: fr.Ms,
+				BestFrame: fi, BestBox: box, FirstMs: fr.Ms, LastMs: fr.Ms,
+				Sightings: []Sighting{{Ms: fr.Ms, Box: box, Score: face.Score}},
+			})
+			used[len(g.tracks)-1] = true
+			continue
+		}
+		t := &g.tracks[best]
+		t.Sum = t.Sum.Add(face.Embedding)
+		t.Frames++
+		t.LastMs = fr.Ms
+		t.Sightings = append(t.Sightings, Sighting{Ms: fr.Ms, Box: box, Score: face.Score})
+		if face.Score > t.BestScore {
+			t.BestScore, t.BestMs, t.BestFrame, t.BestBox = face.Score, fr.Ms, fi, box
+		}
+		used[best] = true
 	}
-	return tracks
 }
 
 // SampleStepMs is the spacing between the sampled frames: the smallest gap

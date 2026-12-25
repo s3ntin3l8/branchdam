@@ -344,6 +344,23 @@ func TestOcrURLAndRangesValidation(t *testing.T) {
 	}
 }
 
+func TestValidateFacesMaxFramesPerClip(t *testing.T) {
+	frames, ok := Lookup("faces.maxFramesPerClip")
+	if !ok {
+		t.Fatal("faces.maxFramesPerClip is not registered")
+	}
+	for _, bad := range []any{0, 201, "20"} {
+		if err := frames.Validate(bad); err == nil {
+			t.Errorf("maxFramesPerClip %v accepted", bad)
+		}
+	}
+	for _, good := range []any{1, 200} {
+		if err := frames.Validate(good); err != nil {
+			t.Errorf("maxFramesPerClip %v: %v", good, err)
+		}
+	}
+}
+
 func TestValidateMapTileURL(t *testing.T) {
 	for _, tc := range []struct {
 		name, url string

@@ -69,7 +69,7 @@ type fakeFrames struct {
 
 func (f *fakeFrames) Duration(_ context.Context, path string) float64 { return f.durations[path] }
 
-func (f *fakeFrames) VideoFrame(_ context.Context, path string, sec float64) ([]byte, error) {
+func (f *fakeFrames) VideoFrame(_ context.Context, path string, sec float64, _ int) ([]byte, error) {
 	f.mu.Lock()
 	f.videoTimes = append(f.videoTimes, sec)
 	f.mu.Unlock()

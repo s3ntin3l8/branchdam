@@ -62,8 +62,14 @@ builds, and can be the one an existing Immich already runs.
      stay as they are. Still images are not rescanned for a sampling change. The scan version
      (`faces.ScanVersion`) is bumped when a change to what a scan stores should rescan videos.
    - **Stills:** decoded like thumbnails, including RAW embedded previews; HEIC/HEIF through ffmpeg.
-   - Frames are scaled to `faces.frameMaxPx` and sent to `POST /predict` (faces at or above
-     `faces.minScorePercent`).
+   - Frames are scaled to `faces.frameMaxPx` (video frames by ffmpeg as they are extracted)
+     and sent to `POST /predict` (faces at or above `faces.minScorePercent`).
+   - **Memory per clip.** Frames are detected one at a time and then dropped. The scan keeps each
+     frame's detections and fingerprints and one small crop per appearance, so memory does not
+     grow with the source resolution.
+   - `faces.maxFramesPerClip` is limited to 1–200 in the settings. A stored setting above that is
+     ignored with a warning, and the `config.yaml` or default value applies. `config.yaml` itself
+     is not checked.
 3. **Tracks.** Within one clip, faces that look alike (cosine ≥ 0.5) across frames become one
    *appearance*. Two faces in the same frame are never merged. An appearance keeps:
    - the mean fingerprint;

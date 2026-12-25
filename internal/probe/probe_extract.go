@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	_ "golang.org/x/image/bmp"
@@ -133,6 +134,28 @@ func heicStillArgs(path string) []string {
 // codec); a ctx cancellation is returned as an error.
 func (p *Prober) ExtractVideoFrame(ctx context.Context, path string, seekSeconds float64) ([]byte, error) {
 	return p.ExtractVideoFrameWithTransform(ctx, path, seekSeconds, nil)
+}
+
+// ExtractScaledVideoFrame is ExtractVideoFrame with ffmpeg scaling the frame
+// so its longest edge is at most maxEdge pixels, never upscaling, so a
+// caller that only needs a model-sized frame never decodes the source size.
+// maxEdge <= 0 keeps the source size.
+func (p *Prober) ExtractScaledVideoFrame(ctx context.Context, path string, seekSeconds float64, maxEdge int) ([]byte, error) {
+	return p.ExtractVideoFrameWithTransform(ctx, path, seekSeconds, scaledFilters(nil, maxEdge))
+}
+
+// scaledFilters is vfPrefix followed by the filter that bounds the longest
+// edge to maxEdge. The display transform stays first: it is defined on the
+// source pixels. maxEdge <= 0 adds nothing.
+func scaledFilters(vfPrefix []string, maxEdge int) []string {
+	if maxEdge <= 0 {
+		return vfPrefix
+	}
+	n := strconv.Itoa(maxEdge)
+	return append(slices.Clone(vfPrefix),
+		// A frame already within the limit keeps iw x ih: -2 alone would
+		// round an odd short edge up.
+		"scale='if(gt(max(iw,ih),"+n+"),if(gt(iw,ih),"+n+",-2),iw)':'if(gt(max(iw,ih),"+n+"),if(gt(iw,ih),-2,"+n+"),ih)'")
 }
 
 // ExtractVideoFrameWithTransform is ExtractVideoFrame with the display

@@ -34,7 +34,7 @@ func (b BlockingFrames) Duration(ctx context.Context, _ string) float64 {
 }
 
 // VideoFrame implements faces.FrameSource.
-func (b BlockingFrames) VideoFrame(ctx context.Context, _ string, _ float64) ([]byte, error) {
+func (b BlockingFrames) VideoFrame(ctx context.Context, _ string, _ float64, _ int) ([]byte, error) {
 	return nil, b.wait(ctx, "frame")
 }
 

@@ -78,7 +78,7 @@ export const DEMO_CLIP_FRAMES = [
 // Pinned to internal/quality.Version so the worker keeps these synthetic
 // measurements for its already-current CLIP scans. The face scores match
 // the demo's appearances in faces.mjs so the face refresh keeps them too.
-export const DEMO_QUALITY_VERSION = "1";
+export const DEMO_QUALITY_VERSION = "2";
 // internal/smartsearch.EmbedVersion: a seeded scan with any other value is re-embedded through the stub,
 // which replaces the seeded vectors (smartsearch.test.mjs pins both versions to the Go constants).
 export const DEMO_CLIP_VERSION = "1";

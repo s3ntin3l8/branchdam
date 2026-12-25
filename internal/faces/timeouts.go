@@ -46,11 +46,11 @@ func (t SourceTimeouts) Duration(ctx context.Context, src FrameSource, path stri
 }
 
 // VideoFrame is src.VideoFrame under the frame budget.
-func (t SourceTimeouts) VideoFrame(ctx context.Context, src FrameSource, path string, sec float64) ([]byte, error) {
+func (t SourceTimeouts) VideoFrame(ctx context.Context, src FrameSource, path string, sec float64, maxPx int) ([]byte, error) {
 	limit := orDefault(t.Frame, defaultFrameTimeout)
 	cctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	data, err := src.VideoFrame(cctx, path, sec)
+	data, err := src.VideoFrame(cctx, path, sec, maxPx)
 	if perr := ctx.Err(); perr != nil {
 		return nil, perr
 	}
