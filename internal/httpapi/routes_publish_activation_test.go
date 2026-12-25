@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/settings"
@@ -224,6 +226,9 @@ func TestPublishActivationAdoptsWithoutTouchingFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(linked.FilePath, []byte("linked export, stamped"), 0o644))
 	hand := filepath.Join(l.exports, "immich", "render.jpg")
 	require.NoError(t, os.WriteFile(hand, []byte("dropped by hand"), 0o644))
+	// A scan found it, and its edge names the export resolver: the node's
+	// origin alone keeps it from being taken for an export.
+	l.scannedExport(l.photos[0], hand)
 	exports := l.exportFiles()
 
 	l.activate(false)
@@ -254,6 +259,66 @@ func TestPublishActivationAdoptsWithoutTouchingFiles(t *testing.T) {
 	assert.Contains(t, after, hand)
 	_, _, found := findActorAuditRow(t, l.srv, auditPkg.EventPublishRulesApplied)
 	assert.True(t, found)
+}
+
+// scannedExport records a file in exports the way a scan does, then hangs it
+// on source with the automatic export's edge.
+func (l *ruleLib) scannedExport(source int64, path string) {
+	l.t.Helper()
+	ctx := context.Background()
+	info, err := os.Stat(path)
+	require.NoError(l.t, err)
+	require.NoError(l.t, l.srv.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		locations, err := q.ListStorageLocations(ctx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(locations, func(r sqlcgen.StorageLocation) bool { return r.Tier == "TIER2_EXPORTS" })
+		uuid, err := clock.NewV7()
+		if err != nil {
+			return err
+		}
+		node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+			NodeUuid: uuid.String(), StorageLocationID: locations[i].ID, FilePath: path,
+			FileName: filepath.Base(path), FileExt: "jpg", SizeBytes: info.Size(),
+			IndexingStatus: "INDEXED_SHALLOW", GraphStatus: "UNLINKED", LifecycleState: "ACTIVE",
+		})
+		if err != nil {
+			return err
+		}
+		if err := q.SetNodeOrigin(ctx, sqlcgen.SetNodeOriginParams{
+			NodeID: node.ID, Kind: sql.NullString{String: "scan", Valid: true},
+		}); err != nil {
+			return err
+		}
+		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: source, TargetNodeID: node.ID, RelationshipType: "FINAL_EXPORT",
+			Confidence: 1, Tier: 1, Resolver: "immich_export", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+}
+
+// A rule keeps the adopted copy it selects; the others go.
+func TestPublishActivationApplyRulesKeepsRuleMatches(t *testing.T) {
+	t.Parallel()
+	l := activationLib(t, true)
+	photo := l.upload("matched.jpg", "matched by the rule")
+	clip := l.upload("unmatched.mp4", "selected by nothing")
+	matched, unmatched := l.adoptableCopy(photo.ID), l.adoptableCopy(clip.ID)
+	l.activate(false)
+	l.enable(l.create("admin", "dam-admins", "photos", map[string]any{"mediaType": "photo"}))
+	l.pass()
+	require.Contains(t, l.exportFiles(), unmatched, "adopted copies stay until the rules are applied")
+
+	p := l.previewBody(map[string]any{"applyRules": true})
+	assert.EqualValues(t, 1, p.ToUnpublish)
+	rec := l.admin(http.MethodPost, "/api/v1/publish/apply-rules", map[string]any{"token": p.Token})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	l.pass()
+	after := l.exportFiles()
+	assert.Contains(t, after, matched)
+	assert.NotContains(t, after, unmatched)
 }
 
 // adoptableCopy is the path of a source's automatic export.
