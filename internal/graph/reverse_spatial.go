@@ -31,6 +31,13 @@ func (e *Engine) spatialTemporalDependents(ctx context.Context, parent Node) []s
 	}
 	videoParent := mediatype.IsCameraRawVideo(parent.FileExt)
 	editorParent := mediatype.IsImage(parent.FileExt) && parent.PHash != nil && parent.CameraModel != ""
+	if editorParent {
+		// An editor export is never a parent on the editor path, and the
+		// caller's node has no editor tags loaded.
+		tagged := parent
+		loadEditorTags(ctx, e.db.Reader, &tagged)
+		editorParent = editorOf(tagged) == ""
+	}
 	if !mediatype.IsRaw(parent.FileExt) && !videoParent && !editorParent {
 		return nil
 	}
