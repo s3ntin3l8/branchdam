@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
 import type { Asset } from "../../api/types";
+import { errorMessage } from "../../lib/errorMessage";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
 // useAssetLineage) -- "asset" (singular) is a DIFFERENT
@@ -132,10 +133,6 @@ function patchListedAsset(queryClient: QueryClient, id: number, patch: (a: Asset
   );
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // useSetListedAssetField is the asset list's in-row rating and label write:
 // the row changes at once and goes back if the server refuses.
 export function useSetListedAssetField(asset: Asset, onError: (message: string) => void) {
@@ -154,7 +151,7 @@ export function useSetListedAssetField(asset: Asset, onError: (message: string) 
     onSuccess: (result, { field }) => patchListedAsset(queryClient, id, () => ({ [field]: result.effective?.value })),
     onError: (error, { field }, context) => {
       if (context) patchListedAsset(queryClient, id, () => ({ [field]: context.previous }));
-      onError(`Could not set the ${field} of ${fileName}: ${errorText(error)}`);
+      onError(`Could not set the ${field} of ${fileName}: ${errorMessage(error)}`);
     },
     onSettled: () => {
       for (const queryKey of [["assets"], ["asset", id], ["asset-fields", id]]) {
@@ -189,7 +186,7 @@ export function useListedAssetTags(asset: Asset, onError: (message: string) => v
     onSuccess: (saved, tag) => setTags((tags) => including(saved.tag)(without(tag)(tags))),
     onError: (error, tag, context) => {
       if (context && !context.had) setTags(without(tag));
-      onError(`Could not add the tag to ${fileName}: ${errorText(error)}`);
+      onError(`Could not add the tag to ${fileName}: ${errorMessage(error)}`);
     },
     onSettled: refresh,
   });
@@ -201,7 +198,7 @@ export function useListedAssetTags(asset: Asset, onError: (message: string) => v
     },
     onError: (error, tag) => {
       setTags(including(tag));
-      onError(`Could not remove the tag from ${fileName}: ${errorText(error)}`);
+      onError(`Could not remove the tag from ${fileName}: ${errorMessage(error)}`);
     },
     onSettled: refresh,
   });

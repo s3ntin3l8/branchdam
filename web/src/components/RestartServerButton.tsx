@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useRestartServer } from "../hooks/queries";
+import { errorMessage } from "../lib/errorMessage";
 
 // Shared by SettingsPage's "Restart server" card and StorageHealthPage's
 // conditional "Restart to apply" button -- same POST /api/v1/restart
@@ -58,7 +59,7 @@ export function RestartServerCard({ className = "" }: { className?: string }) {
         <p className="mb-3 text-sm text-amber-300">Restarting… this page will reconnect automatically.</p>
       )}
       {restart.isError && (
-        <p className="mb-3 text-sm text-red-400">Failed to restart: {String(restart.error)}</p>
+        <p className="mb-3 text-sm text-red-400">Failed to restart: {errorMessage(restart.error)}</p>
       )}
 
       {confirming ? (

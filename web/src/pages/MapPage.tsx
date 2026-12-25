@@ -17,6 +17,7 @@ import {
   countAssetFilters,
   parseAssetFilterParams,
 } from "../lib/assetQuery";
+import { errorMessage } from "../lib/errorMessage";
 
 // maplibre-gl is large, so the vector map is a separate chunk that only the
 // vector renderer loads. A chunk that fails to load degrades to the Leaflet map.
@@ -206,7 +207,7 @@ export default function MapPage() {
       <div className="p-6">
         <h1 className="mb-2 text-xl font-semibold text-neutral-100">Map</h1>
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
-          Failed to load map configuration: {String(configError)}
+          Failed to load map configuration: {errorMessage(configError)}
         </div>
       </div>
     );
@@ -317,17 +318,17 @@ export default function MapPage() {
       )}
       {configIsError && (
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
-          Failed to refresh map configuration: {String(configError)}
+          Failed to refresh map configuration: {errorMessage(configError)}
         </div>
       )}
       {isError && (
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
-          Failed to load map points: {String(error)}
+          Failed to load map points: {errorMessage(error)}
         </div>
       )}
       {trackIsError && (
         <div role="alert" className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-sm text-red-300">
-          Failed to load flight track: {String(trackError)}
+          Failed to load flight track: {errorMessage(trackError)}
         </div>
       )}
       {wantsVector && vectorFailed && !noticeDismissed && (

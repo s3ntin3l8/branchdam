@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { FaceCluster } from "../api/types";
 import Dialog from "./Dialog";
+import { errorMessage } from "../lib/errorMessage";
 
 // Shared pieces of the face recognition UI (docs/people.md): the People
 // page, a person's page, the Faces review tab and the asset face strip.
@@ -126,7 +127,7 @@ export function PersonPickerDialog({
             </select>
           </label>
         )}
-        {error !== undefined && error !== null && <p className="text-red-400">Failed: {String(error)}</p>}
+        {error !== undefined && error !== null && <p className="text-red-400">Failed: {errorMessage(error)}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"

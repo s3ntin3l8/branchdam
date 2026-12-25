@@ -4,6 +4,7 @@ import { useAuditEntries, useMe, useUsers } from "../hooks/queries";
 import { MAX_PAGE, usePageParam } from "../hooks/usePageParam";
 import { useUrlTextParams } from "../hooks/useUrlTextParams";
 import type { AuditEntry } from "../api/types";
+import { errorMessage } from "../lib/errorMessage";
 
 const PAGE_SIZE = 50;
 
@@ -326,7 +327,7 @@ export default function AuditLogPage() {
       {rangeInvalid ? null : isMeLoading || isPending ? (
         <div className="p-6 text-neutral-400">Loading audit log…</div>
       ) : isError ? (
-        <div className="p-6 text-red-400">Failed to load audit entries: {String(error)}</div>
+        <div className="p-6 text-red-400">Failed to load audit entries: {errorMessage(error)}</div>
       ) : entries.length === 0 ? (
         <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
           {hasActiveFilters ? "No audit entries match the specified filters." : "No audit entries recorded for this stream."}

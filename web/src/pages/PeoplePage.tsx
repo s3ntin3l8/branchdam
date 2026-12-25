@@ -11,6 +11,7 @@ import {
   useNameFaceCluster,
   useSetFaceClusterHidden,
 } from "../hooks/queries";
+import { errorMessage } from "../lib/errorMessage";
 
 // The People page (docs/people.md): everyone face recognition has grouped,
 // named people first (by name), then unnamed groups by size. Unnamed groups
@@ -173,7 +174,7 @@ function PersonCard({
       )}
       {rename.isError && (
         <p role="alert" className="text-xs text-red-400">
-          Could not rename: {String(rename.error)}
+          Could not rename: {errorMessage(rename.error)}
         </p>
       )}
       <p className="text-xs text-neutral-400">

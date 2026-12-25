@@ -306,7 +306,7 @@ describe("AssetDetailPage sync status", () => {
     await userEvent.click(retryButton);
 
     await waitFor(() =>
-      expect(screen.getByText(/failed to retry sync: error: server unavailable/i)).toBeInTheDocument(),
+      expect(screen.getByText(/failed to retry sync: server unavailable/i)).toBeInTheDocument(),
     );
   });
 

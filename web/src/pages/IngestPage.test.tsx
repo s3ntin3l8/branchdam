@@ -194,7 +194,7 @@ describe("IngestPage", () => {
     await userEvent.selectOptions(select, "1");
     await userEvent.click(screen.getByRole("button", { name: /^scan$/i }));
 
-    expect(await screen.findByText(/Failed to start scan: Error: Storage location not found/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Failed to start scan: Storage location not found/i)).toBeInTheDocument();
   });
 
   it("renders WATCH jobs in CANCELLED state as STOPPED and RUNNING as ACTIVE in recent jobs table", async () => {

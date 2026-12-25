@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import ConfirmDialog from "../ConfirmDialog";
 import { useFaceStatus, useMe, useRematchFaces, useRescanFaces, useWipeFaces } from "../../hooks/queries";
 import type { FaceRematchResult } from "../../api/types";
+import { errorMessage } from "../../lib/errorMessage";
 
 // The face recognition status card, next to the registry-rendered Faces
 // settings group: whether the engine answers, which model, how the scans
@@ -99,13 +100,13 @@ export default function FaceStatusCard() {
                   Delete all face data
                 </button>
                 {rescanQueued && <span className="text-xs text-neutral-400">Rescan queued.</span>}
-                {rescan.isError && <span className="text-xs text-red-400">Rescan failed: {String(rescan.error)}</span>}
+                {rescan.isError && <span className="text-xs text-red-400">Rescan failed: {errorMessage(rescan.error)}</span>}
                 {rematchResult && (
                   <span className="text-xs text-neutral-400">
                     {rematchResult.assigned} {rematchResult.assigned === 1 ? "face" : "faces"} assigned, {rematchResult.proposed} proposed for review.
                   </span>
                 )}
-                {rematch.isError && <span className="text-xs text-red-400">Re-match failed: {String(rematch.error)}</span>}
+                {rematch.isError && <span className="text-xs text-red-400">Re-match failed: {errorMessage(rematch.error)}</span>}
               </div>
               <p className="text-xs text-neutral-400">
                 Rescan re-reads files; re-match only re-sorts the faces already found.

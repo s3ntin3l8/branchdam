@@ -4,6 +4,7 @@ import type { FaceAppearance } from "../api/types";
 import { FaceCrop, NameEditor, PersonPickerDialog, Toast } from "../components/faces";
 import { faceTimeRange, personLabel } from "../lib/faceFormat";
 import { useConfirmFace, useFaceCluster, useFaceClusters, useMoveFace, useNameFaceCluster, useRejectFace, useReviewFacesBulk } from "../hooks/queries";
+import { errorMessage } from "../lib/errorMessage";
 
 // One person's faces (/people/:id): each clip they appear in, with what to
 // do when face recognition got it wrong.
@@ -127,12 +128,12 @@ export default function PersonPage() {
           </p>
           {rename.isError && (
             <p role="alert" className="text-xs text-red-400">
-              Could not rename: {String(rename.error)}
+              Could not rename: {errorMessage(rename.error)}
             </p>
           )}
           {bulk.isError && (
             <p role="alert" className="text-xs text-red-400">
-              Could not confirm proposed faces: {String(bulk.error)}
+              Could not confirm proposed faces: {errorMessage(bulk.error)}
             </p>
           )}
         </div>
@@ -262,7 +263,7 @@ function AppearanceCard({
       </div>
       {(confirm.isError || reject.isError || move.isError) && (
         <p role="alert" className="text-xs text-red-400">
-          {String(confirm.error ?? reject.error ?? move.error)}
+          {errorMessage(confirm.error ?? reject.error ?? move.error)}
         </p>
       )}
       {moving && (

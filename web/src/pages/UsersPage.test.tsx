@@ -243,7 +243,7 @@ describe("UsersPage row actions", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /grant admin privileges/i });
     await waitFor(() => {
-      expect(dialog).toHaveTextContent(/Failed to update user: Error: boom/);
+      expect(dialog).toHaveTextContent(/Failed to update user: boom/);
     });
   });
 
@@ -282,7 +282,7 @@ describe("UsersPage row actions", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /disable user/i });
     await waitFor(() => {
-      expect(dialog).toHaveTextContent(/Failed to disable user: Error: boom/);
+      expect(dialog).toHaveTextContent(/Failed to disable user: boom/);
     });
 
     await user.click(screen.getByRole("button", { name: /^cancel$/i }));
@@ -364,7 +364,7 @@ describe("UsersPage row actions", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /revoke sessions/i });
     await waitFor(() => {
-      expect(dialog).toHaveTextContent(/Failed to revoke sessions: Error: nope/);
+      expect(dialog).toHaveTextContent(/Failed to revoke sessions: nope/);
     });
     expect(alertSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();

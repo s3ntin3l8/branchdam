@@ -11,6 +11,7 @@ import type {
 } from "../../api/types";
 import { useRepathStatus, useStorageLocations } from "../../hooks/queries";
 import ConfirmDialog from "../ConfirmDialog";
+import { errorMessage } from "../../lib/errorMessage";
 
 const REPATH_PAGE_SIZE = 50;
 const REPATH_FETCH_ALL_LIMIT = 1000;
@@ -241,7 +242,7 @@ export default function RepathCard() {
     },
     onError: (err) => {
       setConfirmOpen(false);
-      setApplyError(err instanceof Error ? err.message : String(err));
+      setApplyError(errorMessage(err));
     },
   });
 

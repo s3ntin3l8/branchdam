@@ -348,7 +348,7 @@ describe("AuditQueuePage", () => {
     const button = await screen.findByRole("button", { name: /confirm/i });
     await userEvent.click(button);
 
-    expect(await screen.findByText(/Failed to confirm edge: Error: Database write failure/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Failed to confirm edge: Database write failure/i)).toBeInTheDocument();
   });
 
   it("surfaces error message when rejectEdge fails", async () => {
@@ -379,7 +379,7 @@ describe("AuditQueuePage", () => {
     // Reject is gated behind a confirm step; the failure shows in that dialog.
     await userEvent.click(await screen.findByRole("button", { name: "Reject Edge" }));
 
-    expect(await screen.findByText(/Failed to reject edge: Error: Network disconnect/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Failed to reject edge: Network disconnect/i)).toBeInTheDocument();
   });
 
   it("requests the first page with offset 0 and no cursor", async () => {

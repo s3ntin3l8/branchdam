@@ -25,6 +25,7 @@ import { AssetListFilterCard } from "./assetList/AssetListFilterCard";
 import { AssetListStickyToolbar } from "./assetList/AssetListStickyToolbar";
 import { AssetListBulkBar } from "./assetList/AssetListBulkBar";
 import { AssetListResults } from "./assetList/AssetListResults";
+import { errorMessage } from "../lib/errorMessage";
 
 const PAGE_SIZE = LIST_PAGE_SIZE;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -225,7 +226,7 @@ function AssetList() {
         updateFilters({ addedFrom: res.from, addedTo: res.to });
       }
     } catch (err) {
-      setEditError(`Could not load latest ingest: ${err instanceof Error ? err.message : String(err)}`);
+      setEditError(`Could not load latest ingest: ${errorMessage(err)}`);
     } finally {
       setLatestIngestPending(false);
     }
@@ -431,10 +432,10 @@ function AssetList() {
       ) : smartUnavailable ? (
         <div role="alert" className="rounded-lg border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300">
           <p className="font-medium">Smart search engine unreachable</p>
-          <p className="mt-1 text-xs text-neutral-400">{error instanceof Error ? error.message : String(error)}</p>
+          <p className="mt-1 text-xs text-neutral-400">{errorMessage(error)}</p>
         </div>
       ) : isError ? (
-        <div className="p-6 text-red-400">Failed to load assets: {String(error)}</div>
+        <div className="p-6 text-red-400">Failed to load assets: {errorMessage(error)}</div>
       ) : (groupBy ? groupList?.length === 0 : assets.length === 0) ? (
         <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
           {smart ? (

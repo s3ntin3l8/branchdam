@@ -49,7 +49,7 @@ describe("RestartServerCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Restart server" }));
     await userEvent.click(screen.getByRole("button", { name: "Restart" }));
 
-    expect(await screen.findByText(/failed to restart: error: forbidden/i)).toBeInTheDocument();
+    expect(await screen.findByText(/failed to restart: forbidden/i)).toBeInTheDocument();
   });
 });
 

@@ -17,6 +17,7 @@ import { PAGE_SIZE } from "./constants";
 import { EvidencePanel, ReviewSortSelect } from "./edgeReview";
 import { formatCaptureDelta, formatPlace, formatTimestamp } from "./formatters";
 import { thumbnailVersion } from "../../lib/thumbnailVersion";
+import { errorMessage } from "../../lib/errorMessage";
 
 // LocationSuggestionNodePanel renders one side of a suggestion row: the
 // clip (thumbnail, file name, capture metadata) a location is proposed
@@ -172,7 +173,7 @@ function LocationSuggestionRow({
 
       {confirm.isError && (
         <div className="mb-3 text-xs text-red-400">
-          Failed to confirm location suggestion: {String(confirm.error)}
+          Failed to confirm location suggestion: {errorMessage(confirm.error)}
         </div>
       )}
 
@@ -484,7 +485,7 @@ export function LocationSuggestionsPanel() {
 
       {bulkSummary && <p className="text-xs text-neutral-400">{bulkSummary}</p>}
       {bulk.isError && (
-        <p className="text-xs text-red-400">Bulk action failed: {String(bulk.error)}</p>
+        <p className="text-xs text-red-400">Bulk action failed: {errorMessage(bulk.error)}</p>
       )}
 
       {isLoading ? (

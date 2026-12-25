@@ -1,5 +1,6 @@
 import { useAssetProcessingFailures, useMe, useRetryProcessing } from "../hooks/queries";
 import { PROCESSING_WORKER_LABELS } from "../lib/processing";
+import { errorMessage } from "../lib/errorMessage";
 
 // This asset's failed background steps, with a retry for each. Admin only
 // (as are the routes), and absent when nothing failed.
@@ -56,7 +57,7 @@ export default function AssetProcessingPanel({ assetId }: { assetId: number }) {
       )}
       {retry.isError && (
         <p role="alert" className="mt-2 text-xs text-red-400">
-          Retry failed: {String(retry.error)}
+          Retry failed: {errorMessage(retry.error)}
         </p>
       )}
     </section>

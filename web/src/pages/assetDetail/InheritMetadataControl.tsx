@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useInheritMetadata, usePreviewInheritMetadata } from "../../hooks/queries";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import type { Asset, InheritMetadataResponse } from "../../api/types";
+import { errorMessage } from "../../lib/errorMessage";
 
 // identityTags are the two tags Plan (internal/metadata) always emits
 // regardless of whether there was anything to inherit -- excluded from the
@@ -53,7 +54,7 @@ export default function AssetInheritMetadataControl({ asset }: { asset: Asset })
   return (
     <span className="flex items-center gap-2 text-xs">
       {previewInherit.isError && (
-        <span className="text-red-400">Cannot inherit: {String(previewInherit.error)}</span>
+        <span className="text-red-400">Cannot inherit: {errorMessage(previewInherit.error)}</span>
       )}
       {message && <span className="text-neutral-400">{message}</span>}
       <button

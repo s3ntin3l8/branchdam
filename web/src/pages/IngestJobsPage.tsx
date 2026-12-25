@@ -4,6 +4,7 @@ import { useJobs, useCancelJob, useStorageLocations, useUploads, useImports, use
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatBytes } from "../lib/formatBytes";
 import type { AgentImportState, ScanJob } from "../api/types";
+import { errorMessage } from "../lib/errorMessage";
 
 function formatUnixTime(unix?: number): string {
   if (!unix) return "—";
@@ -376,7 +377,7 @@ export default function IngestJobsPage() {
         {uploadsLoading ? (
           <div className="text-xs text-neutral-400">Loading uploads…</div>
         ) : uploadsError ? (
-          <div className="text-xs text-red-400">Failed to load uploads: {String(uploadsErr)}</div>
+          <div className="text-xs text-red-400">Failed to load uploads: {errorMessage(uploadsErr)}</div>
         ) : uploads.length === 0 ? (
           <div className="text-xs text-neutral-500 py-2">No uploads in progress.</div>
         ) : (
@@ -515,7 +516,7 @@ export default function IngestJobsPage() {
       {isLoading ? (
         <div className="p-6 text-neutral-400">Loading scan jobs history…</div>
       ) : isError ? (
-        <div className="p-6 text-red-400">Failed to load scan jobs: {String(error)}</div>
+        <div className="p-6 text-red-400">Failed to load scan jobs: {errorMessage(error)}</div>
       ) : jobs.length === 0 ? (
         <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-8 text-center text-neutral-500">
           No scan jobs found.
