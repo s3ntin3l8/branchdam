@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -112,4 +113,22 @@ func TestServerErrorsAreRedacted(t *testing.T) {
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 		assert.NotEmpty(t, body.Errors)
 	})
+}
+
+func TestWriteJSONServerError(t *testing.T) {
+	t.Parallel()
+	logs := &lockedBuffer{}
+	srv := &Server{log: slog.New(slog.NewTextHandler(logs, nil))}
+	rec := httptest.NewRecorder()
+
+	srv.writeJSONServerError(rec, "count users", errors.New("driver text\nforged line"))
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	var body errorBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
+	assert.Equal(t, "count users", body.Detail)
+	assert.Empty(t, body.Errors)
+	assert.NotContains(t, rec.Body.String(), "driver text")
+	// The text handler escapes the literal backslash sanitizeForLog leaves.
+	assert.Contains(t, logs.String(), `driver text\\nforged line`)
 }
