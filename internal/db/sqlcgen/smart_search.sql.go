@@ -185,48 +185,6 @@ func (q *Queries) ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFra
 	return items, nil
 }
 
-const listClipFramesForNode = `-- name: ListClipFramesForNode :many
-SELECT node_id, frame_ms, embedding FROM node_clip_frames
-WHERE node_id = ?1 AND model = ?2
-ORDER BY frame_ms
-`
-
-type ListClipFramesForNodeParams struct {
-	NodeID int64
-	Model  string
-}
-
-type ListClipFramesForNodeRow struct {
-	NodeID    int64
-	FrameMs   int64
-	Embedding []byte
-}
-
-// One node's stored frame vectors of one model, to put a restored node
-// back into the index.
-func (q *Queries) ListClipFramesForNode(ctx context.Context, arg ListClipFramesForNodeParams) ([]ListClipFramesForNodeRow, error) {
-	rows, err := q.db.QueryContext(ctx, listClipFramesForNode, arg.NodeID, arg.Model)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListClipFramesForNodeRow{}
-	for rows.Next() {
-		var i ListClipFramesForNodeRow
-		if err := rows.Scan(&i.NodeID, &i.FrameMs, &i.Embedding); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listClipFramesPage = `-- name: ListClipFramesPage :many
 SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
 WHERE f.model = ?1 AND f.node_id IN (
@@ -436,40 +394,6 @@ func (q *Queries) ListClipScanStatesForTest(ctx context.Context) ([]ClipScanStat
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLiveClipFrameNodeIDs = `-- name: ListLiveClipFrameNodeIDs :many
-SELECT DISTINCT c.node_id FROM node_clip_frames c
-JOIN media_nodes n ON n.id = c.node_id
-WHERE c.model = ?1
-  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-  AND n.superseded_by IS NULL
-ORDER BY c.node_id
-`
-
-// Live nodes with stored vectors of one model: the ones the index should
-// hold.
-func (q *Queries) ListLiveClipFrameNodeIDs(ctx context.Context, model string) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listLiveClipFrameNodeIDs, model)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var node_id int64
-		if err := rows.Scan(&node_id); err != nil {
-			return nil, err
-		}
-		items = append(items, node_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1929,6 +1853,96 @@ func (q *Queries) ListMediaNodeIDsSearchUnstacked(ctx context.Context, arg ListM
 		arg.MaxDuration,
 		arg.IncludeCompanions,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMissingClipFramesPage = `-- name: ListMissingClipFramesPage :many
+SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
+WHERE f.model = ?1 AND f.node_id IN (
+    SELECT DISTINCT p.node_id FROM node_clip_frames p
+    JOIN media_nodes n ON n.id = p.node_id
+    WHERE p.model = ?1 AND p.node_id > ?2
+      AND p.node_id NOT IN (
+          SELECT CAST(j.value AS INTEGER) FROM json_each(?3) AS j)
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+    ORDER BY p.node_id LIMIT ?4)
+ORDER BY f.node_id, f.frame_ms
+`
+
+type ListMissingClipFramesPageParams struct {
+	Model       string
+	AfterNodeID int64
+	Indexed     interface{}
+	Lim         int64
+}
+
+type ListMissingClipFramesPageRow struct {
+	NodeID    int64
+	FrameMs   int64
+	Embedding []byte
+}
+
+// ListClipFramesPage without the given node ids (a JSON array): the live
+// nodes with stored vectors that the index lacks (restored ones).
+func (q *Queries) ListMissingClipFramesPage(ctx context.Context, arg ListMissingClipFramesPageParams) ([]ListMissingClipFramesPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMissingClipFramesPage,
+		arg.Model,
+		arg.AfterNodeID,
+		arg.Indexed,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMissingClipFramesPageRow{}
+	for rows.Next() {
+		var i ListMissingClipFramesPageRow
+		if err := rows.Scan(&i.NodeID, &i.FrameMs, &i.Embedding); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNonLiveClipNodeIDs = `-- name: ListNonLiveClipNodeIDs :many
+SELECT n.id FROM json_each(?1) AS j
+JOIN media_nodes n ON n.id = CAST(j.value AS INTEGER)
+WHERE n.lifecycle_state NOT IN ('ACTIVE', 'HIDDEN')
+   OR n.superseded_by IS NOT NULL
+ORDER BY n.id
+`
+
+// Those of the given node ids (a JSON array) that are no longer live, to
+// drop them from the index.
+func (q *Queries) ListNonLiveClipNodeIDs(ctx context.Context, ids interface{}) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listNonLiveClipNodeIDs, ids)
 	if err != nil {
 		return nil, err
 	}

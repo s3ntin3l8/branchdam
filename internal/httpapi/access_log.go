@@ -86,7 +86,7 @@ func accessLogMiddleware(log *slog.Logger, mux *http.ServeMux, next http.Handler
 				slog.Int64("bytes", sw.bytes),
 				slog.Duration("duration", time.Since(start)),
 				slog.String("principal", who.kind))
-		}(context.WithoutCancel(r.Context()))
+		}(context.WithoutCancel(r.Context())) // keeps the request values; a client disconnect must not suppress the line
 		next.ServeHTTP(out, r.WithContext(context.WithValue(r.Context(), accessPrincipalKey{}, who)))
 		returned = true
 	})

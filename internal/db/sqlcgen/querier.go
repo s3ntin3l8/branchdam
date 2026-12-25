@@ -1444,9 +1444,6 @@ type Querier interface {
 	// Set frames (same test as ListClipScanCandidates leaves out) that still
 	// have vectors, a scan state or quality scores from before they joined.
 	ListClipFrameSetLeftovers(ctx context.Context, arg ListClipFrameSetLeftoversParams) ([]int64, error)
-	// One node's stored frame vectors of one model, to put a restored node
-	// back into the index.
-	ListClipFramesForNode(ctx context.Context, arg ListClipFramesForNodeParams) ([]ListClipFramesForNodeRow, error)
 	// One keyset page of the frame vectors of one model, for loading the
 	// in-memory index: every frame of the first lim live nodes after
 	// after_node_id. Rows of nodes that are not live stay stored, so a restored
@@ -1794,9 +1791,6 @@ type Querier interface {
 	ListLineageTags(ctx context.Context) ([]ListLineageTagsRow, error)
 	// The lineage rows of the given nodes (a JSON array of ids).
 	ListLineageTagsIn(ctx context.Context, nodeIds string) ([]ListLineageTagsInRow, error)
-	// Live nodes with stored vectors of one model: the ones the index should
-	// hold.
-	ListLiveClipFrameNodeIDs(ctx context.Context, model string) ([]int64, error)
 	// Every live node: the only ones the index may hold and a tag rule preview
 	// may count.
 	ListLiveClipNodeIDs(ctx context.Context) ([]int64, error)
@@ -2127,6 +2121,9 @@ type Querier interface {
 	// Returns the subset of node_ids (JSON array) with at least one recorded
 	// metadata conflict (the hasMetadataConflicts list filter's condition).
 	ListMetadataConflictIDs(ctx context.Context, nodeIds string) ([]int64, error)
+	// ListClipFramesPage without the given node ids (a JSON array): the live
+	// nodes with stored vectors that the index lacks (restored ones).
+	ListMissingClipFramesPage(ctx context.Context, arg ListMissingClipFramesPageParams) ([]ListMissingClipFramesPageRow, error)
 	// Pillar 5 move detection: a file vanished (lifecycle_state='MISSING') and
 	// a new file elsewhere hashes the same -- likely the same file, moved.
 	// Returns a few candidates (oldest first); the caller decides which one is
@@ -2162,6 +2159,9 @@ type Querier interface {
 	// source_path_hash, added by 00015_source_path_hash.sql) so sqlc maps this
 	// to the shared MediaNode struct instead of minting a one-off Row type.
 	ListNodesByIDs(ctx context.Context, dollar_1 string) ([]MediaNode, error)
+	// Those of the given node ids (a JSON array) that are no longer live, to
+	// drop them from the index.
+	ListNonLiveClipNodeIDs(ctx context.Context, ids interface{}) ([]int64, error)
 	// Nodes whose recognised text matches an FTS query (the asset list's q=),
 	// with the FTS5 rank. One FTS row per node (rowid = media_nodes.id), so a
 	// node appears at most once and terms may match in different lines of the

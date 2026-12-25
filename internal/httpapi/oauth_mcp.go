@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
@@ -93,7 +94,11 @@ func (s *Server) authenticateMCPOAuth(w http.ResponseWriter, r *http.Request, ne
 		AuthProvider:  auth.AuthProviderOAuth,
 		UserID:        user.id,
 	}
-	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, status.IsAdmin == 1 && !status.IdpAdminLostAt.Valid)
+	var confirmMaxAge time.Duration
+	if cfg := s.cfg(); cfg != nil {
+		confirmMaxAge = time.Duration(cfg.Authz.AdminConfirmMaxAge)
+	}
+	ctx := auth.ContextWithOAuth(r.Context(), p, scopes, auth.LiveAdmin(status, confirmMaxAge, clock.Unix()))
 	next.ServeHTTP(w, r.WithContext(ctx))
 }
 

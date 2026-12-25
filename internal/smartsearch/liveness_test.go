@@ -26,10 +26,6 @@ func TestWorkerDropsTrashedAndReloadsRestored(t *testing.T) {
 	if e.idx.Has(id) {
 		t.Fatal("trashed node still indexed")
 	}
-	if rows, err := e.db.Reader.ListClipFramesForNode(ctx, sqlcgen.ListClipFramesForNodeParams{NodeID: id, Model: e.config().Model}); err != nil || len(rows) != 1 {
-		t.Fatalf("stored vectors: %d %v", len(rows), err)
-	}
-
 	// A boot load skips the trashed node's stored frames.
 	fresh := NewIndex()
 	boot := NewWorker(e.db, nil, nil, nil, fresh, e.config, 1, nil)
@@ -70,5 +66,40 @@ func TestRestoredNodeGetsRulesAddedWhileTrashed(t *testing.T) {
 	e.pass(w)
 	if _, ok := e.tagRows(id)["beach"]; !ok {
 		t.Fatal("restored node not tagged")
+	}
+}
+
+// Restored nodes are loaded a page at a time, past the first page.
+func TestWorkerReloadsRestoredNodesAcrossPages(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var ids []int64
+	for _, name := range []string{"a.png", "b.png", "c.png"} {
+		still := filepath.Join(e.root, "exports", name)
+		writePNG(t, still)
+		ids = append(ids, e.node(still, e.expID))
+	}
+	w := e.worker()
+	WithLoadPages(1, nil)(w)
+	e.pass(w)
+	encoded := e.engine.images.Load()
+
+	for _, id := range ids {
+		e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, id) })
+	}
+	e.pass(w)
+	if n := e.idx.Len(); n != 0 {
+		t.Fatalf("trashed nodes still indexed: %d", n)
+	}
+
+	for _, id := range ids {
+		e.tx(func(q *sqlcgen.Queries) error { return q.UntrashNode(ctx, id) })
+	}
+	e.pass(w)
+	if n := e.idx.Len(); n != len(ids) {
+		t.Fatalf("restored %d of %d nodes", n, len(ids))
+	}
+	if got := e.engine.images.Load(); got != encoded {
+		t.Fatalf("restore re-embedded: %d encodes, want %d", got, encoded)
 	}
 }
