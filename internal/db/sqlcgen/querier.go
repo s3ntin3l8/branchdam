@@ -2392,6 +2392,7 @@ type Querier interface {
 	// (docs/curation.md 3). Id lists are JSON arrays.
 	// Each node with its signals. is_copy marks an Immich copy (target of an
 	// immich_export edge, or a reconciler copy), is_frame a frame-set frame.
+	// in_review also counts a candidate on any version the node superseded.
 	ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error)
 	// The group-forming edges into the given nodes or into a version one of them
 	// superseded, so a re-saved file stays in its group. target_node_id is the

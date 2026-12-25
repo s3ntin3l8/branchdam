@@ -243,7 +243,8 @@ func TestRetireWithdrawnUsedClipIsNotTrashed(t *testing.T) {
 	assert.Equal(t, "ACTIVE", e.state(clip))
 }
 
-// A hidden clip that is re-saved stays hidden, under any later setting.
+// A hidden clip that is re-saved stays hidden, under any later setting, even
+// when it was saved twice before the next pass.
 func TestRetireHiddenClipStaysHiddenWhenResaved(t *testing.T) {
 	t.Parallel()
 	e := newRetireEnv(t, true)
@@ -251,13 +252,17 @@ func TestRetireHiddenClipStaysHiddenWhenResaved(t *testing.T) {
 	clip, _ := e.usedClip()
 	_, err := retire.Sync(ctx, e.srv.db, retire.Config{OnUsedInFinal: config.RetireHideAndReview})
 	require.NoError(t, err)
-	next := e.nodeAt(e.loc, filepath.Join(e.root, "resaved.mp4"))
-	e.tx(func(q *sqlcgen.Queries) error {
-		if err := q.ArchiveMediaNode(ctx, clip); err != nil {
-			return err
-		}
-		return q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{ID: clip, SupersededBy: sql.NullInt64{Int64: next, Valid: true}})
-	})
+	resave := func(old int64, name string) int64 {
+		next := e.nodeAt(e.loc, filepath.Join(e.root, name))
+		e.tx(func(q *sqlcgen.Queries) error {
+			if err := q.ArchiveMediaNode(ctx, old); err != nil {
+				return err
+			}
+			return q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{ID: old, SupersededBy: sql.NullInt64{Int64: next, Valid: true}})
+		})
+		return next
+	}
+	next := resave(resave(clip, "resaved.mp4"), "resaved-again.mp4")
 	// Before the pass, the new version is already held back.
 	rows, err := e.srv.db.Reader.ListPublishNodes(ctx, fmt.Sprintf("[%d]", next))
 	require.NoError(t, err)

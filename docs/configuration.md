@@ -413,7 +413,7 @@ publishing is on. Both are editable live in the settings UI, under "Trash & Rete
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `onReject` | string | `review` | `ignore`: the file is hidden in Immich and not listed. `review`: it is also listed. `trash`: a newly listed file is moved to the trash, with its companions and exports. Archive bytes stay, and the normal trash rules apply to other locations. A file that is picked, rated, pinned, manually published or used in a film, or whose trash would take such a file or one already listed, is listed for review instead. `trash.removeFromDevicesDefault` applies. |
+| `onReject` | string | `review` | `ignore`: the file is hidden in Immich and not listed. `review`: it is also listed. `trash`: a newly listed file is moved to the trash, with its companions and exports. Archive bytes stay, and the normal trash rules apply to other locations. A file that is picked, rated, pinned, manually published or used in a film, or whose trash would take such a file or one already listed, is listed for review instead. `trash.removeFromDevicesDefault` applies. **Security:** this needs no admin. Anyone who can set a file's fields, or a paired device whose catalog marks a reject, can then trash it and, with `trash.removeFromDevicesDefault`, queue its removal from devices. |
 | `onUsedInFinal` | string | `review` | `ignore`: not listed. `review`: listed, and stays in Immich until someone decides. `hide_and_review`: hidden at once and listed; "keep" makes it visible again. |
 
 A change applies to newly listed files. Setting `ignore` withdraws the open entries of that trigger. Switching to `trash`

@@ -385,7 +385,8 @@ broadcast over SSE.
 The asset list gets a `published` filter (`yes`, `no`, `pending`, `conflict`), and its rows get a publish badge.
 
 Any signed-in person can already set fields, so any of them can reject a file and thereby hide it
-from Immich. Trashing still needs an admin.
+from Immich. Trashing still needs an admin, unless an admin sets `retire.onReject` to `trash` (§8.2): that setting
+deliberately lets every such reject, a paired device's included, trash the file under the §6.4 guards.
 
 ### 7.2 Rules and activation (admin)
 
