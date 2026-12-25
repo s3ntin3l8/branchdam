@@ -14,6 +14,10 @@ type Querier interface {
 	// pairing_url is NULL (keyless server or pre-00034 legacy row). Last-4
 	// only -- never key material. No rows when every key is revoked/expired.
 	ActiveKeyPreviewForPairing(ctx context.Context, pairingID int64) (string, error)
+	// The node at a published path describes the file just written there. The
+	// perceptual hash, probed metadata and preview clip of earlier bytes no
+	// longer count; the clip worker queues a 'NONE' video again.
+	AdoptPublishedNode(ctx context.Context, arg AdoptPublishedNodeParams) error
 	AdoptResolveEdge(ctx context.Context, arg AdoptResolveEdgeParams) error
 	// The device authenticated with rotation-minted key ?1 for the first
 	// time (00043). Zero rows when another request already adopted it.
@@ -84,6 +88,8 @@ type Querier interface {
 	// stays (rows are never deleted); a NULL trashed_at means "not trashed".
 	ClearNodeTrashed(ctx context.Context, nodeID int64) error
 	ClearPublishAction(ctx context.Context, arg ClearPublishActionParams) (int64, error)
+	// A node marked again since it was read keeps its mark.
+	ClearPublishDirty(ctx context.Context, arg ClearPublishDirtyParams) error
 	// Rotation (00043): only the pairing's newest key is ever delivered, so
 	// an earlier rotation's sealed copy (pairing ?1, any key but ?2) is
 	// dropped. The flag stays: a device that already received that key may
@@ -339,6 +345,8 @@ type Querier interface {
 	CountPendingAgentEvents(ctx context.Context) (int64, error)
 	CountPendingDeviceRemovals(ctx context.Context, agentID string) (int64, error)
 	CountPreviewClipStates(ctx context.Context) ([]CountPreviewClipStatesRow, error)
+	CountPublishDirty(ctx context.Context) (int64, error)
+	CountPublishedCopiesByState(ctx context.Context) ([]CountPublishedCopiesByStateRow, error)
 	// Used by tests to assert mfa_recovery_codes rows are gone after
 	// password reset (Issue 10). Returns 0 when the user has no rows.
 	CountRecoveryCodesForUser(ctx context.Context, userID int64) (int64, error)
@@ -938,6 +946,7 @@ type Querier interface {
 	// transcript, the same way CLIP scores a proxy as its master.
 	GetProxyMasterNodeID(ctx context.Context, proxyID int64) (int64, error)
 	GetPublishOverride(ctx context.Context, nodeID int64) (PublishOverride, error)
+	GetPublishedCopyBySource(ctx context.Context, sourceNodeID int64) (PublishedCopy, error)
 	// The idempotency look-before-write read for Enqueue: does (node_id, remote)
 	// already exist, and in what state?
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
@@ -1181,6 +1190,7 @@ type Querier interface {
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
+	IsPublishedCopyNode(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
@@ -2269,15 +2279,20 @@ type Querier interface {
 	// ("no viable alternative at input 'GLOB'"), and full_hash is only ever
 	// written by internal/hashing.FullHash, which always emits lowercase hex.
 	ListPrunableNodes(ctx context.Context, arg ListPrunableNodesParams) ([]ListPrunableNodesRow, error)
+	// Every file the daily full pass looks at: the sources of copies, and the
+	// files a person made a choice about.
+	ListPublishCandidateNodeIDs(ctx context.Context) ([]int64, error)
 	// The nodes one group-forming edge below the given ones.
 	ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error)
+	ListPublishDirty(ctx context.Context) ([]ListPublishDirtyRow, error)
 	// publish_overrides and the reads that load a publish group
 	// (docs/curation.md 3). Id lists are JSON arrays.
-	// Each node with its signals. is_copy marks an existing Immich copy
-	// (target of an immich_export edge), is_frame a frame-set frame.
+	// Each node with its signals. is_copy marks an Immich copy (target of an
+	// immich_export edge, or a reconciler copy), is_frame a frame-set frame.
 	ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error)
 	// The group-forming edges into the given nodes.
 	ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error)
+	ListPublishProblems(ctx context.Context, limit int64) ([]ListPublishProblemsRow, error)
 	// One page of TRASHED, not yet purged nodes after after_id, by id: the
 	// candidates of "empty trash", which runs in bounded batches (a request
 	// must finish inside the server's write timeout). The handler filters them
@@ -2413,6 +2428,8 @@ type Querier interface {
 	// for a transcript stamp regardless of model. A FAILED run is retried up
 	// to max_attempts for the same stamp and model.
 	ListSummaryCandidates(ctx context.Context, arg ListSummaryCandidatesParams) ([]ListSummaryCandidatesRow, error)
+	// Copies whose source was replaced by a newer version of the same file.
+	ListSupersededPublishSources(ctx context.Context) ([]ListSupersededPublishSourcesRow, error)
 	// Same live-node predicate as ListMediaNodes: not archived, not
 	// trashed, not superseded.
 	ListTagCounts(ctx context.Context) ([]ListTagCountsRow, error)
@@ -2469,6 +2486,9 @@ type Querier interface {
 	ListTranscriptWords(ctx context.Context, nodeID int64) ([]ListTranscriptWordsRow, error)
 	// Every transcript row (tests and diagnostics).
 	ListTranscriptsForTest(ctx context.Context) ([]Transcript, error)
+	// Copies an interrupted pass left behind, and failures due for a retry
+	// (next_retry_unix is 0 when there is nothing to retry).
+	ListUnfinishedPublishNodeIDs(ctx context.Context, now int64) ([]int64, error)
 	// Reverse lookup when a master with document_id arrives: find live UNLINKED
 	// children whose XMP:OriginalDocumentID matches it, capped at ?2 rows.
 	ListUnlinkedNodesByOriginalDocumentID(ctx context.Context, arg ListUnlinkedNodesByOriginalDocumentIDParams) ([]MediaNode, error)
@@ -2584,6 +2604,9 @@ type Querier interface {
 	// rename, trash or new version landing since is not overwritten. MISSING is
 	// accepted because the watcher may record the unlink first.
 	MarkPruneCandidateMissing(ctx context.Context, arg MarkPruneCandidateMissingParams) (int64, error)
+	// published_copies and publish_dirty: the publish reconciler
+	// (docs/curation.md 4).
+	MarkPublishDirty(ctx context.Context, nodeID int64) error
 	// Mark a recovery code as used. The AND used_at IS NULL guard is
 	// defense-in-depth against the double-consume race that FindUnused-
 	// RecoveryCode's own used_at IS NULL filter can't prevent on its own:
@@ -2701,6 +2724,7 @@ type Querier interface {
 	// are older than the cutoff timestamp, preventing unbounded table accumulation
 	// across server restarts while preserving active or eventful jobs.
 	PruneOldZeroEventWatchJobs(ctx context.Context, finishedAt sql.NullInt64) (int64, error)
+	PublishPathReserved(ctx context.Context, path string) (int64, error)
 	// Same for each active pairing holding an alias of the node. Run after
 	// QueueCreatorRemovals: a device that is both creator and alias holder keeps
 	// the creator's uuid (the unique index drops the second row).
@@ -2735,6 +2759,8 @@ type Querier interface {
 	// A device re-points its node. Call it through agent.RebaseNodeTx, which also
 	// withdraws the server's verification of the stored full_hash.
 	RebaseNodePathByUUID(ctx context.Context, arg RebaseNodePathByUUIDParams) error
+	// Moves a copy, and its reserved path, to the successor of its source.
+	RebindPublishedCopy(ctx context.Context, arg RebindPublishedCopyParams) (int64, error)
 	// Realigns external_uid AND auth_provider on an existing user row.
 	// Used by the local reconciliation path in
 	// internal/users.Service.resolveLocal when a username-based lookup
@@ -2948,6 +2974,7 @@ type Querier interface {
 	RequeueTerminalPreviewClips(ctx context.Context) error
 	// Reset terminal rows with any fingerprint, including dormant nodes.
 	RequeueTerminalThumbnails(ctx context.Context) error
+	ReservePublishedCopy(ctx context.Context, arg ReservePublishedCopyParams) (PublishedCopy, error)
 	// The file changed, so nothing known about the old bytes applies, the device
 	// that sent them included. A row that already describes the new file (a device
 	// upload since the poller read it) stays as it is.
@@ -3127,6 +3154,13 @@ type Querier interface {
 	SetPreviewClipState(ctx context.Context, arg SetPreviewClipStateParams) (int64, error)
 	SetPublishAction(ctx context.Context, arg SetPublishActionParams) error
 	SetPublishPinned(ctx context.Context, arg SetPublishPinnedParams) error
+	// A file publishing did not write is at the path. Forgetting what was
+	// written keeps any later pass from taking it for the copy.
+	SetPublishedCopyForeign(ctx context.Context, arg SetPublishedCopyForeignParams) error
+	// What is about to be written, recorded before the file exists.
+	SetPublishedCopyPending(ctx context.Context, arg SetPublishedCopyPendingParams) error
+	SetPublishedCopyPublished(ctx context.Context, arg SetPublishedCopyPublishedParams) error
+	SetPublishedCopyState(ctx context.Context, arg SetPublishedCopyStateParams) error
 	SetSessionMFAVerified(ctx context.Context, arg SetSessionMFAVerifiedParams) error
 	// Backs M6: storage.LoadGuard calls this to deactivate a location whose
 	// root_path can't be resolved at startup (mount vanished) rather than

@@ -24,7 +24,7 @@ type proberCloser interface{ Close() }
 // probePool and prober are always set. Fill the optional ones through joinable,
 // so that a nil pointer stays a nil interface.
 type services struct {
-	supervisor, sweeper, scanTracker, immichSupervisor, drainer waiter
+	supervisor, sweeper, scanTracker, immichSupervisor, publishWorker, drainer waiter
 
 	inboxPoller, trashWorker, thumbWorker, clipWorker, rehashWorker waiter
 	hashBackfillWorker, reprobeWorker, geotagWorker, faceWorker     waiter
@@ -56,6 +56,7 @@ func newServices(st *storageDeps, in *ingestDeps, bg *backgroundWorkers, waitSid
 		sweeper:             joinable(in.sweeper),
 		scanTracker:         joinable(in.scanTracker),
 		immichSupervisor:    joinable(in.immichSupervisor),
+		publishWorker:       joinable(in.publishWorker),
 		drainer:             joinable(in.drainer),
 		inboxPoller:         joinable(bg.inboxPoller),
 		trashWorker:         joinable(bg.trashWorker),
@@ -190,6 +191,13 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 		// paths. Wait() itself is also a safe no-op when Immich was never
 		// configured or Reload last left it stopped.
 		if !waitBounded(joinCtx, log, "immichSupervisor.Wait()", svc.immichSupervisor.Wait) {
+			*dbUnsafeToClose = true
+		}
+	}
+	// publishWorker's loop stops on ctx.Done; Wait joins its current pass,
+	// which writes through short transactions, before db.Close.
+	if svc.publishWorker != nil {
+		if !waitBounded(joinCtx, log, "publishWorker.Wait()", svc.publishWorker.Wait) {
 			*dbUnsafeToClose = true
 		}
 	}

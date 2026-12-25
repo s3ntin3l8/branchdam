@@ -4,6 +4,7 @@ import type {
   AssetPublish,
   PublishOverridesRequest,
   PublishOverridesResponse,
+  PublishStatus,
   DisplayLut,
   AssetField,
   AssetFieldName,
@@ -714,6 +715,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getAssetPublish: (id: number) => request<AssetPublish>(`/api/v1/assets/${id}/publish`),
+  getPublishStatus: () => request<PublishStatus>("/api/v1/publish/status"),
 
   // Companion pairing API. /qr.svg is registered directly on the mux
   // (Huma is JSON-only), so it lives outside request<T> -- the SPA

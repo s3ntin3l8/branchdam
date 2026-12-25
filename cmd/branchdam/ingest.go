@@ -14,6 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/repath"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
@@ -33,6 +34,7 @@ type ingestDeps struct {
 	hub              *sse.Hub
 	scanTracker      *pipeline.ScanTracker
 	immichSupervisor *sync.Supervisor
+	publishWorker    *publish.Worker
 	attributionSvc   *attributionusers.Service
 	auditSvc         *audit.Service
 	captureZones     func() pipeline.ZoneSettings
@@ -126,6 +128,14 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	immichSupervisor.SetPeopleEvents(peopleEvents, hub.Broadcast)
 	immichSupervisor.Start(ctx, cfg)
 	settingsStore.Subscribe(immichSupervisor.Reload)
+
+	// Keeps the exports folder in step with the publish decisions
+	// (docs/curation.md 4). Idle while publish.enabled is false.
+	publishWorker := publish.NewWorker(database, guard, log,
+		func() bool { return settingsStore.Effective().Publish.Enabled },
+		func() string { return settingsStore.Effective().Immich.ExportPath },
+		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast))
+	publishWorker.Start(ctx)
 
 	watched := watchedFromConfig(cfg.StorageLocations)
 	swept := sweptFromConfig(cfg.StorageLocations)
@@ -252,7 +262,7 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 		prober: prober, hashPool: hashPool, probePool: probePool,
 		ingestDedup: ingestDedup, readLimiter: readLimiter, engine: engine,
 		smartIndex: smartIndex, hub: hub, scanTracker: scanTracker,
-		immichSupervisor: immichSupervisor, attributionSvc: attributionSvc,
+		immichSupervisor: immichSupervisor, publishWorker: publishWorker, attributionSvc: attributionSvc,
 		auditSvc: auditSvc, captureZones: captureZones, cameraNames: cameraNames,
 		supervisor: supervisor, sweeper: sweeper, drainer: drainer,
 		peopleUnsubscribe: peopleUnsubscribe, exitStartup: exitStartup,

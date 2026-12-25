@@ -152,6 +152,9 @@ func (s *Server) handlePublishOverrides(ctx context.Context, in *PublishOverride
 			if err := applyPublishActionTx(ctx, q, id, in.Body.Action, userID); err != nil {
 				return err
 			}
+			if err := q.MarkPublishDirty(ctx, id); err != nil {
+				return err
+			}
 			applied = append(applied, id)
 		}
 		if in.Body.Action != publishActionUnpublish {
@@ -165,6 +168,11 @@ func (s *Server) handlePublishOverrides(ctx context.Context, in *PublishOverride
 			}
 			if err != nil {
 				return err
+			}
+			for _, clearedID := range ids {
+				if err := q.MarkPublishDirty(ctx, clearedID); err != nil {
+					return err
+				}
 			}
 			cleared = append(cleared, ids...)
 		}

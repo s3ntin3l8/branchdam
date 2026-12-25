@@ -140,7 +140,8 @@ SELECT n.id, n.file_ext,
                     WHERE f.node_id = n.id AND f.field = 'pick' AND f.value = 'reject') AS INTEGER) AS rejected,
        CAST(EXISTS (SELECT 1 FROM media_edges c
                     WHERE c.target_node_id = n.id AND c.resolver = 'immich_export'
-                      AND c.is_active = 1 AND c.review_state <> 'REJECTED') AS INTEGER) AS is_copy,
+                      AND c.is_active = 1 AND c.review_state <> 'REJECTED')
+            OR EXISTS (SELECT 1 FROM published_copies p WHERE p.copy_node_id = n.id) AS INTEGER) AS is_copy,
        CAST(EXISTS (SELECT 1 FROM media_edges fr
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
@@ -166,8 +167,8 @@ type ListPublishNodesRow struct {
 
 // publish_overrides and the reads that load a publish group
 // (docs/curation.md 3). Id lists are JSON arrays.
-// Each node with its signals. is_copy marks an existing Immich copy
-// (target of an immich_export edge), is_frame a frame-set frame.
+// Each node with its signals. is_copy marks an Immich copy (target of an
+// immich_export edge, or a reconciler copy), is_frame a frame-set frame.
 func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPublishNodes, nodeIds)
 	if err != nil {
