@@ -1130,13 +1130,6 @@ WHERE f.model = sqlc.arg('model') AND f.node_id IN (
     ORDER BY p.node_id LIMIT sqlc.arg('lim'))
 ORDER BY f.node_id, f.frame_ms;
 
--- name: ListClipFramesForNode :many
--- One node's stored frame vectors of one model, to put a restored node
--- back into the index.
-SELECT node_id, frame_ms, embedding FROM node_clip_frames
-WHERE node_id = sqlc.arg('node_id') AND model = sqlc.arg('model')
-ORDER BY frame_ms;
-
 -- name: ListLiveClipNodeIDs :many
 -- Every live node: the only ones the index may hold and a tag rule preview
 -- may count.
@@ -1144,15 +1137,29 @@ SELECT id FROM media_nodes
 WHERE lifecycle_state IN ('ACTIVE', 'HIDDEN') AND superseded_by IS NULL
 ORDER BY id;
 
--- name: ListLiveClipFrameNodeIDs :many
--- Live nodes with stored vectors of one model: the ones the index should
--- hold.
-SELECT DISTINCT c.node_id FROM node_clip_frames c
-JOIN media_nodes n ON n.id = c.node_id
-WHERE c.model = sqlc.arg('model')
-  AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
-  AND n.superseded_by IS NULL
-ORDER BY c.node_id;
+-- name: ListNonLiveClipNodeIDs :many
+-- Those of the given node ids (a JSON array) that are no longer live, to
+-- drop them from the index.
+SELECT n.id FROM json_each(sqlc.arg('ids')) AS j
+JOIN media_nodes n ON n.id = CAST(j.value AS INTEGER)
+WHERE n.lifecycle_state NOT IN ('ACTIVE', 'HIDDEN')
+   OR n.superseded_by IS NOT NULL
+ORDER BY n.id;
+
+-- name: ListMissingClipFramesPage :many
+-- ListClipFramesPage without the given node ids (a JSON array): the live
+-- nodes with stored vectors that the index lacks (restored ones).
+SELECT f.node_id, f.frame_ms, f.embedding FROM node_clip_frames f
+WHERE f.model = sqlc.arg('model') AND f.node_id IN (
+    SELECT DISTINCT p.node_id FROM node_clip_frames p
+    JOIN media_nodes n ON n.id = p.node_id
+    WHERE p.model = sqlc.arg('model') AND p.node_id > sqlc.arg('after_node_id')
+      AND p.node_id NOT IN (
+          SELECT CAST(j.value AS INTEGER) FROM json_each(sqlc.arg('indexed')) AS j)
+      AND n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+      AND n.superseded_by IS NULL
+    ORDER BY p.node_id LIMIT sqlc.arg('lim'))
+ORDER BY f.node_id, f.frame_ms;
 
 -- name: ListProxyMasters :many
 -- (proxy, master) pairs of every active, accepted PROXY_OF edge: a proxy

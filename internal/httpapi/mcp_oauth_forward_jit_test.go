@@ -28,6 +28,7 @@ func jitOAuthEnv(t *testing.T, requireEmail bool) (gateEnv, func(sub string, ext
 	t.Cleanup(closeIssuer)
 	e := newGateEnv(t, auth.AuthModeBoth, func(c *config.Config) {
 		c.Auth.Forward.RequireEmailForJIT = requireEmail
+		c.Authz.AdminConfirmMaxAge = config.MaxAge(24 * time.Hour)
 		c.MCP = config.MCP{Enabled: true, OAuth: config.MCPOAuth{
 			Issuer: issuer, Audience: audience,
 			ScopeClaims: map[string]map[string][]string{"groups": {"team": {"mcp:read", "mcp:review"}}},
@@ -48,6 +49,9 @@ func jitOAuthEnv(t *testing.T, requireEmail bool) (gateEnv, func(sub string, ext
 func (e gateEnv) addJITUser(t *testing.T, name, email string) int64 {
 	t.Helper()
 	row, err := e.users.CreateForwardJITUser(context.Background(), name, email, true, time.Now().Unix(), "test")
+	require.NoError(t, err)
+	// As the browser request that provisions the account does.
+	_, err = e.db.ExecInTx(context.Background(), "UPDATE users SET idp_admin_confirmed_at = ?1 WHERE id = ?2", time.Now().Unix(), row.ID)
 	require.NoError(t, err)
 	return row.ID
 }
@@ -107,7 +111,15 @@ func TestMCPOAuthForwardJITByEmail(t *testing.T) {
 		"email": "bob@example.com", "preferred_username": "bob", "groups": []string{"team"},
 	}))
 
-	_, err := e.db.ExecInTx(context.Background(), "UPDATE users SET idp_admin_lost_at = ?1 WHERE id = ?2", time.Now().Unix(), jit)
+	// A confirmation older than authz.adminConfirmMaxAge no longer counts.
+	_, err := e.db.ExecInTx(context.Background(), "UPDATE users SET idp_admin_confirmed_at = 1 WHERE id = ?1", jit)
+	require.NoError(t, err)
+	failure, _ = confirmEdge(t, e, bob)
+	assert.Contains(t, failure, "admin")
+	_, err = e.db.ExecInTx(context.Background(), "UPDATE users SET idp_admin_confirmed_at = ?1 WHERE id = ?2", time.Now().Unix(), jit)
+	require.NoError(t, err)
+
+	_, err = e.db.ExecInTx(context.Background(), "UPDATE users SET idp_admin_lost_at = ?1 WHERE id = ?2", time.Now().Unix(), jit)
 	require.NoError(t, err)
 	failure, _ = confirmEdge(t, e, bob)
 	assert.Contains(t, failure, "admin")

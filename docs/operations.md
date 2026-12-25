@@ -616,7 +616,7 @@ startup check).
 
 The **Processing** page (admin only) shows each background worker's figures and the files it
 failed on: transcription, OCR, smart search, faces, summaries, thumbnails, preview clips, hash
-backfill and rehash. Retry one file, or all of a worker's failed files.
+backfill, rehash and probe re-read. Retry one file, or all of a worker's failed files.
 
 A preview clip is listed once it is `FAILED`, meaning all five attempts were used. No error text is
 stored for it; the server log line `thumbs: preview clip failed` has the cause. `UNSUPPORTED` clips

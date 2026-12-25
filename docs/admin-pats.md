@@ -171,8 +171,11 @@ expire. On upgrade, current admins count as confirmed at the time of the
 migration.
 
 For an MCP-only token, `LocalUserView.IsAdmin`
-is the owner's actual `is_admin`, so a non-admin assistant credential
-does not pass `RequireAdmin` on admin routes. Every other token keeps
+says whether the owner currently counts as a live admin: `is_admin` and,
+for a forward-auth account, neither the admin group lost at the identity
+provider nor a confirmation older than `authz.adminConfirmMaxAge`. A
+non-admin assistant credential therefore does not pass `RequireAdmin` on
+admin routes. Every other token keeps
 `IsAdmin=true`, which the lookup's live-admin predicate already
 guaranteed.
 
