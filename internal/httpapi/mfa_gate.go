@@ -3,6 +3,8 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/auth/mfa"
@@ -24,11 +26,11 @@ import (
 //	!user.HasMFA()                              -> allow (no MFA enrolled)
 //	user has MFA enrolled, MFAVerified == false -> restrict to allowlist
 //
-// When restricted, paths under /api/v1/* NOT in mfaGateAllowlist
-// return 403 with {"mfaChallengeRequired": true} so the SPA can branch
-// to the MFA challenge page. Non-/api paths (the SPA shell + assets)
-// are always allowed so the SPA itself can load and render the
-// challenge UI.
+// When restricted, a request passes only if it is in mfaGateAllowlist
+// or isMFAShellRequest accepts it (GET/HEAD of the SPA shell, its
+// assets and /healthz), so a reload can render the challenge UI.
+// Everything else returns 403 with {"mfaChallengeRequired": true} so
+// the SPA can branch to the MFA challenge page.
 func MFAGate(m *mfa.Service, log *slog.Logger) func(http.Handler) http.Handler {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -48,7 +50,7 @@ func MFAGate(m *mfa.Service, log *slog.Logger) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if isMFAAllowedPath(r) {
+			if isMFAAllowedPath(r) || isMFAShellRequest(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -77,7 +79,7 @@ func MFAGate(m *mfa.Service, log *slog.Logger) func(http.Handler) http.Handler {
 //
 // Anything else under /api/v1/* returns 403 with
 // {"mfaChallengeRequired": true} so the SPA can branch to the MFA
-// challenge page.
+// challenge page. The SPA shell is exempt separately, see MFAGate.
 var mfaGateAllowlist = map[string]struct{}{
 	"GET /api/v1/mfa/setup":      {},
 	"POST /api/v1/mfa/setup":     {},
@@ -93,6 +95,12 @@ func isMFAAllowedPath(r *http.Request) bool {
 	key := r.Method + " " + r.URL.Path
 	_, ok := mfaGateAllowlist[key]
 	return ok
+}
+
+// isMFAShellRequest is isPublicShellRequest minus Huma's OpenAPI
+// documents, including the /openapi-3.0.* ones that helper does not list.
+func isMFAShellRequest(r *http.Request) bool {
+	return isPublicShellRequest(r) && !strings.HasPrefix(path.Clean("/"+r.URL.Path), "/openapi")
 }
 
 func writeMFAChallengeRequired(w http.ResponseWriter) {
