@@ -12,6 +12,7 @@ import { SEEDED_AT, seedFaces } from "./faces.mjs";
 import { DEMO_CLIP_MODEL, seedSmartSearch, startMlStub } from "./smartsearch.mjs";
 import { DEMO_CATALOG_EDITS, DEMO_TRASHED_FILE, FRAME_SETS, FRAME_SETS_DIR, OLDER_SHOOT_SLUGS, generateMedia } from "./media.mjs";
 import { DEMO_TAG_RULE } from "./tagrules.mjs";
+import { seedInbox } from "./inbox.mjs";
 import { webDistStaleReason } from "./webdist.mjs";
 
 /**
@@ -55,7 +56,7 @@ export function renderConfig(cfg) {
   const locations = cfg.storageLocations
     .map(
       (l) =>
-        `  - name: ${q(l.name)}\n    rootPath: ${q(l.rootPath)}\n    tier: ${q(l.tier)}\n    readOnly: ${l.readOnly === true}`,
+        `  - name: ${q(l.name)}\n    rootPath: ${q(l.rootPath)}\n    tier: ${q(l.tier)}\n    readOnly: ${l.readOnly === true}${l.inbox ? "\n    inbox: true" : ""}`,
     )
     .join("\n");
   const agent = cfg.agent?.minClientVersion
@@ -535,7 +536,7 @@ export async function startDemo({ keep = false } = {}) {
     throw err;
   }
   const dirs = Object.fromEntries(
-    ["home", "tmp", "run", "bin", "data", "archive", "exports", "projects", "staging"].map((d) => [
+    ["home", "tmp", "run", "bin", "data", "archive", "exports", "projects", "staging", "inbox"].map((d) => [
       d,
       path.join(demoDir, d),
     ]),
@@ -557,6 +558,7 @@ export async function startDemo({ keep = false } = {}) {
       { name: "staging", rootPath: dirs.staging, tier: "TIER0_LOCAL_STAGING", readOnly: false },
       { name: "exports", rootPath: dirs.exports, tier: "TIER2_EXPORTS", readOnly: false },
       { name: "projects", rootPath: dirs.projects, tier: "PROJECTS", readOnly: false },
+      { name: "inbox", rootPath: dirs.inbox, tier: "TIER1_LOCAL_SCRATCH", readOnly: false, inbox: true },
     ],
   };
   const configPath = path.join(dirs.data, "config.yaml");
@@ -648,7 +650,8 @@ export async function startDemo({ keep = false } = {}) {
     const { locations } = await api("/api/v1/storage-locations").then((b) => ({
       locations: Array.isArray(b) ? b : (b.locations ?? b.items ?? []),
     }));
-    const scannable = locations.filter((l) => !String(l.tier).startsWith("TIER0"));
+    // The inbox is never scanned.
+    const scannable = locations.filter((l) => !String(l.tier).startsWith("TIER0") && l.name !== "inbox");
     const idle = async () => (await api("/api/v1/jobs")).jobs.every((j) => j.state !== "RUNNING");
     for (let pass = 0; pass < 2; pass++) {
       for (const loc of scannable) {
@@ -783,6 +786,7 @@ export async function startDemo({ keep = false } = {}) {
       }
     }
     await seedPublishedCopies(cfg.database.path, cfg.immich.exportPath);
+    await seedInbox(cfg.database.path, dirs.inbox);
     // A publish rule switched on the way an admin does it (dry run, then apply), and one manual
     // choice the idle reconciler leaves pending.
     try {

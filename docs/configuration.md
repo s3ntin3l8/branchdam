@@ -683,7 +683,7 @@ names (`~`, `.tmp`, `.part`) are skipped. A file is taken once its size and mtim
 A missing or unreachable folder changes no row. A folder that was emptied while the server was down keeps its
 old rows until a file is in it again, because it looks the same as a share that did not mount.
 
-Admins list the files with `GET /api/v1/inbox`, and use `POST /api/v1/inbox/{id}/dismiss` or `.../retry`.
+Admins decide on held files on the **Inbox** page of the web app. The same is available over the API: they list the files with `GET /api/v1/inbox`, and use `POST /api/v1/inbox/{id}/dismiss` or `.../retry`.
 `POST /api/v1/inbox/{id}/file` with `{"as": "edit", "originalId": 123}` files a held photo or video as an edit of
 the asset picked.
 

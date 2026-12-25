@@ -836,6 +836,18 @@
       "padding": 16
     },
     {
+      "name": "inbox",
+      "path": "/inbox",
+      "tags": ["check", "audit"],
+      "settle": "main li:has-text(\"DSC0110_bw.jpg\") li img >> nth=1"
+    },
+    {
+      "name": "inbox-empty",
+      "path": "/inbox",
+      "tags": ["check", "audit"],
+      "settle": "main:has-text(\"No inbox is set up\")"
+    },
+    {
       "name": "collections",
       "path": "/collections",
       "tags": ["presentation", "check", "audit"],

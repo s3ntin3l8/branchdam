@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEventStream } from "./hooks/useEventStream";
 import { useIsDesktop } from "./hooks/useIsDesktop";
 import { useModalFocus } from "./hooks/useModalFocus";
-import { useMe, useUnlinkedCount, useConfig, usePeopleNavVisible } from "./hooks/queries";
+import { useMe, useUnlinkedCount, useConfig, usePeopleNavVisible, useInbox } from "./hooks/queries";
 import { api, API_AUTH_ERROR_EVENT, ME_PATH, type ApiAuthErrorDetail } from "./api/client";
 import { AuthErrorBanner } from "./components/AuthErrorBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -125,6 +125,8 @@ export function Layout() {
   const { disconnected } = useEventStream({ enabled: signedIn && !me?.mfaRequired });
   const { data: unlinkedCount } = useUnlinkedCount();
   const { data: config } = useConfig();
+  const { data: inbox } = useInbox({ enabled: signedIn && !me?.mfaRequired && me?.isAdmin === true });
+  const heldCount = inbox?.items?.filter((item) => item.state === "HELD").length ?? 0;
   const mapEnabled = config?.map?.enabled === true;
   const adminNav = [
     { to: "/processing", label: "Processing", show: me?.isAdmin === true },
@@ -286,6 +288,16 @@ export function Layout() {
             </NavItem>
             <NavItem to="/collections">Collections</NavItem>
             <NavItem to="/audit">Audit Queue</NavItem>
+            {me?.isAdmin === true && (
+              <NavItem to="/inbox">
+                <span>Inbox</span>
+                {heldCount > 0 && (
+                  <span className="rounded bg-amber-900 px-1.5 py-0.5 text-xs text-amber-200" title={`${heldCount} files need a decision`}>
+                    {heldCount}
+                  </span>
+                )}
+              </NavItem>
+            )}
             {mapEnabled && <NavItem to="/map">Map</NavItem>}
             {peopleEnabled && <NavItem to="/people">People</NavItem>}
             <NavItem to="/ingest">Ingest</NavItem>

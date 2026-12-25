@@ -95,6 +95,7 @@ describe("useEventStream", () => {
       ["progress"],
       ["publish-status"],
       ["publish-preview-assets"],
+      ["inbox"],
       ["assets"],
       ["assets", "infinite"],
       ["asset-metadata"],
