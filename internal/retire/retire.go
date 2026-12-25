@@ -63,20 +63,40 @@ type Facts struct {
 }
 
 // LoadFacts reads the signals of nodeIDs and of every used clip through q,
-// which is db.Reader or a writer transaction's queries.
+// which is db.Reader or a writer transaction's queries. It reads every film in
+// the library: LoadFactsFor is for a caller that asks about a few files.
 func LoadFacts(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (*Facts, error) {
 	pairs, err := q.ListUsedInPairs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list used clips: %w", err)
 	}
+	ids := slices.Clone(nodeIDs)
+	for _, p := range pairs {
+		ids = append(ids, p.ClipID)
+	}
+	return newFacts(ctx, q, ids, pairs)
+}
+
+// LoadFactsFor is LoadFacts for nodeIDs alone.
+func LoadFactsFor(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (*Facts, error) {
+	rows, err := q.ListUsedInPairsOf(ctx, jsonIDs(nodeIDs))
+	if err != nil {
+		return nil, fmt.Errorf("list films of files: %w", err)
+	}
+	pairs := make([]sqlcgen.ListUsedInPairsRow, 0, len(rows))
+	for _, r := range rows {
+		pairs = append(pairs, sqlcgen.ListUsedInPairsRow(r))
+	}
+	return newFacts(ctx, q, slices.Clone(nodeIDs), pairs)
+}
+
+func newFacts(ctx context.Context, q *sqlcgen.Queries, ids []int64, pairs []sqlcgen.ListUsedInPairsRow) (*Facts, error) {
 	f := &Facts{
 		nodes: map[int64]sqlcgen.ListRetireNodesRow{},
 		uses:  map[int64][]sqlcgen.ListUsedInPairsRow{},
 	}
-	ids := slices.Clone(nodeIDs)
 	for _, p := range pairs {
 		f.uses[p.ClipID] = append(f.uses[p.ClipID], p)
-		ids = append(ids, p.ClipID)
 	}
 	slices.Sort(ids)
 	rows, err := q.ListRetireNodes(ctx, jsonIDs(slices.Compact(ids)))
@@ -112,6 +132,16 @@ func isCompanion(n sqlcgen.ListRetireNodesRow) bool {
 // trashed from the review list, whatever else is true of it.
 func (f *Facts) UsedInFinal(id int64) bool {
 	return slices.ContainsFunc(f.uses[id], func(p sqlcgen.ListUsedInPairsRow) bool { return p.Trashed == 0 })
+}
+
+// AnyUsedInFinal reports whether one of the files just trashed is in a film.
+// A film the same trash took still counts.
+func (f *Facts) AnyUsedInFinal(trashed []int64) bool {
+	return slices.ContainsFunc(trashed, func(id int64) bool {
+		return slices.ContainsFunc(f.uses[id], func(p sqlcgen.ListUsedInPairsRow) bool {
+			return p.Trashed == 0 || slices.Contains(trashed, p.FinalID)
+		})
+	})
 }
 
 // qualifyingFinals are the films that list the clip as used, or none when a

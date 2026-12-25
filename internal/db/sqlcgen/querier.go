@@ -1432,7 +1432,9 @@ type Querier interface {
 	// itself reported (internal:camera_model_raw, empty when camera_model is it).
 	// Backs the camera-name worker's keyset batches (internal/cameranames).
 	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
-	// The other half of each RAW+JPEG pair among the given nodes.
+	// The other half of each RAW+JPEG pair among the given nodes. The extensions
+	// match ListCameraPairSourceIDs: a manual CAMERA_PAIR edge between other
+	// files is not a pair.
 	ListCameraPairPartners(ctx context.Context, nodeIds string) ([]ListCameraPairPartnersRow, error)
 	// The subset of node_ids (JSON array) that are the source of an active,
 	// accepted/confirmed CAMERA_PAIR edge from a still RAW to a live JPEG/HEIC
@@ -2649,6 +2651,13 @@ type Querier interface {
 	// not a person's. qualifies marks a film that is ACTIVE in the archive with a
 	// server-verified hash; trashed one that is gone.
 	ListUsedInPairs(ctx context.Context) ([]ListUsedInPairsRow, error)
+	// ListUsedInPairs for the given files only, reading just the edges of their
+	// own version chains. Keep the two in step.
+	// Every film each clip is used in. An edge of a superseded clip counts for
+	// its latest version. A rejection of the same pair drops a resolver's link,
+	// not a person's. qualifies marks a film that is ACTIVE in the archive with a
+	// server-verified hash; trashed one that is gone.
+	ListUsedInPairsOf(ctx context.Context, nodeIds string) ([]ListUsedInPairsOfRow, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,
 	// revoked yesterday" history). Plaintext is never stored, so the

@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -81,6 +83,16 @@ type ListRetireOutput struct {
 	}
 }
 
+// Resolve clears the server's write deadline: a batch of trashes moves files,
+// which on a slow mount takes longer than http.writeTimeoutSecs, and the items
+// already done would be reported to nobody.
+func (*RetireActionsInput) Resolve(hctx huma.Context) []error {
+	if rw, ok := hctx.BodyWriter().(http.ResponseWriter); ok {
+		_ = http.NewResponseController(rw).SetWriteDeadline(time.Time{})
+	}
+	return nil
+}
+
 type RetireActionsInput struct {
 	Body struct {
 		IDs    []int64 `json:"ids" minItems:"1" maxItems:"500"`
@@ -145,7 +157,7 @@ func (s *Server) handleListRetire(ctx context.Context, in *ListRetireInput) (*Li
 		for _, r := range rows {
 			ids = append(ids, r.NodeID)
 		}
-		facts, err := retire.LoadFacts(ctx, q, ids)
+		facts, err := retire.LoadFactsFor(ctx, q, ids)
 		if err != nil {
 			return err
 		}
@@ -196,7 +208,7 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 	out.Body.Results = []retireResultDTO{}
 	ids := slices.Clone(in.Body.IDs)
 	slices.Sort(ids)
-	var done, trashed []int64
+	var done, trashed, withdrawn []int64
 	for _, id := range slices.Compact(ids) {
 		result := retireResultDTO{ID: id}
 		nodeID, err := s.runRetireAction(ctx, id, in.Body.Action, userID, removeFromDevices)
@@ -211,6 +223,9 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 				trashed = append(trashed, nodeID)
 			}
 		case errors.As(err, &refusal):
+			if refusal.withdraw {
+				withdrawn = append(withdrawn, nodeID)
+			}
 			result.Error = refusal.msg
 			out.Body.Failed++
 		default:
@@ -225,7 +240,7 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 	if s.hub != nil {
 		s.hub.Broadcast()
 	}
-	if len(done) > 0 && s.audit != nil {
+	if len(done)+len(withdrawn) > 0 && s.audit != nil {
 		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bulkAuditTimeout)
 		defer cancel()
 		principal := principalFromCtx(ctx)
@@ -236,6 +251,9 @@ func (s *Server) handleRetireActions(ctx context.Context, in *RetireActionsInput
 			}
 		}
 		details := map[string]any{"action": in.Body.Action, "nodeIds": done}
+		if len(withdrawn) > 0 {
+			details["withdrawnNodeIds"] = withdrawn
+		}
 		if err := s.audit.WriteActorAudit(auditCtx, principal, auditPkg.EventRetireActions, "retire_candidate", "", details); err != nil {
 			return nil, huma.Error500InternalServerError("write audit", err)
 		}
@@ -292,7 +310,7 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 		return retireRefusal{msg: "a rejected file is already hidden; keep it or move it to the trash"}
 	}
 
-	facts, err := retire.LoadFacts(ctx, q, []int64{c.NodeID})
+	facts, err := retire.LoadFactsFor(ctx, q, []int64{c.NodeID})
 	if err != nil {
 		return err
 	}
@@ -328,7 +346,11 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 		}
 		// The trash takes companions (a camera JPEG included) and exports
 		// along. Check what it really took; refusing rolls it all back.
-		if slices.ContainsFunc(moves.Trashed(), facts.UsedInFinal) {
+		took, err := retire.LoadFactsFor(ctx, q, moves.Trashed())
+		if err != nil {
+			return err
+		}
+		if took.AnyUsedInFinal(moves.Trashed()) {
 			return retireRefusal{msg: "a companion or export of this file is used in a film, so it is not trashed here"}
 		}
 		if removeFromDevices {

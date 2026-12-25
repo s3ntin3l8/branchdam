@@ -13,9 +13,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/auth"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -320,6 +322,74 @@ func TestRetireKeepAndStaleCandidate(t *testing.T) {
 	assert.Len(t, e.list("?state=WITHDRAWN"), 1)
 }
 
+// A request whose only effect was a withdrawal is still audited.
+func TestRetireWithdrawalOnlyIsAudited(t *testing.T) {
+	t.Parallel()
+	e := newRetireEnv(t, true)
+	a := e.node("a.jpg")
+	e.reject(a)
+	e.sync()
+	e.tx(func(q *sqlcgen.Queries) error {
+		return q.UpsertEmbeddedAssetField(context.Background(), sqlcgen.UpsertEmbeddedAssetFieldParams{NodeID: a, Field: "pick", Value: "none"})
+	})
+	assert.Equal(t, 1, e.act("keep", e.list("")[0].ID).Body.Failed)
+	_, _, found := findActorAuditRow(t, e.srv, "retire.actions")
+	assert.True(t, found)
+}
+
+func TestRetireTrashTakesCameraJPEG(t *testing.T) {
+	t.Parallel()
+	e := newRetireEnv(t, true)
+	raw, jpeg := e.node("p.arw"), e.node("p.jpg")
+	e.edge(raw, jpeg, "CAMERA_PAIR")
+	e.reject(raw)
+	e.sync()
+
+	out := e.act("trash", e.list("?trigger=REJECTED")[0].ID)
+	require.Equal(t, 1, out.Body.Succeeded, out.Body.Results)
+	assert.Equal(t, "TRASHED", e.state(raw))
+	assert.Equal(t, "TRASHED", e.state(jpeg))
+	assert.NoFileExists(t, filepath.Join(e.root, "p.jpg"))
+}
+
+// A CAMERA_PAIR edge made by hand between other files is not a RAW+JPEG pair.
+func TestRetirePairedWithNeedsRawAndJPEG(t *testing.T) {
+	t.Parallel()
+	e := newRetireEnv(t, true)
+	a, b := e.node("a.mp4"), e.node("b.mp4")
+	e.edge(a, b, "CAMERA_PAIR")
+	e.reject(a)
+	e.reject(b)
+	e.sync()
+	items := e.list("")
+	require.Len(t, items, 2)
+	assert.Nil(t, items[0].PairedWith)
+	assert.Nil(t, items[1].PairedWith)
+}
+
+// An edge of a replaced version counts for the version that replaced it.
+func TestRetireRejectedSuccessorOfUsedClip(t *testing.T) {
+	t.Parallel()
+	e := newRetireEnv(t, true)
+	old, next, film := e.node("old.mp4"), e.node("next.mp4"), e.node("film.mp4")
+	e.edge(old, film, "USED_IN")
+	e.tx(func(q *sqlcgen.Queries) error {
+		if err := q.ArchiveMediaNode(context.Background(), old); err != nil {
+			return err
+		}
+		return q.SetSupersededBy(context.Background(), sqlcgen.SetSupersededByParams{
+			ID: old, SupersededBy: sql.NullInt64{Int64: next, Valid: true},
+		})
+	})
+	e.reject(next)
+	e.sync()
+	items := e.list("?trigger=REJECTED")
+	require.Len(t, items, 1)
+	assert.True(t, items[0].UsedInFinal)
+	assert.Equal(t, 1, e.act("trash", items[0].ID).Body.Failed)
+	assert.Equal(t, "ACTIVE", e.state(next))
+}
+
 func TestRetireWhilePublishingIsOff(t *testing.T) {
 	t.Parallel()
 	e := newRetireEnv(t, false)
@@ -336,4 +406,17 @@ func TestRetireActionsNeedAnAdmin(t *testing.T) {
 	e := newRetireEnv(t, true)
 	rec := publishReq(t, e.srv, http.MethodPost, "/api/v1/retire/actions", `{"ids":[1],"action":"keep"}`, "viewers")
 	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	// An assistant token is refused though its owner is an admin.
+	asAssistant := auth.ContextWithOAuth(context.Background(), auth.Principal{
+		Kind: auth.KindUser, Authenticated: true, AuthProvider: auth.AuthProviderOAuth,
+		Groups: []string{"dam-admins"}, UserID: 1, Name: "admin",
+	}, []string{"mcp:review"}, true)
+	require.True(t, e.srv.callerIsAdmin(asAssistant))
+	in := &RetireActionsInput{}
+	in.Body.IDs, in.Body.Action = []int64{1}, "trash"
+	_, err := e.srv.handleRetireActions(asAssistant, in)
+	var status huma.StatusError
+	require.ErrorAs(t, err, &status)
+	assert.Equal(t, http.StatusForbidden, status.GetStatus())
 }

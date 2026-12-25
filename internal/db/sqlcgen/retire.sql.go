@@ -52,17 +52,23 @@ const listCameraPairPartners = `-- name: ListCameraPairPartners :many
 SELECT CAST(e.source_node_id AS INTEGER) AS node_id, p.id AS partner_id, p.file_name
 FROM media_edges e
 JOIN media_nodes p ON p.id = e.target_node_id
+JOIN media_nodes n ON n.id = e.source_node_id
 WHERE e.relationship_type = 'CAMERA_PAIR' AND e.is_active = 1
   AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
   AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND lower(ltrim(n.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+  AND lower(ltrim(p.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif')
   AND e.source_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 UNION
 SELECT CAST(e.target_node_id AS INTEGER) AS node_id, p.id AS partner_id, p.file_name
 FROM media_edges e
 JOIN media_nodes p ON p.id = e.source_node_id
+JOIN media_nodes n ON n.id = e.target_node_id
 WHERE e.relationship_type = 'CAMERA_PAIR' AND e.is_active = 1
   AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
   AND p.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+  AND lower(ltrim(p.file_ext, '.')) IN ('arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw')
+  AND lower(ltrim(n.file_ext, '.')) IN ('jpg', 'jpeg', 'heic', 'heif')
   AND e.target_node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 ORDER BY 1, 2
 `
@@ -73,7 +79,9 @@ type ListCameraPairPartnersRow struct {
 	FileName  string
 }
 
-// The other half of each RAW+JPEG pair among the given nodes.
+// The other half of each RAW+JPEG pair among the given nodes. The extensions
+// match ListCameraPairSourceIDs: a manual CAMERA_PAIR edge between other
+// files is not a pair.
 func (q *Queries) ListCameraPairPartners(ctx context.Context, nodeIds string) ([]ListCameraPairPartnersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCameraPairPartners, nodeIds)
 	if err != nil {
@@ -454,6 +462,89 @@ func (q *Queries) ListUsedInPairs(ctx context.Context) ([]ListUsedInPairsRow, er
 	items := []ListUsedInPairsRow{}
 	for rows.Next() {
 		var i ListUsedInPairsRow
+		if err := rows.Scan(
+			&i.ClipID,
+			&i.FinalID,
+			&i.Trashed,
+			&i.Qualifies,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsedInPairsOf = `-- name: ListUsedInPairsOf :many
+WITH RECURSIVE ancestors(node_id) AS (
+    SELECT CAST(value AS INTEGER) AS node_id
+    FROM json_each(CAST(?1 AS TEXT))
+    UNION
+    SELECT n.id
+    FROM ancestors a
+    JOIN media_nodes n ON n.superseded_by = a.node_id
+),
+used(clip_id, final_id, review_state) AS (
+    SELECT e.source_node_id AS clip_id, e.target_node_id AS final_id, e.review_state
+    FROM media_edges e
+    WHERE e.source_node_id IN (SELECT node_id FROM ancestors)
+      AND e.relationship_type = 'USED_IN'
+      AND ((e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+           OR e.review_state = 'REJECTED')
+    UNION
+    SELECT n.superseded_by, u.final_id, u.review_state
+    FROM used u
+    JOIN media_nodes n ON n.id = u.clip_id
+    WHERE n.superseded_by IS NOT NULL
+)
+SELECT u.clip_id, u.final_id,
+       CAST(t.lifecycle_state = 'TRASHED' AS INTEGER) AS trashed,
+       CAST(t.lifecycle_state = 'ACTIVE' AND t.superseded_by IS NULL
+            AND s.tier = 'TIER3_MASTER_ARCHIVE'
+            AND EXISTS (SELECT 1 FROM full_hash_provenance h
+                        WHERE h.node_id = t.id AND h.source = 'SERVER'
+                          AND h.full_hash = t.full_hash) AS INTEGER) AS qualifies
+FROM used u
+JOIN media_nodes c ON c.id = u.clip_id AND c.superseded_by IS NULL
+JOIN media_nodes t ON t.id = u.final_id
+JOIN storage_locations s ON s.id = t.storage_location_id
+WHERE u.review_state = 'CONFIRMED'
+   OR (u.review_state = 'AUTO_ACCEPTED'
+       AND NOT EXISTS (SELECT 1 FROM used r
+                       WHERE r.clip_id = u.clip_id AND r.final_id = u.final_id
+                         AND r.review_state = 'REJECTED'))
+GROUP BY u.clip_id, u.final_id
+ORDER BY u.clip_id, u.final_id
+`
+
+type ListUsedInPairsOfRow struct {
+	ClipID    int64
+	FinalID   int64
+	Trashed   int64
+	Qualifies int64
+}
+
+// ListUsedInPairs for the given files only, reading just the edges of their
+// own version chains. Keep the two in step.
+// Every film each clip is used in. An edge of a superseded clip counts for
+// its latest version. A rejection of the same pair drops a resolver's link,
+// not a person's. qualifies marks a film that is ACTIVE in the archive with a
+// server-verified hash; trashed one that is gone.
+func (q *Queries) ListUsedInPairsOf(ctx context.Context, nodeIds string) ([]ListUsedInPairsOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsedInPairsOf, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsedInPairsOfRow{}
+	for rows.Next() {
+		var i ListUsedInPairsOfRow
 		if err := rows.Scan(
 			&i.ClipID,
 			&i.FinalID,
