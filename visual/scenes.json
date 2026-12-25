@@ -1031,6 +1031,16 @@
       "padding": 24
     },
     {
+      "name": "publish-preview-files",
+      "path": "/settings/connections",
+      "tags": ["check"],
+      "steps": [
+        { "click": "[data-testid=\"publishing-card\"] button:text-is(\"Preview\")" },
+        { "click": "[data-testid=\"publishing-card\"] li:has-text(\"would be published\") a" }
+      ],
+      "settle": "h1:text-is(\"Files that would be published\") >> xpath=../.. >> li >> nth=0"
+    },
+    {
       "name": "settings-publishing-active",
       "path": "/settings/connections",
       "tags": ["check"],

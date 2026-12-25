@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { PublishOverridesRequest } from "../../api/types";
+import type { PublishOverridesRequest, PublishPreviewAssetsParams } from "../../api/types";
 
 export function useAssetPublish(id: number, enabled: boolean) {
   return useQuery({ queryKey: ["asset-publish", id], queryFn: () => api.getAssetPublish(id), enabled, retry: false });
@@ -9,6 +9,15 @@ export function useAssetPublish(id: number, enabled: boolean) {
 // Admin only; says whether publishing is on at all.
 export function usePublishStatus({ enabled }: { enabled: boolean }) {
   return useQuery({ queryKey: ["publish-status"], queryFn: api.getPublishStatus, enabled, retry: false });
+}
+
+export function usePublishPreviewAssets(params: PublishPreviewAssetsParams, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["publish-preview-assets", params],
+    queryFn: () => api.listPublishPreviewAssets(params),
+    enabled,
+    retry: false,
+  });
 }
 
 export function useSetPublishOverrides() {

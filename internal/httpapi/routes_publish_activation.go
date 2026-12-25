@@ -59,6 +59,7 @@ type PublishApplyRulesInput struct {
 func (s *Server) registerPublishActivationRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/publish/activate", s.handlePublishActivate)
 	huma.Post(api, "/api/v1/publish/apply-rules", s.handlePublishApplyRules)
+	huma.Get(api, "/api/v1/publish/preview/assets", s.handlePublishPreviewAssets)
 }
 
 // autoExport runs export while publishing is off. Activation waits for it, so
@@ -81,7 +82,7 @@ func (s *Server) publishing() bool {
 type libraryDiff struct {
 	toPublish, toUnpublish []int64
 	byReason               map[string]int64
-	rejected               int64
+	rejected               []int64
 }
 
 // diffLibrary decides the whole library with the stored rules plus extra, and
@@ -117,7 +118,7 @@ func (s *Server) diffLibrary(ctx context.Context, extra []publish.RuleDef, adopt
 	for _, id := range slices.Sorted(maps.Keys(outcome.Decisions)) {
 		d := outcome.Decisions[id]
 		if d.Reason == publish.ReasonRejected {
-			out.rejected++
+			out.rejected = append(out.rejected, id)
 		}
 		if d.Published == published[id] {
 			continue
@@ -191,7 +192,7 @@ func (s *Server) previewActivation(ctx context.Context, change publishActivation
 	if out.libraryDiff, err = s.diffLibrary(ctx, extra, adopted, adopted); err != nil {
 		return out, err
 	}
-	out.token, err = previewToken("activate", change.PhotosRule, out.autoExportWas, out.toPublish, out.toUnpublish)
+	out.token, err = previewToken("activate", change.PhotosRule, out.autoExportWas, out.toPublish, out.toUnpublish, out.rejected)
 	return out, err
 }
 
@@ -212,7 +213,7 @@ func (s *Server) previewActivationOutput(ctx context.Context, change publishActi
 		return nil, err
 	}
 	dto := p.dto(p.token)
-	dto.Activation = &publishActivationDTO{Rejected: p.rejected, Adopted: p.adopted, PhotosRuleOffered: p.autoExportWas}
+	dto.Activation = &publishActivationDTO{Rejected: int64(len(p.rejected)), Adopted: p.adopted, PhotosRuleOffered: p.autoExportWas}
 	return &PublishPreviewOutput{Body: dto}, nil
 }
 
@@ -272,7 +273,7 @@ func (s *Server) handlePublishActivate(ctx context.Context, in *PublishActivateI
 		"toPublish": len(p.toPublish), "toUnpublish": len(p.toUnpublish),
 	})
 	dto := p.dto(p.token)
-	dto.Activation = &publishActivationDTO{Rejected: p.rejected, Adopted: int64(adopted), PhotosRuleOffered: p.autoExportWas}
+	dto.Activation = &publishActivationDTO{Rejected: int64(len(p.rejected)), Adopted: int64(adopted), PhotosRuleOffered: p.autoExportWas}
 	return &PublishPreviewOutput{Body: dto}, nil
 }
 

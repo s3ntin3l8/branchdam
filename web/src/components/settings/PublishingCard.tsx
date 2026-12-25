@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { api, ApiError } from "../../api/client";
-import type { PublishPreview, PublishStatus } from "../../api/types";
+import type { PublishPreview, PublishPreviewSet, PublishStatus } from "../../api/types";
 import { useSettings } from "../../hooks/queries";
 import { usePublishStatus } from "../../hooks/queries/publish";
 import { useMe } from "../../hooks/queries/users";
@@ -24,7 +24,7 @@ function useRefreshPublishing() {
   };
 }
 
-function PreviewCount({ count, label, to, link }: { count: number; label: string; to: string; link: string }) {
+function PreviewCount({ count, label, to }: { count: number; label: string; to: string }) {
   return (
     <li>
       <span className="font-semibold text-neutral-100">{count.toLocaleString()}</span> {label}
@@ -32,7 +32,7 @@ function PreviewCount({ count, label, to, link }: { count: number; label: string
         <>
           {" · "}
           <Link to={to} className={LINK}>
-            {link}
+            Show these files
           </Link>
         </>
       )}
@@ -45,7 +45,12 @@ function Activation() {
   const settings = useSettings();
   const refresh = useRefreshPublishing();
   const autoExport = settings.data?.fields.find((f) => f.key === "immich.autoExport")?.value === true;
-  const [wantsRule, setWantsRule] = useState(true);
+  // The rule choice lives in the history state: a preview list links back with
+  // it, and the browser's Back button returns to the entry that holds it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const backFrom = location.state as { photosRule?: boolean } | null;
+  const [wantsRule, setWantsRule] = useState(backFrom?.photosRule ?? true);
   const photosRule = autoExport && wantsRule;
   const [confirming, setConfirming] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -70,6 +75,9 @@ function Activation() {
     },
   });
   const data = preview.data;
+  // The server rebuilds the same set from the rule choice and checks the token.
+  const previewListPath = (set: PublishPreviewSet, token: string) =>
+    `/publish-preview?${new URLSearchParams({ set, token, ...(photosRule && { photosRule: "true" }) })}`;
 
   return (
     <>
@@ -87,6 +95,11 @@ function Activation() {
               disabled={preview.isPending || activate.isPending}
               onChange={(e) => {
                 setWantsRule(e.target.checked);
+                void navigate(location, {
+                  replace: true,
+                  preventScrollReset: true,
+                  state: { photosRule: e.target.checked },
+                });
                 setChanged(false);
                 preview.reset();
                 activate.reset();
@@ -122,19 +135,12 @@ function Activation() {
         )}
         {data && (
           <ul className="mt-3 space-y-1">
-            <PreviewCount
-              count={data.toPublish}
-              label="would be published"
-              to={photosRule ? "/assets?mediaType=photo" : "/assets"}
-              link={photosRule ? "Show photos" : "Show assets"}
-            />
-            {/* At activation only a reject or a manual choice removes a file. */}
-            <PreviewCount count={data.toUnpublish} label="would be removed" to="/assets?pick=reject" link="Show rejected" />
+            <PreviewCount count={data.toPublish} label="would be published" to={previewListPath("published", data.token)} />
+            <PreviewCount count={data.toUnpublish} label="would be removed" to={previewListPath("removed", data.token)} />
             <PreviewCount
               count={data.activation?.rejected ?? 0}
               label="would be hidden because they are rejected"
-              to="/assets?pick=reject"
-              link="Show rejected"
+              to={previewListPath("rejected", data.token)}
             />
           </ul>
         )}

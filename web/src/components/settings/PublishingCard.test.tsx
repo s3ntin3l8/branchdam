@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { PublishingCard } from "./PublishingCard";
 import { api, ApiError } from "../../api/client";
 import type { PublishPreview, PublishStatus } from "../../api/types";
@@ -37,15 +37,27 @@ const preview = (toPublish: number, token: string): PublishPreview => ({
   activation: { rejected: 5, adopted: 0, photosRuleOffered: true },
 });
 
-function renderCard({ isAdmin = true, autoExport = true, status = OFF } = {}) {
+function ListStandIn() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      Browser back
+    </button>
+  );
+}
+
+function renderCard({ isAdmin = true, autoExport = true, status = OFF, state = null as unknown } = {}) {
   vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin } as never);
   vi.mocked(api.getSettings).mockResolvedValue({ fields: [{ key: "immich.autoExport", value: autoExport }] } as never);
   vi.mocked(api.getPublishStatus).mockResolvedValue(status);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <PublishingCard />
+      <MemoryRouter initialEntries={[{ pathname: "/settings/connections", state }]}>
+        <Routes>
+          <Route path="/settings/connections" element={<PublishingCard />} />
+          <Route path="/publish-preview" element={<ListStandIn />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -66,6 +78,15 @@ beforeEach(() => {
 });
 
 describe("PublishingCard before activation", () => {
+  it("keeps the rule choice when the browser goes back from a preview list", async () => {
+    const user = renderCard();
+    await user.click(await screen.findByRole("checkbox", { name: /Photos to Immich/ }));
+    await runPreview(user);
+    await user.click(screen.getAllByRole("link", { name: "Show these files" })[0]);
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(await screen.findByRole("checkbox", { name: /Photos to Immich/ })).not.toBeChecked();
+  });
+
   it("activates only after a preview and a confirmation", async () => {
     const user = renderCard();
     expect(await screen.findByRole("checkbox", { name: /Photos to Immich/ })).toBeChecked();
@@ -74,8 +95,10 @@ describe("PublishingCard before activation", () => {
 
     await runPreview(user);
     expect(api.previewPublish).toHaveBeenCalledWith({ activate: { photosRule: true } });
-    expect(screen.getByRole("link", { name: "Show photos" })).toHaveAttribute("href", "/assets?mediaType=photo");
-    expect(screen.getAllByRole("link", { name: "Show rejected" })[0]).toHaveAttribute("href", "/assets?pick=reject");
+    const hrefs = screen.getAllByRole("link", { name: "Show these files" }).map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(
+      ["published", "removed", "rejected"].map((set) => `/publish-preview?set=${set}&token=t1&photosRule=true`),
+    );
 
     await user.click(screen.getByRole("button", { name: "Turn on publishing" }));
     expect(api.activatePublishing).not.toHaveBeenCalled();
@@ -85,6 +108,11 @@ describe("PublishingCard before activation", () => {
     await user.click(screen.getByRole("button", { name: "Turn on publishing" }));
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(api.activatePublishing).toHaveBeenCalledWith({ photosRule: true, token: "t1" }));
+  });
+
+  it("keeps a declined photos rule on the way back from a preview list", async () => {
+    renderCard({ state: { photosRule: false } });
+    expect(await screen.findByRole("checkbox", { name: /Photos to Immich/ })).not.toBeChecked();
   });
 
   it("drops the preview when the photos rule is switched", async () => {
