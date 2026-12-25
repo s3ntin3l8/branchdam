@@ -2,24 +2,24 @@
 // scaled so its tiles fit at their aspect ratio (docs/asset-list.md, "Asset
 // list views").
 
-export const MIN_ASPECT = 1 / 3;
-export const MAX_ASPECT = 3;
+const MIN_ASPECT = 1 / 3;
+const MAX_ASPECT = 3;
 // The tallest a justified row gets, as a share of the target height.
-export const MAX_ROW_SCALE = 1.25;
+const MAX_ROW_SCALE = 1.25;
 // The shape of an asset whose size is unknown.
 export const DEFAULT_ASPECT = 3 / 2;
 // The most a tile beside an expanded one is stretched or squeezed to fill its
 // space, as a share of its natural width.
-export const MAX_FILL_CROP = 0.35;
+const MAX_FILL_CROP = 0.35;
 // The narrowest a lone tile is squeezed to in a space too narrow for one within
 // MAX_FILL_CROP, as a share of the row height.
-export const MIN_FILL_ASPECT = 0.5;
+const MIN_FILL_ASPECT = 0.5;
 // How far a space that no count of tiles fills within MAX_FILL_CROP may stretch
 // its tiles as a last resort, as a multiple of their natural width.
-export const MAX_STRETCH = 2;
+const MAX_STRETCH = 2;
 // How much wider than its natural width the expanded tile may grow to close a
 // strip, as a share of that width.
-export const MAX_PREVIEW_GROW = 0.15;
+const MAX_PREVIEW_GROW = 0.15;
 
 export interface LayoutItem {
   // width / height; undefined or 0 when unknown.

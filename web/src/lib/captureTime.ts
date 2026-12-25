@@ -3,7 +3,7 @@
 // wall-clock time there plus the offset; without one, the browser zone, as
 // before.
 
-export const CAPTURE_LOCAL_TITLE = "Local time at the place of capture";
+const CAPTURE_LOCAL_TITLE = "Local time at the place of capture";
 
 // formatUtcOffset renders minutes east of UTC as "UTC+7", "UTC-3:30" or "UTC".
 export function formatUtcOffset(offsetMin: number): string {

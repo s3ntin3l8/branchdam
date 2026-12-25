@@ -10,7 +10,7 @@ import { FieldIdsContext } from "../form/fieldContext";
 import { ToggleField } from "../form/ToggleField";
 import LocationMap from "../LocationMap";
 
-export const DEFAULT_VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const DEFAULT_VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
 interface VectorPreset {
   id: string;
@@ -21,7 +21,7 @@ interface VectorPreset {
 }
 
 // OpenFreeMap styles: vector tiles, no token.
-export const VECTOR_STYLE_PRESETS: readonly VectorPreset[] = [
+const VECTOR_STYLE_PRESETS: readonly VectorPreset[] = [
   { id: "liberty", label: "Liberty", url: "https://tiles.openfreemap.org/styles/liberty", tag: "3D" },
   { id: "bright", label: "Bright", url: "https://tiles.openfreemap.org/styles/bright", tag: "3D" },
   { id: "positron", label: "Positron", url: "https://tiles.openfreemap.org/styles/positron", tag: "Minimal" },

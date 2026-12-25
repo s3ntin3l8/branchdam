@@ -10,7 +10,7 @@ import { ApiError, api } from "../../api/client";
 import type { Asset } from "../../api/types";
 
 // The query key namespaces backing a single asset's detail page (useAsset,
-// useAssetGraph, useAssetLineage) -- "asset" (singular) is a DIFFERENT
+// useAssetLineage) -- "asset" (singular) is a DIFFERENT
 // namespace from "assets" (plural, the list), so invalidating "assets" does
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
@@ -63,7 +63,7 @@ export function useAsset(id: number | undefined) {
   });
 }
 
-export const FRAME_PAGE_SIZE = 60;
+const FRAME_PAGE_SIZE = 60;
 
 // useAssetFrames pages through a timelapse or panorama set's frames.
 export function useAssetFrames(id: number) {
@@ -257,14 +257,6 @@ export function useRevertAssistantTags() {
       queryClient.invalidateQueries({ queryKey: ["asset-tags"] });
       queryClient.invalidateQueries({ queryKey: ["asset-annotations"] });
     },
-  });
-}
-
-export function useAssetGraph(id: number | undefined) {
-  return useQuery({
-    queryKey: ["asset-graph", id],
-    queryFn: () => api.getAssetGraph(id as number),
-    enabled: id !== undefined,
   });
 }
 

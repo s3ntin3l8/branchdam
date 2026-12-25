@@ -12,7 +12,7 @@ const READY_STATE_CLOSED = 2;
 
 // Reconnect backoff once the browser has given up on the stream: 1s, 2s,
 // 4s, ... capped at 30s, reset to 1s by the next successful open.
-export const SSE_RECONNECT_BASE_MS = 1_000;
+const SSE_RECONNECT_BASE_MS = 1_000;
 export const SSE_RECONNECT_MAX_MS = 30_000;
 
 export function sseReconnectDelay(attempt: number): number {

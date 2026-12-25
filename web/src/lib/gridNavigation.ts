@@ -1,7 +1,7 @@
 // Where the asset grid's navigation keys move the focus (docs/asset-list.md,
 // "Asset list views"). Indices are positions in the listed assets.
 
-export const NAV_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"] as const;
+const NAV_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"] as const;
 export type NavKey = (typeof NAV_KEYS)[number];
 
 export function isNavKey(key: string): key is NavKey {

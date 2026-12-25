@@ -11,7 +11,7 @@ const LIST_QUERY_KEY = "branchdam.assetList.query";
 export const MIN_ROW_HEIGHT = 100;
 export const MAX_ROW_HEIGHT = 400;
 export const ROW_HEIGHT_STEP = 20;
-export const DEFAULT_ROW_HEIGHT = 180;
+const DEFAULT_ROW_HEIGHT = 180;
 
 export function assetViewFrom(value: string | null): AssetView | undefined {
   return value === "grid" || value === "table" ? value : undefined;

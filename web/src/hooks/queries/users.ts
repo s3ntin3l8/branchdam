@@ -146,10 +146,3 @@ export function useRevokePat() {
     },
   });
 }
-
-export function useAudit(params: import("../../api/types").AuditQueryParams = {}) {
-  return useQuery({
-    queryKey: ["audit", params],
-    queryFn: () => api.listAudit(params),
-  });
-}

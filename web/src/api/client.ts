@@ -109,7 +109,6 @@ import type {
   PasswordResetConfirmResponse,
   PasswordResetRequestInput,
   PasswordResetRequestResponse,
-  PathRewrite,
   Place,
   PlaceInput,
   Collection,
@@ -232,7 +231,6 @@ async function fetchMe(): Promise<Me> {
 export const api = {
   me: fetchMe,
   config: () => request<Config>("/api/v1/config"),
-  listPathRewrites: () => request<PathRewrite[]>("/api/v1/config/path-rewrites"),
 
   listStorageLocations: () => request<{ locations: StorageLocation[] }>("/api/v1/storage-locations"),
 

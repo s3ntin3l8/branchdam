@@ -5,7 +5,7 @@ import type { Asset } from "../api/types";
 import { formatCamera } from "./assetColumns";
 import { formatCaptureTime } from "./captureTime";
 
-export const REVEAL_MARGIN = 8;
+const REVEAL_MARGIN = 8;
 
 // The capture time and camera, as the strip shows them.
 export function stripDetails(a: Asset): string[] {

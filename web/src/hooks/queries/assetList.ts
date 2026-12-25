@@ -32,7 +32,7 @@ export function useAssetStack(id: number, params: import("../../api/types").Asse
   });
 }
 
-export const ASSET_GRID_PAGE_SIZE = 100;
+const ASSET_GRID_PAGE_SIZE = 100;
 
 const GRID_QUERY_KEY = ["assets", "infinite"] as const;
 
@@ -234,7 +234,7 @@ export function useAssetGroups(params: AssetGroupsParams | undefined) {
 // (an asset with several people is in several), so the server sends no
 // offset; the grid still needs a position for every tile, and a section is
 // loaded by personId, not by this offset.
-export function withVirtualOffsets(response: AssetGroupsResponse): AssetGroupsResponse {
+function withVirtualOffsets(response: AssetGroupsResponse): AssetGroupsResponse {
   let next = 0;
   const groups: AssetGroup[] = response.groups.map((g) => {
     if (g.offset !== undefined) return g;
