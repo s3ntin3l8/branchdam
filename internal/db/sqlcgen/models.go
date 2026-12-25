@@ -733,13 +733,14 @@ type SavedAssetFilter struct {
 }
 
 type SavedSearch struct {
-	ID        int64
-	UserID    int64
-	Name      string
-	QueryJson string
-	Shared    int64
-	CreatedAt int64
-	UpdatedAt int64
+	ID             int64
+	UserID         int64
+	Name           string
+	QueryJson      string
+	Shared         int64
+	CreatedAt      int64
+	UpdatedAt      int64
+	PublishEnabled int64
 }
 
 type SavedSearchItem struct {
