@@ -83,18 +83,25 @@ func Commit(ctx context.Context, database *db.DB, locationID int64, results []Re
 		log = loggers[0]
 	}
 	var stats Stats
+	refreshed := make(map[string]*unrefreshedWrite)
 	err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for i := range results {
-			if err := commitOne(ctx, q, locationID, results[i], &stats, uploadedByUserID, log); err != nil {
+			if err := commitOne(ctx, q, locationID, results[i], &stats, uploadedByUserID, refreshed, log); err != nil {
 				return fmt.Errorf("commit %q: %w", results[i].Path, err)
 			}
 		}
 		return nil
 	})
+	if err == nil {
+		// Only now: a rolled-back refresh must be tried again.
+		for path, u := range refreshed {
+			inPlaceRewrites.clearUnrefreshed(path, u)
+		}
+	}
 	return stats, err
 }
 
-func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, stats *Stats, uploadedByUserID int64, log *slog.Logger) error {
+func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, stats *Stats, uploadedByUserID int64, refreshed map[string]*unrefreshedWrite, log *slog.Logger) error {
 	if err := q.InvalidateChangedDuplicateCopy(ctx, sqlcgen.InvalidateChangedDuplicateCopyParams{
 		StorageLocationID: locationID, FilePath: r.Path, SizeBytes: r.Size,
 		MtimeUnix: r.ModTime.Unix(), ComputedHash: r.FullHash,
@@ -121,6 +128,7 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 			if existing, err = q.GetMediaNodeByID(ctx, existing.ID); err != nil {
 				return fmt.Errorf("re-read refreshed node: %w", err)
 			}
+			refreshed[r.Path] = u
 		}
 		if existing.FastHash != nil && *existing.FastHash == r.FastHash {
 			// The full hash is the authority on whether the bytes changed.

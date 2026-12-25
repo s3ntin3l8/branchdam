@@ -137,6 +137,16 @@ func (t *rewriteTracker) unrefreshed(path string) *unrefreshedWrite {
 	return nil
 }
 
+// clearUnrefreshed forgets u once the row is refreshed, unless a later rewrite
+// has replaced it.
+func (t *rewriteTracker) clearUnrefreshed(path string, u *unrefreshedWrite) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if state := t.paths[path]; state != nil && state.unrefreshed == u {
+		state.unrefreshed = nil
+	}
+}
+
 // mark is taken before a file is read, and handed to overlaps with whatever
 // was read.
 func (t *rewriteTracker) mark() uint64 {

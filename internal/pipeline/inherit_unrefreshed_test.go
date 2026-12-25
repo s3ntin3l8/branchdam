@@ -63,6 +63,9 @@ func TestCommitAfterFailedRefreshKeepsNode(t *testing.T) {
 	}
 	r.commit(t, r.hash(t, r.child.FilePath))
 	r.assertChildUnchanged(t)
+	if inPlaceRewrites.unrefreshed(r.child.FilePath) != nil {
+		t.Error("the unrefreshed write outlived the refresh")
+	}
 	r.assertVersionedByExternalChange(t)
 }
 
@@ -148,10 +151,11 @@ func TestExternalChangeDuringFailedWriteVersionsNode(t *testing.T) {
 	}
 }
 
-// The watcher's event lands during the write, so its Result is discarded; the
-// failed refresh must queue the path again.
-func TestWatcherRequeuesEventDroppedForFailedRewrite(t *testing.T) {
-	r := newRewriteRace(t)
+// startWatch runs a watch attempt over r's location whose events the test
+// delivers. drop hands it an event for the child and waits until it has been
+// handled.
+func (r *rewriteRace) startWatch(t *testing.T) (drop func(), wait func(string, func() bool)) {
+	t.Helper()
 	w := NewWatcherSupervisor(r.deps, nil)
 	events := make(chan func(indexer.Record) error, 1)
 	w.watchFn = func(ctx context.Context, _ string, _ time.Duration, _ *slog.Logger,
@@ -167,10 +171,10 @@ func TestWatcherRequeuesEventDroppedForFailedRewrite(t *testing.T) {
 		defer close(done)
 		_ = w.runWatchAttempt(ctx, r.loc, time.Millisecond, &watchState{}, nil, nil)
 	}()
-	defer func() { cancel(); <-done }()
+	t.Cleanup(func() { cancel(); <-done })
 	onEvent := <-events
 
-	wait := func(what string, ok func() bool) {
+	wait = func(what string, ok func() bool) {
 		t.Helper()
 		deadline := time.After(testutil.Timeout(t, 5*time.Second))
 		for !ok() {
@@ -181,7 +185,7 @@ func TestWatcherRequeuesEventDroppedForFailedRewrite(t *testing.T) {
 			}
 		}
 	}
-	failRefresh(t, func() {
+	drop = func() {
 		info, err := os.Lstat(r.child.FilePath)
 		if err != nil {
 			t.Fatalf("lstat: %v", err)
@@ -193,7 +197,16 @@ func TestWatcherRequeuesEventDroppedForFailedRewrite(t *testing.T) {
 			jobs, err := r.database.Reader.ListRecentScanJobs(context.Background(), 1)
 			return err == nil && len(jobs) == 1 && jobs[0].FilesHashed == 1
 		})
-	})
+	}
+	return drop, wait
+}
+
+// The watcher's event lands during the write, so its Result is discarded; the
+// failed refresh must queue the path again.
+func TestWatcherRequeuesEventDroppedForFailedRewrite(t *testing.T) {
+	r := newRewriteRace(t)
+	drop, wait := r.startWatch(t)
+	failRefresh(t, drop)
 	_ = r.inheritErr(t)
 
 	want := r.hash(t, r.child.FilePath)
@@ -202,4 +215,31 @@ func TestWatcherRequeuesEventDroppedForFailedRewrite(t *testing.T) {
 		return err == nil && node.FastHash != nil && *node.FastHash == want.FastHash
 	})
 	r.assertChildUnchanged(t)
+}
+
+// WriteTags fails after replacing the file and the refresh succeeds, but another
+// program edits the file before the rewrite ends: the dropped event is the only
+// record of that edit.
+func TestWatcherRequeuesEventDroppedForFailedWrite(t *testing.T) {
+	r := newRewriteRace(t)
+	t.Setenv("EXIFTOOL_FAIL_AFTER_WRITE", "1")
+	drop, wait := r.startWatch(t)
+	refreshAfterWrite = func(ctx context.Context, database *db.DB, guard *storage.Guard, child sqlcgen.MediaNode) error {
+		if err := RefreshNodeAfterInPlaceWrite(ctx, database, guard, child); err != nil {
+			return err
+		}
+		if err := os.WriteFile(child.FilePath, []byte("edited by someone else\n"), 0o644); err != nil {
+			t.Fatalf("edit child: %v", err)
+		}
+		drop()
+		return nil
+	}
+	t.Cleanup(func() { refreshAfterWrite = RefreshNodeAfterInPlaceWrite })
+	_ = r.inheritErr(t)
+
+	want := r.hash(t, r.child.FilePath)
+	wait("the requeued event to record the edit", func() bool {
+		node, err := r.database.Reader.GetLiveNodeByPath(context.Background(), r.child.FilePath)
+		return err == nil && node.FastHash != nil && *node.FastHash == want.FastHash
+	})
 }
