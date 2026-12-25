@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -25,6 +26,10 @@ const (
 
 	publishStatePublished    = "published"
 	publishStateNotPublished = "not_published"
+
+	// publishReasonRuleError is the reason of a held file: a rule that could
+	// change its decision cannot run.
+	publishReasonRuleError = "rule_error"
 )
 
 func (s *Server) registerPublishRoutes(api huma.API) {
@@ -63,8 +68,12 @@ type publishRuleDTO struct {
 type publishStateDTO struct {
 	NodeID int64            `json:"nodeId"`
 	State  string           `json:"state" enum:"published,not_published"`
-	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,not_selected,replaced_by_edit,raw,not_active,companion,published_copy"`
+	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,not_selected,replaced_by_edit,raw,not_active,companion,published_copy,rule_error"`
 	Rules  []publishRuleDTO `json:"rules"`
+	// Choice is this file's own manual choice, "" when it has none; Pinned
+	// keeps the original published beside its edits.
+	Choice string `json:"choice" enum:",publish,unpublish"`
+	Pinned bool   `json:"pinned"`
 }
 
 type AssetPublishInput struct {
@@ -94,10 +103,15 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 		return nil, err
 	}
 	var group publish.Group
+	var rules []publish.RuleDef
 	// One snapshot: the group is read in several queries.
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
 		group, err = publish.LoadGroup(ctx, q, in.ID, false)
+		if err != nil {
+			return err
+		}
+		rules, err = publish.LoadRules(ctx, q)
 		return err
 	})
 	if errors.Is(err, publish.ErrGroupTooLarge) {
@@ -106,20 +120,38 @@ func (s *Server) handleGetAssetPublish(ctx context.Context, in *AssetPublishInpu
 	if err != nil {
 		return nil, huma.Error500InternalServerError("load publish group", err)
 	}
-	// Rules arrive with publishing collections (#878); none match yet.
-	result := publish.Decide(group.Members, nil)
-	decision, ok := result.File(in.ID)
+	outcome := publish.SetOf(group).Decide(ctx, s.publishRuleNodeIDs, rules)
+	for id, err := range outcome.Errors {
+		s.log.Warn("publish: rule query failed", "collectionID", id, "err", err)
+	}
+	decision, ok := outcome.Decisions[in.ID]
 	if !ok {
 		return nil, huma.Error500InternalServerError("asset is missing from its publish group", nil)
 	}
 	dto := publishStateDTO{
 		NodeID: in.ID, State: publishStateNotPublished, Reason: string(decision.Reason),
-		Rules: make([]publishRuleDTO, 0, len(result.Rules)),
+		Rules: make([]publishRuleDTO, 0, len(outcome.Rules[in.ID])),
 	}
-	if decision.Published {
+	published := decision.Published
+	if outcome.Held[in.ID] {
+		// The reconciler leaves the file as it is, so report what is there.
+		row, err := s.db.Reader.GetPublishedCopyBySource(ctx, in.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error500InternalServerError("load published copy", err)
+		}
+		published = err == nil && row.State == publish.StatePublished
+		dto.Reason = publishReasonRuleError
+	}
+	if published {
 		dto.State = publishStatePublished
 	}
-	for _, r := range result.Rules {
+	override, err := s.db.Reader.GetPublishOverride(ctx, in.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error500InternalServerError("load publish override", err)
+	}
+	dto.Choice = strings.ToLower(override.Action.String)
+	dto.Pinned = override.Pinned == 1
+	for _, r := range outcome.Rules[in.ID] {
 		dto.Rules = append(dto.Rules, publishRuleDTO{ID: r.ID, Name: r.Name})
 	}
 	return &AssetPublishOutput{Body: dto}, nil

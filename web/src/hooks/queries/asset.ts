@@ -16,7 +16,7 @@ import { errorMessage } from "../../lib/errorMessage";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-location-suggestion", "asset-people", "asset-processing-failures", "asset-enrichment", "asset-frames"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-location-suggestion", "asset-people", "asset-processing-failures", "asset-enrichment", "asset-frames", "asset-publish"] as const;
 
 export function useAssetTrack(assetId: number | null) {
   return useQuery({

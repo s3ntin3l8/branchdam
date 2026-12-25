@@ -3,6 +3,7 @@
 // editor and are applied straight from the + Filter menu.
 export const CHIP_EDITOR_LABELS: Record<string, string> = {
   pick: "Pick/reject flag",
+  published: "Publish state",
   origin: "Origin",
   device: "Device",
   minRating: "Rating",
@@ -59,6 +60,7 @@ export const FILTER_CHIP_ORDER = [
   "lifecycleState",
   "storageLocationId",
   "pick",
+  "published",
   "origin",
   "device",
   "minRating",

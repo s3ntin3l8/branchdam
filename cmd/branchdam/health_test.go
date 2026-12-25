@@ -8,10 +8,10 @@ import (
 
 func TestHealthURL(t *testing.T) {
 	cases := map[string]string{
-		":8080":            "http://127.0.0.1:8080/healthz",
-		"0.0.0.0:8080":     "http://127.0.0.1:8080/healthz",
-		"1.2.3.4:9000":     "http://1.2.3.4:9000/healthz",
-		"not-a-valid-addr": "http://127.0.0.1:8080/healthz",
+		":8080":            "http://127.0.0.1:8080/readyz",
+		"0.0.0.0:8080":     "http://127.0.0.1:8080/readyz",
+		"1.2.3.4:9000":     "http://1.2.3.4:9000/readyz",
+		"not-a-valid-addr": "http://127.0.0.1:8080/readyz",
 	}
 	for in, want := range cases {
 		if got := healthURL(in); got != want {

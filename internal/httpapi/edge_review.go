@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"strconv"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
@@ -206,6 +208,11 @@ func (s *Server) confirmEdge(ctx context.Context, id int64, source string) error
 		if afterEdge, err = q.GetMediaEdge(ctx, id); err != nil {
 			return err
 		}
+		if afterEdge.ReviewState != edge.ReviewState || afterEdge.IsActive != edge.IsActive {
+			if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID); err != nil {
+				return err
+			}
+		}
 		return recomputeGraphStatus(ctx, q, targetNodeID)
 	})
 	if err != nil {
@@ -292,6 +299,11 @@ func (s *Server) rejectEdge(ctx context.Context, id int64, source string) error 
 		// See confirmEdge: reviewState is read back, not assumed.
 		if afterEdge, err = q.GetMediaEdge(ctx, id); err != nil {
 			return err
+		}
+		if afterEdge.ReviewState != edge.ReviewState || afterEdge.IsActive != edge.IsActive {
+			if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID); err != nil {
+				return err
+			}
 		}
 		return recomputeGraphStatus(ctx, q, targetNodeID)
 	})
@@ -391,6 +403,10 @@ func (s *Server) resetEdgeReview(ctx context.Context, id int64, source string) (
 			return errNotHumanReviewed
 		}
 		if err != nil {
+			return err
+		}
+		// The guard above matched a human decision, so the state changed.
+		if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID); err != nil {
 			return err
 		}
 		return recomputeGraphStatus(ctx, q, targetNodeID)

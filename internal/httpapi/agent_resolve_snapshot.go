@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/google/uuid"
 
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
@@ -205,6 +207,9 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 					// checked equal to it above).
 					if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: node.ID, AgentID: p.Name}); err != nil {
 						return fmt.Errorf("record node origin: %w", err)
+					}
+					if err := dirty.MarkTx(ctx, q, node.ID); err != nil {
+						return err
 					}
 				}
 			}
@@ -421,6 +426,11 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 				if err := q.AdoptResolveEdge(ctx, sqlcgen.AdoptResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON}); err != nil {
 					return err
 				}
+				if edge.IsActive == 0 {
+					if err := dirty.MarkTx(ctx, q, src.ID, targetID); err != nil {
+						return err
+					}
+				}
 				stats.Refreshed++
 				continue
 			}
@@ -430,6 +440,11 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 			}
 			if err := q.RefreshResolveEdge(ctx, sqlcgen.RefreshResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON}); err != nil {
 				return err
+			}
+			if edge.IsActive == 0 {
+				if err := dirty.MarkTx(ctx, q, src.ID, targetID); err != nil {
+					return err
+				}
 			}
 			stats.Refreshed++
 			continue
@@ -452,6 +467,9 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 			Confidence: 1, Tier: 1, Resolver: "resolve_project_db", EvidenceJson: evidenceJSON,
 			ReviewState: "AUTO_ACCEPTED",
 		}); err != nil {
+			return err
+		}
+		if err := dirty.MarkTx(ctx, q, src.ID, targetID); err != nil {
 			return err
 		}
 		stats.Created++
@@ -485,6 +503,11 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 		}
 		if err := q.InactivateResolveEdge(ctx, edge.ID); err != nil {
 			return err
+		}
+		if edge.IsActive != 0 {
+			if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, targetID); err != nil {
+				return err
+			}
 		}
 		stats.Removed++
 	}

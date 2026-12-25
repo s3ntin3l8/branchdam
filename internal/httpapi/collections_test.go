@@ -410,6 +410,7 @@ func TestValidateListParams(t *testing.T) {
 		"fps":            "29.97",
 		"pick":           "pick",
 		"origin":         "mobile",
+		"published":      "yes",
 	}
 	rt := reflect.TypeOf(ListAssetsInput{})
 	for i := range rt.NumField() {

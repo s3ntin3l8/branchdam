@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
@@ -72,6 +74,7 @@ type touchEntry struct {
 	id        int64
 	path      string
 	mtimeUnix int64
+	revived   bool // the node was MISSING, so the touch brings it back
 }
 
 func newTouchBatcher(database *db.DB, uncertain *uncertainPaths, filesFailed *atomic.Int32, log *slog.Logger) *touchBatcher {
@@ -81,8 +84,8 @@ func newTouchBatcher(database *db.DB, uncertain *uncertainPaths, filesFailed *at
 	return &touchBatcher{db: database, uncertain: uncertain, filesFailed: filesFailed, log: log, entries: make([]touchEntry, 0, batchSize)}
 }
 
-func (b *touchBatcher) add(ctx context.Context, id int64, path string, mtimeUnix int64) {
-	b.entries = append(b.entries, touchEntry{id: id, path: path, mtimeUnix: mtimeUnix})
+func (b *touchBatcher) add(ctx context.Context, id int64, path string, mtimeUnix int64, revived bool) {
+	b.entries = append(b.entries, touchEntry{id: id, path: path, mtimeUnix: mtimeUnix, revived: revived})
 	if len(b.entries) >= batchSize {
 		b.flush(ctx)
 	}
@@ -106,6 +109,11 @@ func (b *touchBatcher) flush(ctx context.Context) {
 		for _, e := range entries {
 			if err := q.TouchMediaNode(ctx, sqlcgen.TouchMediaNodeParams{ID: e.id, MtimeUnix: e.mtimeUnix}); err != nil {
 				return err
+			}
+			if e.revived {
+				if err := dirty.MarkTx(ctx, q, e.id); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

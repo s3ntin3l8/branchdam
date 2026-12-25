@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { Link, type LinkProps } from "react-router";
 import type { Asset, AssetSort } from "../../api/types";
 import { ListedQualityBadge } from "../../components/AssetQuality";
+import PublishStateBadge from "../../components/PublishStateBadge";
 import FrameSetBadge from "../../components/FrameSetBadge";
 import { formatMediaTime, logColorProfileLabel } from "../../lib/videoMetadata";
 import AssetGrid from "../../components/AssetGrid";
@@ -121,6 +122,7 @@ export function AssetListResults({
         </AssetRowLink>
         {smartStatus?.enabled && !qualityColumnShown && <ListedQualityBadge score={a.qualityScore} className="ml-2" />}
         {a.frameSet && <FrameSetBadge frameSet={a.frameSet} className="ml-2" />}
+        <PublishStateBadge state={a.publishState} className="ml-2" />
         {a.cameraPair && (
           <span className="ml-2 inline-flex items-center rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-neutral-100">
             RAW+JPEG

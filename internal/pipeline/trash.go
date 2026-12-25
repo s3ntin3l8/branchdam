@@ -43,6 +43,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
 	"github.com/google/uuid"
@@ -379,10 +381,7 @@ func markTrashedAt(ctx context.Context, q *sqlcgen.Queries, nodeID, trashedAt in
 	}
 	ml.recordTrashed(nodeID)
 	// The publish reconciler removes the copy of a trashed file.
-	if err := q.MarkPublishDirty(ctx, nodeID); err != nil {
-		return fmt.Errorf("mark publish group dirty: %w", err)
-	}
-	return nil
+	return dirty.MarkTx(ctx, q, nodeID)
 }
 
 // markUntrashed is markTrashedAt's inverse: ACTIVE again, trash time cleared.
@@ -393,10 +392,7 @@ func markUntrashed(ctx context.Context, q *sqlcgen.Queries, nodeID int64) error 
 	if err := q.ClearNodeTrashed(ctx, nodeID); err != nil {
 		return fmt.Errorf("clear trash time: %w", err)
 	}
-	if err := q.MarkPublishDirty(ctx, nodeID); err != nil {
-		return fmt.Errorf("mark publish group dirty: %w", err)
-	}
-	return nil
+	return dirty.MarkTx(ctx, q, nodeID)
 }
 
 // TrashTimeLookup returns the purge worker's view of the DB

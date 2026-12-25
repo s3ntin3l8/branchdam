@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
@@ -253,6 +255,17 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 		// Guard and filesystem calls happen here, before the writer is held.
 		target := d.resolveEventTarget(ev)
 		processErr := d.db.InTx(evCtx, func(q *sqlcgen.Queries) error {
+			// A re-queued event is old: newer changes may have arrived,
+			// before the requeue or while it waited for another attempt.
+			if ev.FirstFailedAt.Valid {
+				superseded, err := q.IsAgentEventSuperseded(evCtx, ev.ID)
+				if err != nil {
+					return fmt.Errorf("check superseded event: %w", err)
+				}
+				if superseded != 0 {
+					return ErrSupersededEvent
+				}
+			}
 			id, err := d.applyEvent(evCtx, q, ev, target)
 			if err != nil {
 				return err
@@ -315,6 +328,7 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 			errors.Is(processErr, ErrCrossAgentCollision) ||
 			errors.Is(processErr, ErrNotNodeOwner) ||
 			errors.Is(processErr, ErrHashConflict) ||
+			errors.Is(processErr, ErrSupersededEvent) ||
 			strings.Contains(processErr.Error(), "constraint failed")
 
 		attempts := int(ev.RetryCount) + 1
@@ -356,10 +370,9 @@ func (d *Drainer) ProcessPending(ctx context.Context, batchSize int) (DrainStats
 	// Nudge once per batch, not per event -- sse.Hub.Broadcast is already a
 	// coalescing signal (internal/sse's own doc comment), so per-event
 	// calls would be harmless but wasteful. Only fires when the batch
-	// actually changed visible state (Processed > 0): a FAILED event
-	// changes nothing in media_nodes/media_edges, so nudging on
-	// failures-only would trigger a client refetch for no reason.
-	if d.nudge != nil && stats.Processed > 0 {
+	// changed visible state: a processed event, or a FAILED one, which the
+	// Processing page lists. A deferred retry changes nothing.
+	if d.nudge != nil && (stats.Processed > 0 || stats.Failed > 0) {
 		d.nudge()
 	}
 
@@ -651,6 +664,9 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node origin: %w", err)
 	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
+	}
 	// The device asserted this hash; it authorises nothing until
 	// internal/rehash re-reads the file (#505).
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
@@ -875,7 +891,11 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 		EvidenceJson:     evidenceJSON,
 		ReviewState:      reviewState,
 	})
-	if err != nil {
+	if err == nil {
+		if err := dirty.MarkTx(ctx, q, sourceID, targetID); err != nil {
+			return 0, err
+		}
+	} else {
 		// SQLite UNIQUE constraint violation -> already exists, treat as idempotent success.
 		if !isDuplicateEdgeError(err) {
 			return 0, fmt.Errorf("insert media edge: %w", err)
@@ -1389,6 +1409,9 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
 		return 0, fmt.Errorf("record full_hash provenance: %w", err)
 	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
+	}
 	return inserted.ID, nil
 }
 
@@ -1545,6 +1568,9 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 	}
 	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node origin: %w", err)
+	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
 	}
 
 	// Persist EvidenceJSON as node_metadata overflow if provided.

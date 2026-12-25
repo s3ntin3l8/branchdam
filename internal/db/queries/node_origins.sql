@@ -26,12 +26,13 @@ FROM node_origins o
 WHERE o.node_id = sqlc.arg(from_node_id)
 ON CONFLICT (node_id) DO NOTHING;
 
--- name: FillDeviceOriginKind :exec
+-- name: FillDeviceOriginKind :many
 -- A device's telemetry says what it is: fill in the kind on the nodes it
 -- created before that was known. Rows with a kind are never changed.
 UPDATE node_origins
 SET kind = CASE CAST(sqlc.arg(pairing_kind) AS TEXT) WHEN 'PHONE' THEN 'mobile' ELSE 'agent' END
-WHERE agent_id = CAST(sqlc.arg(agent_id) AS TEXT) AND kind IS NULL;
+WHERE agent_id = CAST(sqlc.arg(agent_id) AS TEXT) AND kind IS NULL
+RETURNING node_id;
 
 -- name: GetNodeOrigin :one
 SELECT * FROM node_origins WHERE node_id = ?1;

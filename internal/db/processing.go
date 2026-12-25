@@ -24,6 +24,9 @@ const (
 	WorkerHashBackfill  = "hashBackfill"
 	WorkerRehash        = "rehash"
 	WorkerReprobe       = "reprobe"
+	// WorkerAgentEvents is the drainer's FAILED event_queue rows. They belong
+	// to no node, so a node filter matches none of them.
+	WorkerAgentEvents = "agentEvents"
 )
 
 // ProcessingWorkers lists every worker in the order failures are paged.
@@ -31,7 +34,7 @@ func ProcessingWorkers() []string {
 	return []string{
 		WorkerTranscription, WorkerOCR, WorkerSmartSearch, WorkerFaces,
 		WorkerSummaries, WorkerThumbnails, WorkerPreviewClips, WorkerHashBackfill,
-		WorkerRehash, WorkerReprobe,
+		WorkerRehash, WorkerReprobe, WorkerAgentEvents,
 	}
 }
 
@@ -90,6 +93,11 @@ func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID 
 		return q.CountFailedRehash(ctx, nodeID)
 	case WorkerReprobe:
 		return q.CountFailedReprobe(ctx, nodeID)
+	case WorkerAgentEvents:
+		if nodeID.Valid {
+			return 0, nil
+		}
+		return q.CountFailedAgentEvents(ctx)
 	}
 	return 0, fmt.Errorf("unknown processing worker %q", worker)
 }
@@ -175,6 +183,11 @@ func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeI
 		return q.RetryRehash(ctx, nodeID)
 	case WorkerReprobe:
 		return q.RetryReprobe(ctx, nodeID)
+	case WorkerAgentEvents:
+		if nodeID.Valid {
+			return 0, nil
+		}
+		return RequeueFailedAgentEventsTx(ctx, q, sql.NullInt64{})
 	}
 	return 0, fmt.Errorf("unknown processing worker %q", worker)
 }

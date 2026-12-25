@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -363,6 +365,16 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 			}
 			if retired > 0 {
 				touched[c.ParentID] = struct{}{} // the old target
+				if err := dirty.MarkTx(ctx, q, c.ParentID, c.ChildID); err != nil {
+					return nil, 0, err
+				}
+			}
+		}
+
+		var prior sqlcgen.MediaEdge
+		if existed {
+			if prior, err = q.GetMediaEdgeBySourceTargetRel(ctx, key); err != nil {
+				return nil, 0, fmt.Errorf("get edge %d->%d: %w", c.ParentID, c.ChildID, err)
 			}
 		}
 
@@ -394,6 +406,12 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 			continue
 		}
 		committed = append(committed, edge)
+		// A repeat that leaves the edge as it was changes no decision.
+		if !existed || edge.ReviewState != prior.ReviewState || edge.IsActive != prior.IsActive {
+			if err := dirty.MarkTx(ctx, q, c.ParentID, c.ChildID); err != nil {
+				return nil, 0, err
+			}
+		}
 		if !existed {
 			created++
 		}
