@@ -254,8 +254,12 @@ func TestWorkerDisabledWritesNothing(t *testing.T) {
 	assert.Empty(t, f.files())
 	_, err := f.db.Reader.GetPublishedCopyBySource(context.Background(), src.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	assert.EqualValues(t, 1, f.dirty())
+	assert.Zero(t, f.dirty(), "marks do not pile up")
 	assert.Zero(t, f.scans)
+
+	f.enabled = true
+	f.pass()
+	assert.Len(t, f.files(), 1, "the dropped mark is found again")
 }
 
 func TestWorkerNameCollisions(t *testing.T) {

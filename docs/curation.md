@@ -142,6 +142,8 @@ A rule is a collection with "Publish to Immich" switched on.
 
 - A write that can change a decision (pick, rating, label, tag, edge review, lifecycle, item, override,
   origin) adds its group to `publish_dirty` in the same transaction.
+- The commit wakes the reconciler, which waits for a burst of writes to settle and makes one pass.
+- While publishing is off the marks are dropped; the first pass after it is turned on is a full one.
 - The reconciler evaluates dirty groups only, by running each rule's list query limited to those node ids.
 - A changed rule is evaluated over the whole library once.
 - A daily full pass catches signals that do not mark groups dirty, such as faces, places and transcripts.

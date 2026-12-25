@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
@@ -55,6 +57,9 @@ func SetAutoTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want ma
 		if err := q.DeleteAutoTag(ctx, sqlcgen.DeleteAutoTagParams{NodeID: row.NodeID, Tag: row.Tag}); err != nil {
 			return false, err
 		}
+		if err := dirty.MarkTx(ctx, q, row.NodeID); err != nil {
+			return false, err
+		}
 		changed = append(changed, row.NodeID)
 	}
 	var system int64
@@ -86,6 +91,9 @@ func SetAutoTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64, want ma
 			}
 			// 0 when the tag is hidden on the node.
 			if n > 0 {
+				if err := dirty.MarkTx(ctx, q, id); err != nil {
+					return false, err
+				}
 				changed = append(changed, id)
 			}
 		}

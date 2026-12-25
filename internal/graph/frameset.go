@@ -3,12 +3,16 @@ package graph
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -603,6 +607,9 @@ func (e *Engine) applyFrameSetsTx(ctx context.Context, q *sqlcgen.Queries, at fr
 			return nil, 0, nil, fmt.Errorf("retire frame edge %d: %w", edge.ID, err)
 		}
 		touched[edge.TargetNodeID] = true
+		if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID); err != nil {
+			return nil, 0, nil, err
+		}
 	}
 	for _, w := range plan.write {
 		cycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{ChildNodeID: w.target, ParentNodeID: w.source})
@@ -625,6 +632,12 @@ func (e *Engine) applyFrameSetsTx(ctx context.Context, q *sqlcgen.Queries, at fr
 			params.Confidence, params.Tier = flatFrameConfidence, flatFrameTier
 			params.Resolver, params.ReviewState = flatFrameResolver, "NEEDS_REVIEW"
 		}
+		prior, priorErr := q.GetMediaEdgeBySourceTargetRel(ctx, sqlcgen.GetMediaEdgeBySourceTargetRelParams{
+			SourceNodeID: w.source, TargetNodeID: w.target, RelationshipType: frameOfRel,
+		})
+		if priorErr != nil && !errors.Is(priorErr, sql.ErrNoRows) {
+			return nil, 0, nil, fmt.Errorf("get frame edge %d->%d: %w", w.source, w.target, priorErr)
+		}
 		var edge sqlcgen.MediaEdge
 		if w.repropose != 0 {
 			edge, err = q.ReproposeRetiredFrameEdge(ctx, sqlcgen.ReproposeRetiredFrameEdgeParams{
@@ -638,6 +651,11 @@ func (e *Engine) applyFrameSetsTx(ctx context.Context, q *sqlcgen.Queries, at fr
 			return nil, 0, nil, fmt.Errorf("upsert frame edge %d->%d: %w", w.source, w.target, err)
 		}
 		committed = append(committed, edge)
+		if priorErr != nil || edge.ReviewState != prior.ReviewState || edge.IsActive != prior.IsActive {
+			if err := dirty.MarkTx(ctx, q, w.source, w.target); err != nil {
+				return nil, 0, nil, err
+			}
+		}
 		if w.isNew {
 			created++
 			touched[w.target] = true

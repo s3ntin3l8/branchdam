@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
@@ -109,7 +111,11 @@ func (s *Server) handleAgentTelemetry(ctx context.Context, in *AgentTelemetryInp
 			return err
 		}
 		// Nodes this device created before it first said what it is.
-		if err := q.FillDeviceOriginKind(ctx, sqlcgen.FillDeviceOriginKindParams{AgentID: in.Body.AgentID, PairingKind: kind}); err != nil {
+		filled, err := q.FillDeviceOriginKind(ctx, sqlcgen.FillDeviceOriginKindParams{AgentID: in.Body.AgentID, PairingKind: kind})
+		if err != nil {
+			return err
+		}
+		if err := dirty.MarkTx(ctx, q, filled...); err != nil {
 			return err
 		}
 		// A phone's report goes to its own table, so it never shows up as a
@@ -136,7 +142,7 @@ func (s *Server) handleAgentTelemetry(ctx context.Context, in *AgentTelemetryInp
 				NetworkType:       m.NetworkType,
 			})
 		}
-		_, err := q.UpsertAgentScratchTelemetry(ctx, sqlcgen.UpsertAgentScratchTelemetryParams{
+		_, err = q.UpsertAgentScratchTelemetry(ctx, sqlcgen.UpsertAgentScratchTelemetryParams{
 			AgentID:                in.Body.AgentID,
 			ClientVersion:          in.Body.ClientVersion,
 			TimestampUnix:          in.Body.TimestampUnix,

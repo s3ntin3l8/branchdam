@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
@@ -967,9 +969,11 @@ func (s *Server) handleCollectionItems(ctx context.Context, in *CollectionItemsI
 				return err
 			}
 			changed[mode] += rows
-		}
-		if preview != nil {
-			return q.MarkPublishDirtyLibrary(ctx)
+			if preview != nil && rows > 0 {
+				if err := dirty.MarkTx(ctx, q, id); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})

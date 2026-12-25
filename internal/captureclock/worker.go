@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -150,8 +152,11 @@ func applyBatch(ctx context.Context, q *sqlcgen.Queries, camera string) error {
 		if err != nil {
 			return err
 		}
-		for _, target := range targets {
-			if err := graph.RecomputeStatusFromPersistedEdges(ctx, q, target); err != nil {
+		for _, e := range targets {
+			if err := dirty.MarkTx(ctx, q, e.SourceNodeID, e.TargetNodeID); err != nil {
+				return err
+			}
+			if err := graph.RecomputeStatusFromPersistedEdges(ctx, q, e.TargetNodeID); err != nil {
 				return err
 			}
 		}

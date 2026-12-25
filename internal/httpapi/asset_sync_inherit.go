@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
@@ -429,6 +431,11 @@ func (s *Server) createManualEdge(ctx context.Context, sourceNodeID, targetNodeI
 			return err
 		}
 		createdEdge = edge
+		if !hadPrior || prior.ReviewState != edge.ReviewState || prior.IsActive != edge.IsActive {
+			if err := dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID); err != nil {
+				return err
+			}
+		}
 		// A manual edge is CONFIRMED at insert time (CreateManualMediaEdge) --
 		// the same review_state write confirm/reject makes, so it needs the
 		// same graph_status recompute or the target node stays UNLINKED

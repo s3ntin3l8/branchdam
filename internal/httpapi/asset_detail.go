@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	auditPkg "github.com/s3ntin3l8/branchdam/internal/audit"
@@ -368,7 +370,10 @@ func (s *Server) handleRestoreAsset(ctx context.Context, in *AssetPathInput) (*R
 			} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return huma.Error500InternalServerError("check live node by path", err)
 			}
-			return q.UnarchiveMediaNode(ctx, in.ID)
+			if err := q.UnarchiveMediaNode(ctx, in.ID); err != nil {
+				return err
+			}
+			return dirty.MarkTx(ctx, q, in.ID)
 		}); err != nil {
 			var hErr huma.StatusError
 			if errors.As(err, &hErr) {

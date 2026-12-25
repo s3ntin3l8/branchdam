@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s3ntin3l8/branchdam/internal/audit"
@@ -408,14 +410,29 @@ func (s *Server) resolveBulkTargets(ctx context.Context, nodeIDs []int64, filter
 
 func applyBulkFieldTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, field, value string, userID int64) error {
 	if value == "" {
-		_, err := q.DeleteUserAssetField(ctx, sqlcgen.DeleteUserAssetFieldParams{NodeID: nodeID, Field: field})
+		n, err := q.DeleteUserAssetField(ctx, sqlcgen.DeleteUserAssetFieldParams{NodeID: nodeID, Field: field})
+		if err != nil || n == 0 {
+			return err
+		}
+		return dirty.MarkTx(ctx, q, nodeID)
+	}
+	rows, err := q.ListAssetFields(ctx, nodeID)
+	if err != nil {
 		return err
 	}
-	_, err := q.UpsertUserAssetField(ctx, sqlcgen.UpsertUserAssetFieldParams{
+	if _, err := q.UpsertUserAssetField(ctx, sqlcgen.UpsertUserAssetFieldParams{
 		NodeID: nodeID, Field: field, Value: value,
 		UserID: sql.NullInt64{Int64: userID, Valid: true},
+	}); err != nil {
+		return err
+	}
+	same := slices.ContainsFunc(rows, func(r sqlcgen.AssetField) bool {
+		return r.Field == field && r.Source == fields.SourceUser && r.Value == value
 	})
-	return err
+	if same {
+		return nil
+	}
+	return dirty.MarkTx(ctx, q, nodeID)
 }
 
 func inheritErrorMessage(err error) string {
@@ -587,6 +604,9 @@ func (s *Server) handleBulkAssets(ctx context.Context, in *BulkAssetsInput) (*Bu
 						}
 						if n > 0 {
 							tagTouched = append(tagTouched, id)
+							if err := dirty.MarkTx(ctx, q, id); err != nil {
+								return err
+							}
 							if err := q.HideAssetTag(ctx, sqlcgen.HideAssetTagParams{NodeID: id, Tag: tag}); err != nil {
 								return err
 							}

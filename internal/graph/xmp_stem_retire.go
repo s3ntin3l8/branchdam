@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
@@ -45,6 +47,9 @@ func RetireXMPStemEdges(ctx context.Context, database *db.DB) (int64, error) {
 				afterID = max(afterID, e.ID)
 				touched[e.SourceNodeID] = struct{}{}
 				touched[e.TargetNodeID] = struct{}{}
+			}
+			if err := dirty.MarkTx(ctx, q, slices.Sorted(maps.Keys(touched))...); err != nil {
+				return 0, err
 			}
 			for _, nodeID := range slices.Sorted(maps.Keys(touched)) {
 				if err := RecomputeStatusFromPersistedEdges(ctx, q, nodeID); err != nil {

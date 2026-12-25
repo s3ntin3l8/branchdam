@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/audit"
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
@@ -651,6 +653,9 @@ func (d *Drainer) applyNodeCreated(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node origin: %w", err)
 	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
+	}
 	// The device asserted this hash; it authorises nothing until
 	// internal/rehash re-reads the file (#505).
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
@@ -875,7 +880,11 @@ func (d *Drainer) applyEdgeAttached(ctx context.Context, q *sqlcgen.Queries, ev 
 		EvidenceJson:     evidenceJSON,
 		ReviewState:      reviewState,
 	})
-	if err != nil {
+	if err == nil {
+		if err := dirty.MarkTx(ctx, q, sourceID, targetID); err != nil {
+			return 0, err
+		}
+	} else {
 		// SQLite UNIQUE constraint violation -> already exists, treat as idempotent success.
 		if !isDuplicateEdgeError(err) {
 			return 0, fmt.Errorf("insert media edge: %w", err)
@@ -1389,6 +1398,9 @@ func (d *Drainer) applyPathRebased(ctx context.Context, q *sqlcgen.Queries, ev s
 	if err := db.RecordFullHashSource(ctx, q, inserted.ID, nullFullHash, db.HashSourceAgent); err != nil {
 		return 0, fmt.Errorf("record full_hash provenance: %w", err)
 	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
+	}
 	return inserted.ID, nil
 }
 
@@ -1545,6 +1557,9 @@ func (d *Drainer) applyVirtualNodeCreated(ctx context.Context, q *sqlcgen.Querie
 	}
 	if err := q.SetDeviceNodeOrigin(ctx, sqlcgen.SetDeviceNodeOriginParams{NodeID: inserted.ID, AgentID: ev.AgentID}); err != nil {
 		return 0, fmt.Errorf("record node origin: %w", err)
+	}
+	if err := dirty.MarkTx(ctx, q, inserted.ID); err != nil {
+		return 0, err
 	}
 
 	// Persist EvidenceJSON as node_metadata overflow if provided.

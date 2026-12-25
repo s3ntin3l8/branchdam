@@ -42,7 +42,7 @@ type Querier interface {
 	// attribution -- first real uploader identity wins, matching the
 	// write-once intent documented at pipeline.Commit's rescan path (which
 	// never has an uploader identity to offer in the first place).
-	BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) error
+	BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) (int64, error)
 	// WouldCreateCycle for reorienting a candidate still -> RAW edge to run
 	// parent (RAW) -> child (still). It ignores the active still -> RAW
 	// filename_stem candidates themselves: the swapped edge has that direction,
@@ -61,6 +61,8 @@ type Querier interface {
 	// (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
+	// While publishing is off nothing reads the marks.
+	ClearAllPublishDirty(ctx context.Context) error
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
 	// Drops a manual publish only; an unpublish stays.
 	ClearManualPublish(ctx context.Context, arg ClearManualPublishParams) (int64, error)
@@ -579,7 +581,7 @@ type Querier interface {
 	// recoverable rather than merely resettable to some other stored value.
 	DeleteAppSetting(ctx context.Context, key string) error
 	DeleteAssetTag(ctx context.Context, arg DeleteAssetTagParams) (int64, error)
-	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) (int64, error)
+	DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) ([]int64, error)
 	// Only assistant rows. Returns the node of every deleted row so the caller
 	// can re-derive what a lower source (embedded, lineage) would project there.
 	DeleteAssistantTags(ctx context.Context, arg DeleteAssistantTagsParams) ([]int64, error)
@@ -753,7 +755,7 @@ type Querier interface {
 	ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error)
 	// Wait until both endpoints reflect their desired offsets. A later batch
 	// will visit the other endpoint if it has yet to be projected.
-	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]int64, error)
+	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]ExpireMisalignedCaptureEdgesRow, error)
 	// A node's capture instant moved (e.g. its capture zone changed), so any open
 	// proposal for it or using it as a basis was computed from the old instant and
 	// should be re-proposed.
@@ -762,7 +764,7 @@ type Querier interface {
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	// A device's telemetry says what it is: fill in the kind on the nodes it
 	// created before that was known. Rows with a kind are never changed.
-	FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) error
+	FillDeviceOriginKind(ctx context.Context, arg FillDeviceOriginKindParams) ([]int64, error)
 	// One-time startup fill (#1260): rows still NULL take the value derived from
 	// the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
 	// load-bearing: it never overwrites a value an admin set.
@@ -2688,7 +2690,7 @@ type Querier interface {
 	// unixepoch() is 1s granularity, so a node last seen in a scan that happened
 	// to end in the SAME wall-clock second as this scan's start may survive one
 	// extra scan -- it is swept the next round, which is delayed-not-wrong.
-	MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) (int64, error)
+	MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) ([]int64, error)
 	// Checked before UpsertMediaEdge so the caller can tell a genuinely new
 	// edge apart from an existing one whose confidence/evidence was merely
 	// refreshed -- UpsertMediaEdge's RETURNING row looks the same either way.
