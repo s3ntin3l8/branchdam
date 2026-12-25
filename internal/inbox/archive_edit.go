@@ -37,6 +37,13 @@ func (p *Poller) MatchEdit(ctx context.Context, r pipeline.Result) (pipeline.Edi
 	if graph.IsProxyName(r.FileName, r.FileExt, o.FileExt) {
 		return nil, nil
 	}
+	// Equal stems written in the same second: nothing says which is the
+	// original. The sweep holds such a pair back within one pass; this covers
+	// a pair it recorded in different passes. RAWs are originals by kind.
+	if how == matchStem && !mediatype.IsRaw(o.FileExt) && stemOf(o.FileName) == stemOf(r.FileName) &&
+		o.MtimeUnix == r.ModTime.Unix() {
+		return nil, nil
+	}
 	if mediatype.IsRaw(o.FileExt) {
 		raw, err := p.db.Reader.GetMediaNodeByID(ctx, o.ID)
 		if err != nil {

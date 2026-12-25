@@ -255,6 +255,54 @@ func TestArchiveSweepOrdersEqualStems(t *testing.T) {
 	}
 }
 
+// A pair written in the same second stays unguessed when the sweep records its
+// two files in different passes: the second one arrives later, or the first
+// read of one of them fails.
+func TestArchiveSweepGuessesNothingAcrossPasses(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		unreadable bool
+	}{{name: "arrives later"}, {name: "read fails", unreadable: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.unreadable && os.Geteuid() == 0 {
+				t.Skip("root reads a mode 0 file")
+			}
+			e := newSweepEnv(t)
+			written := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+			put := func(path string) {
+				t.Helper()
+				e.photo(t, path+".jpg", camera("R5", shot)...)
+				if err := os.Rename(path+".jpg", path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, written, written); err != nil {
+					t.Fatal(err)
+				}
+			}
+			jpg := filepath.Join(e.archive, "IMG_1.jpg")
+			tif := filepath.Join(e.archive, "IMG_1.tif")
+			put(jpg)
+			if tc.unreadable {
+				put(tif)
+				if err := os.Chmod(jpg, 0); err != nil {
+					t.Fatal(err)
+				}
+				e.settle()
+				if err := os.Chmod(jpg, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				e.sweeper.Pass(context.Background())
+			} else {
+				e.settle()
+				put(tif)
+				e.settle()
+			}
+			e.wantNoVersion(t, e.node(t, jpg).ID)
+			e.wantNoVersion(t, e.node(t, tif).ID)
+		})
+	}
+}
+
 // Files written together are still edits of an original already recorded.
 func TestArchiveSweepFilesExportsWrittenTogether(t *testing.T) {
 	e := newSweepEnv(t)

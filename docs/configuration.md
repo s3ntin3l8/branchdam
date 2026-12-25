@@ -651,8 +651,8 @@ goes unnoticed until a manual scan. `sweepEdits: true` on a Tier-3 location look
   or written to, even with `metadata.autoInherit` on. A RAW, the camera JPEG beside a RAW, a proxy, and a video with a
   `.dam.json` manifest are never treated as edits.
   When both are new with stems of equal length (`IMG_1.tif`, `IMG_1.jpg`), the one with the older mtime is taken
-  as the original. New files with the same stem written in the same second are not treated as edits of each other,
-  since nothing says which came first.
+  as the original. A file whose stem equals a non-RAW original's, with an mtime in the same second, is not treated
+  as its edit on the name alone, even when the two arrive in different passes: nothing says which came first.
 - A changed photo or video that is already indexed is left to a manual scan, and so are other file types.
 - Nothing is ever marked `MISSING`, so an unmounted or empty share changes nothing.
 
