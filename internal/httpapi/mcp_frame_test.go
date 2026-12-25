@@ -5,6 +5,9 @@ import (
 	"context"
 	"image"
 	"image/jpeg"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/testutil"
@@ -100,6 +104,73 @@ func TestMCPGetFrameRules(t *testing.T) {
 
 	res = callMCP(t, session, "get_frame", map[string]any{"id": 987654, "ms": 0})
 	require.True(t, res.IsError)
+}
+
+func TestMCPGetFrameAppliesRotation(t *testing.T) {
+	t.Parallel()
+	guard := storage.NewGuard(nil)
+	srv, database, patSvc, userSvc, _ := newMCPReadServer(t, true, func(d *Deps) {
+		d.Prober = probe.New()
+		d.Guard = guard
+	})
+	_, userID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	token, _, err := patSvc.Mint(context.Background(), userID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+	video, _ := seedMCPFramesMedia(t, database, guard, "320x240")
+
+	// Re-mux with a display matrix: the stored picture stays 320x240.
+	rotated := filepath.Join(t.TempDir(), "rotated.mp4")
+	out, err := exec.Command("ffmpeg", "-y", "-v", "error", "-display_rotation", "90",
+		"-i", video.FilePath, "-c", "copy", rotated).CombinedOutput()
+	if err != nil {
+		t.Skipf("ffmpeg cannot write a rotation tag (needs 6.0+): %s", out)
+	}
+	data, err := os.ReadFile(rotated)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(video.FilePath, data, 0o644))
+
+	res := callMCP(t, dialMCP(t, srv.Handler(), token), "get_frame", map[string]any{"id": video.ID, "ms": 0})
+	size, _ := getFrameImage(t, res)
+	assert.Equal(t, image.Pt(240, 320), size, "rotation swaps width and height")
+}
+
+// TestMCPGetFrameAppliesDisplayTransform is not parallel: it puts a fake
+// ffmpeg on PATH to record the arguments of the real one.
+func TestMCPGetFrameAppliesDisplayTransform(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	guard := storage.NewGuard(nil)
+	srv, database, patSvc, userSvc, cache := newMCPReadServer(t, true, func(d *Deps) { d.Guard = guard })
+	video, _ := seedMCPFramesMedia(t, database, guard, "320x240")
+	_, userID := mintSessionForUser(t, database, userSvc, "bob", false, "local")
+	ctx := context.Background()
+	token, _, err := patSvc.Mint(ctx, userID, "claude", []string{"mcp:read"}, 0)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	argsPath := filepath.Join(dir, "args")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ffmpeg"),
+		[]byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$MCP_TEST_ARGS\"\nexec \"$MCP_TEST_FFMPEG\" \"$@\"\n"), 0o755))
+	t.Setenv("MCP_TEST_FFMPEG", ffmpeg)
+	t.Setenv("MCP_TEST_ARGS", argsPath)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	srv.prober = probe.New()
+
+	cache.SetLUTDir(filepath.Join(dir, "luts"))
+	_, _, err = cache.SaveLUT(probe.ColorProfileDLogM, validTestCube())
+	require.NoError(t, err)
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		return q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			NodeID: video.ID, Source: "internal", Key: probe.ColorProfileMetadataKey, Value: probe.ColorProfileDLogM,
+		})
+	}))
+
+	getFrameImage(t, callMCP(t, dialMCP(t, srv.Handler(), token), "get_frame", map[string]any{"id": video.ID, "ms": 0}))
+	args, err := os.ReadFile(argsPath)
+	require.NoError(t, err)
+	assert.Regexp(t, `(?m)^lut3d=file=[^\n]+,scale=`, string(args))
 }
 
 func TestMCPGetFrameNeedsReadScope(t *testing.T) {
