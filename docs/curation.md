@@ -117,6 +117,9 @@ For each file, the first line that applies decides:
    embedded preview with EXIF date, camera and GPS. A preview whose long edge is below
    `publish.minPreviewEdge` is not published; the group shows "awaiting export".
 
+A preview is rewritten at the same path when its capture date, camera or location is corrected.
+Those corrections do not mark the group dirty, so the rewrite can wait for the daily full pass (§3.5).
+
 **Awaiting export:** a file with develop settings or catalog edits but no exported edit publishes
 its original and is marked "awaiting export". The mark clears when an edit arrives. An export older
 than the latest settings change is marked "outdated". Sources are `catalog_annotations.edited_at`

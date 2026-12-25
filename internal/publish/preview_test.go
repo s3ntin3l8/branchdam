@@ -164,6 +164,21 @@ func TestWorkerPublishesARawPreview(t *testing.T) {
 	require.NoError(t, err)
 	assert.Greater(t, info.ModTime().Unix(), int64(shot), "a rewrite shows in the mtime")
 
+	// So do a corrected camera and capture offset.
+	require.NoError(t, f.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		if err := q.SetNodeCameraModel(context.Background(), sqlcgen.SetNodeCameraModelParams{
+			ID: src.ID, CameraModel: sql.NullString{String: "Z 8", Valid: true},
+		}); err != nil {
+			return err
+		}
+		return q.SetNodeCaptureUTCOffset(context.Background(), sqlcgen.SetNodeCaptureUTCOffsetParams{
+			ID: src.ID, CaptureUtcOffsetMin: sql.NullInt64{Int64: 60, Valid: true},
+		})
+	}))
+	require.NoError(t, f.w.Pass(context.Background(), true))
+	f.assertPublished(src.ID, path, "PREVIEW")
+	assert.Equal(t, "2025:06:02 00:30:00\n+01:00\nNikon\nZ 8\n48.1\n11.5\n6", tags(t, path))
+
 	f.choose(src.ID, publish.ActionUnpublish)
 	f.pass()
 	f.assertRemoved(src.ID)
