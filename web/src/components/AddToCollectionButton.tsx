@@ -1,9 +1,12 @@
 import { useId, useState, type FormEvent } from "react";
 import type { Collection } from "../api/types";
 import { useCollections, useCreateCollection, useMe, useUpdateCollectionItems } from "../hooks/queries";
+import { MAX_COLLECTION_ITEM_IDS } from "../hooks/queries/collections";
 import Dialog from "./Dialog";
+import PublishConfirmDialog from "./PublishConfirmDialog";
 import { Toast } from "./faces";
 import { errorMessage } from "../lib/errorMessage";
+import { publishingLimitText } from "../lib/publishText";
 
 const TITLE = "Add to collection…";
 
@@ -68,8 +71,11 @@ function AddToCollectionDialog({
   const [resolvedIds, setResolvedIds] = useState<number[]>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  // Set while a publishing collection's preview waits for confirmation.
+  const [confirming, setConfirming] = useState<{ collection: Collection; nodeIds: number[] }>();
   const myId = me?.attributionUserId;
-  const owned = data?.collections.filter((c) => myId && c.ownerUserId === myId) ?? [];
+  // Only an admin may change a publishing collection.
+  const owned = data?.collections.filter((c) => myId && c.ownerUserId === myId && (!c.publishEnabled || me?.isAdmin)) ?? [];
   const target = created ?? owned.find((c) => String(c.id) === choice);
   const creating = choice === "new" && !created;
   const trimmed = name.trim();
@@ -85,6 +91,11 @@ function AddToCollectionDialog({
       if (nodeIds.length === 0) throw new Error("No matching asset IDs were found.");
       setResolvedIds(nodeIds);
       const collection = target ?? await create.mutateAsync({ name: trimmed, query: {} });
+      if (collection.publishEnabled) {
+        if (nodeIds.length > MAX_COLLECTION_ITEM_IDS) throw new Error(publishingLimitText(MAX_COLLECTION_ITEM_IDS));
+        setConfirming({ collection, nodeIds });
+        return;
+      }
       // Keep the new collection as the target if writing its items fails.
       if (!target) setCreated(collection);
       const count = await updateItems.mutateAsync({ id: collection.id, action: "add", nodeIds });
@@ -95,6 +106,23 @@ function AddToCollectionDialog({
       setPending(false);
     }
   };
+
+  // Shown in place of the picker, which keeps its state for a cancel.
+  if (confirming) {
+    const { collection, nodeIds } = confirming;
+    return (
+      <PublishConfirmDialog
+        title={`Add to “${collection.name}”?`}
+        change={{ collectionId: collection.id, add: nodeIds }}
+        confirmLabel="Add"
+        onApply={async (token) => {
+          const count = await updateItems.mutateAsync({ id: collection.id, action: "add", nodeIds, token });
+          onAdded(count, collection.name);
+        }}
+        onClose={() => setConfirming(undefined)}
+      />
+    );
+  }
 
   return (
     <Dialog title={TITLE} onClose={onClose} dismissible={!pending}>

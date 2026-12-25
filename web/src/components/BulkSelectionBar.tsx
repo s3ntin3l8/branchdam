@@ -10,11 +10,14 @@ import {
   type BulkAssetsResponse,
   type BulkOperations,
 } from "../api/types";
-import { ASSET_DETAIL_QUERY_KEYS, useUpdateCollectionItems } from "../hooks/queries";
+import { ASSET_DETAIL_QUERY_KEYS, useMe, useUpdateCollectionItems } from "../hooks/queries";
+import { MAX_COLLECTION_ITEM_IDS } from "../hooks/queries/collections";
 import AddToCollectionButton from "./AddToCollectionButton";
 import BulkPublishActions from "./BulkPublishActions";
 import Dialog from "./Dialog";
+import PublishConfirmDialog from "./PublishConfirmDialog";
 import { errorMessage } from "../lib/errorMessage";
+import { publishingLimitText } from "../lib/publishText";
 
 export type BulkActionKind = "tag" | "rating" | "pick" | "label" | "location" | "text" | "inherit";
 
@@ -117,7 +120,7 @@ export interface BulkSelectionBarProps {
   // The open collection has not loaded yet: the filter may still change.
   collectionLoading: boolean;
   resolveMatchingIds: () => Promise<number[]>;
-  ownedCollection?: { id: number; name: string };
+  ownedCollection?: { id: number; name: string; publishEnabled: boolean };
   onRemoveFromCollection: () => void;
   batchError: { count: number; message: string } | null;
   // A short remark about the selection.
@@ -169,6 +172,13 @@ export default function BulkSelectionBar({
   const removeItems = useUpdateCollectionItems();
   const [resolvingRemoval, setResolvingRemoval] = useState(false);
   const [removeError, setRemoveError] = useState("");
+  // A publishing collection's removal waits for its preview's confirmation.
+  // It has its own mutation, so that its errors stay in the dialog.
+  const confirmedRemove = useUpdateCollectionItems();
+  const [confirming, setConfirming] = useState<{ id: number; name: string; nodeIds: number[] }>();
+  const isAdmin = useMe().data?.isAdmin === true;
+  // Only an admin may change a publishing collection.
+  const removableCollection = ownedCollection && (!ownedCollection.publishEnabled || isAdmin) ? ownedCollection : undefined;
 
   const effectiveCount = selectAllMatching ? totalMatching : selectedCount;
   const canSelectAllMatching = !selectAllMatching && totalMatching !== undefined && totalMatching > selectedCount;
@@ -188,15 +198,20 @@ export default function BulkSelectionBar({
   };
 
   const removeFromCollection = async () => {
-    if (!ownedCollection) return;
+    if (!removableCollection) return;
     setRemoveError("");
     removeItems.reset();
     setResolvingRemoval(true);
     try {
       const nodeIds = retryRemovalIds ?? await resolveIds();
       if (nodeIds.length === 0) throw new Error("No matching asset IDs were found.");
+      if (removableCollection.publishEnabled) {
+        if (nodeIds.length > MAX_COLLECTION_ITEM_IDS) throw new Error(publishingLimitText(MAX_COLLECTION_ITEM_IDS));
+        setConfirming({ id: removableCollection.id, name: removableCollection.name, nodeIds });
+        return;
+      }
       removeItems.mutate(
-        { id: ownedCollection.id, action: "remove", nodeIds },
+        { id: removableCollection.id, action: "remove", nodeIds },
         { onSuccess: onRemoveFromCollection },
       );
     } catch (error) {
@@ -458,7 +473,7 @@ export default function BulkSelectionBar({
             resolveIds={resolveIds}
             disabledReason={removing ? "A collection removal is in progress." : matchingUnavailableReason}
           />
-          {ownedCollection && (
+          {removableCollection && (
             <span title={removeUnavailable ? matchingUnavailableReason : undefined}>
               <button
                 type="button"
@@ -466,7 +481,7 @@ export default function BulkSelectionBar({
                 disabled={removeUnavailable || removing}
                 className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-200 hover:bg-neutral-700 disabled:opacity-40"
               >
-                {removing ? "Removing…" : `Remove from ${ownedCollection.name}`}
+                {removing ? "Removing…" : `Remove from ${removableCollection.name}`}
               </button>
             </span>
           )}
@@ -489,6 +504,19 @@ export default function BulkSelectionBar({
           </button>
         </div>
       </div>
+
+      {confirming && (
+        <PublishConfirmDialog
+          title={`Remove from “${confirming.name}”?`}
+          change={{ collectionId: confirming.id, remove: confirming.nodeIds }}
+          confirmLabel="Remove"
+          onApply={async (token) => {
+            await confirmedRemove.mutateAsync({ id: confirming.id, action: "remove", nodeIds: confirming.nodeIds, token });
+            onRemoveFromCollection();
+          }}
+          onClose={() => setConfirming(undefined)}
+        />
+      )}
 
       {activeAction && (
         <Dialog
