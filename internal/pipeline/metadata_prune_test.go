@@ -136,11 +136,11 @@ func TestPruneArchivedNodeMetadata(t *testing.T) {
 	}
 }
 
-// An ARCHIVED node WITHOUT a successor is a user soft-delete that can be
-// restored (and whose agent-supplied *_evidence metadata cannot be
+// An ARCHIVED node WITHOUT a successor can still be
+// restored (and its agent-supplied *_evidence metadata cannot be
 // re-derived from disk): its metadata must survive the prune. Only
 // superseded versions (superseded_by set) are pruned.
-func TestPruneArchivedNodeMetadataKeepsSoftDeletedNodes(t *testing.T) {
+func TestPruneArchivedNodeMetadataKeepsNodesWithoutSuccessor(t *testing.T) {
 	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -157,7 +157,7 @@ func TestPruneArchivedNodeMetadataKeepsSoftDeletedNodes(t *testing.T) {
 		if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: node.ID, Source: "resolve_evidence", Key: "timeline", Value: "A"}); err != nil {
 			return err
 		}
-		return q.ArchiveMediaNode(ctx, node.ID) // soft delete: no successor
+		return q.ArchiveMediaNode(ctx, node.ID) // archived without a successor
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +177,6 @@ func TestPruneArchivedNodeMetadataKeepsSoftDeletedNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(after) != len(before) {
-		t.Fatalf("soft-deleted node's metadata was pruned: %d rows -> %d", len(before), len(after))
+		t.Fatalf("metadata of a node without a successor was pruned: %d rows -> %d", len(before), len(after))
 	}
 }
