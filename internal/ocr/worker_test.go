@@ -38,7 +38,9 @@ func (f *fakeRecognizer) Ping(context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
-	if f.down {
+	// recognizeDown is an outage that starts mid-pass: the health check
+	// fails too once a recognition call has failed.
+	if f.down || (f.recognizeDown && f.recognize > 0) {
 		return fmt.Errorf("ping: %w", ErrUnavailable)
 	}
 	return nil
@@ -370,8 +372,9 @@ func TestWorkerWritesNothingWhenEngineIsDown(t *testing.T) {
 		t.Fatal("an unreachable engine wrote lines")
 	}
 
-	// A pass whose Ping succeeds but whose recognition call fails must also
-	// leave every line and scan row unwritten.
+	// An outage that starts mid-pass (the recognition call fails, then the
+	// health check does too) must also leave every line and scan row
+	// unwritten.
 	e.engine.mu.Lock()
 	e.engine.down = false
 	e.engine.recognizeDown = true

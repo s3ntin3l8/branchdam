@@ -40,6 +40,9 @@ builds, and can be the one an existing Immich already runs.
    (`mtime:size`). A scan that failed is retried up to 3 times; changing `faces.mlUrl`
    (or installing `ffmpeg` and restarting) resets `FAILED` items' `attempts` to
    `0` at the start of the next usable pass (via `worker_fingerprints`).
+   - If the ML service is unreachable, nothing is recorded and the asset is tried again next pass.
+     A per-file timeout or engine error (5xx) from a service that still answers its health check
+     counts as a failed attempt.
    - Only a completed scan replaces an asset's faces. A failed or skipped one (unreadable
      file, missing ffmpeg, the engine refusing the frame) keeps what the last good scan found.
    - The worker re-reads `faces.enabled`, `mlUrl` and `model` before every asset, so turning

@@ -521,7 +521,7 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 				continue
 			}
 			decoded++
-			if reason, err := w.detectFrame(ctx, det, cfg, &scan, img, int64(sec*1000)); err != nil {
+			if reason, err := w.detectFrame(ctx, det, cfg, row.ID, &scan, img, int64(sec*1000)); err != nil {
 				return scanResult{}, err
 			} else if reason != "" {
 				return scanResult{state: "FAILED", reason: reason}, nil
@@ -546,7 +546,7 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 			}
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
-		if reason, err := w.detectFrame(ctx, det, cfg, &scan, img, 0); err != nil {
+		if reason, err := w.detectFrame(ctx, det, cfg, row.ID, &scan, img, 0); err != nil {
 			return scanResult{}, err
 		} else if reason != "" {
 			return scanResult{state: "FAILED", reason: reason}, nil
@@ -563,9 +563,9 @@ type clipScan struct {
 	crops   [][]byte
 }
 
-// detectFrame detects the faces in one frame and adds them to scan. A
+// detectFrame detects the faces in one frame of node and adds them to scan. A
 // non-empty reason fails the whole scan; an error records nothing.
-func (w *Worker) detectFrame(ctx context.Context, det Detector, cfg Config, scan *clipScan, img image.Image, ms int64) (reason string, err error) {
+func (w *Worker) detectFrame(ctx context.Context, det Detector, cfg Config, node int64, scan *clipScan, img image.Image, ms int64) (reason string, err error) {
 	scaled := thumbs.ScaleToMaxEdge(img, cfg.FrameMaxPx)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: 90}); err != nil {
@@ -573,8 +573,19 @@ func (w *Worker) detectFrame(ctx context.Context, det Detector, cfg Config, scan
 	}
 	faces, err := det.Detect(ctx, buf.Bytes())
 	if err != nil {
-		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return "", err
+		}
+		// A timeout or 5xx from an engine that still answers its health
+		// check belongs to this file: record it, so MaxAttempts applies.
+		// The stored reason is fixed text, because the error names the
+		// engine URL and non-admins can read reasons; the log keeps it.
+		if errors.Is(err, ErrUnavailable) {
+			if det.Ping(ctx) != nil {
+				return "", err
+			}
+			w.log.Warn("faces: engine failed on this file", "node", node, "err", err)
+			return "detect: engine timed out or returned a server error", nil
 		}
 		return "detect: " + err.Error(), nil
 	}
