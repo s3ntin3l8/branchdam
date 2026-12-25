@@ -101,7 +101,7 @@ implications and what happens if that key is absent or lost.
 |---|---|---|---|
 | `hashWorkers` | int | `0` (auto) | **Legacy alias** for `ingest.hashWorkers`: honored only when `ingest.hashWorkers` is `0`, so existing configs keep their pool size. 0 with both keys unset means `config.DefaultIngestWorkers` (4). Hashing is I/O-bound on a NAS — going wider than the default can thrash disks rather than speed anything up. |
 | `fullHashPolicy` | string | `tier3_and_collision` | One of `always` / `tier3_and_collision` / `never`. Controls when the expensive BLAKE3-256 `full_hash` runs, versus relying on the cheap xxHash64 `fast_hash` remap key alone. |
-| `perceptualHash` | bool | `true` | **Missing from `config.example.yaml` — this is the default, not something the template shows you turning on.** Enables pHash extraction (`internal/hashing.PerceptualHash`, via `internal/probe`'s RAW-preview fallback chain when an image isn't natively decodable, and one `ffmpeg` frame decode per new or changed video). Everything Tier-3 heuristic matching does (Hamming distance ≤ 10) and `/similar` lookups depend on this being on. Turn it off only if you want faster scans and don't need pHash similarity or Tier-3 pHash bonuses. |
+| `perceptualHash` | bool | `true` | Enables pHash extraction (`internal/hashing.PerceptualHash`, via `internal/probe`'s RAW-preview fallback chain when an image isn't natively decodable, and one `ffmpeg` frame decode per new or changed video). Everything Tier-3 heuristic matching does (Hamming distance ≤ 10) and `/similar` lookups depend on this being on. Turn it off only if you want faster scans and don't need pHash similarity or Tier-3 pHash bonuses. |
 
 ## `clock`
 
@@ -137,8 +137,28 @@ Agent authentication is per-device pairing only — no shared `apiKey` field exi
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `groups` | list of string | empty | Groups permitted write (mutating-method) access on browser-routed endpoints, matched against `X-Authentik-Groups`. **Empty means every authenticated forward-auth user has write access** — the solo-homelab default — and logs a startup WARN naming `authz.groups` so the choice isn't silent. Local-session users (`auth.mode` `local`/`both`) are never covered by this list or its empty default: their admin status is the `users.is_admin` column alone, and a non-admin local user is read-only apart from their own MFA enrolment. Must match the Authentik group name exactly; there's no validation against Authentik's own group list. |
+| `groups` | list of string | empty | Groups permitted write (mutating-method) access on browser-routed endpoints, matched against `X-Authentik-Groups`. **Empty means every authenticated forward-auth user has write access** — the solo-homelab default — and logs a startup WARN naming `authz.groups` so the choice isn't silent. Local-session users (`auth.mode` `local`/`both`) are never covered by this list or its empty default: their admin status is the `users.is_admin` column alone, and a non-admin local user can read, plus make the writes listed under [What a non-admin can write](#what-a-non-admin-can-write). Must match the Authentik group name exactly; there's no validation against Authentik's own group list. |
 | `adminConfirmMaxAge` | duration | `720h` | How long a forward-auth user (forward-link or forward-JIT) stays an admin for their personal access tokens after the last browser request that asserted an admin group (see [admin-pats.md](admin-pats.md)). `0` disables the check; a negative value fails startup. The confirmation is recorded at most once an hour, so a window of about an hour or less expires while the user is still browsing. Local accounts are unaffected. Set only in `config.yaml`; restart to change. |
+
+### What a non-admin can write
+
+A non-admin is a local user with `users.is_admin` off, or a forward-auth user outside a non-empty
+`authz.groups`. Besides reading, `openAPIMiddleware` (`internal/httpapi/server.go`) lets an
+authenticated non-admin user through to:
+
+- **Enrichment writes** (`isUserEnrichment`): tags and annotations (`isEnrichmentAPI`; not
+  `/api/v1/tags/revert`, which is admin-only), manual locations, capture time, named places and
+  location suggestions (`isLocationWriteAPI`), people (`isPeopleWriteAPI`), faces
+  (`isFacesWriteAPI`), asset fields (`isFieldsAPI`), collections (`isCollectionsAPI`; a publishing
+  collection stays admin-only, `checkCollectionWriter`) and saved filters (`isSavedFiltersAPI`).
+  See [`multi-user-attribution.md`](multi-user-attribution.md) for how writes are attributed.
+- **Trash purge** (`POST /api/v1/trash/purge`, `trashPurgePath`): permanent deletion, limited to
+  assets they uploaded (`handlePurgeTrash`).
+- **Their own personal access tokens** (`isOwnPATManagement`): list, revoke, and mint tokens with
+  `mcp:read` and `mcp:enrich` only (`internal/httpapi/pats.go`; see [`admin-pats.md`](admin-pats.md)).
+- **Agent imports** (`isImportDismissal`): dismiss one (`DELETE /api/v1/imports/{agentId}/{runId}`).
+- **Their own MFA** (local accounts, `localSelfServicePaths`): see
+  [`local-auth.md`](local-auth.md#10-totp-multi-factor-authentication).
 
 ## `auth`
 
@@ -394,6 +414,7 @@ and a change is picked up by the next worker pass.
 | `BRANCHDAM_CONFIG` | Default for the `-config` flag (`config.yaml` if unset). |
 | `BRANCHDAM_DEBUG` | Non-empty enables debug logging (same as `-debug`). |
 | `BRANCHDAM_SECRET_KEY` | Base64-encoded 32-byte key for sealing secret settings and signing session cookies; required for `auth.mode` `local`/`both`. |
+| `ADMIN_BOOTSTRAP_PAT` | Any non-empty value mints the one-time admin bootstrap token at startup; `main` reads it (`auth.BootstrapMintsPAT`, in `wireAuth`) when `admin.bootstrapPAT` is empty. See [`admin-pats.md`](admin-pats.md#bootstrap-mechanism). |
 
 `-healthcheck` probes the local `/readyz` and exits (used by the container `HEALTHCHECK`).
 Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_URL`).
