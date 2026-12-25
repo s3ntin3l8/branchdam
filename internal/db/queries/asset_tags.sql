@@ -254,8 +254,9 @@ INSERT INTO asset_annotations (node_id, kind, text, source, model, created_by_us
 VALUES (?1, 'note', ?2, ?3, ?4, ?5, ?6)
 RETURNING id, node_id, kind, text, source, model, created_by_user_id, pat_id, created_at, updated_at;
 
--- name: DeleteAssistantAnnotations :execrows
+-- name: DeleteAssistantAnnotations :many
 DELETE FROM asset_annotations
 WHERE source = 'assistant'
   AND (pat_id = sqlc.narg('pat_id') OR sqlc.narg('pat_id') IS NULL)
-  AND (created_at >= sqlc.narg('since_unix') OR sqlc.narg('since_unix') IS NULL);
+  AND (created_at >= sqlc.narg('since_unix') OR sqlc.narg('since_unix') IS NULL)
+RETURNING node_id;

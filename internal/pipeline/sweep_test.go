@@ -255,8 +255,8 @@ func TestTouchBatcherFlushFailureMarksUncertain(t *testing.T) {
 	batch := newTouchBatcher(database, uncertain, &filesFailed, nil)
 
 	ctx := context.Background()
-	batch.add(ctx, 1, "/a", 100)
-	batch.add(ctx, 2, "/b", 200)
+	batch.add(ctx, 1, "/a", 100, false)
+	batch.add(ctx, 2, "/b", 200, false)
 
 	if err := database.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -322,7 +322,7 @@ func TestConcurrentFullScanArchiveDoesNotResurrectViaDifferentialTouch(t *testin
 	uncertain := newUncertainPaths()
 	var filesFailed atomic.Int32
 	batch := newTouchBatcher(database, uncertain, &filesFailed, nil)
-	batch.add(ctx, node1.ID, path, node1.MtimeUnix)
+	batch.add(ctx, node1.ID, path, node1.MtimeUnix, false)
 
 	// Before that deferred flush runs, a concurrent FULL_SCAN observes
 	// different content at the same path and commits a version collision:

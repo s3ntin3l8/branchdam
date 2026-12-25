@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/captureoffset"
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 
@@ -198,10 +200,14 @@ func (s *Server) backfillDedupUploaderIfMissing(ctx context.Context, nodeID int6
 		return
 	}
 	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{
+		n, err := q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{
 			ID:               nodeID,
 			UploadedByUserID: sql.NullInt64{Int64: userID, Valid: true},
 		})
+		if err != nil || n == 0 {
+			return err
+		}
+		return dirty.MarkTx(ctx, q, nodeID)
 	})
 	if err != nil && s.log != nil {
 		s.log.Warn("upload: dedup uploader backfill failed", "nodeID", nodeID, "err", err.Error())
@@ -910,6 +916,9 @@ func (s *Server) createImmichExport(
 			ReviewState:      "AUTO_ACCEPTED",
 		}); edgeErr != nil {
 			return fmt.Errorf("create export edge: %w", edgeErr)
+		}
+		if err := dirty.MarkTx(ctx, q, archiveNode.ID, exportNode.ID); err != nil {
+			return err
 		}
 		if procResult.CapturedAt != nil && !procResult.CapturedAt.IsZero() && procResult.CapturedAtSource != "" {
 			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{

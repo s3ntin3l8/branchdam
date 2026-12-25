@@ -18,6 +18,11 @@ import (
 const (
 	defaultInterval  = 10 * time.Second
 	defaultFullEvery = 24 * time.Hour
+	// A commit wakes the worker, which waits for settle without another one,
+	// and at most settleMax, so a burst of writes is one pass. Both allow for
+	// the batches of a bulk edit on a loaded server.
+	settle    = time.Second
+	settleMax = 30 * time.Second
 	// defaultExportPath matches internal/sync's default for immich.exportPath.
 	defaultExportPath = "/storage/exports/immich"
 )
@@ -28,10 +33,10 @@ type Scanner interface {
 }
 
 // Worker makes the exports folder match the publish decisions
-// (docs/curation.md 4). It does nothing while publishing is off. No
-// filesystem call runs inside a transaction, the archive file is only read,
-// and every write goes through storage.Guard into a writable Tier-2 export
-// location.
+// (docs/curation.md 4). While publishing is off it touches no file and only
+// keeps publish_dirty empty, see Pass. No filesystem call runs inside a
+// transaction, the archive file is only read, and every write goes through
+// storage.Guard into a writable Tier-2 export location.
 type Worker struct {
 	db         *db.DB
 	guard      *storage.Guard
@@ -53,7 +58,12 @@ type Worker struct {
 	mu       sync.Mutex // one pass at a time
 	changed  bool       // the current pass wrote or removed a file
 	lastFull time.Time
-	wg       sync.WaitGroup
+	dropped  bool // marks were dropped since the last full pass
+	// seen holds the marks the last pass left behind, by generation, so only
+	// a new mark starts a pass before the next tick.
+	seen map[int64]int64
+	wake chan struct{}
+	wg   sync.WaitGroup
 }
 
 // Option configures a Worker.
@@ -79,6 +89,7 @@ func NewWorker(database *db.DB, guard *storage.Guard, log *slog.Logger, enabled 
 		interval: defaultInterval, fullEvery: defaultFullEvery,
 		link: guard.Link,
 		step: func(string) error { return nil },
+		wake: make(chan struct{}, 1),
 	}
 	for _, o := range opts {
 		o(w)
@@ -92,6 +103,12 @@ func (w *Worker) Start(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	w.db.OnCommit(func() {
+		select {
+		case w.wake <- struct{}{}:
+		default:
+		}
+	})
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
@@ -102,13 +119,64 @@ func (w *Worker) Start(ctx context.Context) {
 			if err := w.Pass(ctx, full); err != nil && ctx.Err() == nil {
 				w.log.Warn("publish: pass failed", "err", err)
 			}
-			select {
-			case <-ctx.Done():
+			if !w.waitForWork(ctx, ticker.C) {
 				return
-			case <-ticker.C:
 			}
 		}
 	}()
+}
+
+// waitForWork blocks until the next tick or a new dirty mark. It returns
+// false once ctx is cancelled.
+func (w *Worker) waitForWork(ctx context.Context, tick <-chan time.Time) bool {
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick:
+			return true
+		case <-w.wake:
+		}
+		deadline := time.After(settleMax)
+		for quiet := false; !quiet; {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-w.wake:
+			case <-time.After(settle):
+				quiet = true
+			case <-deadline:
+				quiet = true
+			}
+		}
+		if w.hasNewMarks(ctx) {
+			return true
+		}
+	}
+}
+
+func (w *Worker) hasNewMarks(ctx context.Context) bool {
+	dirty, err := w.db.Reader.ListPublishDirty(ctx)
+	if err != nil {
+		return false // the next tick retries
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.ContainsFunc(dirty, func(d sqlcgen.ListPublishDirtyRow) bool {
+		generation, ok := w.seen[d.NodeID]
+		return !ok || generation != d.Generation
+	})
+}
+
+// dropMarks empties publish_dirty while publishing is off, so it does not
+// pile up. The next pass with publishing on is a full one.
+func (w *Worker) dropMarks(ctx context.Context) error {
+	w.dropped, w.seen = true, nil
+	n, err := w.db.Reader.CountPublishDirty(ctx)
+	if err != nil || n == 0 {
+		return err
+	}
+	return w.db.InTx(ctx, func(q *sqlcgen.Queries) error { return q.ClearAllPublishDirty(ctx) })
 }
 
 // Wait blocks until the loop started by Start has returned.
@@ -118,12 +186,18 @@ func (w *Worker) Wait() { w.wg.Wait() }
 // file that has a copy or a manual choice (and every live file while a rule
 // publishes). One Immich scan follows a pass
 // that changed exports.
+//
+// While publishing is off a pass only drops the dirty marks, in a writer
+// transaction if there are any, and the first pass after it is turned on is a
+// full one.
 func (w *Worker) Pass(ctx context.Context, full bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.enabled() {
-		return nil
+		return w.dropMarks(ctx)
 	}
+	// What was dropped is only found again by looking at everything.
+	full = full || w.dropped
 	w.changed = false
 	err := w.pass(ctx, full)
 	if w.changed {
@@ -137,7 +211,7 @@ func (w *Worker) Pass(ctx context.Context, full bool) error {
 		}
 	}
 	if err == nil && full {
-		w.lastFull = clock.Real().UTC()
+		w.lastFull, w.dropped = clock.Real().UTC(), false
 	}
 	return err
 }
@@ -154,8 +228,10 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 	if err != nil {
 		return fmt.Errorf("list unfinished copies: %w", err)
 	}
+	w.seen = make(map[int64]int64, len(dirty))
 	for _, d := range dirty {
 		seeds = append(seeds, d.NodeID)
+		w.seen[d.NodeID] = d.Generation
 	}
 	if full {
 		all, err := w.fullSeeds(ctx)
@@ -234,6 +310,7 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 			if err := q.ClearPublishDirty(ctx, sqlcgen.ClearPublishDirtyParams(d)); err != nil {
 				return fmt.Errorf("clear dirty group: %w", err)
 			}
+			delete(w.seen, d.NodeID)
 		}
 		return nil
 	})

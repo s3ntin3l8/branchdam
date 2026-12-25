@@ -296,7 +296,8 @@ func TestCaptureTime_MovesALegacyUploadWithoutANamingMarker(t *testing.T) {
 		}
 		// A legacy upload is still attributed to its uploader, which is what
 		// makes it a candidate without the marker.
-		return q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: master.ID, UploadedByUserID: sql.NullInt64{Int64: sys.ID, Valid: true}})
+		_, err = q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: master.ID, UploadedByUserID: sql.NullInt64{Int64: sys.ID, Valid: true}})
+		return err
 	}))
 
 	resp, code := putCaptureTime(t, srv, master.ID, "2021-06-05T20:15:00Z")
@@ -322,7 +323,8 @@ func TestCaptureTime_NeverMovesALegacyUploadInACustomFolder(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		return q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: node.ID, UploadedByUserID: sql.NullInt64{Int64: sys.ID, Valid: true}})
+		_, err = q.BackfillMediaNodeUploader(ctx, sqlcgen.BackfillMediaNodeUploaderParams{ID: node.ID, UploadedByUserID: sql.NullInt64{Int64: sys.ID, Valid: true}})
+		return err
 	}))
 	before, err := srv.db.Reader.GetMediaNodeByID(ctx, node.ID)
 	require.NoError(t, err)

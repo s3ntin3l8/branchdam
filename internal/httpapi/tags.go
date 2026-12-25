@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/mattn/go-sqlite3"
 
@@ -391,6 +393,9 @@ func (s *Server) addAssetTagTx(ctx context.Context, q *sqlcgen.Queries, nodeID i
 		if err != nil {
 			return false, err
 		}
+		if err := dirty.MarkTx(ctx, q, nodeID); err != nil {
+			return false, err
+		}
 		*row = claimed
 		*action = "claim"
 		return true, nil
@@ -407,6 +412,9 @@ func (s *Server) addAssetTagTx(ctx context.Context, q *sqlcgen.Queries, nodeID i
 			*row, err = q.GetAssetTag(ctx, sqlcgen.GetAssetTagParams{NodeID: nodeID, Tag: tag})
 			return unhid, err
 		}
+		return false, err
+	}
+	if err := dirty.MarkTx(ctx, q, nodeID); err != nil {
 		return false, err
 	}
 	*row = inserted
@@ -499,6 +507,9 @@ func (s *Server) removeAssetTags(ctx context.Context, pairs []tagPair, assistant
 			}
 			reasons[i], sources[i] = "", existing.Source
 			removed = append(removed, pair.NodeID)
+			if err := dirty.MarkTx(ctx, q, pair.NodeID); err != nil {
+				return err
+			}
 			if actor.Source == "user" {
 				if err := q.HideAssetTag(ctx, sqlcgen.HideAssetTagParams{NodeID: pair.NodeID, Tag: pair.Tag}); err != nil {
 					return err
@@ -589,12 +600,18 @@ func (s *Server) handlePutAssetDescription(ctx context.Context, in *PutDescripti
 	}
 	var row sqlcgen.AssetAnnotation
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		var err error
+		old, err := q.ListAssetAnnotations(ctx, in.ID)
+		if err != nil {
+			return err
+		}
 		row, err = q.UpsertAssetDescription(ctx, sqlcgen.UpsertAssetDescriptionParams{
 			NodeID: in.ID, Text: text, Source: actor.Source, Model: modelArg,
 			CreatedByUserID: actor.UserID, PatID: actor.PatID,
 		})
-		return err
+		if err != nil || hasAnnotation(old, row) {
+			return err
+		}
+		return dirty.MarkTx(ctx, q, in.ID)
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("set description", err)
@@ -634,21 +651,31 @@ func (s *Server) setAssetNote(ctx context.Context, nodeID int64, rawText, rawMod
 	}
 	var row sqlcgen.AssetAnnotation
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-		var err error
+		old, err := q.ListAssetAnnotations(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		// A note's text is searched, so a rule can match on it.
+		mark := func() error {
+			if err != nil || hasAnnotation(old, row) {
+				return err
+			}
+			return dirty.MarkTx(ctx, q, nodeID)
+		}
 		if actor.Source == "assistant" {
 			row, err = q.UpdateAssistantNote(ctx, sqlcgen.UpdateAssistantNoteParams{
 				NodeID: nodeID, Text: text, Model: modelArg,
 				CreatedByUserID: actor.UserID, PatID: actor.PatID,
 			})
 			if !errors.Is(err, sql.ErrNoRows) {
-				return err
+				return mark()
 			}
 		}
 		row, err = q.InsertAssetNote(ctx, sqlcgen.InsertAssetNoteParams{
 			NodeID: nodeID, Text: text, Source: actor.Source, Model: modelArg,
 			CreatedByUserID: actor.UserID, PatID: actor.PatID,
 		})
-		return err
+		return mark()
 	})
 	if err != nil {
 		return annotationDTO{}, huma.Error500InternalServerError("set note", err)
@@ -727,16 +754,24 @@ func (s *Server) handleRevertAssistantTags(ctx context.Context, in *RevertAssist
 		}
 		revertedNodes = slices.Clone(nodeIDs)
 		tagsRemoved = int64(len(nodeIDs))
+		if err := dirty.MarkTx(ctx, q, nodeIDs...); err != nil {
+			return err
+		}
 		// A reverted tag that is also a file keyword or a parent's tag
 		// comes back as that lower source.
 		slices.Sort(nodeIDs)
 		if _, err := tags.RefreshTx(ctx, q, slices.Compact(nodeIDs)); err != nil {
 			return err
 		}
-		notesRemoved, err = q.DeleteAssistantAnnotations(ctx, sqlcgen.DeleteAssistantAnnotationsParams{
+		noted, err := q.DeleteAssistantAnnotations(ctx, sqlcgen.DeleteAssistantAnnotationsParams{
 			PatID: patID, SinceUnix: since,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		notesRemoved = int64(len(noted))
+		slices.Sort(noted)
+		return dirty.MarkTx(ctx, q, slices.Compact(noted)...)
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("revert assistant tags", err)
@@ -792,4 +827,12 @@ func (s *Server) writeEnrichmentAudit(ctx context.Context, event string, nodeID 
 func isUniqueViolation(err error) bool {
 	var se sqlite3.Error
 	return errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintUnique
+}
+
+// hasAnnotation reports whether rows already held row's text, so writing it
+// changed nothing a filter reads.
+func hasAnnotation(rows []sqlcgen.AssetAnnotation, row sqlcgen.AssetAnnotation) bool {
+	return slices.ContainsFunc(rows, func(r sqlcgen.AssetAnnotation) bool {
+		return r.ID == row.ID && r.Text == row.Text
+	})
 }
