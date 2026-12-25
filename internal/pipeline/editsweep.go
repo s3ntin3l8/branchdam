@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
@@ -155,21 +156,27 @@ func (s *EditSweeper) Pass(ctx context.Context) {
 }
 
 // originalsFirst orders new files so an original is recorded before an export
-// named after it: RAWs first, then shorter stems.
+// named after it: RAWs first, then shorter stems. Between equal stems the file
+// written first (to the second) goes first, since an export is saved after its
+// original, and on a tie there a delivery format goes last.
 func originalsFirst(recs []indexer.Record) {
-	key := func(r indexer.Record) (int, int) {
+	key := func(r indexer.Record) (raw, stem int, mtime int64, delivery int) {
 		name := filepath.Base(r.Path)
 		ext := filepath.Ext(name)
-		raw := 1
-		if mediatype.IsRaw(ext) {
-			raw = 0
+		if !mediatype.IsRaw(ext) {
+			raw = 1
 		}
-		return raw, len(name) - len(ext)
+		switch strings.ToLower(ext) {
+		case ".jpg", ".jpeg", ".webp", ".avif", ".mp4":
+			delivery = 1
+		}
+		return raw, len(name) - len(ext), r.ModTime.Unix(), delivery
 	}
 	slices.SortStableFunc(recs, func(a, b indexer.Record) int {
-		aRaw, aLen := key(a)
-		bRaw, bLen := key(b)
-		return cmp.Or(cmp.Compare(aRaw, bRaw), cmp.Compare(aLen, bLen))
+		aRaw, aStem, aTime, aDelivery := key(a)
+		bRaw, bStem, bTime, bDelivery := key(b)
+		return cmp.Or(cmp.Compare(aRaw, bRaw), cmp.Compare(aStem, bStem),
+			cmp.Compare(aTime, bTime), cmp.Compare(aDelivery, bDelivery))
 	})
 }
 
@@ -200,6 +207,8 @@ func (s *EditSweeper) collect(ctx context.Context) (media, sidecars []indexer.Re
 		}
 		waiting[rec.Path] = stamp
 		if last, seen := s.waiting[rec.Path]; !seen || last != stamp {
+			// A new change gets its own retries.
+			delete(s.skips, rec.Path)
 			return nil
 		}
 		if !isSidecar {
@@ -284,6 +293,11 @@ func (s *EditSweeper) sidecar(ctx context.Context, finder *sidecarOwnerFinder, r
 // ingest indexes one new or changed file as a scan does. With matchEdit, a
 // new node gets the lineage of the one original it matches, in the same
 // transaction; a file with none goes to the graph engine like any other.
+//
+// It hashes and probes on the caller's goroutine, not on deps.Pool and
+// deps.ProbePool: one file at a time keeps originals recorded before their
+// exports and leaves the pools to scans and uploads. A large first pass is
+// therefore slow and holds the INCREMENTAL job until it ends.
 func (s *EditSweeper) ingest(ctx context.Context, rec indexer.Record, matchEdit bool) error {
 	if s.deps.Dedup != nil {
 		if !s.deps.Dedup.Claim(rec.Path) {

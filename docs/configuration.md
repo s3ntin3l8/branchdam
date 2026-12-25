@@ -650,6 +650,8 @@ goes unnoticed until a manual scan. `sweepEdits: true` on a Tier-3 location look
   also gets a `DERIVED_FROM` edge and counts as an edit of its own under its file name. It is not renamed, moved
   or written to, even with `metadata.autoInherit` on. A RAW, the camera JPEG beside a RAW, a proxy, and a video with a
   `.dam.json` manifest are never treated as edits.
+  When both are new with stems of equal length (`IMG_1.tif`, `IMG_1.jpg`), the one with the older mtime is taken
+  as the original; written in the same second, the JPEG, WebP, AVIF or MP4 is the export.
 - A changed photo or video that is already indexed is left to a manual scan, and so are other file types.
 - Nothing is ever marked `MISSING`, so an unmounted or empty share changes nothing.
 

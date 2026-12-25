@@ -7,9 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -208,5 +212,141 @@ func TestArchiveSweepSidecars(t *testing.T) {
 	e.settle()
 	if e.jobs(t) != jobs {
 		t.Errorf("an unchanged tree made a job")
+	}
+}
+
+// Equal stems give no order by name: the file written first is the original,
+// and between files written together the delivery format is the export.
+func TestArchiveSweepOrdersEqualStems(t *testing.T) {
+	for _, tc := range []struct {
+		name, original, export string
+		apart                  time.Duration
+	}{
+		{"together", "IMG_1.tif", "IMG_1.jpg", 0},
+		{"jpeg original", "IMG_1.jpg", "IMG_1.tif", time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newSweepEnv(t)
+			orig := filepath.Join(e.archive, tc.original)
+			export := filepath.Join(e.archive, tc.export)
+			written := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+			for i, path := range []string{orig, export} {
+				// exiftool goes by content, so both can be JPEGs.
+				e.photo(t, path+".jpg", camera("R5", shot)...)
+				if err := os.Rename(path+".jpg", path); err != nil {
+					t.Fatal(err)
+				}
+				mtime := written.Add(time.Duration(i) * tc.apart)
+				if err := os.Chtimes(path, mtime, mtime); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.settle()
+			origID := e.node(t, orig).ID
+			e.edge(t, origID, e.node(t, export).ID)
+			e.wantNoVersion(t, origID)
+		})
+	}
+}
+
+// proposeParent offers one parent for every other node, so auto-inherit would
+// write into each file the engine resolves.
+type proposeParent struct{ parent int64 }
+
+func (p proposeParent) Name() string { return "test_parent" }
+func (p proposeParent) Tier() int    { return 1 }
+func (p proposeParent) Resolve(_ context.Context, child graph.Node, _ graph.Lookup) ([]graph.Candidate, error) {
+	if child.ID == p.parent {
+		return nil, nil
+	}
+	return []graph.Candidate{{
+		ParentID: p.parent, ChildID: child.ID, Rel: "DERIVED_FROM",
+		Confidence: 1, Tier: 1, Resolver: p.Name(),
+	}}, nil
+}
+
+func TestArchiveSweepNeverAutoInherits(t *testing.T) {
+	e := newSweepEnv(t)
+	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	deps := e.deps
+	deps.EditLinker = e.linker
+	deps.AutoInheritFn = func() bool { return true }
+	deps.Engine = graph.NewEngine(e.db, nil, proposeParent{orig.ID})
+	e.sweeper = pipeline.NewEditSweeper(deps,
+		storage.Location{ID: e.archiveID, RootPath: e.archive, Tier: "TIER3_MASTER_ARCHIVE"})
+
+	path := filepath.Join(e.archive, "holiday.jpg")
+	e.photo(t, path)
+	stamp := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.settle()
+	e.edge(t, orig.ID, e.node(t, path).ID) // eligible to inherit from
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the pass wrote to the file (%v)", err)
+	}
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(stamp) {
+		t.Errorf("mtime changed (%v)", err)
+	}
+}
+
+// A sidecar given up on gets its retries again when it changes.
+func TestArchiveSweepRetriesAChangedSidecar(t *testing.T) {
+	e := newSweepEnv(t)
+	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
+	info, err := os.Stat(orig.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytes, err := os.ReadFile(orig.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Other bytes under the same size and mtime make the refresh skip.
+	replace := func(content []byte) {
+		t.Helper()
+		write(t, orig.FilePath, string(content))
+		if err := os.Chtimes(orig.FilePath, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sidecar := orig.FilePath + ".xmp"
+	rate := func(r string) {
+		t.Helper()
+		write(t, sidecar, `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">`+
+			`<rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="`+r+`"/></rdf:RDF></x:xmpmeta>`+
+			strings.Repeat(" ", len(r)))
+	}
+	pass := func() { e.sweeper.Pass(context.Background()) }
+
+	other := slices.Clone(bytes)
+	other[len(other)-3] ^= 0xff
+	replace(other)
+	rate("3")
+	for range 5 {
+		pass()
+	}
+	jobs := e.jobs(t)
+	pass()
+	if e.jobs(t) != jobs {
+		t.Fatal("the sidecar was not given up on")
+	}
+
+	rate("55")
+	pass()
+	pass() // skipped once more
+	replace(bytes)
+	pass()
+	v, err := e.db.Reader.GetNodeMetadataValue(context.Background(), sqlcgen.GetNodeMetadataValueParams{
+		NodeID: orig.ID, Source: "exiftool", Key: "XMP:Rating",
+	})
+	if err != nil || v != "55" {
+		t.Errorf("rating = %q, %v; want 55", v, err)
 	}
 }
