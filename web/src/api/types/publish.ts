@@ -111,6 +111,17 @@ export interface PublishPreview {
   };
 }
 
+// The three counts of an activation preview, as lists.
+export type PublishPreviewSet = "published" | "removed" | "rejected";
+
+export interface PublishPreviewAssetsParams {
+  set: PublishPreviewSet;
+  token: string;
+  photosRule: boolean;
+  limit: number;
+  offset: number;
+}
+
 export interface PublishActivateInput {
   photosRule?: boolean;
   token: string;

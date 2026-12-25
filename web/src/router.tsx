@@ -6,6 +6,7 @@ import { LEGACY_HASH_TO_PAGE, PERSONAL_PAGE_ID } from "./components/settings/set
 
 const AssetListPage = lazy(() => import("./pages/AssetListPage"));
 const AssetDetailPage = lazy(() => import("./pages/AssetDetailPage"));
+const PublishPreviewPage = lazy(() => import("./pages/PublishPreviewPage"));
 const AuditQueuePage = lazy(() => import("./pages/AuditQueuePage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
 const PeoplePage = lazy(() => import("./pages/PeoplePage"));
@@ -128,6 +129,7 @@ export const routeConfig: RouteObject[] = [
     children: [
       { index: true, element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense>, handle: { fullWidth: true } satisfies RouteHandle },
       { path: "assets", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading assets…</div>}><AssetListPage /></Suspense>, handle: { fullWidth: true } satisfies RouteHandle },
+      { path: "publish-preview", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading files…</div>}><PublishPreviewPage /></Suspense> },
       { path: "assets/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading asset…</div>}><AssetDetailPage /></Suspense> },
       { path: "audit", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading audit queue…</div>}><AuditQueuePage /></Suspense> },
       { path: "collections", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading collections…</div>}><CollectionsPage /></Suspense> },

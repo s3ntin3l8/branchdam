@@ -37,14 +37,14 @@ const preview = (toPublish: number, token: string): PublishPreview => ({
   activation: { rejected: 5, adopted: 0, photosRuleOffered: true },
 });
 
-function renderCard({ isAdmin = true, autoExport = true, status = OFF } = {}) {
+function renderCard({ isAdmin = true, autoExport = true, status = OFF, state = null as unknown } = {}) {
   vi.mocked(api.me).mockResolvedValue({ authenticated: true, isAdmin } as never);
   vi.mocked(api.getSettings).mockResolvedValue({ fields: [{ key: "immich.autoExport", value: autoExport }] } as never);
   vi.mocked(api.getPublishStatus).mockResolvedValue(status);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: "/settings/connections", state }]}>
         <PublishingCard />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -74,8 +74,10 @@ describe("PublishingCard before activation", () => {
 
     await runPreview(user);
     expect(api.previewPublish).toHaveBeenCalledWith({ activate: { photosRule: true } });
-    expect(screen.getByRole("link", { name: "Show photos" })).toHaveAttribute("href", "/assets?mediaType=photo");
-    expect(screen.getAllByRole("link", { name: "Show rejected" })[0]).toHaveAttribute("href", "/assets?pick=reject");
+    const hrefs = screen.getAllByRole("link", { name: "Show these files" }).map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(
+      ["published", "removed", "rejected"].map((set) => `/publish-preview?set=${set}&token=t1&photosRule=true`),
+    );
 
     await user.click(screen.getByRole("button", { name: "Turn on publishing" }));
     expect(api.activatePublishing).not.toHaveBeenCalled();
@@ -85,6 +87,11 @@ describe("PublishingCard before activation", () => {
     await user.click(screen.getByRole("button", { name: "Turn on publishing" }));
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(api.activatePublishing).toHaveBeenCalledWith({ photosRule: true, token: "t1" }));
+  });
+
+  it("keeps a declined photos rule on the way back from a preview list", async () => {
+    renderCard({ state: { photosRule: false } });
+    expect(await screen.findByRole("checkbox", { name: /Photos to Immich/ })).not.toBeChecked();
   });
 
   it("drops the preview when the photos rule is switched", async () => {

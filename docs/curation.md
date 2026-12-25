@@ -387,6 +387,7 @@ from Immich. Trashing still needs an admin.
 | Route | Purpose |
 |---|---|
 | `POST /publish/preview` | Body: exactly one of a rule change `{collectionId, enabled?, query?, add?, remove?}`, `{activate: {photosRule?}}` or `{applyRules: true}`. Returns `{toPublish, toUnpublish, byReason, token}`; an activation preview adds `activation: {rejected, adopted, photosRuleOffered}` |
+| `GET /publish/preview/assets` | `?set=published\|removed\|rejected&token=&photosRule=&limit=&offset=`: the files behind one count of an activation preview, as `{assets, total}`. 409 if the library no longer gives that token |
 | `PUT /collections/{id}/publish` | `{enabled, token}` |
 | `POST /publish/activate` | `{token, photosRule?}`: turns publishing on (§9). 409 if it is on |
 | `POST /publish/apply-rules` | `{token}`: applies the rules to adopted exports (§9) |

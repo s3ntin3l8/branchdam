@@ -121,6 +121,7 @@ import type {
   PublishApplyRulesInput,
   PublishPreview,
   PublishPreviewInput,
+  PublishPreviewAssetsParams,
   SavedFilter,
   CreateSavedFilterInput,
   RenameSavedFilterInput,
@@ -726,6 +727,11 @@ export const api = {
   getPublishStatus: () => request<PublishStatus>("/api/v1/publish/status"),
   previewPublish: (body: PublishPreviewInput) =>
     request<PublishPreview>("/api/v1/publish/preview", { method: "POST", body: JSON.stringify(body) }),
+  listPublishPreviewAssets: (p: PublishPreviewAssetsParams) => {
+    const qs = new URLSearchParams({ set: p.set, token: p.token, limit: String(p.limit), offset: String(p.offset) });
+    if (p.photosRule) qs.set("photosRule", "true");
+    return request<{ assets: Asset[]; total: number }>(`/api/v1/publish/preview/assets?${qs.toString()}`);
+  },
   activatePublishing: (body: PublishActivateInput) =>
     request<PublishPreview>("/api/v1/publish/activate", { method: "POST", body: JSON.stringify(body) }),
   applyPublishRules: (body: PublishApplyRulesInput) =>
