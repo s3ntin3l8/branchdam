@@ -22,9 +22,9 @@ export type MenuGroup = {
 export function buildFilterMenuGroups(filters: Filters): MenuGroup[] {
   const {
     mediaType, smartAvailable, hasAltitude, myUserID, tag, tagCounts, facetsData, updateFilters,
-    myUploads, effectiveMyUploads, hasMetadataConflicts, editedNotExported, unlinkedOnly, undescribed,
+    myUploads, effectiveMyUploads, hasMetadataConflicts, editedNotExported, editOutdated, unlinkedOnly, undescribed,
   } = filters;
-  const toggle = (key: "myUploads" | "hasMetadataConflicts" | "editedNotExported" | "undescribed", active: boolean, value: string | null) => {
+  const toggle = (key: "myUploads" | "hasMetadataConflicts" | "editedNotExported" | "editOutdated" | "undescribed", active: boolean, value: string | null) => {
     updateFilters({ [key]: active ? null : value });
   };
   const videoGroupOffered = (mediaType ?? "") !== "photo" && (mediaType ?? "") !== "audio" && (mediaType ?? "") !== "panorama";
@@ -110,6 +110,13 @@ export function buildFilterMenuGroups(filters: Filters): MenuGroup[] {
           boolean: true,
           active: editedNotExported,
           apply: () => toggle("editedNotExported", editedNotExported, "true"),
+        },
+        {
+          key: "editOutdated",
+          label: "Export outdated",
+          boolean: true,
+          active: editOutdated,
+          apply: () => toggle("editOutdated", editOutdated, "true"),
         },
         {
           key: "unlinkedOnly",
