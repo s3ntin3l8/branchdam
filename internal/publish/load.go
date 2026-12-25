@@ -43,7 +43,8 @@ type Group struct {
 
 // LoadGroup returns the group nodeID belongs to (docs/curation.md 3.1). With
 // allStates false only live nodes (ACTIVE or HIDDEN) are members; with it
-// true every node that was not superseded is. A file that belongs to no group
+// true every node that was not superseded is. A node also counts the edges of
+// the versions it superseded, so re-saving a file keeps its group. A file that belongs to no group
 // (a companion, a published copy, or not live) comes back alone.
 func LoadGroup(ctx context.Context, q Querier, nodeID int64, allStates bool) (Group, error) {
 	l := &loader{
@@ -99,6 +100,8 @@ type loader struct {
 	q         Querier
 	allStates bool
 	nodes     map[int64]sqlcgen.ListPublishNodesRow
+	// versions counts the superseded nodes read, which MaxGroupNodes leaves out.
+	versions int
 	// parents holds the edges of every eligible node whose ancestry was read.
 	parents map[int64][]sqlcgen.ListPublishParentEdgesRow
 	anchors map[int64]int64
@@ -106,7 +109,7 @@ type loader struct {
 }
 
 func (l *loader) eligible(n sqlcgen.ListPublishNodesRow) bool {
-	if n.IsSuperseded != 0 || (!l.allStates && n.IsLive == 0) {
+	if n.SuccessorID != 0 || (!l.allStates && n.IsLive == 0) {
 		return false
 	}
 	return n.IsCopy == 0 && !isCompanion(n)
@@ -137,11 +140,54 @@ func (l *loader) read(ctx context.Context, ids []int64) error {
 	}
 	for _, r := range rows {
 		l.nodes[r.ID] = r
+		if r.SuccessorID != 0 {
+			l.versions++
+		}
 	}
-	if len(l.nodes) > MaxGroupNodes {
+	if len(l.nodes)-l.versions > MaxGroupNodes {
 		return ErrGroupTooLarge
 	}
 	return nil
+}
+
+// current replaces each superseded id with its latest successor, and returns
+// the ids sorted and without repeats.
+func (l *loader) current(ctx context.Context, ids []int64) ([]int64, error) {
+	if err := l.read(ctx, ids); err != nil {
+		return nil, err
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		seen := map[int64]bool{}
+		for n := l.nodes[id]; n.SuccessorID != 0 && !seen[id]; n = l.nodes[id] {
+			seen[id] = true
+			id = n.SuccessorID
+			if err := l.read(ctx, []int64{id}); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// overruled reports whether a person's rejection of the same relationship
+// between the same two files, given on another version of them, drops the
+// accepted edge e: it always drops a resolver's link, and a confirmation older
+// than the rejection. An edge is unique per versions and type, so a matching
+// rejection is never on e's own versions.
+func (l *loader) overruled(e sqlcgen.ListPublishParentEdgesRow, source int64, all []sqlcgen.ListPublishParentEdgesRow, current map[int64]int64) bool {
+	for _, r := range all {
+		if r.ReviewState != "REJECTED" || r.RelationshipType != e.RelationshipType ||
+			r.TargetNodeID != e.TargetNodeID || current[r.SourceNodeID] != source {
+			continue
+		}
+		if e.ReviewState == "AUTO_ACCEPTED" || r.Reviewed > e.Reviewed {
+			return true
+		}
+	}
+	return false
 }
 
 // ancestors reads every eligible ancestor of ids. A node is expanded once, so
@@ -167,21 +213,30 @@ func (l *loader) ancestors(ctx context.Context, ids []int64) error {
 		if err != nil {
 			return fmt.Errorf("list publish parents: %w", err)
 		}
-		sources := make([]int64, 0, len(edges))
+		// current maps each edge's source to the version that exists now.
+		current := make(map[int64]int64, len(edges))
 		for _, e := range edges {
-			sources = append(sources, e.SourceNodeID)
+			ids, err := l.current(ctx, []int64{e.SourceNodeID})
+			if err != nil {
+				return err
+			}
+			current[e.SourceNodeID] = ids[0]
 		}
-		slices.Sort(sources)
-		sources = slices.Compact(sources)
-		if err := l.read(ctx, sources); err != nil {
-			return err
-		}
+		// Only a parent is walked further; a dropped edge's source is not.
+		var sources []int64
 		for _, e := range edges {
-			if p, ok := l.nodes[e.SourceNodeID]; ok && l.eligible(p) {
+			source := current[e.SourceNodeID]
+			if e.ReviewState == "REJECTED" || source == e.TargetNodeID || l.overruled(e, source, edges, current) {
+				continue
+			}
+			if p, ok := l.nodes[source]; ok && l.eligible(p) {
+				e.SourceNodeID = source
 				l.parents[e.TargetNodeID] = append(l.parents[e.TargetNodeID], e)
+				sources = append(sources, source)
 			}
 		}
-		frontier = sources
+		slices.Sort(sources)
+		frontier = slices.Compact(sources)
 	}
 	return nil
 }

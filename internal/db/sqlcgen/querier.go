@@ -2286,7 +2286,8 @@ type Querier interface {
 	// Every file the daily full pass looks at: the sources of copies, and the
 	// files a person made a choice about.
 	ListPublishCandidateNodeIDs(ctx context.Context) ([]int64, error)
-	// The nodes one group-forming edge below the given ones.
+	// The nodes one group-forming edge below the given ones or below a version one
+	// of them superseded, each as its latest version.
 	ListPublishChildIDs(ctx context.Context, arg ListPublishChildIDsParams) ([]int64, error)
 	ListPublishDirty(ctx context.Context) ([]ListPublishDirtyRow, error)
 	// publish_overrides and the reads that load a publish group
@@ -2294,7 +2295,12 @@ type Querier interface {
 	// Each node with its signals. is_copy marks an Immich copy (target of an
 	// immich_export edge, or a reconciler copy), is_frame a frame-set frame.
 	ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error)
-	// The group-forming edges into the given nodes.
+	// The group-forming edges into the given nodes or into a version one of them
+	// superseded, so a re-saved file stays in its group. target_node_id is the
+	// given node, edge_target_id the version the edge is on. source_node_id may
+	// itself be superseded. REJECTED edges are returned too: a rejection on one
+	// version holds against a link on another. A published copy's edge is not
+	// inherited.
 	ListPublishParentEdges(ctx context.Context, nodeIds string) ([]ListPublishParentEdgesRow, error)
 	ListPublishProblems(ctx context.Context, limit int64) ([]ListPublishProblemsRow, error)
 	// One page of TRASHED, not yet purged nodes after after_id, by id: the
