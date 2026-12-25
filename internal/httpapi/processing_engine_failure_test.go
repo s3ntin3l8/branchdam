@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -91,27 +90,27 @@ func TestProcessingFailuresListShowsEngineTimeouts(t *testing.T) {
 		node           int64
 		run            func() error
 	}{
-		{db.WorkerOCR, "recognize: ", still, func() error {
+		{db.WorkerOCR, "recognize: engine timed out or returned a server error", still, func() error {
 			cfg := ocr.Config{Enabled: true, URL: "http://ocr.invalid", MaxFramesPerClip: 1}
 			_, err := ocr.NewWorker(f.srv.db, nil, media, func() ocr.Config { return cfg }, 1, nil,
 				ocr.WithRecognizer(func(ocr.Config) ocr.Recognizer { return timedOutEngine{} })).Run(ctx)
 			return err
 		}},
-		{db.WorkerFaces, "detect: ", still, func() error {
+		{db.WorkerFaces, "detect: engine timed out or returned a server error", still, func() error {
 			cfg := faces.Config{Enabled: true, MLURL: "http://ml.invalid", Model: "face", FrameMaxPx: 640, MaxFramesPerClip: 1, FrameIntervalSec: 10}
 			_, err := faces.NewWorker(f.srv.db, nil, nil, nil, nil, func() faces.Config { return cfg }, 1, nil,
 				faces.WithFrameSource(media),
 				faces.WithDetector(func(faces.Config) faces.Detector { return timedOutEngine{} })).Run(ctx)
 			return err
 		}},
-		{db.WorkerSmartSearch, "encode: ", still, func() error {
+		{db.WorkerSmartSearch, "encode: engine timed out or returned a server error", still, func() error {
 			cfg := smartsearch.Config{Enabled: true, MLURL: "http://ml.invalid", Model: "clip", MaxFramesPerClip: 1, FrameIntervalSec: 10}
 			_, err := smartsearch.NewWorker(f.srv.db, nil, nil, nil, smartsearch.NewIndex(), func() smartsearch.Config { return cfg }, 1, nil,
 				smartsearch.WithFrameSource(media),
 				smartsearch.WithEncoder(func(smartsearch.Config) smartsearch.Encoder { return timedOutEngine{} })).Run(ctx)
 			return err
 		}},
-		{db.WorkerTranscription, "transcribe: ", audio, func() error {
+		{db.WorkerTranscription, "transcribe: engine timed out or returned a server error", audio, func() error {
 			cfg := transcribe.Config{Enabled: true, URL: "http://whisper.invalid", Model: "whisper", MaxDurationMin: 10}
 			_, err := transcribe.NewWorker(f.srv.db, nil, nil, func() transcribe.Config { return cfg }, 1, nil,
 				transcribe.WithTranscriber(func(transcribe.Config) transcribe.Transcriber { return timedOutTranscriber{} }),
@@ -124,7 +123,7 @@ func TestProcessingFailuresListShowsEngineTimeouts(t *testing.T) {
 			t.Fatalf("%s: %v", c.worker, err)
 		}
 		got := f.list("?worker=" + c.worker)
-		if len(got.Items) != 1 || got.Items[0].AssetID != c.node || !strings.HasPrefix(got.Items[0].Error, c.reason) {
+		if len(got.Items) != 1 || got.Items[0].AssetID != c.node || got.Items[0].Error != c.reason {
 			t.Fatalf("%s failures = %+v", c.worker, got.Items)
 		}
 	}
