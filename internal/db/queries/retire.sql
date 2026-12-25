@@ -29,7 +29,8 @@ SELECT n.id, n.file_name, n.file_ext,
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
                       AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
-       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed
+       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
+       CAST(n.lifecycle_state = 'ARCHIVED' AS INTEGER) AS is_archived
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
@@ -211,7 +212,9 @@ JOIN media_nodes n ON n.id = c.node_id
 WHERE c.state = sqlc.arg(state)
   AND (c."trigger" = sqlc.narg(trigger_name) OR sqlc.narg(trigger_name) IS NULL)
   AND c.id > sqlc.arg(after_id)
-  -- A trashed file's device delete waits, unlisted, for a restore.
-  AND (c.state <> 'OPEN' OR c."trigger" <> 'DEVICE_DELETE' OR n.lifecycle_state <> 'TRASHED')
+  -- A trashed or archived file's device delete waits, unlisted, until the
+  -- file is back.
+  AND (c.state <> 'OPEN' OR c."trigger" <> 'DEVICE_DELETE'
+       OR n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
 ORDER BY c.id
 LIMIT sqlc.arg('limit');

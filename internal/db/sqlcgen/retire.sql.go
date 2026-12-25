@@ -292,8 +292,10 @@ JOIN media_nodes n ON n.id = c.node_id
 WHERE c.state = ?1
   AND (c."trigger" = ?2 OR ?2 IS NULL)
   AND c.id > ?3
-  -- A trashed file's device delete waits, unlisted, for a restore.
-  AND (c.state <> 'OPEN' OR c."trigger" <> 'DEVICE_DELETE' OR n.lifecycle_state <> 'TRASHED')
+  -- A trashed or archived file's device delete waits, unlisted, until the
+  -- file is back.
+  AND (c.state <> 'OPEN' OR c."trigger" <> 'DEVICE_DELETE'
+       OR n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
 ORDER BY c.id
 LIMIT ?4
 `
@@ -382,7 +384,8 @@ SELECT n.id, n.file_name, n.file_ext,
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
                       AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
-       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed
+       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
+       CAST(n.lifecycle_state = 'ARCHIVED' AS INTEGER) AS is_archived
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
@@ -404,6 +407,7 @@ type ListRetireNodesRow struct {
 	IsCopy      int64
 	IsFrame     int64
 	IsTrashed   int64
+	IsArchived  int64
 }
 
 // Each node with the signals the review list and its guards look at.
@@ -431,6 +435,7 @@ func (q *Queries) ListRetireNodes(ctx context.Context, nodeIds string) ([]ListRe
 			&i.IsCopy,
 			&i.IsFrame,
 			&i.IsTrashed,
+			&i.IsArchived,
 		); err != nil {
 			return nil, err
 		}

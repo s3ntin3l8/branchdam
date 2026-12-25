@@ -345,8 +345,9 @@ restored), an open candidate is withdrawn.
 
 The pass runs after each publish reconciler pass, so only while publishing is on; while it is off
 `GET /retire` returns nothing and every action is refused. A device delete is listed by the event
-itself and the pass never withdraws it: while the file is trashed it is not shown, and it is
-listed again after a restore.
+itself and the pass never withdraws it: while the file is trashed or archived it is not shown,
+and it is listed again once the file is back. A delete of an archived file that no version
+replaced is only audited.
 
 ### 6.3 Device deletes
 

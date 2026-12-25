@@ -144,3 +144,36 @@ func TestDrainer_DeviceDeleteScopelessHideAndReview(t *testing.T) {
 	e.delete("phone-1", alias, "")
 	require.Len(t, e.open(), 1)
 }
+
+// An archived file that no version replaced cannot be listed, and one listed
+// before it was archived waits unlisted.
+func TestDrainer_DeviceDeleteReviewArchived(t *testing.T) {
+	ctx := context.Background()
+	e := newReviewEnv(t, "ask")
+	listed := func() []sqlcgen.ListRetireCandidatesRow {
+		t.Helper()
+		rows, err := e.db.Reader.ListRetireCandidates(ctx, sqlcgen.ListRetireCandidatesParams{
+			State: retire.StateOpen, Limit: 10,
+		})
+		require.NoError(t, err)
+		return rows
+	}
+	archive := func(nodeUUID string) {
+		t.Helper()
+		id := nodeState(t, e.db, nodeUUID).ID
+		require.NoError(t, e.db.InTx(ctx, func(q *sqlcgen.Queries) error { return q.ArchiveMediaNode(ctx, id) }))
+	}
+
+	archived := createDeviceNode(t, e.testEnv, e.drainer, "phone-1", "a.jpg")
+	archive(archived)
+	e.delete("phone-1", archived, agent.DeleteScopeReview)
+	require.Empty(t, e.open())
+	require.Len(t, auditEvents(t, e.db, audit.EventAgentDeleteIgnored), 1)
+
+	later := createDeviceNode(t, e.testEnv, e.drainer, "phone-1", "b.jpg")
+	e.delete("phone-1", later, agent.DeleteScopeReview)
+	require.Len(t, listed(), 1)
+	archive(later)
+	require.Empty(t, listed())
+	require.Len(t, e.open(), 1)
+}

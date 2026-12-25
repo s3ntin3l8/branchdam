@@ -191,7 +191,7 @@ func (f *Facts) Reason(trigger string, id int64, prior Evidence) (Evidence, bool
 		// The delete itself is the reason, and a MISSING file keeps it: the
 		// file must stay hidden if it comes back.
 		n, ok := f.nodes[id]
-		return Evidence{}, ok && n.IsTrashed == 0 && n.SuccessorID == 0 && n.IsCopy == 0 && !isCompanion(n)
+		return Evidence{}, ok && n.IsTrashed == 0 && n.IsArchived == 0 && n.SuccessorID == 0 && n.IsCopy == 0 && !isCompanion(n)
 	}
 	return Evidence{}, false
 }
