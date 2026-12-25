@@ -190,7 +190,24 @@ func TestEditMatchByXMPDocumentID(t *testing.T) {
 	e := newEditEnv(t)
 	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
 	// No shared name, time or camera: only the document id says where it is from.
+	// Drop the scan's mark, so only filing can put the original back.
+	if err := e.db.InTx(context.Background(), func(q *sqlcgen.Queries) error {
+		return q.ClearAllPublishDirty(context.Background())
+	}); err != nil {
+		t.Fatal(err)
+	}
 	node := e.filed(t, e.export(t, "beach.jpg", "-XMP-xmpMM:DerivedFromDocumentID="+orig.NodeUuid))
+	marks, err := e.db.Reader.ListPublishDirty(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked []int64
+	for _, m := range marks {
+		marked = append(marked, m.NodeID)
+	}
+	if !slices.Contains(marked, orig.ID) || !slices.Contains(marked, node.ID) {
+		t.Fatalf("publish_dirty = %v, want %d and %d", marked, orig.ID, node.ID)
+	}
 	if node.FileName != "IMG_1_edit_1.jpg" {
 		t.Fatalf("name = %s", node.FileName)
 	}

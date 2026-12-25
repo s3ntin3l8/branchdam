@@ -19,6 +19,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -425,6 +426,9 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		if err := q.UpdateMediaNodeGraphStatus(ctx, sqlcgen.UpdateMediaNodeGraphStatusParams{
 			ID: node.ID, GraphStatus: "LINKED",
 		}); err != nil {
+			return err
+		}
+		if err := dirty.MarkTx(ctx, q, o.ID, node.ID); err != nil {
 			return err
 		}
 		rows, err := q.FileInboxItem(ctx, sqlcgen.FileInboxItemParams{
