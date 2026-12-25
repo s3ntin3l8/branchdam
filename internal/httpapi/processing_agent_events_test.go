@@ -257,6 +257,38 @@ func TestProcessingAgentEventMoveSupersededByWebTrashState(t *testing.T) {
 	}
 }
 
+// A device restore or an out-of-band move overtakes a failed move or delete.
+func TestProcessingAgentEventSupersededByRestoreOrMove(t *testing.T) {
+	t.Parallel()
+	const (
+		processedRestore = `UPDATE event_queue SET status = 'PROCESSED', processed_at = unixepoch() WHERE event_uuid = 'restore' AND ? > 0`
+		auditedRestore   = `INSERT INTO actor_audit (actor_kind, actor_name, event, resource_type, resource_id, details_json, created_at)
+			VALUES ('machine', 'd', 'agent.restore_applied', 'asset', CAST(? AS TEXT), '{}', unixepoch() + 60)`
+		rebased = `INSERT INTO node_path_history (node_id, file_path, replaced_at) VALUES (?, '/old', unixepoch() + 60)`
+	)
+	for name, tc := range map[string]struct{ eventType, change string }{
+		"move then processed restore":    {agent.EventNodeMoved, processedRestore},
+		"move then older-id restore":     {agent.EventNodeMoved, auditedRestore},
+		"delete then out-of-band rebase": {agent.EventNodeDeleted, rebased},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newProcFixture(t, nil)
+			n := f.node(nil)
+			payload := fmt.Sprintf(`{"nodeUuid":%q,"newFilePath":"/x","scope":"everywhere"}`, n.NodeUuid)
+			id := f.enqueue("stale", tc.eventType, payload)
+			f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+				return q.MarkAgentEventFailed(ctx, sqlcgen.MarkAgentEventFailedParams{ID: id})
+			})
+			f.enqueue("restore", agent.EventNodeRestored, payload)
+			f.exec(tc.change, n.ID)
+			if requeued := f.retry(fmt.Sprintf(`{"worker":"agentEvents","eventId":%d}`, id)); requeued != 0 {
+				t.Fatalf("requeued = %d, want 0", requeued)
+			}
+		})
+	}
+}
+
 // Changes made by events older than the failed one are what it follows: a
 // "Retry all" must not let the older event supersede the newer one.
 func TestProcessingAgentEventNotSupersededByOlderEvent(t *testing.T) {

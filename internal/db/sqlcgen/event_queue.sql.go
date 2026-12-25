@@ -211,7 +211,7 @@ SELECT CAST(COALESCE(
               AND CASE f.event_type
                       WHEN 'EVENT_NODE_DELETED' THEN l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
                       WHEN 'EVENT_NODE_RESTORED' THEN l.event_type = 'EVENT_NODE_DELETED'
-                      ELSE l.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
+                      ELSE l.event_type IN ('EVENT_NODE_RESTORED', 'EVENT_NODE_MOVED', 'EVENT_PATH_REBASED', 'EVENT_NODE_CREATED', 'EVENT_VIRTUAL_NODE_CREATED')
                   END
               AND CASE WHEN json_valid(l.payload_json) THEN json_extract(l.payload_json, '$.nodeUuid') END
                   = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END
@@ -241,6 +241,19 @@ SELECT CAST(COALESCE(
                           WHERE a.resource_type = 'asset' AND a.resource_id = CAST(n.id AS TEXT)
                             AND a.event = 'asset.restored'
                             AND a.created_at > COALESCE(f.first_failed_at, f.processed_at))
+                      -- restored by the device, possibly by a lower-id event
+                      -- that ran after the failure
+                      OR EXISTS (
+                          SELECT 1 FROM actor_audit AS ar
+                          WHERE ar.resource_type = 'asset' AND ar.resource_id = CAST(n.id AS TEXT)
+                            AND ar.event = 'agent.restore_applied'
+                            AND ar.created_at > COALESCE(f.first_failed_at, f.processed_at)
+                            AND NOT EXISTS (
+                                SELECT 1 FROM event_queue AS er
+                                WHERE er.id < f.id AND er.status = 'PROCESSED' AND er.agent_id = f.agent_id
+                                  AND er.processed_at BETWEEN ar.created_at AND ar.created_at + 1
+                                  AND CASE WHEN json_valid(er.payload_json) THEN json_extract(er.payload_json, '$.nodeUuid') END
+                                      = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END))
                   ))
                   -- trashed
                   OR (f.event_type <> 'EVENT_NODE_DELETED' AND EXISTS (
@@ -253,7 +266,7 @@ SELECT CAST(COALESCE(
                               AND CASE WHEN json_valid(et.payload_json) THEN json_extract(et.payload_json, '$.nodeUuid') END
                                   = CASE WHEN json_valid(f.payload_json) THEN json_extract(f.payload_json, '$.nodeUuid') END)))
                   -- moved
-                  OR (f.event_type IN ('EVENT_NODE_MOVED', 'EVENT_PATH_REBASED') AND EXISTS (
+                  OR (f.event_type <> 'EVENT_NODE_RESTORED' AND EXISTS (
                       SELECT 1 FROM node_path_history AS h
                       WHERE h.node_id = n.id AND h.replaced_at > COALESCE(f.first_failed_at, f.processed_at)
                         AND NOT EXISTS (
