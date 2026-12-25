@@ -1,5 +1,91 @@
 # Changelog
 
+## [0.44.0](https://github.com/s3ntin3l8/branchdam/compare/v0.43.0...v0.44.0) (2026-12-25)
+
+
+### Features
+
+* **agent:** accept inbox files uploaded by devices ([12d6516](https://github.com/s3ntin3l8/branchdam/commit/12d6516a7b2d7ef1562ea23cd545e1c3a06fc1de))
+* **agent:** add apiVersion, capabilities and minClientVersion to the handshake ([dbff3de](https://github.com/s3ntin3l8/branchdam/commit/dbff3de2781207987eb2543995d8d5f65cb26967))
+* **agent:** report a device's permanently failed event count in the handshake ([4a5aa4b](https://github.com/s3ntin3l8/branchdam/commit/4a5aa4be00ca08dae91eea673a581db9f6173bec))
+* **api:** add a /readyz readiness check for the writer, reader and storage ([381f2fb](https://github.com/s3ntin3l8/branchdam/commit/381f2fba3dbe43a625bd64feec0e03679d790c32))
+* **api:** add a logFormat text|json setting and an HTTP access log ([3ba4271](https://github.com/s3ntin3l8/branchdam/commit/3ba427198b6e4d0888f57ed1a92947b31a301597))
+* **api:** list and requeue permanently failed agent events on Processing ([cdc33b0](https://github.com/s3ntin3l8/branchdam/commit/cdc33b0cfec99e32f00a4ad6e98275fca30125f8))
+* **api:** publish decision, manual publish, unpublish and pin ([70f8787](https://github.com/s3ntin3l8/branchdam/commit/70f8787ccd27540d69e120a7a74dac281da6c8ce))
+* **api:** publish rules on collections, with a dry run ([413bae7](https://github.com/s3ntin3l8/branchdam/commit/413bae75c43a36ee8fe5f32575a6107e26175324))
+* **api:** show failed preview clips on the Processing page with a retry ([7ed3e21](https://github.com/s3ntin3l8/branchdam/commit/7ed3e211bc4d4e6d042dbf6ebcedd7b3c0f23608))
+* **auth:** disable and enable users in auth.mode forward ([60ef4b7](https://github.com/s3ntin3l8/branchdam/commit/60ef4b7c13ebaa586b5bb05a2671cc6b27c0fe58))
+* **db:** snapshot the database before migrations and add an online backup ([bf3e7b3](https://github.com/s3ntin3l8/branchdam/commit/bf3e7b32c0a98aaf47e35d570e695d818cd5448c))
+* **mcp:** filter search_assets and group_assets by origin and device ([9fa9414](https://github.com/s3ntin3l8/branchdam/commit/9fa9414e3c35c24b80944787e99f44522be9d0d7)), refs [#1605](https://github.com/s3ntin3l8/branchdam/issues/1605)
+* **sync:** publish reconciler with stable export paths ([077204b](https://github.com/s3ntin3l8/branchdam/commit/077204baa6cd38f6bf92956a8048d5193d7fa3fb))
+* **sync:** re-evaluate publishing as soon as a signal changes ([3a86d16](https://github.com/s3ntin3l8/branchdam/commit/3a86d16c9685ac13b2443f0164bb8abc9d5bcf57))
+* **sync:** record Immich people-import results and add a Sync people now button ([39253b8](https://github.com/s3ntin3l8/branchdam/commit/39253b8f71bcc310861f958a73a9c9a841853ba3)), refs [#1525](https://github.com/s3ntin3l8/branchdam/issues/1525)
+* **web:** publish controls, badges and the collection switch ([e7f4efc](https://github.com/s3ntin3l8/branchdam/commit/e7f4efc60267c20b621242244b782ef25cb28c95))
+
+
+### Bug Fixes
+
+* **agent:** answer 409 EVENT_UUID_CONFLICT when an eventUuid belongs to another device ([af4e167](https://github.com/s3ntin3l8/branchdam/commit/af4e167f2a0557b5f82a9f3304068bc5874cd54c))
+* **agent:** canonicalise stored paths written before device paths were validated ([fd50805](https://github.com/s3ntin3l8/branchdam/commit/fd508056e7157f47ebec31b518c4b22416f40a09))
+* **agent:** re-verify moved nodes outside Tier 3 or document that verification is Tier-3-only ([f6b9ba2](https://github.com/s3ntin3l8/branchdam/commit/f6b9ba288d79007e1097d6816d8682562cde5b34))
+* **agent:** resolve event target paths before taking the writer connection ([#1664](https://github.com/s3ntin3l8/branchdam/issues/1664)) ([223fe59](https://github.com/s3ntin3l8/branchdam/commit/223fe59f6d4b70d0513546a442f659bdd66902b2)), refs [#1494](https://github.com/s3ntin3l8/branchdam/issues/1494)
+* **agent:** skip trashed or missing Resolve sources instead of rejecting the snapshot ([15c57bc](https://github.com/s3ntin3l8/branchdam/commit/15c57bc2b3c7e530b518898cfa917ac6f5258a71)), refs [#1583](https://github.com/s3ntin3l8/branchdam/issues/1583)
+* **api:** back off and surface reprobe files that keep failing instead of retrying them every pass ([a0332d8](https://github.com/s3ntin3l8/branchdam/commit/a0332d8e49ac2b0b1605945e13a5aa37d594f24f)), refs [#1516](https://github.com/s3ntin3l8/branchdam/issues/1516)
+* **api:** broadcast SSE after asset trash, restore, inherit-metadata and sync retry ([5377ef6](https://github.com/s3ntin3l8/branchdam/commit/5377ef6e7fb7ed9c395fbff5b4caf3e40c6ed444)), refs [#1486](https://github.com/s3ntin3l8/branchdam/issues/1486)
+* **api:** cap saved filters per user and refuse duplicate names ([5099489](https://github.com/s3ntin3l8/branchdam/commit/509948948880432956104aafcfcd846574a9f63a)), refs [#1492](https://github.com/s3ntin3l8/branchdam/issues/1492)
+* **api:** drop trashed and purged assets from the smart-search index and the tag-rule preview count ([5a76c67](https://github.com/s3ntin3l8/branchdam/commit/5a76c67ac1f6f70d01d8049c2e7019da7614ffe8))
+* **api:** give the media workers' ffprobe and ffmpeg calls a deadline ([fc5bac0](https://github.com/s3ntin3l8/branchdam/commit/fc5bac089ecfb342de9eef8ee05a39ee11f97063)), refs [#1515](https://github.com/s3ntin3l8/branchdam/issues/1515)
+* **api:** reject unknown lifecycleState and graphStatus asset filter values ([021b07e](https://github.com/s3ntin3l8/branchdam/commit/021b07ed2ec17df77bbeba37fcbd2d048a9f7cb8))
+* **api:** remove leftover transcribe-*.wav scratch files at startup ([6963463](https://github.com/s3ntin3l8/branchdam/commit/69634631d7fbd2405783ab81222fb35db60bd372)), refs [#1521](https://github.com/s3ntin3l8/branchdam/issues/1521)
+* **api:** renumber the duplicate 00129 migration that stops the server from starting ([#1728](https://github.com/s3ntin3l8/branchdam/issues/1728)) ([3283529](https://github.com/s3ntin3l8/branchdam/commit/32835299b71c5361db0f0b772645752f11e9c1d6))
+* **api:** send the audit queue phash as a hex string so JavaScript does not round it ([28bb0a9](https://github.com/s3ntin3l8/branchdam/commit/28bb0a939692968f1a3aa3c04e3944104b533e37))
+* **api:** stop logging in-flight thumbnails as failed at shutdown ([#1657](https://github.com/s3ntin3l8/branchdam/issues/1657)) ([d49cfd4](https://github.com/s3ntin3l8/branchdam/commit/d49cfd4fec04fffcd427259816eebb9467f2d40c)), refs [#1523](https://github.com/s3ntin3l8/branchdam/issues/1523)
+* **api:** stop returning raw Go error text in 5xx response bodies ([6e14e9d](https://github.com/s3ntin3l8/branchdam/commit/6e14e9dc36b9675b49837d80a461c8c30f320f87))
+* **api:** use the HEIF container rotation for display dimensions and the orientation filter ([#1617](https://github.com/s3ntin3l8/branchdam/issues/1617)) ([f005011](https://github.com/s3ntin3l8/branchdam/commit/f0050112c116b8f2b5d7b9cd9e1e490cba17a3dd))
+* **auth:** attribute a forward-auth user whose username is held by a forward-jit row ([c0edc85](https://github.com/s3ntin3l8/branchdam/commit/c0edc85468c5e3a8286e2c8c77692ed187253dde))
+* **auth:** expire forward-auth admin status for personal access tokens ([1ab64b6](https://github.com/s3ntin3l8/branchdam/commit/1ab64b630979ff2e0721c4ba79b54bed95fa8e81)), refs [#1565](https://github.com/s3ntin3l8/branchdam/issues/1565)
+* **auth:** give a forward-auth user a row of their own beside a same-named local account ([#1623](https://github.com/s3ntin3l8/branchdam/issues/1623)) ([cfd4f68](https://github.com/s3ntin3l8/branchdam/commit/cfd4f6844585391898871537724d0c605631e055))
+* **auth:** refuse paired device keys while their owner is disabled ([f1234e1](https://github.com/s3ntin3l8/branchdam/commit/f1234e1e4ae92d213ee4fe5a53409116772081a8))
+* **auth:** resolve an MCP OAuth token for a user whose only row is a forward-jit row ([3c94b01](https://github.com/s3ntin3l8/branchdam/commit/3c94b01b155d510479c04a89c6658e05b84cf7c3))
+* **auth:** stop returning raw error text from POST /api/v1/setup/admin ([4eee903](https://github.com/s3ntin3l8/branchdam/commit/4eee90359a10ea059c538ef7f4e8b41d1520eabe))
+* **db:** make two pull requests that each add a migration conflict in git ([#1749](https://github.com/s3ntin3l8/branchdam/issues/1749)) ([1e196c9](https://github.com/s3ntin3l8/branchdam/commit/1e196c9f0d9c7e27cdc77da09a3e12955c38b577))
+* **geotag:** stop re-reading DJI telemetry whose output exceeds the size cap ([#1609](https://github.com/s3ntin3l8/branchdam/issues/1609)) ([647a24e](https://github.com/s3ntin3l8/branchdam/commit/647a24ec2f423a2fea4541ab3384f31c68a10777))
+* **graph:** skip the camera pair swap when it would close a cycle ([#1637](https://github.com/s3ntin3l8/branchdam/issues/1637)) ([58ec325](https://github.com/s3ntin3l8/branchdam/commit/58ec325a146d0dc6886e272840dd1529005bcc7c)), refs [#1502](https://github.com/s3ntin3l8/branchdam/issues/1502)
+* **metadata:** inherited xmpMM:DerivedFrom is silently not written ([c866a4c](https://github.com/s3ntin3l8/branchdam/commit/c866a4c9822ddea6c95cd9c63777eca8938cb085))
+* **pipeline:** do not report a watcher move onto a node trashed since lookup ([552b3cc](https://github.com/s3ntin3l8/branchdam/commit/552b3cc9a746212b820d8fde9cc1ff654aa4a8fc))
+* **pipeline:** don't mark a moved prune candidate MISSING ([f7a9468](https://github.com/s3ntin3l8/branchdam/commit/f7a9468f19d83c0a2532a90f392e2ed376fed516))
+* **pipeline:** index a new file at a path with an archived row as ACTIVE ([098730d](https://github.com/s3ntin3l8/branchdam/commit/098730d74f202bf643867cd655826d835976beb0))
+* **pipeline:** keep a commit around an in-place metadata write from versioning the node ([#1622](https://github.com/s3ntin3l8/branchdam/issues/1622)) ([c3d2c54](https://github.com/s3ntin3l8/branchdam/commit/c3d2c545f80b7615acca30a14e606551bca7b771))
+* **pipeline:** keep a node from versioning when the refresh after an in-place write fails ([39c6a2e](https://github.com/s3ntin3l8/branchdam/commit/39c6a2e3298a5f1a6e32bbf9ee888bb02d47bde5))
+* **pipeline:** keep a re-saved file in its publish group ([e2ca3b8](https://github.com/s3ntin3l8/branchdam/commit/e2ca3b8f226db821271d9045d1f649df892a9595))
+* **pipeline:** keep nodes under an unreadable subdirectory out of the MISSING sweep ([df74e5c](https://github.com/s3ntin3l8/branchdam/commit/df74e5c960c352285890a6511bb10e05cf9047b7)), refs [#1512](https://github.com/s3ntin3l8/branchdam/issues/1512)
+* **pipeline:** never overwrite a file at the original path on trash restore ([a32dbd5](https://github.com/s3ntin3l8/branchdam/commit/a32dbd5d1cff28e932547606afd517c3f68be4b2))
+* **pipeline:** report directories the watcher could not watch (inotify limit) in storage health ([4d37dd9](https://github.com/s3ntin3l8/branchdam/commit/4d37dd9e92f9961358da85f7b251b2a8aef1f55d))
+* **pipeline:** stop discarding errors on post-write refresh, inherit and refile recovery paths ([7aab5a3](https://github.com/s3ntin3l8/branchdam/commit/7aab5a32326ebbf7347d2e2e61f0dc605c73f3c1))
+* **pipeline:** withdraw server-verified hash provenance on a fast-hash-only match ([0c2d8ff](https://github.com/s3ntin3l8/branchdam/commit/0c2d8ff1fbfa6a16c60608cd7b75b0b50910f25e))
+* **prune:** downgrade unproven legacy moves of archived, trashed and missing masters ([6753a7e](https://github.com/s3ntin3l8/branchdam/commit/6753a7e2f5deab93ffd3d41d7bc4e7ba37c69ff7))
+* **web:** add the missing live-refresh query keys and a max wait to the SSE debounce ([39a7553](https://github.com/s3ntin3l8/branchdam/commit/39a7553eaf4b3a3794c98af9c18ea6aab4febf0f)), refs [#1508](https://github.com/s3ntin3l8/branchdam/issues/1508)
+* **web:** format collection date ranges in the browser locale ([#1639](https://github.com/s3ntin3l8/branchdam/issues/1639)) ([e91648f](https://github.com/s3ntin3l8/branchdam/commit/e91648f7e0a9ed0820d48cfc172fb43d757d8a5b))
+* **web:** keep audit log and users page filters and page in the URL ([598467f](https://github.com/s3ntin3l8/branchdam/commit/598467fc6b3809d09878a85d36c49bdeb7c58b07))
+* **web:** keep uploads running when switching Ingest tabs ([d45cb4a](https://github.com/s3ntin3l8/branchdam/commit/d45cb4a4d5b78505f4510ddb87c157bc11a7cf6d))
+* **web:** move focus into the phone navigation drawer and trap it there ([f3131fe](https://github.com/s3ntin3l8/branchdam/commit/f3131fe66c41688c1d0d1c8716dacf8fbf35543d))
+* **web:** move the asset table back to its last page when the current page empties ([39778f4](https://github.com/s3ntin3l8/branchdam/commit/39778f42618251f2b15c6129e3c4fbe0998b69c9)), refs [#1505](https://github.com/s3ntin3l8/branchdam/issues/1505)
+* **web:** reset the page error boundary when the route changes ([#1633](https://github.com/s3ntin3l8/branchdam/issues/1633)) ([d98d934](https://github.com/s3ntin3l8/branchdam/commit/d98d9347c4d748d86be17b5c1093c7146683277a))
+* **web:** show a forward-JIT account's effective admin status on the Users page ([339018b](https://github.com/s3ntin3l8/branchdam/commit/339018bfb1ae7e821779dde42668b25956a41162)), refs [#1568](https://github.com/s3ntin3l8/branchdam/issues/1568)
+* **web:** show API error messages without the "ApiError:" prefix ([e30d86d](https://github.com/s3ntin3l8/branchdam/commit/e30d86d534fe779b903300f234cb4769a3fb3e8d)), refs [#1504](https://github.com/s3ntin3l8/branchdam/issues/1504)
+* **web:** warn before leaving the Ingest page while uploads are running ([#1627](https://github.com/s3ntin3l8/branchdam/issues/1627)) ([6862e57](https://github.com/s3ntin3l8/branchdam/commit/6862e5715be15e25a71755f7f05024e7ae64f3ae))
+
+
+### Performance Improvements
+
+* **api:** cache upstream probes in the status routes ([#1635](https://github.com/s3ntin3l8/branchdam/issues/1635)) ([7889073](https://github.com/s3ntin3l8/branchdam/commit/7889073bc0fe3f7b9b08271c95fb19f5bbc7919c))
+* **api:** decode face and smart-search frames one at a time at the model's size ([d9da620](https://github.com/s3ntin3l8/branchdam/commit/d9da620471604d5dfa46a81560ae33b9312a9078))
+* **api:** let browsers keep versioned thumbnails instead of revalidating each one ([3288b88](https://github.com/s3ntin3l8/branchdam/commit/3288b88e9a2235eaf055afcb80bb3c3dbf9a041a))
+* **api:** page the smart-search index load ([#1659](https://github.com/s3ntin3l8/branchdam/issues/1659)) ([d5d7825](https://github.com/s3ntin3l8/branchdam/commit/d5d7825a7b4c35b87490cabf48d9f3d0c0193893))
+* **api:** speed up people groups and capture offset lookups ([#1653](https://github.com/s3ntin3l8/branchdam/issues/1653)) ([71c16a6](https://github.com/s3ntin3l8/branchdam/commit/71c16a6d5482bb7e76f41c2ef33aeca98224b372))
+* **api:** stop filtering the whole library three times per asset list request ([3f81efb](https://github.com/s3ntin3l8/branchdam/commit/3f81efb5e20159deb44a9fbe030c9f08a158ac7c))
+* **sync:** stop the geotag worker re-checking default-zone photos when nothing changed ([01e1e75](https://github.com/s3ntin3l8/branchdam/commit/01e1e75f83da311a3c17f76fb9a07516a954f1e9))
+
 ## [0.43.0](https://github.com/s3ntin3l8/branchdam/compare/v0.42.0...v0.43.0) (2026-12-24)
 
 
