@@ -353,8 +353,9 @@ the location starts (`409` from `POST /api/v1/scan`; sweeps are skipped).
 **How a file moves, and recovery.** Each group is first written to a move journal
 (`repath_moves`). Every file then gets its new name as a hardlink, the paths are updated in one
 database transaction, and only then are the old names removed. A name is removed only while it is
-a second name of the same file. On filesystems without hardlinks (exFAT, some SMB/FUSE mounts) the
-file is renamed instead, never replacing an existing target. On a filesystem that also lacks an
+a second name of the same file. On filesystems without hardlinks (exFAT, some SMB/FUSE mounts), and
+for a file the server is not permitted to open, the file is renamed instead, never replacing an
+existing target. On a filesystem that also lacks an
 atomic no-replace rename, a crash at the wrong moment can leave an empty file at a target; delete it
 and preview again.
 

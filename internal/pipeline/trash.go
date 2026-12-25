@@ -519,6 +519,9 @@ type moveLog struct {
 	// trashed lists every node this call flipped to TRASHED (the master,
 	// cascaded exports and companions), for QueueDeviceRemovalsTx.
 	trashed []int64
+	// ops is the test seam of the no-clobber moves back; the zero value uses
+	// the Guard's methods.
+	ops storage.MoveOps
 }
 
 func (m *moveLog) recordTrashed(nodeID int64) {
@@ -528,6 +531,14 @@ func (m *moveLog) recordTrashed(nodeID int64) {
 }
 
 type trashMove struct{ from, to string }
+
+// moveOps is nil-safe: a restore without a log uses the Guard's methods.
+func (m *moveLog) moveOps() storage.MoveOps {
+	if m == nil {
+		return storage.MoveOps{}
+	}
+	return m.ops
+}
 
 func (m *moveLog) record(from, to string) {
 	if m != nil {
@@ -544,7 +555,7 @@ func (m *moveLog) undo(guard *storage.Guard, log *slog.Logger) {
 	}
 	for i := len(m.moves) - 1; i >= 0; i-- {
 		mv := m.moves[i]
-		if err := renameNoClobber(guard, mv.to, mv.from, log); err != nil {
+		if err := guard.MoveNoReplace(mv.to, mv.from, log, m.ops); err != nil {
 			log.Error("trash: failed to undo file move after rollback; file remains at its moved path",
 				"from", mv.to, "to", mv.from, "err", err)
 		}
@@ -623,7 +634,7 @@ func moveToTrashLogged(guard *storage.Guard, rootPath, filePath, nodeUUID string
 //     as the live-path collision check earlier in the restore pipeline.
 //
 // A file that appears at the original path after the stats is not overwritten
-// either: the move itself refuses (renameNoClobber) with the same error.
+// either: the move itself refuses (storage.Guard.MoveNoReplace) with the same error.
 func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog.Logger, ml *moveLog) error {
 	loc, err := guard.Resolve(filePath)
 	if err != nil {
@@ -670,7 +681,7 @@ func restoreFromTrash(guard *storage.Guard, filePath, nodeUUID string, log *slog
 		if err := guard.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 			return fmt.Errorf("mkdir restore parent: %w", err)
 		}
-		if err := renameNoClobber(guard, trashPath, filePath, log); err != nil {
+		if err := guard.MoveNoReplace(trashPath, filePath, log, ml.moveOps()); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				return fmt.Errorf("%w: a file appeared at %s during restore; trash copy %s kept: %w", ErrAssetAlreadyExists, filePath, trashPath, err)
 			}

@@ -524,6 +524,10 @@ func (r *Runner) Apply(ctx context.Context, p *Plan) (Result, error) {
 
 type placed struct{ from, to string }
 
+// moveOps skips the hardlink step: on a mount that reports unstable inodes it
+// keeps the old name, which in a library folder a scan would index as a copy.
+var moveOps = storage.MoveOps{SkipLink: true}
+
 func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 	// No metadata or sidecar write may land on a file while it is renamed.
 	pipeline.FileRewriteLock.Lock()
@@ -533,7 +537,7 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 	undo := func() {
 		for i := len(done) - 1; i >= 0; i-- {
 			// Best effort: the rows still name the old path.
-			if err := r.rename(done[i].to, done[i].from); err != nil {
+			if err := r.Guard.MoveNoReplace(done[i].to, done[i].from, r.log(), moveOps); err != nil {
 				r.log().Error("uploadrefile: failed to undo file move; file remains at its moved path",
 					"nodeID", it.NodeID, "from", sanitizeForLog(done[i].to), "to", sanitizeForLog(done[i].from),
 					"err", sanitizeForLog(err.Error()))
@@ -565,7 +569,7 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 				undo()
 				return fmt.Errorf("create target directory: %w", err)
 			}
-			if err := r.rename(from, to); err != nil {
+			if err := r.Guard.MoveNoReplace(from, to, r.log(), moveOps); err != nil {
 				undo()
 				return fmt.Errorf("move %s: %w", m.From, err)
 			}
@@ -636,32 +640,6 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 	})
 	if err != nil {
 		undo()
-		return err
-	}
-	return nil
-}
-
-// rename never replaces an existing file. Without renameat2 support it
-// reserves the target name exclusively first, so the plain (overwriting)
-// rename can only replace our own empty file.
-func (r *Runner) rename(from, to string) error {
-	err := r.Guard.RenameNoReplace(from, to)
-	if !storage.IsRenameNoReplaceUnsupported(err) {
-		return err
-	}
-	reserved, err := r.Guard.CreateExcl(to, 0o644)
-	if err != nil {
-		return err
-	}
-	mine, statErr := reserved.Stat()
-	if err := errors.Join(statErr, reserved.Close()); err != nil {
-		return err
-	}
-	if err := r.Guard.Rename(from, to); err != nil {
-		// Remove the reservation only while it is still our empty file.
-		if now, lerr := os.Lstat(to); lerr == nil && now.Size() == 0 && os.SameFile(mine, now) {
-			err = errors.Join(err, r.Guard.Remove(to))
-		}
 		return err
 	}
 	return nil
