@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -183,6 +183,25 @@ describe("Layout live-update stream gate", () => {
 });
 
 describe("Layout collapsible navigation", () => {
+  // Phone width unless a test says otherwise.
+  let desktop = false;
+  const listeners = new Set<() => void>();
+
+  beforeEach(() => {
+    desktop = false;
+    listeners.clear();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query === "(min-width: 48rem)" && desktop;
+      },
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   function renderAt(path: string) {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     (useMe as ReturnType<typeof vi.fn>).mockReturnValue({
@@ -196,6 +215,7 @@ describe("Layout collapsible navigation", () => {
           children: [
             { index: true, element: <div>home content</div> },
             { path: "audit", element: <div>audit content</div> },
+            { path: "assets", element: <div>assets content</div> },
           ],
         },
       ],
@@ -215,11 +235,12 @@ describe("Layout collapsible navigation", () => {
     const toggle = screen.getByRole("button", { name: "Open navigation" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", "app-nav");
-    expect(screen.getByRole("navigation", { name: "Main" })).toHaveClass("hidden", "md:block");
+    const drawer = document.getElementById("app-nav");
+    expect(drawer).toHaveClass("hidden", "md:block");
 
     await user.click(toggle);
     expect(screen.getByRole("button", { name: "Close navigation" })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("navigation", { name: "Main" })).toHaveClass("fixed");
+    expect(drawer).toHaveClass("fixed");
 
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
@@ -234,6 +255,95 @@ describe("Layout collapsible navigation", () => {
 
     expect(await screen.findByText("audit content")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  describe("drawer focus", () => {
+    async function openDrawer(path = "/") {
+      const user = (await import("@testing-library/user-event")).default.setup();
+      renderAt(path);
+      await user.click(screen.getByRole("button", { name: "Open navigation" }));
+      return user;
+    }
+
+    it("opens as a modal dialog with focus on the first nav link", async () => {
+      await openDrawer();
+
+      const drawer = screen.getByRole("dialog", { name: "Navigation" });
+      expect(drawer).toHaveAttribute("aria-modal", "true");
+      expect(screen.getByRole("link", { name: "Assets" })).toHaveFocus();
+      expect(screen.getByRole("main")).toHaveAttribute("inert");
+      expect(screen.getByRole("button", { name: "Close navigation" })).not.toHaveAttribute("inert");
+    });
+
+    it("keeps Tab and Shift+Tab inside the drawer", async () => {
+      const user = await openDrawer();
+      const first = screen.getByRole("link", { name: "Assets" });
+      const last = screen.getByRole("button", { name: "Close menu" });
+
+      await user.tab({ shift: true });
+      expect(last).toHaveFocus();
+      await user.tab();
+      expect(first).toHaveFocus();
+    });
+
+    it("returns focus to the menu button on Escape", async () => {
+      const user = await openDrawer();
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    });
+
+    it("returns focus to the menu button from the close control and the backdrop", async () => {
+      const user = await openDrawer();
+      await user.click(screen.getByRole("button", { name: "Close menu" }));
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+
+      await user.click(screen.getByRole("button", { name: "Open navigation" }));
+      await user.click(document.querySelector("div[aria-hidden='true'].fixed") as HTMLElement);
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+    });
+
+    it("closes and returns focus on navigation, including to the current page", async () => {
+      const user = await openDrawer("/assets");
+      await user.click(screen.getByRole("link", { name: "Assets" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+
+      await user.click(screen.getByRole("button", { name: "Open navigation" }));
+      await user.click(screen.getByRole("link", { name: "Audit Queue" }));
+      expect(await screen.findByText("audit content")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+    });
+
+    it("leaves the desktop layout without inert or a dialog role", async () => {
+      desktop = true;
+      // jsdom ignores md:hidden, so the menu button is still clickable here.
+      await openDrawer();
+
+      expect(document.getElementById("app-nav")).not.toHaveClass("fixed");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.querySelector("[inert]")).toBeNull();
+    });
+
+    it("closes the drawer for good when the viewport widens past the breakpoint", async () => {
+      await openDrawer();
+      const resize = (wide: boolean) =>
+        act(() => {
+          desktop = wide;
+          listeners.forEach((fn) => fn());
+        });
+
+      resize(true);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.querySelector("[inert]")).toBeNull();
+
+      resize(false);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
+    });
   });
 });
 
