@@ -19,8 +19,17 @@ export default function CollectionPublishSwitch({ collection, isOwner }: { colle
   const apply = async (token: string) => {
     try {
       // The collection is not publishing yet, so its filters save without a token.
-      if (query) await api.updateCollection(collection.id, { name: collection.name, query, shared: collection.shared });
-      await api.setCollectionPublish(collection.id, { enabled: enable, token });
+      const save = (next: CollectionQuery) =>
+        api.updateCollection(collection.id, { name: collection.name, query: next, shared: collection.shared });
+      if (query) await save(query);
+      try {
+        await api.setCollectionPublish(collection.id, { enabled: enable, token });
+      } catch (error) {
+        // Not switched on, so the filter must not stay behind. The publish
+        // error is the one to report, also when putting it back fails.
+        if (query) await save(collection.query).catch(() => undefined);
+        throw error;
+      }
     } finally {
       for (const key of ["collections", "collection-count", "assets", "asset-publish"]) {
         void queryClient.invalidateQueries({ queryKey: [key] });

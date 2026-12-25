@@ -93,6 +93,18 @@ describe("CollectionPublishSwitch", () => {
     expect(api.setCollectionPublish).toHaveBeenCalledWith(4, { enabled: true, token: "t1" });
   });
 
+  it("puts the filters back when publishing fails", async () => {
+    vi.mocked(api.setCollectionPublish).mockRejectedValueOnce(new ApiError(500, "boom"));
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(await screen.findByText(/Could not apply/)).toBeInTheDocument();
+    expect(api.updateCollection).toHaveBeenLastCalledWith(4, {
+      name: "Phone photos",
+      query: { origin: "mobile" },
+      shared: true,
+    });
+  });
+
   it("previews again after a 409 and says the library changed", async () => {
     vi.mocked(api.setCollectionPublish).mockRejectedValueOnce(new ApiError(409, "changed"));
     const user = await open();
