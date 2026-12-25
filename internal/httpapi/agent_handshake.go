@@ -164,6 +164,10 @@ type AgentHandshakeOutput struct {
 		ServerTimeUnix        int64  `json:"serverTimeUnix"`
 		AcknowledgedEventUUID string `json:"acknowledgedEventUuid,omitempty"`
 		PendingEventsCount    int64  `json:"pendingEventsCount"`
+		// FailedEventsCount is how many of the calling device's events are
+		// permanently failed (FAILED in event_queue). It drops when an admin
+		// re-queues them.
+		FailedEventsCount int64 `json:"failedEventsCount"`
 		// PendingRemovalsCount is how many removals the server has queued for
 		// this device (GET /api/v1/agent/removals lists them).
 		PendingRemovalsCount int64  `json:"pendingRemovalsCount"`
@@ -303,7 +307,7 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		return nil, apierr.New(http.StatusForbidden, apierr.CodeAgentIDMismatch, "agent id mismatch")
 	}
 
-	var pendingCount, pendingRemovals int64
+	var pendingCount, failedCount, pendingRemovals int64
 	var ackUUID, serverID string
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
@@ -312,6 +316,9 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 		}
 		pendingCount, err = q.CountPendingAgentEvents(ctx)
 		if err != nil {
+			return err
+		}
+		if failedCount, err = q.CountFailedAgentEventsByAgent(ctx, p.Name); err != nil {
 			return err
 		}
 		if pendingRemovals, err = q.CountPendingDeviceRemovals(ctx, p.Name); err != nil {
@@ -350,6 +357,7 @@ func (s *Server) handleAgentHandshake(ctx context.Context, in *AgentHandshakeInp
 	out.Body.ServerTimeUnix = clock.Now().Unix()
 	out.Body.AcknowledgedEventUUID = ackUUID
 	out.Body.PendingEventsCount = pendingCount
+	out.Body.FailedEventsCount = failedCount
 	out.Body.PendingRemovalsCount = pendingRemovals
 	out.Body.NamingTemplate = namingTpl
 	// A caller with no pairing row, or one the startup fill has not reached,

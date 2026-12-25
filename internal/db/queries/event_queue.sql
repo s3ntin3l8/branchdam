@@ -52,6 +52,12 @@ SELECT COUNT(*)
 FROM event_queue
 WHERE status = 'PENDING';
 
+-- name: CountFailedAgentEventsByAgent :one
+-- Permanently failed rows of one device, reported in its handshake.
+SELECT COUNT(*)
+FROM event_queue
+WHERE status = 'FAILED' AND agent_id = sqlc.arg(agent_id);
+
 -- name: CountDueAgentEvents :one
 -- PENDING rows ListPendingAgentEvents would claim right now. DrainAll stops
 -- once this reaches 0 even if deferred rows remain PENDING.

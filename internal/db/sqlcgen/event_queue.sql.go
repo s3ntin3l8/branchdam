@@ -25,6 +25,20 @@ func (q *Queries) CountDueAgentEvents(ctx context.Context, nowUnix int64) (int64
 	return count, err
 }
 
+const countFailedAgentEventsByAgent = `-- name: CountFailedAgentEventsByAgent :one
+SELECT COUNT(*)
+FROM event_queue
+WHERE status = 'FAILED' AND agent_id = ?1
+`
+
+// Permanently failed rows of one device, reported in its handshake.
+func (q *Queries) CountFailedAgentEventsByAgent(ctx context.Context, agentID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailedAgentEventsByAgent, agentID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countPendingAgentEvents = `-- name: CountPendingAgentEvents :one
 SELECT COUNT(*)
 FROM event_queue

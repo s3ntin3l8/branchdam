@@ -192,6 +192,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
   "pendingEventsCount": 0,
+  "failedEventsCount": 0,
   "pendingRemovalsCount": 0,
   "namingTemplate": "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}",
   "deleteDefault": "ask",
@@ -220,6 +221,11 @@ and upgrades and is part of a database backup, so a restored server keeps its id
 means the same library, even when the server's URL changes. A changed id means a different or
 rebuilt library: the client must not trust its upload history against it. It is an identifier
 only, not a credential.
+
+`failedEventsCount` is the number of the calling device's events that have permanently failed
+(`FAILED` in `event_queue`; always present, `0` when there are none). It is scoped to the caller,
+and goes down when an admin re-queues the events from the server's Processing page ("Agent
+events"). The handshake reports only the count, not which events failed or why.
 
 `pendingRemovalsCount` is the number of removals the server has queued for the calling device and
 that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller
@@ -307,7 +313,7 @@ branchdam-agent (A17) and branchdam-mobile (M13).
 on server state. `pendingEventsCount` is a **server-global** PENDING count, not scoped to the
 calling agent. `acknowledgedEventUuid` only ever names the agent's most recent `PROCESSED` row --
 a `FAILED` row is silently skipped, so its presence does not mean "everything up to here
-succeeded."
+succeeded" (`failedEventsCount` says whether any of the agent's events failed).
 
 ---
 

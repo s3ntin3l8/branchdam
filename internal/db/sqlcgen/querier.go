@@ -207,6 +207,8 @@ type Querier interface {
 	// their recorded scan version or sampling differs from the current one.
 	CountFaceScanBacklog(ctx context.Context, arg CountFaceScanBacklogParams) (int64, error)
 	CountFaceScanStates(ctx context.Context) ([]CountFaceScanStatesRow, error)
+	// Permanently failed rows of one device, reported in its handshake.
+	CountFailedAgentEventsByAgent(ctx context.Context, agentID string) (int64, error)
 	// Failed scans of a skipped frame (FRAME_OF target) are not retried and do
 	// not count as failures (CountFailedClip, ListFailedClip, RetryClip match
 	// ListClipScanCandidates).

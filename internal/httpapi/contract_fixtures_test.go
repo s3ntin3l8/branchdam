@@ -81,6 +81,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.ServerTimeUnix = 1760000000
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID
 	hsOut.Body.PendingEventsCount = 2
+	hsOut.Body.FailedEventsCount = 1
 	hsOut.Body.PendingRemovalsCount = 3
 	hsOut.Body.NamingTemplate = naming.DefaultPathTemplate
 	hsOut.Body.DeleteDefault = "ask"
