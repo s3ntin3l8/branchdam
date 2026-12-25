@@ -1689,7 +1689,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `editedNotExported`, `pick`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `editedNotExported`, `editOutdated`, `pick`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

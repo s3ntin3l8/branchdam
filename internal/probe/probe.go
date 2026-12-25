@@ -47,7 +47,8 @@ import (
 // derivation such as cameraMakeModel, or a parsing fix) so existing files
 // are re-read by the next differential sweep.
 //
-// 15 re-reads files so XMP:DerivedFromDocumentID reaches existing nodes.
+// 16 re-reads files so XMP:Settings in an XMP sidecar reaches the edit-state
+// marker. 15 re-reads files so XMP:DerivedFromDocumentID reaches existing nodes.
 // 14 re-reads files so a HEIC/HEIF still without an EXIF orientation records
 // the one its container states (internal:container_orientation). 13 re-reads files so a HEIC/HEIF still that states its rotation only in the
 // container gets an upright perceptual hash. 12 re-reads files so HEIC/HEIF

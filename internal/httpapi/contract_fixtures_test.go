@@ -800,33 +800,36 @@ func TestContractFixtures(t *testing.T) {
 func TestContractFixturesDecodeIntoServerDTOs(t *testing.T) {
 	t.Parallel()
 	var (
-		hs  AgentHandshakeInput
-		ev  AgentEventInput
-		rb  AgentRebaseInput
-		ns  AgentNodeStatusInput
-		rs  ResolveSnapshotInput
-		cs  CatalogSnapshotRequest
-		te  AgentTelemetryInput
-		imp AgentImportPutInput
-		ack AgentAckRemovalsInput
+		hs    AgentHandshakeInput
+		ev    AgentEventInput
+		rb    AgentRebaseInput
+		ns    AgentNodeStatusInput
+		rs    ResolveSnapshotInput
+		cs    CatalogSnapshotRequest
+		csXMP CatalogSnapshotRequest
+		te    AgentTelemetryInput
+		imp   AgentImportPutInput
+		ack   AgentAckRemovalsInput
 	)
 	targets := map[string]any{
-		"handshake_request":          &hs.Body,
-		"events_request":             &ev.Body,
-		"rebase_request":             &rb.Body,
-		"node_status_request":        &ns.Body,
-		"resolve_snapshot_request":   &rs.Body,
-		"catalog_snapshot_request":   &cs,
-		"telemetry_request":          &te.Body,
-		"imports_request":            &imp.Body,
-		"removals_ack_request":       &ack.Body,
-		"event_node_created":         &agent.NodeCreatedPayload{},
-		"event_edge_attached":        &agent.EdgeAttachedPayload{},
-		"event_node_moved":           &agent.NodeMovedPayload{},
-		"event_node_deleted":         &agent.NodeDeletedPayload{},
-		"event_node_restored":        &agent.NodeRestoredPayload{},
-		"event_path_rebased":         &agent.PathRebasedPayload{},
-		"event_virtual_node_created": &agent.VirtualNodeCreated{},
+		"handshake_request":        &hs.Body,
+		"events_request":           &ev.Body,
+		"rebase_request":           &rb.Body,
+		"node_status_request":      &ns.Body,
+		"resolve_snapshot_request": &rs.Body,
+		"catalog_snapshot_request": &cs,
+		// Not named *_request, so the check below would not ask for it.
+		"catalog_snapshot_request_xmp_sidecar": &csXMP,
+		"telemetry_request":                    &te.Body,
+		"imports_request":                      &imp.Body,
+		"removals_ack_request":                 &ack.Body,
+		"event_node_created":                   &agent.NodeCreatedPayload{},
+		"event_edge_attached":                  &agent.EdgeAttachedPayload{},
+		"event_node_moved":                     &agent.NodeMovedPayload{},
+		"event_node_deleted":                   &agent.NodeDeletedPayload{},
+		"event_node_restored":                  &agent.NodeRestoredPayload{},
+		"event_path_rebased":                   &agent.PathRebasedPayload{},
+		"event_virtual_node_created":           &agent.VirtualNodeCreated{},
 	}
 	queryTargets := map[string]any{
 		"check_content_query": &AgentCheckContentInput{},

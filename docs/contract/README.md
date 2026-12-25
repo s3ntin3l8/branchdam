@@ -18,7 +18,7 @@ parameters) of every `/api/v1/agent/*` route, generated from the server's own DT
 | `collections_response` | `GET /api/v1/agent/collections` response |
 | `source_status_query` / `source_status_response` | `GET /api/v1/agent/source-status` query parameters and response |
 | `resolve_snapshot_request` / `resolve_snapshot_response` | `POST /api/v1/agent/resolve-snapshot` |
-| `catalog_snapshot_request` / `catalog_snapshot_response` | `POST /api/v1/agent/catalog-snapshot` |
+| `catalog_snapshot_request` / `catalog_snapshot_request_xmp_sidecar` / `catalog_snapshot_response` | `POST /api/v1/agent/catalog-snapshot` |
 | `telemetry_request` / `telemetry_response` | `POST /api/v1/agent/telemetry` |
 | `imports_request` | `PUT /api/v1/agent/imports/{runId}` request body |
 | `inbox_response` | `GET /api/v1/agent/inbox` response |

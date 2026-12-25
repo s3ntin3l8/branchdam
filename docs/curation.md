@@ -529,7 +529,7 @@ Next free migration: `00117`. One migration per step:
 | #882 | Inbox and single-source edits only; finals split out |
 | #883, #888 | Separate actions per trigger; no archive trash for used clips |
 | #884 | Delivered by #1330; close after checking nothing is left |
-| #885 | The "edited, not exported" filter exists. Left: `lc:settings`, "outdated", the publish mark |
+| #885 | Delivered: `lc:settings`, "outdated" and the publish mark (§3.3) |
 | #886, #887 | Extend the per-device default from #1260; drop plain `hide` |
 | agent#430 | Upload through `POST /agent/inbox`, including `.dam.json` |
 | agent#431, agent#432 | Delivered by agent#516, as far as its spec shows; check, then close |

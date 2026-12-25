@@ -151,7 +151,7 @@ func TestEditStateExports(t *testing.T) {
 			})
 			return err
 		}
-		for _, name := range []string{"raw", "camera", "from-camera", "copied", "immich", "resaved", "old"} {
+		for _, name := range []string{"raw", "camera", "from-camera", "copied", "immich", "resaved", "old", "published", "published-copy"} {
 			state := "ACTIVE"
 			if name == "old" {
 				state = "ARCHIVED"
@@ -160,7 +160,7 @@ func TestEditStateExports(t *testing.T) {
 				return err
 			}
 		}
-		for _, name := range []string{"raw", "copied", "resaved"} {
+		for _, name := range []string{"raw", "copied", "resaved", "published"} {
 			if _, err := q.UpsertCatalogAnnotation(ctx, sqlcgen.UpsertCatalogAnnotationParams{
 				App: "luminar-neo", CatalogKey: "k", NodeID: ids[name], EditedAt: sql.NullInt64{Int64: 100, Valid: true},
 			}); err != nil {
@@ -177,16 +177,25 @@ func TestEditStateExports(t *testing.T) {
 			{"camera", "from-camera", "FINAL_EXPORT", "test"},
 			{"copied", "immich", "FINAL_EXPORT", "immich_export"},
 			{"resaved", "old", "DERIVED_FROM", "test"},
+			{"published", "published-copy", "FINAL_EXPORT", "test"},
 		} {
 			if err := link(l[0], l[1], l[2], l[3]); err != nil {
 				return err
 			}
 		}
-		return nil
+		copy, err := q.ReservePublishedCopy(ctx, sqlcgen.ReservePublishedCopyParams{
+			SourceNodeID: ids["published"], Path: "/exports/published-copy", Method: "COPY", State: "PENDING",
+		})
+		if err != nil {
+			return err
+		}
+		return q.SetPublishedCopyPublished(ctx, sqlcgen.SetPublishedCopyPublishedParams{
+			ID: copy.ID, Method: "COPY", CopyNodeID: sql.NullInt64{Int64: ids["published-copy"], Valid: true},
+		})
 	}))
-	// A camera pair partner's export counts, an Immich copy does not, and a
-	// re-saved export counts as its latest version.
-	for name, exported := range map[string]int64{"raw": 1, "copied": 0, "resaved": 1} {
+	// A camera pair partner's export counts, neither an Immich copy nor a
+	// published copy does, and a re-saved export counts as its latest version.
+	for name, exported := range map[string]int64{"raw": 1, "copied": 0, "resaved": 1, "published": 0} {
 		row, err := database.Reader.GetEditState(ctx, ids[name])
 		require.NoError(t, err, name)
 		assert.Equal(t, exported, row.HasExport, name)
