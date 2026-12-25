@@ -767,6 +767,11 @@ func (s *Server) writeEnrichmentAudit(ctx context.Context, event string, nodeID 
 			resourceID = strconv.FormatInt(nodeID, 10)
 		}
 		if err := s.audit.WriteActorAudit(ctx, principalFromCtx(ctx), event, "asset", resourceID, details); err != nil {
+			// Logged here because the 500 below does not carry the cause, and
+			// some callers have an error of their own to return.
+			if s.log != nil {
+				s.log.Error("audit write failed", "event", event, "nodeID", nodeID, "err", sanitizeForLog(err.Error()))
+			}
 			return huma.Error500InternalServerError("write audit", err)
 		}
 	}

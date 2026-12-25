@@ -1256,9 +1256,7 @@ func (w *Worker) drainPendingInherit(ctx context.Context) {
 			switch {
 			case errors.As(err, &rErr):
 				w.log.Error("geotag: CRITICAL: auto-inherit wrote file but post-write refresh failed; retrying immediate fallback refresh to prevent version collision", "nodeID", item.nodeID, "err", err)
-				if node, nErr := w.db.Reader.GetMediaNodeByID(ctx, item.nodeID); nErr == nil {
-					_ = pipeline.RefreshNodeAfterInPlaceWrite(ctx, w.db, w.guard, node)
-				}
+				pipeline.RetryPostWriteRefresh(ctx, w.db, w.guard, w.log, item.nodeID)
 			case pipeline.IsExpectedInheritSkip(err):
 				// Not an inheritance child, read-only tier, project file, or missing: nothing to stamp.
 				w.log.Debug("geotag: auto-inherit skipped", "nodeID", item.nodeID, "reason", err)

@@ -252,7 +252,7 @@ func (s *Server) captureTimeResult(ctx context.Context, id int64) *CaptureTimeOu
 	default:
 		res, err := func() (uploadrefile.MoveResult, error) {
 			defer s.uploadRefileMu.Unlock()
-			runner := &uploadrefile.Runner{DB: s.db, Guard: s.guard, Fault: s.uploadRefileFault, Blocked: s.uploadRefileBlocked}
+			runner := &uploadrefile.Runner{DB: s.db, Guard: s.guard, Fault: s.uploadRefileFault, Blocked: s.uploadRefileBlocked, Log: s.log}
 			return runner.MoveNode(ctx, id, s.repathNamingTemplate())
 		}()
 		switch {

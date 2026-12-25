@@ -912,9 +912,11 @@ func (s *Server) createImmichExport(
 			return fmt.Errorf("create export edge: %w", edgeErr)
 		}
 		if procResult.CapturedAt != nil && !procResult.CapturedAt.IsZero() && procResult.CapturedAtSource != "" {
-			_ = q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
+			if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
 				NodeID: exportNode.ID, Source: "internal", Key: probe.CaptureTimeSourceMetadataKey, Value: procResult.CapturedAtSource,
-			})
+			}); err != nil {
+				return fmt.Errorf("record export capture time source: %w", err)
+			}
 		}
 		if err := captureoffset.Enqueue(ctx, q, exportNode.ID); err != nil {
 			return fmt.Errorf("queue export capture offset: %w", err)
