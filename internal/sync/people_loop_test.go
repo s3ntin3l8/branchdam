@@ -13,6 +13,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // seedTagEdge returns a database holding a tagged master and its export. No
@@ -108,6 +109,20 @@ func TestPeopleLoopCapsPassesByTheWindow(t *testing.T) {
 
 	require.GreaterOrEqual(t, sv.peoplePasses.Load(), int64(2), "events after the window still run a pass")
 	require.LessOrEqual(t, sv.peoplePasses.Load(), int64(time.Since(start)/time.Second)+1)
+}
+
+// With no outside events, the notify after the loop's own write must not
+// schedule a second pass once the cooldown ends.
+func TestPeopleLoopIgnoresItsOwnNotify(t *testing.T) {
+	t.Parallel()
+	database, _, _, _ := seedTagEdge(t)
+	sv, _, writes := startPeopleLoop(t, database, 200*time.Millisecond)
+
+	require.Eventually(t, func() bool { return writes.Load() == 1 }, testutil.Timeout(t, 5*time.Second), 10*time.Millisecond)
+	time.Sleep(time.Second)
+
+	require.Equal(t, int64(1), sv.peoplePasses.Load())
+	require.Equal(t, int64(1), writes.Load())
 }
 
 // An edge rejected between the read and the write must not leave, or bring

@@ -1129,10 +1129,10 @@ is one row per `(node_id, tag)`, and a higher source wins:
 
 The people/tag loop (`internal/sync`) refreshes lineage rows, and lineage
 people, after library changes, at most once every 10 seconds (the first pass
-after start is immediate). It reads first and applies afterwards: the
-difference is computed on the reader, and the writer is taken only when it is
-non-empty. The write re-derives the affected rows inside its transaction, so
-a change committed since the read is not undone.
+after start is immediate). It reads first and applies afterwards: whether a
+difference is pending is checked on the reader, and the writer is taken only
+when one is. The write re-derives the affected rows inside its transaction,
+so a change committed since the read is not undone.
 
 Projected rows (`embedded`, `lineage`, `auto`) are attributed to the
 system user. A projection never overwrites a higher source; when the
