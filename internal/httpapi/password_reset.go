@@ -287,7 +287,7 @@ func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Reque
 			writeJSONError(w, http.StatusNotFound, "token not found, used, or expired")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "confirm reset: "+err.Error())
+		s.writeJSONServerError(w, "confirm reset", err)
 		return
 	}
 	// Clear the IP's failure history on a successful confirm.
@@ -333,7 +333,7 @@ func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request
 			writeJSONError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "admin reset: "+err.Error())
+		s.writeJSONServerError(w, "admin reset", err)
 		return
 	}
 	user := map[string]any{

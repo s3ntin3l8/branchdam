@@ -247,7 +247,8 @@ func (s *Server) handleAgentAssetContent(w http.ResponseWriter, r *http.Request)
 			apierr.Write(w, apierr.New(http.StatusNotFound, apierr.CodeNotFound, "asset not found"))
 			return
 		}
-		apierr.Write(w, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "asset lookup failed", err))
+		s.log.Error("asset lookup failed", "nodeUUID", sanitizeForLog(r.PathValue("nodeUuid")), "err", sanitizeForLog(err.Error()))
+		apierr.Write(w, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "asset lookup failed"))
 		return
 	}
 	s.serveMasterFile(w, r, node, true)
