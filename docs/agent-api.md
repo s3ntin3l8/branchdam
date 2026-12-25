@@ -223,9 +223,10 @@ rebuilt library: the client must not trust its upload history against it. It is 
 only, not a credential.
 
 `failedEventsCount` is the number of the calling device's events that have permanently failed
-(`FAILED` in `event_queue`; always present, `0` when there are none). It is scoped to the caller,
-and goes down when an admin re-queues the events from the server's Processing page ("Agent
-events"). The handshake reports only the count, not which events failed or why.
+(`FAILED` in `event_queue`; always present, `0` when there are none). It is scoped to the caller.
+The server never retries these events automatically, and it does not yet offer a way to list or
+re-queue them ([#1526](https://github.com/s3ntin3l8/branchdam/issues/1526)). The handshake
+reports only the count, not which events failed or why.
 
 `pendingRemovalsCount` is the number of removals the server has queued for the calling device and
 that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller

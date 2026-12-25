@@ -165,8 +165,8 @@ type AgentHandshakeOutput struct {
 		AcknowledgedEventUUID string `json:"acknowledgedEventUuid,omitempty"`
 		PendingEventsCount    int64  `json:"pendingEventsCount"`
 		// FailedEventsCount is how many of the calling device's events are
-		// permanently failed (FAILED in event_queue). It drops when an admin
-		// re-queues them.
+		// permanently failed (FAILED in event_queue). The server never
+		// retries them automatically.
 		FailedEventsCount int64 `json:"failedEventsCount"`
 		// PendingRemovalsCount is how many removals the server has queued for
 		// this device (GET /api/v1/agent/removals lists them).
