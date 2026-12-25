@@ -244,6 +244,7 @@ describe("StorageHealthPage", () => {
         watcherDroppedEvents: 4,
         watcherRestartCount: 2,
         watcherLastError,
+        unwatchedDirectories: 3,
       })],
       queues: emptyQueues(),
     });
@@ -260,6 +261,7 @@ describe("StorageHealthPage", () => {
     expect(restarts).toHaveTextContent("2");
     const errorWarning = screen.getByText("Last Watcher Error").parentElement!;
     expect(within(errorWarning).getByText(watcherLastError)).toBeVisible();
+    expect(screen.getByText("3 directories not watched (raise fs.inotify.max_user_watches)")).toBeVisible();
     expect(accessWarning).toHaveClass("bg-red-950/50");
     expect(errorWarning).toHaveClass("bg-red-950/50");
     expect(dropped).toHaveClass("bg-red-950/50");
@@ -281,6 +283,7 @@ describe("StorageHealthPage", () => {
     expect(restarts).toHaveTextContent("0");
     expect(dropped).not.toHaveClass("bg-red-950/50");
     expect(screen.queryByText("Last Watcher Error")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not watched/)).not.toBeInTheDocument();
   });
 
   it("hides watcher metrics and warnings when watch is disabled", async () => {

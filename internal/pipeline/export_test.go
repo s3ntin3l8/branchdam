@@ -6,6 +6,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
@@ -23,3 +24,6 @@ func TrashCopyGone(guard *storage.Guard, filePath, nodeUUID string) bool {
 func moveToTrash(guard *storage.Guard, rootPath, filePath, nodeUUID string, log *slog.Logger) error {
 	return moveToTrashLogged(guard, rootPath, filePath, nodeUUID, log, nil)
 }
+
+// SetWatchFn substitutes the filesystem watch the supervisor drives.
+func SetWatchFn(w *WatcherSupervisor, fn indexer.WatchFunc) { w.watchFn = fn }

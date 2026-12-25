@@ -275,6 +275,21 @@ describe("AuditLogPage: URL state", () => {
     expect(screen.getByLabelText("From")).toHaveValue("2026-01-01");
   });
 
+  it("keeps a year below 100 in the request instead of reading it as 19xx", async () => {
+    vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 0 });
+    renderAt("/audit-log?since=0001-01-01");
+
+    const midnight = new Date(0);
+    midnight.setFullYear(1, 0, 1);
+    midnight.setHours(0, 0, 0, 0);
+    await waitFor(() =>
+      expect(api.listAudit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sinceUnix: Math.floor(midnight.getTime() / 1000) }),
+      ),
+    );
+    expect(screen.getByLabelText("From")).toHaveValue("0001-01-01");
+  });
+
   it("ignores malformed values", async () => {
     vi.mocked(api.listAudit).mockReset().mockResolvedValue({ entries: [], total: 0 });
     renderAt("/audit-log?type=nope&actor=abc&since=2026-02-31&until=yesterday&page=x");

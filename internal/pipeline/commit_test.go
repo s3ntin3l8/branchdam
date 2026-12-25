@@ -2,9 +2,7 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -603,85 +601,157 @@ func seedAttributionUser(t *testing.T, database *db.DB, username, externalUID st
 	return id
 }
 
-// TestCommitArchivedNodeSticksAndSupersedesOnChange verifies that an archived node
-// whose file on disk has not changed is NOT re-ingested as a duplicate node (soft-delete sticks).
-// When the file content DOES change, a successor is inserted and linked via superseded_by.
-func TestCommitArchivedNodeSticksAndSupersedesOnChange(t *testing.T) {
+// ARCHIVED means "superseded version": it never hides a file found at its path.
+// The new node is ACTIVE and takes over an archived row that had no successor.
+func TestCommitFileAtArchivedPathIsLiveAndSupersedes(t *testing.T) {
+	t.Parallel()
+	for name, fastHash := range map[string]string{
+		"unchanged bytes": "1111111111111111",
+		"changed bytes":   "2222222222222222",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			database := openTestDB(t)
+			ctx := context.Background()
+			locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
+			commit := func(fastHash string) Stats {
+				t.Helper()
+				stats, err := Commit(ctx, database, locationID, []Result{
+					{Path: "/exports/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 100, ModTime: time.Unix(1_700_000_000, 0), FastHash: fastHash},
+				}, 0)
+				if err != nil {
+					t.Fatalf("Commit: %v", err)
+				}
+				return stats
+			}
+			commit("1111111111111111")
+			old := mustGetLiveNode(t, database, "/exports/p.jpg")
+			if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
+				return q.ArchiveMediaNode(ctx, old.ID)
+			}); err != nil {
+				t.Fatalf("ArchiveMediaNode: %v", err)
+			}
+
+			if stats := commit(fastHash); stats.Inserted != 1 {
+				t.Errorf("stats.Inserted = %d, want 1", stats.Inserted)
+			}
+			node := mustGetLiveNode(t, database, "/exports/p.jpg")
+			if node.ID == old.ID || node.LifecycleState != "ACTIVE" {
+				t.Errorf("node = id %d state %q, want a new ACTIVE node", node.ID, node.LifecycleState)
+			}
+			archived, err := database.Reader.GetMediaNodeByID(ctx, old.ID)
+			if err != nil {
+				t.Fatalf("GetMediaNodeByID: %v", err)
+			}
+			if archived.LifecycleState != "ARCHIVED" || archived.SupersededBy.Int64 != node.ID {
+				t.Errorf("old = state %q superseded_by %v, want ARCHIVED superseded by %d", archived.LifecycleState, archived.SupersededBy, node.ID)
+			}
+		})
+	}
+}
+
+func TestCommitNewFileAfterRenameOfVersionedPathIsLive(t *testing.T) {
 	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
-	locationID := seedLocation(t, database, "TIER2_EXPORTS", false)
-
-	// 1. Ingest initial file.
-	stats, err := Commit(ctx, database, locationID, []Result{
-		{Path: "/exports/deleted.jpg", FileName: "deleted.jpg", FileExt: "jpg", Size: 100, ModTime: time.Now(), FastHash: "1111111111111111"},
-	}, 0)
-	if err != nil || stats.Inserted != 1 {
-		t.Fatalf("initial Commit: stats=%+v err=%v", stats, err)
+	loc := seedLocation(t, database, "TIER2_EXPORTS", false)
+	now := time.Unix(1_700_000_000, 0)
+	commit := func(rs ...Result) {
+		t.Helper()
+		if _, err := Commit(ctx, database, loc, rs, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
-	node1 := mustGetLiveNode(t, database, "/exports/deleted.jpg")
+	commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 10, ModTime: now, FastHash: "aaaaaaaaaaaaaaaa"})
+	original := mustGetLiveNode(t, database, "/e/p.jpg")
+	// in-place edit -> version collision, successor S at /e/p.jpg
+	commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 11, ModTime: now.Add(time.Minute), FastHash: "bbbbbbbbbbbbbbbb"})
+	s := mustGetLiveNode(t, database, "/e/p.jpg")
+	// rename p.jpg -> q.jpg: the sweep marks S missing, the next commit rebases it
+	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error { return q.MarkNodeMissing(ctx, s.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	commit(Result{Path: "/e/q.jpg", FileName: "q.jpg", FileExt: "jpg", Size: 11, ModTime: now.Add(time.Minute), FastHash: "bbbbbbbbbbbbbbbb"})
+	// brand-new file saved as p.jpg
+	commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 12, ModTime: now.Add(2 * time.Minute), FastHash: "cccccccccccccccc"})
 
-	// 2. Soft-delete (archive) the node.
+	if node := mustGetLiveNode(t, database, "/e/p.jpg"); node.LifecycleState != "ACTIVE" {
+		t.Errorf("new file state = %q, want ACTIVE", node.LifecycleState)
+	}
+	// The original's successor moved to q.jpg; the new file must not claim it.
+	archived, err := database.Reader.GetMediaNodeByID(ctx, original.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archived.SupersededBy.Int64 != s.ID {
+		t.Errorf("original superseded_by = %v, want %d", archived.SupersededBy, s.ID)
+	}
+}
+
+func TestCommitUniqueContentAfterDuplicateArchiveIsLive(t *testing.T) {
+	t.Parallel()
+	database := openTestDB(t)
+	ctx := context.Background()
+	loc := seedLocation(t, database, "TIER3_MASTER_ARCHIVE", false)
+	c1, c2, c3 := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	now := time.Unix(1_700_000_000, 0)
+	commit := func(rs ...Result) {
+		t.Helper()
+		if _, err := Commit(ctx, database, loc, rs, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit(
+		Result{Path: "/archive/a.raw", FileName: "a.raw", FileExt: "raw", Size: 10, ModTime: now, FastHash: "1111111111111111", FullHash: c1},
+		Result{Path: "/archive/b.raw", FileName: "b.raw", FileExt: "raw", Size: 20, ModTime: now, FastHash: "2222222222222222", FullHash: c2},
+	)
+	// cp b.raw a.raw: version collision onto content held elsewhere, no successor
+	commit(Result{Path: "/archive/a.raw", FileName: "a.raw", FileExt: "raw", Size: 20, ModTime: now.Add(time.Minute), FastHash: "2222222222222222", FullHash: c2})
+	// a.raw then overwritten with new unique content; the second pass checks a
+	// rescan does not hide it again
+	for range 2 {
+		commit(Result{Path: "/archive/a.raw", FileName: "a.raw", FileExt: "raw", Size: 30, ModTime: now.Add(2 * time.Minute), FastHash: "3333333333333333", FullHash: c3})
+	}
+	if node := mustGetLiveNode(t, database, "/archive/a.raw"); node.LifecycleState != "ACTIVE" {
+		t.Errorf("new content state = %q, want ACTIVE", node.LifecycleState)
+	}
+}
+
+// An ARCHIVED row at the target path must not bypass move detection: a MISSING
+// node with the same bytes is rebased there instead of a new node being inserted.
+func TestCommitMoveOntoArchivedPathRebasesMissingNode(t *testing.T) {
+	t.Parallel()
+	database := openTestDB(t)
+	ctx := context.Background()
+	loc := seedLocation(t, database, "TIER2_EXPORTS", false)
+	now := time.Unix(1_700_000_000, 0)
+	commit := func(r Result) Stats {
+		t.Helper()
+		stats, err := Commit(ctx, database, loc, []Result{r}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats
+	}
+	commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 10, ModTime: now, FastHash: "aaaaaaaaaaaaaaaa"})
+	archived := mustGetLiveNode(t, database, "/e/p.jpg")
+	commit(Result{Path: "/e/old.jpg", FileName: "old.jpg", FileExt: "jpg", Size: 11, ModTime: now, FastHash: "bbbbbbbbbbbbbbbb"})
+	moved := mustGetLiveNode(t, database, "/e/old.jpg")
 	if err := database.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.ArchiveMediaNode(ctx, node1.ID)
+		if err := q.ArchiveMediaNode(ctx, archived.ID); err != nil {
+			return err
+		}
+		return q.MarkNodeMissing(ctx, moved.ID)
 	}); err != nil {
-		t.Fatalf("ArchiveMediaNode: %v", err)
+		t.Fatal(err)
 	}
 
-	// 3. Confirm node is no longer live.
-	if _, err := database.Reader.GetLiveNodeByPath(ctx, "/exports/deleted.jpg"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("GetLiveNodeByPath after archive: want ErrNoRows, got %v", err)
+	stats := commit(Result{Path: "/e/p.jpg", FileName: "p.jpg", FileExt: "jpg", Size: 11, ModTime: now, FastHash: "bbbbbbbbbbbbbbbb"})
+	if stats.Moved != 1 || stats.Inserted != 0 {
+		t.Errorf("stats = %+v, want Moved=1 Inserted=0", stats)
 	}
-
-	// 4. Re-scan with exact same file/hash -- soft-delete must stick, no new node inserted.
-	stats, err = Commit(ctx, database, locationID, []Result{
-		{Path: "/exports/deleted.jpg", FileName: "deleted.jpg", FileExt: "jpg", Size: 100, ModTime: time.Now(), FastHash: "1111111111111111"},
-	}, 0)
-	if err != nil {
-		t.Fatalf("Commit on unchanged archived node: %v", err)
-	}
-	if stats.Inserted != 0 {
-		t.Errorf("stats.Inserted = %d, want 0 (soft-delete must stick on unchanged content)", stats.Inserted)
-	}
-	if _, err := database.Reader.GetLiveNodeByPath(ctx, "/exports/deleted.jpg"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("GetLiveNodeByPath: want ErrNoRows (still archived), got %v", err)
-	}
-
-	// 5. File content at path changes -- successor should be inserted and linked via superseded_by,
-	// while preserving the ARCHIVED state (delete intent maintained).
-	stats, err = Commit(ctx, database, locationID, []Result{
-		{Path: "/exports/deleted.jpg", FileName: "deleted.jpg", FileExt: "jpg", Size: 200, ModTime: time.Now(), FastHash: "2222222222222222"},
-	}, 0)
-	if err != nil {
-		t.Fatalf("Commit on changed archived node: %v", err)
-	}
-	if stats.Inserted != 1 {
-		t.Errorf("stats.Inserted = %d, want 1 (new version of file at path)", stats.Inserted)
-	}
-
-	// Successor preserves archive delete intent (not live).
-	if _, err := database.Reader.GetLiveNodeByPath(ctx, "/exports/deleted.jpg"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("GetLiveNodeByPath: want ErrNoRows (successor preserves delete intent), got %v", err)
-	}
-
-	newNode, err := database.Reader.GetLatestNodeByPath(ctx, "/exports/deleted.jpg")
-	if err != nil {
-		t.Fatalf("GetLatestNodeByPath: %v", err)
-	}
-	if newNode.ID == node1.ID {
-		t.Fatalf("newNode.ID == node1.ID (%d)", node1.ID)
-	}
-	if newNode.LifecycleState != "ARCHIVED" {
-		t.Errorf("newNode.LifecycleState = %q, want ARCHIVED", newNode.LifecycleState)
-	}
-
-	// Previous archived node has superseded_by set to newNode.ID.
-	archivedNode, err := database.Reader.GetMediaNodeByID(ctx, node1.ID)
-	if err != nil {
-		t.Fatalf("GetMediaNodeByID: %v", err)
-	}
-	if !archivedNode.SupersededBy.Valid || archivedNode.SupersededBy.Int64 != newNode.ID {
-		t.Errorf("archivedNode.SupersededBy = %v, want %d", archivedNode.SupersededBy, newNode.ID)
+	if node := mustGetLiveNode(t, database, "/e/p.jpg"); node.ID != moved.ID {
+		t.Errorf("live node at /e/p.jpg = %d, want the rebased node %d", node.ID, moved.ID)
 	}
 }
 

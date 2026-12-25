@@ -124,6 +124,15 @@ type watchState struct {
 	// dropped is the number of events this location's queue dropped,
 	// summed over every attempt so far.
 	dropped int64
+	// unwatched is how many directories the current attempt's watch could
+	// not watch. Like the queue it describes one attempt.
+	unwatched int
+}
+
+func (s *watchState) addUnwatched(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unwatched += n
 }
 
 // setWork installs (or, with work == nil, retires) the attempt's queue.
@@ -136,6 +145,7 @@ func (s *watchState) setWork(work *watchWork) {
 		s.work = work
 		return
 	}
+	s.unwatched = 0
 	if s.work != nil {
 		s.dropped += s.work.droppedCount()
 		s.work = nil
@@ -193,6 +203,9 @@ type WatcherLocationHealth struct {
 	// LastError is the error of the most recent failed attempt, empty when
 	// the watcher has never failed.
 	LastError string `json:"lastError,omitempty"`
+	// UnwatchedDirectories is how many directories the running watch could
+	// not watch; changes under them wait for a scan.
+	UnwatchedDirectories int `json:"unwatchedDirectories"`
 }
 
 // Health reports current telemetry for every watched location.
@@ -207,6 +220,7 @@ func (w *WatcherSupervisor) Health() []WatcherLocationHealth {
 		st.mu.Lock()
 		work := st.work
 		dropped := st.dropped
+		unwatched := st.unwatched
 		st.mu.Unlock()
 		backlog := 0
 		if work != nil {
@@ -214,6 +228,8 @@ func (w *WatcherSupervisor) Health() []WatcherLocationHealth {
 			dropped += work.droppedCount()
 		}
 		out = append(out, WatcherLocationHealth{
+			UnwatchedDirectories: unwatched,
+
 			LocationID:    locID,
 			RootPath:      st.location,
 			BacklogLen:    backlog,
@@ -710,7 +726,11 @@ func (w *WatcherSupervisor) runWatchAttempt(ctx context.Context, loc storage.Loc
 				"location", loc.RootPath, "err", overflowErr)
 			requestHeal(healCh)
 		},
-		onReady,
+		func(unwatched int) {
+			w.noteUnwatched(st, unwatched)
+			onReady()
+		},
+		func(n int) { w.noteUnwatched(st, n) },
 	)
 
 	// Drain the queue and join the consumer before touching the job row: the
@@ -754,6 +774,16 @@ func requeueIfRewriteFails(work *watchWork, path string, mark uint64) {
 		}
 		work.enqueue(watchItem{rec: indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()}})
 	})
+}
+
+// noteUnwatched records directories the running watch could not watch and
+// nudges the frontend, which shows the count on storage health.
+func (w *WatcherSupervisor) noteUnwatched(st *watchState, n int) {
+	if n == 0 {
+		return
+	}
+	st.addUnwatched(n)
+	w.bump()
 }
 
 // consumeOne dispatches one dequeued item: if ctx is already done, it's

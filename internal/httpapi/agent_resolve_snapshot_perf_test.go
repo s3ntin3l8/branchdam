@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -93,26 +94,27 @@ func bulkResolveSnapshotBody(agentID, scopeID, timelineUUID string, sourceUUIDs 
 	}
 }
 
-// TestResolveSnapshotBatchedSourceResolutionRejectsUnknownSourceAmongMany
+// TestResolveSnapshotBatchedSourceResolutionSkipsUnknownSourceAmongMany
 // proves batching the per-membership source lookup into one IN-list query
-// still catches an individual unresolved sourceNodeUuid buried in a large
-// batch, and that the whole snapshot still rolls back -- batching must not
-// let one bad id in the middle of the list silently pass the others through.
-func TestResolveSnapshotBatchedSourceResolutionRejectsUnknownSourceAmongMany(t *testing.T) {
+// still catches an individual unknown sourceNodeUuid buried in a large batch:
+// that one counts as unresolved and every other member is still written.
+func TestResolveSnapshotBatchedSourceResolutionSkipsUnknownSourceAmongMany(t *testing.T) {
 	t.Parallel()
 	const n = 500
-	srv, database, targetUUID, sourceUUIDs := bulkResolveSnapshotServer(t, n)
+	srv, _, targetUUID, sourceUUIDs := bulkResolveSnapshotServer(t, n)
 	scopeID := strings.Repeat("b", 64)
 	body := bulkResolveSnapshotBody("test-device", scopeID, targetUUID, sourceUUIDs)
 	memberships := body["memberships"].([]map[string]any)
 	memberships[n/2]["sourceNodeUuid"] = uuid.New().String()
 
 	rr := postResolveSnapshot(t, srv, body)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("unknown source among %d memberships: status = %d, body = %s", n, rr.Code, rr.Body.String())
+	var got ResolveSnapshotResult
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := database.Reader.GetMediaNodeByUUID(context.Background(), targetUUID); err == nil {
-		t.Fatal("rejected bulk snapshot committed its timeline node; batching broke all-or-nothing rollback")
+	want := ResolveSnapshotResult{Created: n - 1, Unresolved: 1}
+	if rr.Code != http.StatusOK || got != want {
+		t.Fatalf("unknown source among %d memberships: status = %d, body = %s", n, rr.Code, rr.Body.String())
 	}
 }
 

@@ -61,8 +61,8 @@ type AssetFilterInput struct {
 	Smart                string   `json:"smart,omitempty" jsonschema:"semantic search by what the footage shows, e.g. red car on a bridge, written in a language the active model supports (see the tool description); ranks by relevance and combines with the other filters; needs smart search enabled"`
 	CameraMake           string   `json:"cameraMake,omitempty" jsonschema:"exact camera make filter"`
 	CameraModel          string   `json:"cameraModel,omitempty" jsonschema:"exact camera model filter"`
-	GraphStatus          string   `json:"graphStatus,omitempty" jsonschema:"graph status filter"`
-	LifecycleState       string   `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
+	GraphStatus          string   `json:"graphStatus,omitempty" jsonschema:"graph status filter: UNLINKED, LINKED, NEEDS_REVIEW or ROOT"`
+	LifecycleState       string   `json:"lifecycleState,omitempty" jsonschema:"lifecycle state filter: ACTIVE, MISSING, ARCHIVED, HIDDEN or TRASHED; omitted lists every state but ARCHIVED and TRASHED, which are listed only when named here"`
 	StorageLocationID    int64    `json:"storageLocationId,omitempty" jsonschema:"storage location id; omitted means all locations"`
 	UnlinkedOnly         bool     `json:"unlinkedOnly,omitempty" jsonschema:"when true, only assets with no live edge"`
 	IncludeCompanions    bool     `json:"includeCompanions,omitempty" jsonschema:"when true, include companion files (.srt, .lrf, .xmp, .aac, frame-set frames, camera RAW+JPEG pairs) folded under a live parent"`

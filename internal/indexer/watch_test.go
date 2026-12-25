@@ -62,7 +62,7 @@ func startWatch(t *testing.T, ctx context.Context, root string, debounce time.Du
 	done := make(chan error, 1)
 	onOverflow := noOverflows(t)
 	go func() {
-		done <- Watch(ctx, root, debounce, testLogger(), onEvent, onRemove, onOverflow, func() { close(ready) })
+		done <- Watch(ctx, root, debounce, testLogger(), onEvent, onRemove, onOverflow, func(int) { close(ready) }, nil)
 	}()
 	select {
 	case <-ready:
@@ -251,11 +251,11 @@ func TestWatchCallsOnReadyOnceInstalled(t *testing.T) {
 			seen = append(seen, r.Path)
 			mu.Unlock()
 			return nil
-		}, noRemovals(t), noOverflows(t), func() {
+		}, noRemovals(t), noOverflows(t), func(int) {
 			if readyCalls.Add(1) == 1 {
 				close(ready)
 			}
-		})
+		}, nil)
 	}()
 
 	select {

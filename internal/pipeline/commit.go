@@ -467,53 +467,33 @@ func carryOverCompanionEdges(ctx context.Context, q *sqlcgen.Queries, oldParentI
 }
 
 func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Result, stats *Stats, uploadedByUserID int64, log *slog.Logger) error {
-	// If there is an ARCHIVED row at this path, check if the file content is unchanged.
-	// User soft-deleted this asset; if the file on disk was not modified (same fast_hash),
-	// keep it archived (skip re-inserting a duplicate node or rebasing a missing node over it).
-	// If the file was modified, insert the new node and link it via superseded_by.
+	// An ARCHIVED row is a superseded version, not a user delete (that is
+	// TRASHED), so it never suppresses a file found at its path: the file is
+	// indexed like any other. That includes a path whose node was archived
+	// without a successor because its new bytes were already held elsewhere.
+	// No repair pass exists for rows an earlier release left ARCHIVED by
+	// mistake: the next commit of the file indexes it (docs/schema.md).
 	//
-	// Explicit uploads (r.IngestOverNonLive) bypass this suppression: the bytes were
-	// just uploaded to a free path on disk, so re-ingesting over an ARCHIVED or
-	// TRASHED history row must create a fresh ACTIVE node rather than silently no-oping.
-	// Note: for an ARCHIVED row, this inserts an unrelated ACTIVE node without
-	// superseded_by linkage; for a TRASHED row whose bytes remain in .trash/, the
-	// TRASHED row is kept and a later RestoreTrashedAsset will deliberately return
-	// ErrAssetPathCollision rather than overwriting the new upload.
+	// Explicit uploads (r.IngestOverNonLive) skip both lookups: the bytes were
+	// just uploaded to a free path on disk, so re-ingesting over a history row
+	// must create a fresh, unlinked ACTIVE node. For a TRASHED row whose bytes
+	// remain in .trash/, the TRASHED row is kept and a later
+	// RestoreTrashedAsset will deliberately return ErrAssetPathCollision rather
+	// than overwriting the new upload.
+	//
+	// predecessor is the archived row the new node supersedes, if any.
+	var predecessor int64
 	if !r.IngestOverNonLive {
 		latest, err := q.GetLatestNodeByPath(ctx, r.Path)
-		if err == nil && latest.LifecycleState == "ARCHIVED" {
-			if r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash) {
-				// Unchanged content (or no fast_hash available): respect user soft-delete, do not resurrect or create duplicate node.
-				return nil
-			}
-			// File content changed at this path: insert new successor and link superseded_by.
-			// Preserves archive delete intent on successor so file touch or tool metadata
-			// rewrites do not silently resurrect a user-deleted asset into active lineage.
-			if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
-				return err
-			}
-			newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, latest.ID, log)
-			if err != nil {
-				return fmt.Errorf("insert successor node: %w", err)
-			}
-			if err := q.ArchiveMediaNode(ctx, newNode.ID); err != nil {
-				return fmt.Errorf("archive successor node: %w", err)
-			}
-			if err := q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{
-				ID:           latest.ID,
-				SupersededBy: sql.NullInt64{Int64: newNode.ID, Valid: true},
-			}); err != nil {
-				return fmt.Errorf("link superseded_by: %w", err)
-			}
-			if err := carryOverCollectionItems(ctx, q, latest.ID, newNode.ID); err != nil {
-				return err
-			}
-			if err := carryOverPublishOverride(ctx, q, latest.ID, newNode.ID); err != nil {
-				return err
-			}
-			stats.Inserted++
-			return nil
-		} else if err == nil && latest.LifecycleState == "TRASHED" &&
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("get latest node by path: %w", err)
+		}
+		// A row that already has a successor (which may since have been
+		// renamed away) keeps it.
+		if latest.LifecycleState == "ARCHIVED" && !latest.SupersededBy.Valid {
+			predecessor = latest.ID
+		}
+		if latest.LifecycleState == "TRASHED" &&
 			(r.FastHash == "" || (latest.FastHash != nil && *latest.FastHash == r.FastHash)) &&
 			!nodePurged(ctx, q, latest.ID) {
 			// Logical-only trash (Tier 3 / read-only: the bytes were never moved)
@@ -521,16 +501,13 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 			// Unchanged bytes at a TRASHED path are the user's trash, not new
 			// content: don't index them as a fresh node beside the TRASHED row
 			// (that undid the trash and made a later restore collide). Changed
-			// content still falls through and is indexed as a new ACTIVE node:
-			// unlike ARCHIVED (an explicit "keep this deleted" intent that the
-			// successor inherits), a trashed path whose bytes were replaced is
-			// new content the user did not delete, so it is deliberately not
-			// linked via superseded_by nor archived. A permanently deleted
-			// (purged) row is not the user's trash any more: a file put back
-			// at its path is indexed as a new node (nodePurged above).
+			// content still falls through and is indexed as a new ACTIVE node,
+			// deliberately not linked via superseded_by: a trashed path whose
+			// bytes were replaced is new content the user did not delete. A
+			// permanently deleted (purged) row is not the user's trash any more:
+			// a file put back at its path is indexed as a new node (nodePurged
+			// above).
 			return nil
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("get latest node by path: %w", err)
 		}
 	}
 
@@ -614,9 +591,24 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 	if skip, err := skipDuplicateContent(ctx, q, locationID, r, 0, stats, log); skip || err != nil {
 		return err
 	}
+	newNode, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, predecessor, log)
+	if err != nil {
+		return err
+	}
 	stats.Inserted++
-	_, err := insertNewNode(ctx, q, locationID, r, uploadedByUserID, 0, log)
-	return err
+	if predecessor == 0 {
+		return nil
+	}
+	if err := q.SetSupersededBy(ctx, sqlcgen.SetSupersededByParams{
+		ID:           predecessor,
+		SupersededBy: sql.NullInt64{Int64: newNode.ID, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("link superseded_by: %w", err)
+	}
+	if err := carryOverCollectionItems(ctx, q, predecessor, newNode.ID); err != nil {
+		return err
+	}
+	return carryOverPublishOverride(ctx, q, predecessor, newNode.ID)
 }
 
 // movePlausible decides whether a vanished node (nodeLocID, nodeFull) is
