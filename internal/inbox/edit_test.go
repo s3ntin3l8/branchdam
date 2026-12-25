@@ -420,6 +420,17 @@ func TestEditVersions(t *testing.T) {
 	if _, err := e.db.Reader.GetEditVersion(ctx, nodes[2].ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("superseded row remains: %v", err)
 	}
+
+	// So does a file saved over an archived row.
+	if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error { return q.ArchiveMediaNode(ctx, successor.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	e.photo(t, orig.FilePath, camera("R5", shot)...)
+	next := e.scan(t, orig.FilePath)
+	v, err = e.db.Reader.GetEditVersion(ctx, edit.ID)
+	if err != nil || next.ID == successor.ID || v.OriginalNodeID != next.ID {
+		t.Fatalf("version after archived row = %+v, %v", v, err)
+	}
 }
 
 func TestEditFailureLeavesNothingHalfFiled(t *testing.T) {
