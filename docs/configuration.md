@@ -394,7 +394,7 @@ and a change is picked up by the next worker pass.
 | `BRANCHDAM_DEBUG` | Non-empty enables debug logging (same as `-debug`). |
 | `BRANCHDAM_SECRET_KEY` | Base64-encoded 32-byte key for sealing secret settings and signing session cookies; required for `auth.mode` `local`/`both`. |
 
-`-healthcheck` probes the local `/healthz` and exits (used by the container `HEALTHCHECK`).
+`-healthcheck` probes the local `/readyz` and exits (used by the container `HEALTHCHECK`).
 Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_URL`).
 
 ## `trash`

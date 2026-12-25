@@ -26,6 +26,16 @@ they are under **+ Filter** as Origin and Device, with each device shown by its
 pairing label. `GET /api/v1/assets/facets` returns the `origin` and `device`
 counts. See [`schema.md`](schema.md) "Node origins".
 
+## Filtering by publish state
+
+`published` keeps assets by whether they are in Immich: `yes`, `no`, `pending`
+(a copy still being written or removed, or a manual choice not evaluated yet)
+or `conflict`. Repeat it for any-of. Rows carry `publishState` unless the
+state is `no`. Saved filters and ordinary collections can use it; a publishing
+collection refuses it, since a rule cannot depend on its own result. In the web
+app it is under **+ Filter** as Publish state. See
+[`curation.md`](curation.md) 7.
+
 ## Fields per asset
 
 Besides the asset's own record, each entry of `GET /api/v1/assets` (and of

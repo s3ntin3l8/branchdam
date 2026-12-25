@@ -13,6 +13,8 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -375,7 +377,7 @@ func execute(ctx context.Context, database *db.DB, guard *storage.Guard, candida
 			if n == 0 {
 				return errCandidateChanged
 			}
-			return nil
+			return dirty.MarkTx(ctx, q, c.NodeID)
 		}); err != nil {
 			results = append(results, Result{Candidate: c, Purged: false, Err: err})
 			continue

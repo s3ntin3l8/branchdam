@@ -39,6 +39,7 @@ import { formatMediaTime, logColorProfileLabel } from "../lib/videoMetadata";
 import Thumbnail from "./Thumbnail";
 import PeekButton from "./PeekButton";
 import FrameSetBadge from "./FrameSetBadge";
+import PublishStateBadge from "./PublishStateBadge";
 import {
   GAP,
   OVERSCAN_PX,
@@ -806,6 +807,7 @@ export function Tile({
                 </span>
               </span>
             )}
+            <PublishStateBadge state={a.publishState} />
             {a.cameraPair && <span className={badge}>RAW+JPEG</span>}
             {logLabel && <span className={badge}>{logLabel}</span>}
             {a.durationSec !== undefined && (

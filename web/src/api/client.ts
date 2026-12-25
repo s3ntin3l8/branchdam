@@ -116,6 +116,9 @@ import type {
   Collection,
   CollectionInput,
   CollectionItemsInput,
+  CollectionPublishInput,
+  PublishPreview,
+  PublishPreviewInput,
   SavedFilter,
   CreateSavedFilterInput,
   RenameSavedFilterInput,
@@ -719,6 +722,10 @@ export const api = {
     }),
   getAssetPublish: (id: number) => request<AssetPublish>(`/api/v1/assets/${id}/publish`),
   getPublishStatus: () => request<PublishStatus>("/api/v1/publish/status"),
+  previewPublish: (body: PublishPreviewInput) =>
+    request<PublishPreview>("/api/v1/publish/preview", { method: "POST", body: JSON.stringify(body) }),
+  setCollectionPublish: (id: number, body: CollectionPublishInput) =>
+    request<Collection>(`/api/v1/collections/${id}/publish`, { method: "PUT", body: JSON.stringify(body) }),
 
   // Companion pairing API. /qr.svg is registered directly on the mux
   // (Huma is JSON-only), so it lives outside request<T> -- the SPA

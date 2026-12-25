@@ -38,6 +38,8 @@ import {
   orientationFromParams,
   ORIGIN_OPTIONS,
   originValuesFromParams,
+  publishedValuesFromParams,
+  PUBLISHED_OPTIONS,
   pickValuesFromParams,
 } from "../../lib/collectionParams";
 import { assetViewFrom, clampRowHeight, storedAssetView, storedRowHeight, type AssetView } from "../../lib/assetView";
@@ -170,6 +172,7 @@ export function useAssetListFilters({
   const pickValues = pickValuesFromParams(searchParams);
   const pick = pickValues[0];
   const originValues = originValuesFromParams(searchParams);
+  const publishedValues = publishedValuesFromParams(searchParams);
   const deviceValues = getUniqueList(searchParams, "device");
   const rawMinRating = Number(searchParams.get("minRating"));
   const minRating = Number.isInteger(rawMinRating) && rawMinRating >= 1 && rawMinRating <= 5 ? rawMinRating : 0;
@@ -274,6 +277,7 @@ export function useAssetListFilters({
     addedTo: addedToAPI,
     pick: listParam(pickValues),
     origin: listParam(originValues),
+    published: listParam(publishedValues),
     device: listParam(deviceValues),
     minRating: minRating || undefined,
     minQuality,
@@ -516,6 +520,8 @@ export function useAssetListFilters({
     `Pick/reject: ${formatFacetValues(pickValues, pickLabelFor)}`,
     ["pick"],
   );
+  const publishedLabelFor = (v: string) => PUBLISHED_OPTIONS.find((o) => o.value === v)?.label ?? v;
+  addFilter(publishedValues.length > 0, "published", "publish state", `Publish state: ${formatFacetValues(publishedValues, publishedLabelFor)}`, ["published"]);
   const originLabelFor = (v: string) => ORIGIN_OPTIONS.find((o) => o.value === v)?.label ?? v;
   addFilter(originValues.length > 0, "origin", "origin", `Origin: ${formatFacetValues(originValues, originLabelFor)}`, ["origin"]);
   const deviceLabelFor = facetLabelLookup(facetsData?.device ?? []);
@@ -618,6 +624,7 @@ export function useAssetListFilters({
     pick,
     pickValues,
     originValues,
+    publishedValues,
     deviceValues,
     minRating,
     label,

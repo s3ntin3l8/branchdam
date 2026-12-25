@@ -124,3 +124,9 @@ ON CONFLICT (node_id) DO NOTHING;
 SELECT node_id, action, pinned, user_id, updated_at
 FROM publish_overrides
 WHERE node_id = sqlc.arg(node_id);
+
+-- name: ListPublishStates :many
+-- The publish state of each file among node_ids that is not "no".
+SELECT node_id, state FROM v_publish_state
+WHERE node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND state <> 'no';

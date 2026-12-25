@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Collection, CollectionQuery } from "../api/types";
+import CollectionPublishSwitch from "../components/CollectionPublishSwitch";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Dialog from "../components/Dialog";
 import LocationSelect from "../components/LocationSelect";
-import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams, ORIGIN_OPTIONS } from "../lib/collectionParams";
+import { collectionCaptureDays, collectionHref, collectionMapHref, collectionQueryFromParams, ORIGIN_OPTIONS, PUBLISHED_OPTIONS } from "../lib/collectionParams";
 import { useCollectionCount, useCollections, useConfig, useCreateCollection, useDeleteCollection, useMe, useUpdateCollection } from "../hooks/queries";
 import { errorMessage } from "../lib/errorMessage";
 
@@ -220,6 +221,9 @@ function describeQuery(query: CollectionQuery): string {
   if (query.uploadedByUserId) parts.push(`uploads of user #${query.uploadedByUserId}`);
   if (query.minRating) parts.push(`rating ≥ ${query.minRating}`);
   if (listOf(query.pick).length > 0) parts.push(listOf(query.pick).map((p) => (p === "pick" ? "picked" : "rejected")).join(", "));
+  if (listOf(query.published).length > 0) {
+    parts.push(listOf(query.published).map((v) => PUBLISHED_OPTIONS.find((o) => o.value === v)?.label.toLowerCase() ?? v).join(", "));
+  }
   if (listOf(query.origin).length > 0) {
     parts.push(`from ${listOf(query.origin).map((v) => ORIGIN_OPTIONS.find((o) => o.value === v)?.label ?? v).join(", ")}`);
   }
@@ -268,8 +272,10 @@ function CollectionCard({
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(collection.name);
   const [deleting, setDeleting] = useState(false);
-  const canDelete = isOwner || (isAdmin && collection.shared);
-  const canEdit = isOwner && collection.queryValid;
+  // A publishing collection is changed and deleted by admins only.
+  const locked = collection.publishEnabled && !isAdmin;
+  const canDelete = !locked && (isOwner || (isAdmin && collection.shared));
+  const canEdit = !locked && isOwner && collection.queryValid;
   const summary = collection.queryValid ? describeQuery(collection.query) : undefined;
 
   const save = (changes: { name?: string; shared?: boolean }) => {
@@ -354,6 +360,11 @@ function CollectionCard({
           Could not save: {errorMessage(update.error)}
         </p>
       )}
+      {collection.publishEnabled && !isAdmin && <p className="text-xs text-emerald-300">Publishes to Immich</p>}
+      {/* An invalid query cannot be previewed, only switched off. */}
+      {isAdmin && (collection.queryValid || collection.publishEnabled) && (
+        <CollectionPublishSwitch collection={collection} isOwner={isOwner} />
+      )}
       {(canEdit || canDelete || (mapEnabled && collection.queryValid)) && (
         <div className="mt-auto flex flex-wrap gap-3 pt-1 text-xs">
           {mapEnabled && collection.queryValid && (
@@ -371,7 +382,7 @@ function CollectionCard({
               Rename
             </button>
           )}
-          {canEdit && (
+          {canEdit && !collection.publishEnabled && (
             <button
               type="button"
               onClick={() => save({ shared: !collection.shared })}
@@ -391,7 +402,11 @@ function CollectionCard({
       {deleting && (
         <ConfirmDialog
           title={`Delete “${collection.name}”?`}
-          body="The saved search is removed. The assets it showed are not touched."
+          body={
+            collection.publishEnabled
+              ? "The saved search is removed. Files only this collection publishes are removed from Immich; the archive is not touched."
+              : "The saved search is removed. The assets it showed are not touched."
+          }
           confirmLabel="Delete"
           pendingLabel="Deleting…"
           isPending={remove.isPending}

@@ -72,11 +72,12 @@ func (q *Queries) DeleteAssetTag(ctx context.Context, arg DeleteAssetTagParams) 
 	return result.RowsAffected()
 }
 
-const deleteAssistantAnnotations = `-- name: DeleteAssistantAnnotations :execrows
+const deleteAssistantAnnotations = `-- name: DeleteAssistantAnnotations :many
 DELETE FROM asset_annotations
 WHERE source = 'assistant'
   AND (pat_id = ?1 OR ?1 IS NULL)
   AND (created_at >= ?2 OR ?2 IS NULL)
+RETURNING node_id
 `
 
 type DeleteAssistantAnnotationsParams struct {
@@ -84,12 +85,27 @@ type DeleteAssistantAnnotationsParams struct {
 	SinceUnix sql.NullInt64
 }
 
-func (q *Queries) DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteAssistantAnnotations, arg.PatID, arg.SinceUnix)
+func (q *Queries) DeleteAssistantAnnotations(ctx context.Context, arg DeleteAssistantAnnotationsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, deleteAssistantAnnotations, arg.PatID, arg.SinceUnix)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var node_id int64
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteAssistantTags = `-- name: DeleteAssistantTags :many

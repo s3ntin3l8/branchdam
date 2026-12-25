@@ -61,7 +61,7 @@ vi.mock("../api/client", () => ({
 
 it.each(["ACTIVE", "MISSING"] as const)("adds the displayed %s asset to a collection", async (lifecycleState) => {
   const collection: Collection = {
-    id: 9, name: "Porto", ownerUserId: 7, ownerName: "me", query: {}, queryValid: true, shared: false,
+    id: 9, name: "Porto", ownerUserId: 7, ownerName: "me", query: {}, queryValid: true, shared: false, publishEnabled: false,
     createdAt: 1, updatedAt: 1, includedCount: 0, excludedCount: 0,
   };
   const displayedAsset = { ...asset, lifecycleState };
@@ -461,7 +461,7 @@ describe("AssetDetailPage similar", () => {
 
 describe("AssetDetailPage processing failures", () => {
   const counts = {
-    transcription: 0, ocr: 1, smartSearch: 0, faces: 0, summaries: 0, thumbnails: 0, previewClips: 0, hashBackfill: 0, rehash: 0, reprobe: 0,
+    transcription: 0, ocr: 1, smartSearch: 0, faces: 0, summaries: 0, thumbnails: 0, previewClips: 0, hashBackfill: 0, rehash: 0, reprobe: 0, agentEvents: 0,
   };
   const admin = { kind: "user", authenticated: true, isAdmin: true } as const;
 

@@ -16,6 +16,7 @@ import PeekProvider from "../components/PeekProvider";
 import { storeAssetListQuery, storeAssetView, storeRowHeight, type AssetView } from "../lib/assetView";
 import { LIST_PAGE_SIZE } from "../lib/listContext";
 import { ListedAssetsContext, type ListedAssets } from "../hooks/useAssetLink";
+import PublishConfirmDialog from "../components/PublishConfirmDialog";
 import SaveCollectionDialog from "./assetList/SaveCollectionDialog";
 import { useAssetListFilters, useAssetListToolbar } from "./assetList/useAssetListFilters";
 import { useAssetSearchBox } from "./assetList/useAssetSearchBox";
@@ -107,11 +108,11 @@ function AssetList() {
 
   const {
     collectionsPending, collectionsFetching, openCollection, ownedCollection, editing,
-    saving, setSaving, myUploadsPending, removeCollectionChip, updateCollection, leaveEditMode,
+    saving, setSaving, myUploadsPending, removeCollectionChip, updateCollection, leaveEditMode, publishConfirm,
     savesNoFilters, saveToCollection,
   } = collectionEdit;
   // canSaveTo aliases the ownership check so the save buttons narrow ownedCollection.
-  const canSaveTo = ownedCollection?.queryValid === true;
+  const canSaveTo = ownedCollection?.queryValid === true && collectionEdit.canSaveTo;
   const {
     invalidDuration, collectionId, q, smart, smartStatus, sort, offset, grid, setRowHeight, sections,
     awaitingDefaults, groupBy, byPerson, stacked, filterQuery, mapEnabled, showOnMapTo, paged,
@@ -343,7 +344,7 @@ function AssetList() {
               )}
             </>
           )}
-          {editing && updateCollection.isError && (
+          {editing && !publishConfirm && updateCollection.isError && (
             <p role="alert" className="text-xs text-red-400">
               Could not save: {updateCollection.error.message}
             </p>
@@ -351,6 +352,17 @@ function AssetList() {
         </div>
       )}
 
+      {publishConfirm && ownedCollection && (
+        <PublishConfirmDialog
+          title={`Save filters of “${ownedCollection.name}”?`}
+          change={publishConfirm.change}
+          confirmLabel="Save filters"
+          onApply={publishConfirm.apply}
+          onClose={publishConfirm.close}
+        >
+          <p>This collection publishes to Immich.</p>
+        </PublishConfirmDialog>
+      )}
       {saving && (
         <SaveCollectionDialog
           query={collectionQueryFromParams(searchParams, myUserID)}

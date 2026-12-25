@@ -522,7 +522,10 @@ func TestTrashAssetKeepsHeuristicFrameSetResult(t *testing.T) {
 	t.Run("non-frame-set heuristic export still cascades", func(t *testing.T) {
 		ctx := context.Background()
 		f := newResultFixture(t)
+		// The RAW is indexed first: a video committed in an earlier scan batch
+		// than its RAW gets no heuristic edge.
 		f.shot("DJI_001/IMG_0001.DNG", "OSMO-1", 0)
+		f.scan()
 		f.shot(otherVideo, "OSMO-1", 0)
 		f.scan()
 

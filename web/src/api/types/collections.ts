@@ -1,4 +1,4 @@
-import type { AssetMediaType, AssetOrientation, AssetOrigin, AssetPick, VideoColorProfile, VideoHDR } from "./asset-query";
+import type { AssetPublished, AssetMediaType, AssetOrientation, AssetOrigin, AssetPick, VideoColorProfile, VideoHDR } from "./asset-query";
 
 // CollectionQuery is a smart collection's stored filter set: the filter
 // params of GET /api/v1/assets (internal/httpapi validateListParams).
@@ -39,6 +39,7 @@ export interface CollectionQuery {
   pick?: AssetPick | AssetPick[];
   origin?: AssetOrigin | AssetOrigin[];
   device?: string | string[];
+  published?: AssetPublished | AssetPublished[];
   minAltitude?: string;
   maxAltitude?: string;
   hdr?: VideoHDR | VideoHDR[];
@@ -54,6 +55,8 @@ export interface Collection {
   name: string;
   query: CollectionQuery;
   shared: boolean;
+  // A publish rule (docs/curation.md 3.4): changed by admins only.
+  publishEnabled: boolean;
   ownerUserId: number;
   ownerName: string;
   createdAt: number;
@@ -71,9 +74,14 @@ export interface CollectionInput {
   name: string;
   query: CollectionQuery;
   shared?: boolean;
+  // PUT only: the preview token, needed to change a publishing collection's
+  // filters.
+  token?: string;
 }
 
 export interface CollectionItemsInput {
   add?: number[];
   remove?: number[];
+  // Preview token, needed for a publishing collection.
+  token?: string;
 }

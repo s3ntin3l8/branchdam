@@ -360,7 +360,7 @@ describe("MapPage", () => {
     });
     vi.mocked(api.listCollections).mockResolvedValue({
       collections: [
-        { id: 7, name: "Dolomites trip", query: {}, queryValid: true, shared: false, ownerUserId: 1, ownerName: "admin", includedCount: 3, excludedCount: 0, createdAt: 0, updatedAt: 0 },
+        { id: 7, name: "Dolomites trip", query: {}, queryValid: true, shared: false, publishEnabled: false, ownerUserId: 1, ownerName: "admin", includedCount: 3, excludedCount: 0, createdAt: 0, updatedAt: 0 },
       ],
     });
     vi.mocked(api.getLocationPoints).mockResolvedValue([
@@ -397,6 +397,7 @@ describe("MapPage", () => {
       query: {},
       queryValid: true,
       shared: false,
+      publishEnabled: false,
       ownerUserId: 1,
       ownerName: "admin",
       includedCount: 0,

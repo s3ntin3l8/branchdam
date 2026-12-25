@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -999,6 +1001,9 @@ func (w *WatcherSupervisor) rebaseIfMoved(ctx context.Context, loc storage.Locat
 					}
 				}
 			}
+			if err := dirty.MarkTx(ctx, q, n.ID); err != nil {
+				return err
+			}
 			// Same backfill as Commit's own touched/rebase branches -- see
 			// commit.go's reconcileAllMetadata doc comment, #86, and #105.
 			// No *Stats in scope here (inside an InTx closure returning bare
@@ -1037,13 +1042,29 @@ func (w *WatcherSupervisor) handleRemoval(ctx context.Context, path string, seen
 		return false // already missing -- nothing to transition
 	}
 	if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
-		return q.MarkNodeMissing(ctx, node.ID)
+		return markMissingTx(ctx, q, node.ID)
 	}); err != nil {
 		failed.Add(1)
 		w.log.Warn("pipeline: watch removal", "path", path, "err", err)
 		return false
 	}
 	return true
+}
+
+// markMissingTx marks a live node MISSING, and its publish group dirty when
+// that changed anything.
+func markMissingTx(ctx context.Context, q *sqlcgen.Queries, id int64) error {
+	node, err := q.GetMediaNodeByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if node.LifecycleState != "ACTIVE" && node.LifecycleState != "HIDDEN" {
+		return nil
+	}
+	if err := q.MarkNodeMissing(ctx, id); err != nil {
+		return err
+	}
+	return dirty.MarkTx(ctx, q, id)
 }
 
 // prefixRangeEnd returns the exclusive upper bound of the range of paths
@@ -1088,7 +1109,7 @@ func (w *WatcherSupervisor) handleDirectoryRemoval(ctx context.Context, dir stri
 	}
 	if err := w.deps.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 		for _, id := range ids {
-			if err := q.MarkNodeMissing(ctx, id); err != nil {
+			if err := markMissingTx(ctx, q, id); err != nil {
 				return err
 			}
 		}

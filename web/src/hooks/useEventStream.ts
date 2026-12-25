@@ -88,6 +88,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
     const refresh = () => {
       clearRefreshTimers();
       void queryClient.invalidateQueries({ queryKey: ["progress"] });
+      void queryClient.invalidateQueries({ queryKey: ["publish-status"] });
       refreshAssetLists();
       void queryClient.invalidateQueries({ queryKey: ["asset-metadata"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });

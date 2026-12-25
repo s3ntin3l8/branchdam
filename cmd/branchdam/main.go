@@ -46,7 +46,7 @@ var version = "dev"
 func main() {
 	cfgPath := flag.String("config", envOr("BRANCHDAM_CONFIG", "config.yaml"), "path to config file")
 	debug := flag.Bool("debug", os.Getenv("BRANCHDAM_DEBUG") != "", "enable debug logging")
-	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit (for container HEALTHCHECK)")
+	healthcheck := flag.Bool("healthcheck", false, "probe the local /readyz endpoint and exit (for container HEALTHCHECK)")
 	flag.Parse()
 
 	cfg, err := config.Load(*cfgPath)

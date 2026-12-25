@@ -128,8 +128,8 @@ func TestCommit_SupersedeKeepsPublishGroup(t *testing.T) {
 	}
 }
 
-// The second supersede site: the predecessor was soft-deleted, so its
-// successor is inserted archived. Restoring it must find it in the group.
+// The second supersede site: the predecessor was archived without a successor,
+// so the new ACTIVE node takes that link over and must stay in the group.
 func TestCommit_ArchivedSuccessorKeepsPublishGroup(t *testing.T) {
 	t.Parallel()
 	for name, resaveOriginal := range map[string]bool{"original": true, "edit": false} {
@@ -149,11 +149,8 @@ func TestCommit_ArchivedSuccessorKeepsPublishGroup(t *testing.T) {
 			}
 
 			successor := f.save(resaved.FileName, "3333333333333333")
-			if successor.ID == resaved.ID || successor.LifecycleState != "ARCHIVED" {
-				t.Fatalf("successor = %+v, want a new archived node", successor)
-			}
-			if err := f.db.InTx(ctx, func(q *sqlcgen.Queries) error { return q.UntrashNode(ctx, successor.ID) }); err != nil {
-				t.Fatalf("restore: %v", err)
+			if successor.ID == resaved.ID || successor.LifecycleState != "ACTIVE" {
+				t.Fatalf("successor = %+v, want a new active node", successor)
 			}
 			if resaveOriginal {
 				f.wantGroup(edit.ID, successor.ID, successor.ID, edit.ID)

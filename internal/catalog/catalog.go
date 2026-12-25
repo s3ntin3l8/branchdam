@@ -25,6 +25,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
+
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
 	"github.com/s3ntin3l8/branchdam/internal/tags"
@@ -215,6 +217,11 @@ func ApplyTx(ctx context.Context, q *sqlcgen.Queries, app, key string, complete 
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
+	// Touched are only rows that changed, the edit state included, which
+	// projects to no field or tag.
+	if err := dirty.MarkTx(ctx, q, ids...); err != nil {
+		return res, err
+	}
 	res.TagsChanged, err = projectTx(ctx, q, ids)
 	return res, err
 }

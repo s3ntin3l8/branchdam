@@ -57,6 +57,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
+                   CAST(sqlc.narg('published') AS TEXT) AS published_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -212,6 +213,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -453,6 +458,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
+                   CAST(sqlc.narg('published') AS TEXT) AS published_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -611,6 +617,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.
@@ -806,6 +816,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
+                   CAST(sqlc.narg('published') AS TEXT) AS published_query,
                    CAST(sqlc.narg('undescribed') AS INTEGER) AS undescribed,
                    CAST(sqlc.narg('smart') AS TEXT) AS smart_query,
                    CAST(sqlc.narg('transcript') AS TEXT) AS transcript_matches,
@@ -961,6 +972,10 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_origins od
        WHERE od.node_id = media_nodes.id
          AND od.agent_id IN (SELECT value FROM json_each(p.device_query))))
+  -- published: the file's publish state (v_publish_state); no row is 'no'.
+  AND (p.published_query IS NULL OR json_array_length(p.published_query) = 0
+       OR COALESCE((SELECT vps.state FROM v_publish_state vps WHERE vps.node_id = media_nodes.id), 'no')
+          IN (SELECT value FROM json_each(p.published_query)))
   -- hdr and fps match the video production fields ffprobe records
   -- (docs/schema.md "Video production fields"). fps compares at 2
   -- decimals, so 23.976 and 23.98 are the same rate.

@@ -24,7 +24,7 @@ func (q *Queries) ArchiveMediaNode(ctx context.Context, id int64) error {
 	return err
 }
 
-const backfillMediaNodeUploader = `-- name: BackfillMediaNodeUploader :exec
+const backfillMediaNodeUploader = `-- name: BackfillMediaNodeUploader :execrows
 UPDATE media_nodes
 SET uploaded_by_user_id = ?2
 WHERE id = ?1
@@ -43,9 +43,12 @@ type BackfillMediaNodeUploaderParams struct {
 // attribution -- first real uploader identity wins, matching the
 // write-once intent documented at pipeline.Commit's rescan path (which
 // never has an uploader identity to offer in the first place).
-func (q *Queries) BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) error {
-	_, err := q.db.ExecContext(ctx, backfillMediaNodeUploader, arg.ID, arg.UploadedByUserID)
-	return err
+func (q *Queries) BackfillMediaNodeUploader(ctx context.Context, arg BackfillMediaNodeUploaderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, backfillMediaNodeUploader, arg.ID, arg.UploadedByUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const clearMediaNodeFullHash = `-- name: ClearMediaNodeFullHash :exec
@@ -2968,7 +2971,7 @@ func (q *Queries) MarkNodeTrashed(ctx context.Context, id int64) error {
 	return err
 }
 
-const markUnseenNodesMissing = `-- name: MarkUnseenNodesMissing :execrows
+const markUnseenNodesMissing = `-- name: MarkUnseenNodesMissing :many
 UPDATE media_nodes
 SET lifecycle_state = 'MISSING', updated_at = unixepoch()
 WHERE storage_location_id = ?1
@@ -2976,6 +2979,7 @@ WHERE storage_location_id = ?1
   AND last_seen_at < ?2
   AND file_path NOT IN (SELECT value FROM json_each(CAST(?3 AS TEXT)))
   AND id NOT IN (SELECT value FROM json_each(CAST(?4 AS TEXT)))
+RETURNING id
 `
 
 type MarkUnseenNodesMissingParams struct {
@@ -3002,17 +3006,32 @@ type MarkUnseenNodesMissingParams struct {
 // unixepoch() is 1s granularity, so a node last seen in a scan that happened
 // to end in the SAME wall-clock second as this scan's start may survive one
 // extra scan -- it is swept the next round, which is delayed-not-wrong.
-func (q *Queries) MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markUnseenNodesMissing,
+func (q *Queries) MarkUnseenNodesMissing(ctx context.Context, arg MarkUnseenNodesMissingParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, markUnseenNodesMissing,
 		arg.StorageLocationID,
 		arg.LastSeenAt,
 		arg.KeepActivePaths,
 		arg.KeepIds,
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const rebaseMissingNodePath = `-- name: RebaseMissingNodePath :execrows
