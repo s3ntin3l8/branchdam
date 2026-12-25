@@ -6,7 +6,7 @@ config key does, see [`configuration.md`](configuration.md).
 
 ## What's running
 
-Everything below is one process (`cmd/branchdam`), started and joined by `main.go`/`run()`. There
+Everything below is one process (`cmd/branchdam`), started by the `start*` functions in `cmd/branchdam/` and joined by `run()` (`shutdown.go`). There
 is no separate scheduler or sidecar to operate.
 
 | Component | Cadence | Config gate | Log signal |

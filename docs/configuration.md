@@ -410,7 +410,7 @@ library path prefix control how imported people are matched to branchDAM assets.
 
 All Immich fields are `applyMode: "live"` in the settings registry. A
 `PUT /api/v1/settings` changing the scan-trigger configuration runs synchronously inside `internal/sync.Supervisor`'s
-`Reload` (registered via `settingsStore.Subscribe` in `cmd/branchdam/main.go`), which stops the
+`Reload` (registered via `settingsStore.Subscribe` in `cmd/branchdam/ingest.go`), which stops the
 currently running worker, waits for it to fully exit, and starts a replacement built from the new
 client config — or leaves it stopped, per the off-switch rules below. `Reload` no-ops when a
 settings write changes only `autoExport` or an unrelated field (e.g. `logLevel`), so those writes don't bounce the
