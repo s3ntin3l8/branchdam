@@ -55,6 +55,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.arg('final_only') AS BOOLEAN) AS final_only,
+                   CAST(sqlc.arg('edit_outdated') AS BOOLEAN) AS edit_outdated,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
@@ -185,21 +186,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
@@ -459,6 +450,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.arg('final_only') AS BOOLEAN) AS final_only,
+                   CAST(sqlc.arg('edit_outdated') AS BOOLEAN) AS edit_outdated,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
@@ -592,21 +584,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
@@ -820,6 +802,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
                    CAST(sqlc.arg('final_only') AS BOOLEAN) AS final_only,
+                   CAST(sqlc.arg('edit_outdated') AS BOOLEAN) AS edit_outdated,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
@@ -950,21 +933,11 @@ WHERE lifecycle_state NOT IN ('ARCHIVED','TRASHED')
        SELECT 1 FROM node_metadata nm
        WHERE nm.node_id = media_nodes.id AND nm.source = 'internal'
          AND nm.key GLOB 'internal:conflict:*'))
-  AND (NOT p.edited_not_exported OR (
-       media_nodes.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-       AND media_nodes.superseded_by IS NULL
-       AND EXISTS (
-         SELECT 1 FROM catalog_annotations ca
-         WHERE ca.node_id = media_nodes.id AND ca.edited_at IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM media_edges xe
-         JOIN media_nodes xn ON xn.id = xe.target_node_id
-         WHERE xe.source_node_id = media_nodes.id
-           AND xe.relationship_type IN ('FINAL_EXPORT', 'DERIVED_FROM')
-           AND xe.is_active = 1
-           AND xe.review_state <> 'REJECTED'
-           AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
-           AND xn.superseded_by IS NULL)))
+  -- edited_not_exported / edit_outdated: see v_edit_state.
+  AND (NOT p.edited_not_exported OR media_nodes.id IN (
+       SELECT es.node_id FROM v_edit_state es WHERE es.exported_at IS NULL))
+  AND (NOT p.edit_outdated OR media_nodes.id IN (
+       SELECT eo.node_id FROM v_edit_state eo WHERE eo.settings_at > eo.exported_at))
   -- final_only keeps finished films (the finals table).
   AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).

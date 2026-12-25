@@ -285,7 +285,7 @@ describe("AssetListPage + Filter menu and chips", () => {
       "&location=London&person=Anna&tag=Drone&cameraMake=DJI&cameraModel=NEO2" +
       "&graphStatus=LINKED&lifecycleState=ACTIVE&storageLocationId=1&pick=pick&published=yes&origin=mobile&device=pixel-9&minRating=3&label=Red" +
       "&fps=24&hdr=none&colorProfile=log&orientation=portrait&minQuality=40" +
-      "&minAltitude=100&maxAltitude=500&hasMetadataConflicts=true&editedNotExported=true&final=true" +
+      "&minAltitude=100&maxAltitude=500&hasMetadataConflicts=true&editedNotExported=true&final=true&editOutdated=true" +
       "&unlinkedOnly=true&includeCompanions=true&undescribed=true&uploadedByUserId=7";
     const first = renderAt(allButMine);
     await screen.findByText("/scratch/photo1.jpg");

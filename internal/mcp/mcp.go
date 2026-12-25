@@ -78,7 +78,8 @@ type AssetFilterInput struct {
 	Label                string   `json:"label,omitempty" jsonschema:"the file's colour label, e.g. Red, case-insensitive"`
 	Undescribed          bool     `json:"undescribed,omitempty" jsonschema:"when true, only assets with no description from any source"`
 	HasMetadataConflicts bool     `json:"hasMetadataConflicts,omitempty" jsonschema:"when true, only assets with conflicts between embedded and sidecar metadata"`
-	EditedNotExported    bool     `json:"editedNotExported,omitempty" jsonschema:"when true, only assets a photo catalog marks as edited that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected)"`
+	EditOutdated         bool     `json:"editOutdated,omitempty" jsonschema:"when true, only assets whose export is older than the latest change of their edit settings"`
+	EditedNotExported    bool     `json:"editedNotExported,omitempty" jsonschema:"when true, only assets with catalog edits or sidecar develop settings that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected)"`
 	Pick                 []string `json:"pick,omitempty" jsonschema:"effective pick field (any-of): pick and/or reject (assets with no pick value, or none, match neither)"`
 	Origin               []string `json:"origin,omitempty" jsonschema:"where the file came from (any-of): mobile, agent, browser, scan and/or inbox"`
 	Device               []string `json:"device,omitempty" jsonschema:"agent id of the paired device that created the asset (any-of)"`

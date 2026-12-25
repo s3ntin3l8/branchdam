@@ -949,6 +949,12 @@ type VAssetFieldsEffective struct {
 	Source string
 }
 
+type VEditState struct {
+	NodeID     int64
+	SettingsAt interface{}
+	ExportedAt interface{}
+}
+
 type VFaceNameSuggestionTarget struct {
 	AppearanceID int64
 	ClusterID    int64

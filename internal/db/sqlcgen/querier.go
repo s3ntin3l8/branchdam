@@ -885,6 +885,8 @@ type Querier interface {
 	// the row-wide scan if all the caller wants is the bytes.
 	GetDevicePairingQRSVG(ctx context.Context, id int64) ([]byte, error)
 	GetEditOriginal(ctx context.Context, id int64) (GetEditOriginalRow, error)
+	// One file's develop state (v_edit_state); no row means no settings.
+	GetEditState(ctx context.Context, nodeID int64) (GetEditStateRow, error)
 	GetEditVersion(ctx context.Context, nodeID int64) (EditVersion, error)
 	// Which background enrichments can apply to one node at all, ignoring any
 	// stored row and any setting (GET /assets/{id}/enrichment derives

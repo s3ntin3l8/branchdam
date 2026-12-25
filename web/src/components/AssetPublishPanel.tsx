@@ -41,6 +41,8 @@ export default function AssetPublishPanel({ assetId, publishState }: { assetId: 
               Could not load the publish state: {errorMessage(error)}
             </p>
           )}
+          {data?.awaitingExport && data.reason !== "awaiting_export" && <p className="text-amber-300">Awaiting export: this file has edits that are not exported yet.</p>}
+          {data?.outdated && <p className="text-amber-300">Outdated: the edit settings changed after the latest export.</p>}
           {off && <p className="text-amber-300">{PUBLISHING_OFF_NOTE}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass} disabled={apply.isPending} onClick={() => act("publish")}>

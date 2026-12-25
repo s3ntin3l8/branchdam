@@ -37,6 +37,8 @@ export interface CollectionQuery {
   // that have no export (no FINAL_EXPORT or DERIVED_FROM child that is not rejected; a CAMERA_PAIR camera JPEG is not an export).
   editedNotExported?: boolean;
   final?: boolean;
+  // editOutdated keeps assets whose export is older than their latest edit settings.
+  editOutdated?: boolean;
   pick?: AssetPick | AssetPick[];
   origin?: AssetOrigin | AssetOrigin[];
   device?: string | string[];

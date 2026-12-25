@@ -67,6 +67,7 @@ export function assetFilterQuery(params: AssetQueryParams): URLSearchParams {
   if (params.hasMetadataConflicts) qs.set("hasMetadataConflicts", "true");
   if (params.editedNotExported) qs.set("editedNotExported", "true");
   if (params.final) qs.set("final", "true");
+  if (params.editOutdated) qs.set("editOutdated", "true");
   appendStringParam(qs, "pick", params.pick);
   appendStringParam(qs, "origin", params.origin);
   appendStringParam(qs, "published", params.published);
@@ -116,6 +117,7 @@ const ASSET_FILTER_KEYS = [
   "hasMetadataConflicts",
   "editedNotExported",
   "final",
+  "editOutdated",
   "pick",
   "origin",
   "published",
@@ -199,6 +201,7 @@ export function parseAssetFilterParams(searchParams: URLSearchParams): LocationP
   if (searchParams.get("hasMetadataConflicts") === "true") filters.hasMetadataConflicts = true;
   if (searchParams.get("editedNotExported") === "true") filters.editedNotExported = true;
   if (searchParams.get("final") === "true") filters.final = true;
+  if (searchParams.get("editOutdated") === "true") filters.editOutdated = true;
   const pick = pickValuesFromParams(searchParams);
   if (pick.length === 1) filters.pick = pick[0];
   else if (pick.length > 1) filters.pick = pick;
@@ -284,6 +287,7 @@ export function countAssetFilters(filters: LocationPointFilters): number {
   if (filters.hasMetadataConflicts) count++;
   if (filters.editedNotExported) count++;
   if (filters.final) count++;
+  if (filters.editOutdated) count++;
   if (filters.pick) count++;
   if (filters.origin) count++;
   if (filters.published) count++;

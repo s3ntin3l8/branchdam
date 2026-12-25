@@ -91,6 +91,35 @@ func (q *Queries) GetCatalogAnnotation(ctx context.Context, arg GetCatalogAnnota
 	return i, err
 }
 
+const getEditState = `-- name: GetEditState :one
+SELECT node_id,
+       CAST(COALESCE(settings_at, 0) AS INTEGER) AS settings_at,
+       CAST(exported_at IS NOT NULL AS INTEGER) AS has_export,
+       CAST(COALESCE(exported_at, 0) AS INTEGER) AS exported_at
+FROM v_edit_state
+WHERE node_id = ?1
+`
+
+type GetEditStateRow struct {
+	NodeID     int64
+	SettingsAt int64
+	HasExport  int64
+	ExportedAt int64
+}
+
+// One file's develop state (v_edit_state); no row means no settings.
+func (q *Queries) GetEditState(ctx context.Context, nodeID int64) (GetEditStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getEditState, nodeID)
+	var i GetEditStateRow
+	err := row.Scan(
+		&i.NodeID,
+		&i.SettingsAt,
+		&i.HasExport,
+		&i.ExportedAt,
+	)
+	return i, err
+}
+
 const listCatalogAnnotationNodes = `-- name: ListCatalogAnnotationNodes :many
 SELECT node_id FROM catalog_annotations
 WHERE app = ?1 AND catalog_key = ?2

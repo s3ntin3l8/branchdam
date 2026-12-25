@@ -54,6 +54,10 @@ export interface PublishRule {
 export interface AssetPublish {
   nodeId: number;
   state: PublishState;
+  // The file has develop settings or catalog edits and no export.
+  awaitingExport: boolean;
+  // They changed after its newest export.
+  outdated: boolean;
   reason: PublishReason;
   rules: PublishRule[];
   // This file's own manual choice, "" for none.

@@ -172,6 +172,7 @@ export function collectionQueryFromParams(params: URLSearchParams, myUserId: num
   if (params.get("hasMetadataConflicts") === "true") query.hasMetadataConflicts = true;
   if (params.get("editedNotExported") === "true") query.editedNotExported = true;
   if (params.get("final") === "true") query.final = true;
+  if (params.get("editOutdated") === "true") query.editOutdated = true;
   const pick = collapseValues(pickValuesFromParams(params));
   if (pick !== undefined) query.pick = pick;
   const origin = collapseValues(originValuesFromParams(params));
@@ -263,6 +264,7 @@ export function collectionSearchParams(id: number, query: CollectionQuery): URLS
   if (query.hasMetadataConflicts) params.set("hasMetadataConflicts", "true");
   if (query.editedNotExported) params.set("editedNotExported", "true");
   if (query.final) params.set("final", "true");
+  if (query.editOutdated) params.set("editOutdated", "true");
   appendValue(params, "pick", query.pick);
   appendValue(params, "origin", query.origin);
   appendValue(params, "published", query.published);

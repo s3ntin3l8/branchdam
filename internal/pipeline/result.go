@@ -85,6 +85,9 @@ type Result struct {
 	// ContainerOrientation is probe.ExifResult.ContainerOrientation, stored as
 	// internal:container_orientation; 0 when there is none.
 	ContainerOrientation int
+	// EditSettingsAt is probe.ExifResult.EditSettingsAt, stored as
+	// internal:lc_settings_at.
+	EditSettingsAt *int64
 	// ContainerOrientationUnknown keeps a stored row when this pass could not
 	// read the container.
 	ContainerOrientationUnknown bool

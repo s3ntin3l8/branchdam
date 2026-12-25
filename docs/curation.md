@@ -123,7 +123,8 @@ Those corrections do not mark the group dirty, so the rewrite can wait for the d
 **Awaiting export:** a file with develop settings or catalog edits but no exported edit publishes
 its original and is marked "awaiting export". The mark clears when an edit arrives. An export older
 than the latest settings change is marked "outdated". Sources are `catalog_annotations.edited_at`
-and `lc:settings` in the XMP sidecar.
+and `lc:settings` in the XMP sidecar, dated by the sidecar's mtime: any later write to that
+sidecar, a rating included, counts as a settings change.
 
 ### 3.4 Rules
 
@@ -529,7 +530,7 @@ Next free migration: `00117`. One migration per step:
 | #882 | Inbox and single-source edits only; finals split out |
 | #883, #888 | Separate actions per trigger; no archive trash for used clips |
 | #884 | Delivered by #1330; close after checking nothing is left |
-| #885 | The "edited, not exported" filter exists. Left: `lc:settings`, "outdated", the publish mark |
+| #885 | Delivered: `lc:settings`, "outdated" and the publish mark (§3.3) |
 | #886, #887 | Extend the per-device default from #1260; drop plain `hide` |
 | agent#430 | Upload through `POST /agent/inbox`, including `.dam.json` |
 | agent#431, agent#432 | Delivered by agent#516, as far as its spec shows; check, then close |

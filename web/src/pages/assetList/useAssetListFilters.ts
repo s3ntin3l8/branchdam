@@ -181,6 +181,7 @@ export function useAssetListFilters({
   const hasMetadataConflicts = searchParams.get("hasMetadataConflicts") === "true";
   const editedNotExported = searchParams.get("editedNotExported") === "true";
   const final = searchParams.get("final") === "true";
+  const editOutdated = searchParams.get("editOutdated") === "true";
   // ?smart= is a "Describe it" search (docs/smart-search.md): the server
   // scores footage by what it shows and orders it by relevance by default.
   const smart = searchParams.get("smart") || "";
@@ -288,6 +289,7 @@ export function useAssetListFilters({
     hasMetadataConflicts: hasMetadataConflicts || undefined,
     editedNotExported: editedNotExported || undefined,
     final: final || undefined,
+    editOutdated: editOutdated || undefined,
     hdr: listParam(hdrValues),
     colorProfile: listParam(colorProfileValues),
     orientation,
@@ -558,6 +560,7 @@ export function useAssetListFilters({
   addFilter(hasMetadataConflicts, "hasMetadataConflicts", "metadata conflicts", "Has metadata conflicts", ["hasMetadataConflicts"]);
   addFilter(editedNotExported, "editedNotExported", "edited, not exported", "Edited, not exported", ["editedNotExported"]);
   addFilter(final, "final", "finals only", "Finals only", ["final"]);
+  addFilter(editOutdated, "editOutdated", "export outdated", "Export outdated", ["editOutdated"]);
   addFilter(unlinkedOnly, "unlinkedOnly", "unlinked only", "Unlinked only", ["unlinkedOnly"]);
   addFilter(includeCompanions, "includeCompanions", "companions", "Including companions", ["includeCompanions"]);
   addFilter(undescribed, "undescribed", "undescribed", "Undescribed", ["undescribed"]);

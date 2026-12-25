@@ -316,6 +316,7 @@ Every migration after `00001_init.sql`, in order:
 | `00136_published_copy_input_hash.sql` | `published_copies.input_hash` (`TEXT NOT NULL DEFAULT ''`) | What a RAW preview was made from: the RAW file and the metadata written into it. A different value rewrites the preview (`docs/curation.md` 3.3). Down drops the column |
 | `00137_finals.sql` | `media_edges` rebuilt to allow `USED_IN`; table `finals` | A finished film and its clips; see "Finals and `USED_IN`" below. Down drops the `USED_IN` edges and the table |
 | `00138_retire_candidates.sql` | `retire_candidates` (`node_id` FK RESTRICT, `trigger` `REJECTED`/`USED_IN_FINAL`/`DEVICE_DELETE`, `evidence_json`, `state` `OPEN`/`KEPT`/`UNPUBLISHED`/`TRASHED`/`WITHDRAWN`, `resolved_by` -> `users`, `resolved_at`), one `OPEN` row per node and trigger | The review list (`docs/curation.md` 6). Down drops the table |
+| `00139_edit_state.sql` | View `v_edit_state` (`node_id`, `settings_at`, `exported_at`) and partial index `idx_node_metadata_lc_settings` | Files with develop settings or catalog edits, behind `editedNotExported` and `editOutdated`. Down drops both |
 
 ### Camera names
 
@@ -730,11 +731,19 @@ check on the same table, applied on every list path.
 between embedded and sidecar metadata. Run a full scan of each storage location
 after upgrading to populate conflicts for previously indexed assets.
 
-`editedNotExported=true` keeps live nodes (not `ARCHIVED`, `TRASHED` or
-superseded) that have a `catalog_annotations` row with `edited_at` set and no
-live child linked from them by a `FINAL_EXPORT` or `DERIVED_FROM` edge whose
-`review_state` is not `REJECTED` (so `NEEDS_REVIEW` counts as an export). It is
-a pair of `EXISTS`/`NOT EXISTS` checks applied on every list path. The asset
+`editedNotExported=true` and `editOutdated=true` read the `v_edit_state` view:
+one row per live file with edit settings. `settings_at` is the newest of
+`catalog_annotations.edited_at` and the date of an XMP sidecar holding
+LightCraft's `lc:settings` (`node_metadata`
+`internal:lc_settings_at`, the sidecar's mtime; the settings are not stored).
+`exported_at` is the newest mtime of a live file linked from the node, or from
+its `CAMERA_PAIR` partner, by an active `FINAL_EXPORT` or `DERIVED_FROM` edge
+whose `review_state` is not `REJECTED` (so `NEEDS_REVIEW` counts as an export),
+following `superseded_by` to the current version. branchDAM's own published
+copies are no export. `editedNotExported` keeps files with no export,
+`editOutdated` those whose settings are newer than the newest export.
+`GET /assets/{id}/publish` returns the same two states as `awaitingExport` and
+`outdated`. The asset
 detail lists the edit state as `catalogEdits` (`app`, `editedAt` in unix
 seconds, raw `tools`), one entry per catalog row with `edited_at` set, most
 recently changed first.
@@ -1680,7 +1689,7 @@ edges.
 - **What is stored:** only the list's filter keys (`q`, `smart`, `tag`, `person`, `location`,
   `cameraMake`, `cameraModel`, `graphStatus`, `lifecycleState`, `storageLocationId`, `unlinkedOnly`,
   `uploadedByUserId`, `capturedFrom`, `capturedTo`, `addedFrom`, `addedTo`, `minRating`, `label`, `undescribed`,
-  `hasMetadataConflicts`, `editedNotExported`, `pick`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
+  `hasMetadataConflicts`, `editedNotExported`, `editOutdated`, `pick`, `minQuality`, `minAltitude`, `maxAltitude`, `hdr`, `colorProfile`, `orientation`, `fps`, `includeCompanions`,
   `mediaType`, `minDuration`, `maxDuration`).
   `httpapi.validateListParams` reads them off `ListAssetsInput`'s query tags and applies the
   same `maxLength`/`enum`/`minimum`/`maximum` rules Huma does, plus the list's metadata

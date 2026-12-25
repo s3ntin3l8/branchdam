@@ -945,6 +945,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 			result.MetadataConflicts = exif.MetadataConflicts
 			result.ExifProbed = true
 			result.ContainerOrientation = exif.ContainerOrientation
+			result.EditSettingsAt = exif.EditSettingsAt
 			result.ContainerOrientationUnknown = exif.ContainerOrientationUnknown
 			// At most one of the two is set.
 			phashOrientation = max(1, exif.Orientation, exif.ContainerOrientation)
