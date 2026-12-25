@@ -425,6 +425,12 @@ membership protects the edge when its path matches either the primary
 `mediaFilePath` or one of those recorded aliases. A path that has never been
 recorded in the edge's evidence cannot be associated with that edge while it
 is unresolved, so it does not suppress reconciliation of an unrelated removal.
+A resolved membership whose `sourceNodeUuid` is unknown to the server, or names
+a node that is not `ACTIVE` or `HIDDEN` (trashed or missing, for example), is
+treated as unresolved too: it is counted in `unresolved`, its existing edge is
+neither detached nor refreshed, and the other memberships are processed. It is
+not a `SNAPSHOT_CONFLICT`. An unknown UUID names no node, so only the path
+rules above can match it to an existing edge.
 Resolved memberships must be unique by `(timelineId, sourceNodeUuid)`; agents
 merge path aliases and repeated placements into one membership. Duplicate
 source memberships are rejected before the transaction begins.
