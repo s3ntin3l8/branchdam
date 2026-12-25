@@ -61,6 +61,7 @@ type Querier interface {
 	// (catalog, embedded, auto, lineage). pat_id follows the writer, so a revert deletes
 	// only what an assistant wrote, and the projection columns are cleared.
 	ClaimAssetTag(ctx context.Context, arg ClaimAssetTagParams) (AssetTag, error)
+	ClearAdopted(ctx context.Context) (int64, error)
 	// While publishing is off nothing reads the marks.
 	ClearAllPublishDirty(ctx context.Context) error
 	ClearMFAPendingSecret(ctx context.Context, id int64) error
@@ -1110,6 +1111,8 @@ type Querier interface {
 	// All positional params use bare ?1/?2 (not sqlc.arg) per AGENTS.md's
 	// "SQL Syntax Traps" note.
 	InsertActorAudit(ctx context.Context, arg InsertActorAuditParams) error
+	// A source that already has a copy, or a path already taken, is left alone.
+	InsertAdoptedCopy(ctx context.Context, arg InsertAdoptedCopyParams) (int64, error)
 	InsertAssetNote(ctx context.Context, arg InsertAssetNoteParams) (AssetAnnotation, error)
 	InsertAssetTag(ctx context.Context, arg InsertAssetTagParams) (AssetTag, error)
 	InsertClipFrame(ctx context.Context, arg InsertClipFrameParams) error
@@ -1230,6 +1233,16 @@ type Querier interface {
 	// (a user-scoped "what did I do" view is actor_user_id + maybe event).
 	// Columns are qualified: user_pats also has id and created_at.
 	ListActorAudit(ctx context.Context, arg ListActorAuditParams) ([]ListActorAuditRow, error)
+	// Turning publishing on and adopting the automatic exports
+	// (docs/curation.md 9).
+	// Every live automatic export with the live version of its source, oldest
+	// first. A source that was rewritten is followed to its successor. One that
+	// was trashed or went missing is left out: its export may be the only copy,
+	// so it stays unmanaged. The server writes its export nodes without a
+	// node_origins row, so a file that came from anywhere else is never taken for
+	// an export, whatever resolver its edge names.
+	ListAdoptableExports(ctx context.Context) ([]ListAdoptableExportsRow, error)
+	ListAdoptedSourceIDs(ctx context.Context) ([]int64, error)
 	// Backs GET /api/v1/agent/assets: one keyset page of live nodes for a paired
 	// device. Live is ACTIVE or HIDDEN and not superseded; a live companion of a
 	// live parent folds away, exactly as in GET /api/v1/assets (orphaned

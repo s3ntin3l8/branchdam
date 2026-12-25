@@ -15,7 +15,7 @@ var publishFields = []Field{
 		Get:            func(cfg *config.Config) any { return cfg.Publish.Enabled },
 		Set:            func(cfg *config.Config, v any) error { cfg.Publish.Enabled = v.(bool); return nil },
 		Editable:       false,
-		ReadOnlyReason: "publishing cannot be turned on yet",
+		ReadOnlyReason: "turned on once by activating publishing, not by a settings write",
 		Doc:            "Whether the publish reconciler keeps the exports folder in step with what is published.",
 	},
 }

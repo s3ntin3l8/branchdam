@@ -166,7 +166,10 @@ SELECT n.id, n.file_ext,
        CAST(EXISTS (SELECT 1 FROM media_edges fr
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
-                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame
+                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
+       CAST(EXISTS (SELECT 1 FROM published_copies a
+                    WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
@@ -184,6 +187,8 @@ type ListPublishNodesRow struct {
 	Rejected    int64
 	IsCopy      int64
 	IsFrame     int64
+	IsTrashed   int64
+	Adopted     int64
 }
 
 // publish_overrides and the reads that load a publish group
@@ -210,6 +215,8 @@ func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListP
 			&i.Rejected,
 			&i.IsCopy,
 			&i.IsFrame,
+			&i.IsTrashed,
+			&i.Adopted,
 		); err != nil {
 			return nil, err
 		}

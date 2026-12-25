@@ -927,8 +927,8 @@ type Immich struct {
 }
 
 // Publish configures the publish reconciler (docs/curation.md 4). It is not
-// read from config.yaml: publishing is turned on by activation (9), which
-// does not exist yet, so only tests set it.
+// read from config.yaml: publishing is turned on by activation (9), stored as
+// the publish.enabled settings row.
 type Publish struct {
 	Enabled bool
 }

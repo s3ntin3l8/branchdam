@@ -384,8 +384,13 @@ func (s *Store) Apply(ctx context.Context, set map[string]any, unset []string, a
 	}
 
 	for _, key := range unset {
-		if _, ok := Lookup(key); !ok {
+		field, ok := Lookup(key)
+		if !ok {
 			return fmt.Errorf("%w: %w: %q", ErrInvalidInput, ErrUnknownField, key)
+		}
+		// publish.enabled has a row, written by ActivatePublishing alone.
+		if !field.Editable {
+			return fmt.Errorf("%w: %w: %q (%s)", ErrInvalidInput, ErrNotEditable, key, field.ReadOnlyReason)
 		}
 	}
 

@@ -67,7 +67,7 @@ type publishRuleDTO struct {
 type publishStateDTO struct {
 	NodeID int64            `json:"nodeId"`
 	State  string           `json:"state" enum:"published,not_published"`
-	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,not_selected,replaced_by_edit,raw,not_active,companion,published_copy,rule_error"`
+	Reason string           `json:"reason" enum:"manual_publish,manual_unpublish,original_unpublished,rejected,original_published,rule,adopted,not_selected,replaced_by_edit,raw,not_active,companion,published_copy,rule_error"`
 	Rules  []publishRuleDTO `json:"rules"`
 }
 

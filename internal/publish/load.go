@@ -330,6 +330,8 @@ func toMember(n sqlcgen.ListPublishNodesRow) Member {
 		Action:    Action(n.Choice),
 		Pinned:    n.Pinned != 0,
 		Rejected:  n.Rejected != 0,
+		Adopted:   n.Adopted != 0,
+		Trashed:   n.IsTrashed != 0,
 	}
 }
 

@@ -705,7 +705,9 @@ func (s *Server) processUploadedStream(ctx context.Context, params UploadParams)
 	}
 
 	if autoExportEnabled && exportLoc != nil && isStandaloneDisplayable(ext) {
-		s.createImmichExport(ctx, exportLoc, cleanRel, targetPath, targetFileName, procResult, insertedNode, params.UserID)
+		s.autoExport(func() {
+			s.createImmichExport(ctx, exportLoc, cleanRel, targetPath, targetFileName, procResult, insertedNode, params.UserID)
+		})
 	}
 
 	pipeline.ResolveNodeEdges(ctx, scanDeps, targetPath, nil)
