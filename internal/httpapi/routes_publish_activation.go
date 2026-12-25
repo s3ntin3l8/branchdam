@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -194,13 +195,14 @@ func (s *Server) previewActivation(ctx context.Context, change publishActivation
 	return out, err
 }
 
+// hasCollectionNamed ignores case, as the unique index on the names does.
 func (s *Server) hasCollectionNamed(ctx context.Context, userID int64, name string) (bool, error) {
 	rows, err := s.db.Reader.ListVisibleSavedSearches(ctx, userID)
 	if err != nil {
 		return false, huma.Error500InternalServerError("list collections", err)
 	}
 	return slices.ContainsFunc(rows, func(r sqlcgen.ListVisibleSavedSearchesRow) bool {
-		return r.UserID == userID && r.Name == name
+		return r.UserID == userID && strings.EqualFold(r.Name, name)
 	}), nil
 }
 

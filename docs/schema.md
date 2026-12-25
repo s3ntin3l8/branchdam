@@ -310,6 +310,7 @@ Every migration after `00001_init.sql`, in order:
 | `00130_pairing_client_version.sql` | `device_pairing_seen.client_version` (`TEXT NOT NULL DEFAULT ''`) | The `clientVersion` a paired device sent on its latest handshake, shown on the Companion pairing page. Down drops the column |
 | `00131_publish_rules.sql` | `saved_searches.publish_enabled` (`INTEGER NOT NULL DEFAULT 0`, 0/1; 1 only when `shared = 1`) | A publishing collection is a publish rule (`docs/curation.md` 3.4), always shared so everyone can see why a file is public. Down drops the column |
 | `00132_event_queue_first_failed_at.sql` | `event_queue.first_failed_at` (`INTEGER`, nullable) | When a re-queued agent event first failed permanently; NULL means the row was never re-queued. The drainer re-checks a re-queued row for newer changes before applying it. Down drops the column |
+| `00133_publish_state_view.sql` | View `v_publish_state` (`node_id`, `state` `yes`/`no`/`pending`/`conflict`) over `published_copies`, `publish_overrides` and `publish_dirty` | The publish state behind the asset list's published filter and badge (`docs/curation.md` 7.1). A file with no row is `no`. Down drops the view |
 | `00134_publish_adoption.sql` | `published_copies.adopted` (`INTEGER NOT NULL DEFAULT 0`, 0/1) | An automatic export taken over when publishing was turned on. It stays published unless a reject, a manual unpublish or a trash says otherwise, and its file is not refreshed, until an admin applies the rules to existing exports (`docs/curation.md` 9). Down drops the column |
 
 ### Camera names

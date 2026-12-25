@@ -5,10 +5,20 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
 const publishEnabledKey = "publish.enabled"
+
+// ReplacedReason says why key can no longer be written under cfg, or is empty.
+// Publishing replaces the automatic export (docs/curation.md 9).
+func ReplacedReason(cfg *config.Config, key string) string {
+	if key == "immich.autoExport" && cfg.Publish.Enabled {
+		return "replaced by publishing: a publish rule or a manual choice decides what Immich shows"
+	}
+	return ""
+}
 
 // ErrAlreadyPublishing is returned by ActivatePublishing when publishing is on.
 var ErrAlreadyPublishing = errors.New("settings: publishing is already on")

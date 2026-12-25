@@ -117,6 +117,8 @@ import type {
   CollectionInput,
   CollectionItemsInput,
   CollectionPublishInput,
+  PublishActivateInput,
+  PublishApplyRulesInput,
   PublishPreview,
   PublishPreviewInput,
   SavedFilter,
@@ -724,6 +726,10 @@ export const api = {
   getPublishStatus: () => request<PublishStatus>("/api/v1/publish/status"),
   previewPublish: (body: PublishPreviewInput) =>
     request<PublishPreview>("/api/v1/publish/preview", { method: "POST", body: JSON.stringify(body) }),
+  activatePublishing: (body: PublishActivateInput) =>
+    request<PublishPreview>("/api/v1/publish/activate", { method: "POST", body: JSON.stringify(body) }),
+  applyPublishRules: (body: PublishApplyRulesInput) =>
+    request<PublishPreview>("/api/v1/publish/apply-rules", { method: "POST", body: JSON.stringify(body) }),
   setCollectionPublish: (id: number, body: CollectionPublishInput) =>
     request<Collection>(`/api/v1/collections/${id}/publish`, { method: "PUT", body: JSON.stringify(body) }),
 

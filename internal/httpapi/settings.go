@@ -140,9 +140,9 @@ func (s *Server) buildSettingsOutput(ctx context.Context) (*GetSettingsOutput, e
 			PendingRestart: pendingSet[f.Key],
 			Doc:            f.Doc,
 		}
-		if f.Key == "immich.autoExport" && cfg.Publish.Enabled {
+		if reason := settings.ReplacedReason(cfg, f.Key); reason != "" {
 			dto.Editable = false
-			dto.ReadOnlyReason = "replaced by publishing: a publish rule or a manual choice decides what Immich shows"
+			dto.ReadOnlyReason = reason
 		}
 		if s.settingsStore.IsOverridden(f.Key) {
 			dto.Source = "override"

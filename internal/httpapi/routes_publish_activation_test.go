@@ -174,6 +174,13 @@ func TestPublishActivationReplacesAutoExport(t *testing.T) {
 	assert.Contains(t, autoExport.ReadOnlyReason, "replaced by publishing")
 	err = l.srv.settingsStore.Apply(context.Background(), nil, []string{"publish.enabled"}, "test")
 	assert.ErrorIs(t, err, settings.ErrNotEditable)
+	for _, write := range []struct {
+		set   map[string]any
+		unset []string
+	}{{set: map[string]any{"immich.autoExport": false}}, {unset: []string{"immich.autoExport"}}} {
+		err := l.srv.settingsStore.Apply(context.Background(), write.set, write.unset, "test")
+		assert.ErrorIs(t, err, settings.ErrNotEditable)
+	}
 	assert.True(t, l.srv.cfg().Publish.Enabled)
 }
 
@@ -186,6 +193,12 @@ func TestPublishActivationPhotosRule(t *testing.T) {
 	l.upload("new.jpg", "new photo")
 	l.pass()
 	assert.Len(t, l.exportFiles(), 3)
+
+	// Collection names are unique ignoring case.
+	taken := activationLib(t, true)
+	taken.create("admin", "dam-admins", "photos to immich", map[string]any{})
+	refused := taken.admin(http.MethodPost, "/api/v1/publish/preview", map[string]any{"activate": map[string]any{"photosRule": true}})
+	assert.Equal(t, http.StatusUnprocessableEntity, refused.Code, refused.Body.String())
 
 	off := activationLib(t, false)
 	rec := off.admin(http.MethodPost, "/api/v1/publish/preview", map[string]any{"activate": map[string]any{"photosRule": true}})
