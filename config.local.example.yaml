@@ -1,0 +1,26 @@
+# branchDAM configuration for the single-host quickstart (compose.local.yaml).
+#
+# Copy to config.local.yaml. This is for evaluation; see config.example.yaml
+# for every option and docs/deploy.md for a production deployment.
+
+auth:
+  mode: local                     # password login; no Traefik or Authentik
+
+http:
+  # No reverse proxy in front, so X-Forwarded-* headers are never honoured.
+  trustedProxies: []
+
+authz:
+  # Applies to forward-auth users only; local accounts carry their own admin
+  # flag. Listed so the server does not warn about an empty list.
+  groups:
+    - branchdam-admins
+
+storageLocations:
+  # Matches the ./media mount in compose.local.yaml.
+  - name: archive
+    rootPath: /storage/archive
+    tier: TIER3_MASTER_ARCHIVE
+    # Uploads and other writes need readOnly: false, the :ro flag removed from
+    # the mount, and a folder writable by uid 65532.
+    readOnly: true

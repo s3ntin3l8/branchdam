@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,11 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
-	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
-	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // original is an archive file an export can be an edit of.
@@ -67,17 +63,6 @@ func stemMatches(export, original string) bool {
 	}
 	r, _ := utf8.DecodeRuneInString(rest)
 	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-}
-
-// hasManifest reports whether a video in the inbox has a render manifest
-// beside it: that one is a finished film, not an edit.
-func hasManifest(path string) bool {
-	for _, m := range []string{path + ".dam.json", strings.TrimSuffix(path, filepath.Ext(path)) + ".dam.json"} {
-		if _, err := os.Lstat(m); !errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
-	}
-	return false
 }
 
 // documentIDs are the XMP ids by which the export names what it came from.
@@ -136,7 +121,9 @@ func (p *Poller) originals(ctx context.Context, ids []int64, exportExt string) (
 
 // findOriginals returns the possible originals of the inbox file at path, how
 // they were found, and the reason to hold it when there is none.
-func (p *Poller) findOriginals(ctx context.Context, box storage.Location, name, path string, info fs.FileInfo, hash string) ([]original, string, string, error) {
+func (p *Poller) findOriginals(ctx context.Context, name, path string,
+	probeFile func() (*pipeline.Result, error),
+) ([]original, string, string, error) {
 	ext := filepath.Ext(name)
 	exifCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	exif, err := p.deps.Prober.Exif(exifCtx, path)
@@ -171,9 +158,7 @@ func (p *Poller) findOriginals(ctx context.Context, box storage.Location, name, 
 
 	// Capture time and camera are read exactly as a scan reads them, so they
 	// compare with what the archive recorded.
-	probed, err := pipeline.ProcessFile(ctx, p.deps, box,
-		indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()},
-		pipeline.WithPrecomputedFullHash(hash))
+	probed, err := probeFile()
 	if err != nil {
 		return nil, "", "", err
 	}

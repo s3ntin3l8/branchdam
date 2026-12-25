@@ -75,7 +75,11 @@ type ScanDeps struct {
 	FullHashPolicy        string // "always" | "tier3_and_collision" (default) | "never"
 	DisablePerceptualHash bool   // when true, disables pHash extraction for images
 	Log                   *slog.Logger
-	fullHash              func(io.Reader) (string, error) // defaults to hashing.FullHash
+
+	// EditLinker gives a file the edit sweep indexes its lineage
+	// (EditSweeper). Nil, every new file is an ordinary one.
+	EditLinker EditLinker
+	fullHash   func(io.Reader) (string, error) // defaults to hashing.FullHash
 
 	// WalkFn is the directory-walk function RunScan uses, defaulting to
 	// indexer.Walk. Overridable in tests to force a mid-walk error -- the

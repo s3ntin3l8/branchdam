@@ -20,6 +20,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/fields"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -403,6 +404,9 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	if err := carryOverEditVersions(ctx, q, existing.ID, newNode.ID); err != nil {
 		return err
 	}
+	if err := carryOverFinal(ctx, q, existing.ID, newNode.ID); err != nil {
+		return err
+	}
 	stats.VersionCollisions++
 	return nil
 }
@@ -444,6 +448,29 @@ func carryOverEditVersions(ctx context.Context, q *sqlcgen.Queries, supersededID
 		return fmt.Errorf("carry over edits of node %d: %w", supersededID, err)
 	}
 	return nil
+}
+
+// carryOverFinal keeps a film a film across versions, with the clips its
+// manifest named.
+func carryOverFinal(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
+	if err := q.CopyFinal(ctx, sqlcgen.CopyFinalParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over final of node %d: %w", supersededID, err)
+	}
+	if err := q.CopyFinalReferences(ctx, sqlcgen.CopyFinalReferencesParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over clips of final %d: %w", supersededID, err)
+	}
+	// A person's decisions on the clip links outlive the version they were
+	// made on; the manifest would otherwise bring back a rejected one.
+	if err := q.CopyReviewedUsedInEdges(ctx, sqlcgen.CopyReviewedUsedInEdgesParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over clip reviews of final %d: %w", supersededID, err)
+	}
+	return graph.RecomputeStatusFromPersistedEdges(ctx, q, successorID)
 }
 
 // carryOverCompanionEdges copies companion edges (and any human REJECTED
@@ -651,7 +678,10 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 	if err := carryOverPublishOverride(ctx, q, predecessor, newNode.ID); err != nil {
 		return err
 	}
-	return carryOverEditVersions(ctx, q, predecessor, newNode.ID)
+	if err := carryOverEditVersions(ctx, q, predecessor, newNode.ID); err != nil {
+		return err
+	}
+	return carryOverFinal(ctx, q, predecessor, newNode.ID)
 }
 
 // movePlausible decides whether a vanished node (nodeLocID, nodeFull) is

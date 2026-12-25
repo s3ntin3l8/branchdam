@@ -82,6 +82,31 @@ branchDAM connects across cameras, workstations, mobile devices, editing suites,
 
 ---
 
+## Try it on one machine
+
+For evaluation only: no Traefik or Authentik, password login, plain HTTP on `127.0.0.1`. For a real deployment follow [`docs/deploy.md`](docs/deploy.md) instead.
+
+1. **Copy the files**:
+   ```sh
+   git clone https://github.com/s3ntin3l8/branchdam.git && cd branchdam
+   cp config.local.example.yaml config.local.yaml
+   mkdir -p media   # put a few photos or videos here
+   ```
+2. **Generate the secret key** (once):
+   ```sh
+   echo "BRANCHDAM_SECRET_KEY=$(openssl rand -base64 32)" >> .env
+   ```
+3. **Start the server**:
+   ```sh
+   docker compose -f compose.local.yaml up -d
+   ```
+4. **Open** <http://127.0.0.1:8080>.
+5. **Create the first admin** in the setup form, then sign in.
+
+To list what is in `media/`, open **Ingest** → **Storage Scan** and scan the `archive` location. It is mounted read-only, so uploads are off; [`compose.local.yaml`](compose.local.yaml) and [`config.local.example.yaml`](config.local.example.yaml) say what to change. The quickstart needs an image newer than v0.44.0; if you pulled `:latest` before, run `docker compose -f compose.local.yaml pull` first.
+
+---
+
 ## Deployment (Docker Compose)
 
 The standard branchDAM server deployment runs as a container behind Traefik v3 and Authentik ForwardAuth:
@@ -115,6 +140,7 @@ For detailed bring-up instructions and reverse proxy configurations, see [`docs/
 - [`docs/mobile.md`](docs/mobile.md) — Mobile companion app architecture, background ingest, and Safe Space reclaim.
 
 ### Getting Started & Deployment
+- [Try it on one machine](#try-it-on-one-machine) — Single-host evaluation quickstart, no reverse proxy.
 - [`docs/deploy.md`](docs/deploy.md) — First bring-up runbook, Docker setup, and multi-machine topology (§9).
 - [`docs/configuration.md`](docs/configuration.md) — Field-by-field reference for `config.yaml` and environment variables.
 - [`docs/forward-auth.md`](docs/forward-auth.md) — Traefik v3 and Authentik ForwardAuth configuration.

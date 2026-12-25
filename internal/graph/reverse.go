@@ -73,6 +73,28 @@ func (e *Engine) ResolveDependents(ctx context.Context, parent Node, revisited m
 		}
 	}
 
+	// A film is LINKED as soon as one clip resolves, so reverseCandidate
+	// would drop it: a late clip finds it here.
+	if parent.FileName != "" {
+		rows, err := e.db.Reader.ListFinalsByReferenceBaseName(ctx, sqlcgen.ListFinalsByReferenceBaseNameParams{
+			RefBaseName: parent.FileName,
+			MaxRows:     ReferenceCandidateCap,
+		})
+		if err != nil {
+			e.log.Warn("graph: reverse final lookup failed", "node_id", parent.ID, "err", err)
+		}
+		for _, r := range rows {
+			n := r.MediaNode
+			if _, ok := seen[n.ID]; ok || n.ID == parent.ID {
+				continue
+			}
+			// Not recorded in revisited: every new clip of one batch has to
+			// reach its film.
+			seen[n.ID] = struct{}{}
+			dependents = append(dependents, n)
+		}
+	}
+
 	if parent.FilenameStem != "" {
 		rows, err := e.db.Reader.ListLiveNodesByFilenameStem(ctx, sqlcgen.ListLiveNodesByFilenameStemParams{
 			FilenameStem: sql.NullString{String: parent.FilenameStem, Valid: true},

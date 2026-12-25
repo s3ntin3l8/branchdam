@@ -13,6 +13,9 @@ This page mirrors the structure of `forward-auth.md` (auth.mode semantics,
 env contract, bring-up, runtime contract, security knobs, troubleshooting
 at the end) so an operator reading one can read the other.
 
+To try local login on one machine with no reverse proxy, follow the
+[single-host quickstart](../README.md#try-it-on-one-machine).
+
 ## 1. `auth.mode`: which chain runs
 
 The `auth.mode` config field (in `config.yaml`, under the top-level

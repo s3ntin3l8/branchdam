@@ -155,6 +155,7 @@ export type PatScope =
   | "admin"
   | "pats:write"
   | "pairings:write"
+  | "metrics:read"
   | "mcp:read"
   | "mcp:review"
   | "mcp:enrich"

@@ -36,6 +36,7 @@ CROSS JOIN (SELECT CAST(sqlc.narg('name_query') AS TEXT) AS name_query,
                    CAST(sqlc.narg('fps') AS TEXT) AS fps_query,
                    CAST(sqlc.arg('has_metadata_conflicts') AS BOOLEAN) AS has_metadata_conflicts,
                    CAST(sqlc.arg('edited_not_exported') AS BOOLEAN) AS edited_not_exported,
+                   CAST(sqlc.arg('final_only') AS BOOLEAN) AS final_only,
                    CAST(sqlc.narg('pick') AS TEXT) AS pick_query,
                    CAST(sqlc.narg('origin') AS TEXT) AS origin_query,
                    CAST(sqlc.narg('device') AS TEXT) AS device_query,
@@ -183,6 +184,8 @@ WHERE media_nodes.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS 
            AND xe.review_state <> 'REJECTED'
            AND xn.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
            AND xn.superseded_by IS NULL)))
+  -- final_only keeps finished films (the finals table).
+  AND (NOT p.final_only OR EXISTS (SELECT 1 FROM finals f WHERE f.node_id = media_nodes.id))
   -- pick is the effective pick field (user > catalog > assistant > embedded).
   AND (p.pick_query IS NULL OR json_array_length(p.pick_query) = 0 OR EXISTS (
        SELECT 1 FROM v_asset_fields_effective ef

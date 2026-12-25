@@ -228,6 +228,27 @@ func TestLoadExampleConfig(t *testing.T) {
 	}
 }
 
+func TestLoadLocalExampleConfig(t *testing.T) {
+	cfg, err := Load(filepath.Join("..", "..", "config.local.example.yaml"))
+	if err != nil {
+		t.Fatalf("Load(config.local.example.yaml): %v", err)
+	}
+	if cfg.Auth.Mode != "local" {
+		t.Errorf("Auth.Mode = %q, want local", cfg.Auth.Mode)
+	}
+	if cfg.HTTP.TrustedProxies == nil || len(cfg.HTTP.TrustedProxies) != 0 {
+		t.Errorf("HTTP.TrustedProxies = %#v, want an explicit empty list", cfg.HTTP.TrustedProxies)
+	}
+	// The one location must match the mount in compose.local.yaml.
+	if len(cfg.StorageLocations) != 1 {
+		t.Fatalf("StorageLocations = %+v, want exactly one", cfg.StorageLocations)
+	}
+	loc := cfg.StorageLocations[0]
+	if loc.RootPath != "/storage/archive" || loc.Tier != "TIER3_MASTER_ARCHIVE" || !loc.ReadOnly {
+		t.Errorf("StorageLocations[0] = %+v, want read-only TIER3_MASTER_ARCHIVE at /storage/archive", loc)
+	}
+}
+
 func TestLoadAuthzGroups(t *testing.T) {
 	path := writeConfig(t, `
 authz:

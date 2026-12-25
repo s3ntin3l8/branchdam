@@ -316,6 +316,12 @@ type FaceScanState struct {
 	SampleStepMs int64
 }
 
+type Final struct {
+	NodeID         int64
+	RenderedAt     int64
+	ManifestNodeID sql.NullInt64
+}
+
 type FullHashProvenance struct {
 	NodeID           int64
 	FullHash         string

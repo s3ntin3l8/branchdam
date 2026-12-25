@@ -10,6 +10,40 @@ import (
 	"database/sql"
 )
 
+const countAgentEventsByStatus = `-- name: CountAgentEventsByStatus :many
+SELECT status, COUNT(*) AS total
+FROM event_queue
+GROUP BY status
+`
+
+type CountAgentEventsByStatusRow struct {
+	Status string
+	Total  int64
+}
+
+func (q *Queries) CountAgentEventsByStatus(ctx context.Context) ([]CountAgentEventsByStatusRow, error) {
+	rows, err := q.db.QueryContext(ctx, countAgentEventsByStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountAgentEventsByStatusRow{}
+	for rows.Next() {
+		var i CountAgentEventsByStatusRow
+		if err := rows.Scan(&i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countDueAgentEvents = `-- name: CountDueAgentEvents :one
 SELECT COUNT(*)
 FROM event_queue

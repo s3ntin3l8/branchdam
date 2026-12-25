@@ -45,7 +45,10 @@ Thumbs.db
 
 # Config and data with secrets — use config.example.yaml / .env.example instead
 config.yaml
+config.local.yaml
 .env
+# Example storage folder of the compose.local.yaml quickstart.
+/media/
 /data/
 *.db
 *.db-wal

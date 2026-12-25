@@ -37,6 +37,8 @@ var (
 	ErrDuplicate    = errors.New("the archive already holds this file")
 	ErrBadOriginal  = errors.New("the original must be a photo or video in the archive")
 	ErrNotMedia     = errors.New("only a photo or video can be filed as an edit")
+	ErrNotVideo     = errors.New("only a video can be filed as a final")
+	ErrNoArchive    = errors.New("there is no writable archive location")
 	ErrUnavailable  = errors.New("filing needs an inbox and exiftool")
 	// ErrItemChanged means the row was dismissed or changed while it was filed.
 	ErrItemChanged = errors.New("the inbox item changed while it was being filed")
@@ -65,6 +67,25 @@ func (p *Poller) fault(step string) error {
 // large copy is not abandoned when the caller's context ends, only when the
 // server shuts down.
 func (p *Poller) FileByHand(ctx context.Context, itemID, originalID int64, reviewedBy, reviewSource string) error {
+	return p.byHand(ctx, itemID, func(ctx context.Context, box storage.Location, item sqlcgen.InboxItem,
+		info fs.FileInfo, hash string,
+	) error {
+		o, ok, err := p.toOriginal(ctx, originalID)
+		if err != nil {
+			return err
+		}
+		if !ok || !isMedia(o.FileExt) {
+			return ErrBadOriginal
+		}
+		return p.fileEdit(ctx, box, item, info, hash, o, matchManual, review{by: reviewedBy, source: reviewSource})
+	})
+}
+
+// byHand checks that a held or failed item can still be filed and that the
+// archive does not hold it already, then runs file under the poller's lock.
+func (p *Poller) byHand(ctx context.Context, itemID int64,
+	file func(context.Context, storage.Location, sqlcgen.InboxItem, fs.FileInfo, string) error,
+) error {
 	ctx, done, ok := p.join(ctx)
 	if !ok {
 		return ErrUnavailable
@@ -117,14 +138,7 @@ func (p *Poller) FileByHand(ctx context.Context, itemID, originalID int64, revie
 			return ErrDuplicate
 		}
 	}
-	o, ok, err := p.toOriginal(ctx, originalID)
-	if err != nil {
-		return err
-	}
-	if !ok || !isMedia(o.FileExt) {
-		return ErrBadOriginal
-	}
-	return p.fileEdit(ctx, box, item, info, hash, o, matchManual, review{by: reviewedBy, source: reviewSource})
+	return file(ctx, box, item, info, hash)
 }
 
 // stage copies the inbox file to a hidden staging file in dir. It returns the
@@ -408,27 +422,12 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		if err := q.SetInboxNodeOrigin(ctx, sqlcgen.SetInboxNodeOriginParams{NodeID: node.ID, AgentID: item.AgentID}); err != nil {
 			return err
 		}
-		cycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{ChildNodeID: node.ID, ParentNodeID: o.ID})
-		if err != nil {
-			return err
-		}
-		if cycle {
-			return errors.New("the lineage edge would close a cycle")
-		}
-		if err := q.SetEditInboxEdge(ctx, sqlcgen.SetEditInboxEdgeParams{
+		if err := linkEdit(ctx, q, sqlcgen.SetEditInboxEdgeParams{
 			SourceNodeID: o.ID, TargetNodeID: node.ID, Confidence: confidence, EvidenceJson: string(evidence),
 			ReviewState:  state,
 			ReviewedBy:   sql.NullString{String: by.by, Valid: by.by != ""},
 			ReviewSource: sql.NullString{String: by.source, Valid: by.source != ""},
 		}); err != nil {
-			return err
-		}
-		if err := q.UpdateMediaNodeGraphStatus(ctx, sqlcgen.UpdateMediaNodeGraphStatusParams{
-			ID: node.ID, GraphStatus: "LINKED",
-		}); err != nil {
-			return err
-		}
-		if err := dirty.MarkTx(ctx, q, o.ID, node.ID); err != nil {
 			return err
 		}
 		rows, err := q.FileInboxItem(ctx, sqlcgen.FileInboxItemParams{
@@ -446,4 +445,27 @@ func (p *Poller) commitEdit(ctx context.Context, loc storage.Location, item sqlc
 		return p.fault("commit")
 	})
 	return nodeID, err
+}
+
+// linkEdit writes the lineage edge from an original to its edit and marks
+// both for the publish worker.
+func linkEdit(ctx context.Context, q *sqlcgen.Queries, edge sqlcgen.SetEditInboxEdgeParams) error {
+	cycle, err := q.WouldCreateCycle(ctx, sqlcgen.WouldCreateCycleParams{
+		ChildNodeID: edge.TargetNodeID, ParentNodeID: edge.SourceNodeID,
+	})
+	if err != nil {
+		return err
+	}
+	if cycle {
+		return errors.New("the lineage edge would close a cycle")
+	}
+	if err := q.SetEditInboxEdge(ctx, edge); err != nil {
+		return err
+	}
+	if err := q.UpdateMediaNodeGraphStatus(ctx, sqlcgen.UpdateMediaNodeGraphStatusParams{
+		ID: edge.TargetNodeID, GraphStatus: "LINKED",
+	}); err != nil {
+		return err
+	}
+	return dirty.MarkTx(ctx, q, edge.SourceNodeID, edge.TargetNodeID)
 }

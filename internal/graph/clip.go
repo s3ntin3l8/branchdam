@@ -296,6 +296,12 @@ func (e *Engine) ProposeClipLineage(ctx context.Context, nodeID int64) (int, err
 // writer, that the child is still UNLINKED and each pair still unrelated
 // (both can change while the scoring ran).
 func (e *Engine) proposeClip(ctx context.Context, child Node) ([]sqlcgen.MediaEdge, int, error) {
+	// A film is cut from its clips, never derived from one of them.
+	if e.db != nil {
+		if final, err := e.db.Reader.IsFinal(ctx, child.ID); err != nil || final {
+			return nil, 0, err
+		}
+	}
 	if e.clip == nil || e.db == nil {
 		return nil, 0, nil
 	}

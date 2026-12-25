@@ -52,6 +52,11 @@ SELECT COUNT(*)
 FROM event_queue
 WHERE status = 'PENDING';
 
+-- name: CountAgentEventsByStatus :many
+SELECT status, COUNT(*) AS total
+FROM event_queue
+GROUP BY status;
+
 -- name: CountFailedAgentEventsByAgent :one
 -- Permanently failed rows of one device, reported in its handshake.
 SELECT COUNT(*)

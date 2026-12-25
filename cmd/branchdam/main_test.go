@@ -908,12 +908,14 @@ func TestValidatePruneConfig(t *testing.T) {
 func TestSweptFromConfig(t *testing.T) {
 	cfg := []config.StorageLocation{
 		{Name: "nas", RootPath: "/n", Tier: "TIER2_EXPORTS", Sweep: true},
-		{Name: "archive", RootPath: "/a", Tier: "TIER3_MASTER_ARCHIVE", Sweep: true}, // never swept
-		{Name: "projects", RootPath: "/p", Tier: "PROJECTS", Sweep: false},           // not opted in
+		{Name: "archive", RootPath: "/a", Tier: "TIER3_MASTER_ARCHIVE", Sweep: true},    // never swept
+		{Name: "projects", RootPath: "/p", Tier: "PROJECTS", Sweep: false},              // not opted in
+		{Name: "vault", RootPath: "/v", Tier: "TIER3_MASTER_ARCHIVE", SweepEdits: true}, // edit sweep
+		{Name: "scratch", RootPath: "/s", Tier: "TIER2_EXPORTS", SweepEdits: true},      // ignored off Tier 3
 	}
 	got := sweptFromConfig(cfg)
-	if len(got) != 1 || got[0].Name != "nas" {
-		t.Fatalf("sweptFromConfig = %+v, want only nas", got)
+	if len(got) != 2 || got[0].Name != "nas" || got[1].Name != "vault" {
+		t.Fatalf("sweptFromConfig = %+v, want nas and vault", got)
 	}
 }
 

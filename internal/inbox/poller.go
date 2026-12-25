@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
+	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -46,6 +47,10 @@ type Poller struct {
 	// deps and userID are what filing an edit needs (WithFiling).
 	deps   pipeline.ScanDeps
 	userID int64
+	// fresh holds the paths whose row this pass inserted or reset: their
+	// size and mtime have not stayed unchanged over a pass yet. A sync.Map as
+	// FileByHand reads it from another goroutine.
+	fresh sync.Map
 	// mu is held while one item is processed or filed, by the loop or by
 	// FileByHand.
 	mu sync.Mutex
@@ -186,6 +191,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 		}
 	}()
 
+	p.fresh.Clear()
 	present := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
@@ -226,6 +232,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			p.fresh.Store(path, true)
 			changed = true
 		case item.SizeBytes != info.Size() || item.MtimeNs != info.ModTime().UnixNano():
 			err := p.db.InTx(ctx, func(q *sqlcgen.Queries) error {
@@ -236,6 +243,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			p.fresh.Store(path, true)
 			changed = true
 		case item.State == StateWaiting:
 			settled, err := p.process(ctx, box, item, info)
@@ -361,6 +369,12 @@ func (p *Poller) process(ctx context.Context, box storage.Location, item sqlcgen
 		return false, nil
 	}
 
+	// Before the duplicate check: two renders of one timeline have identical
+	// manifests, and each needs its own.
+	if isManifest(item.FileName) && p.canFile() {
+		return p.holdManifest(ctx, box, item, info, hash)
+	}
+
 	nodes, err := p.db.Reader.ListArchiveNodesByContentHash(ctx, &hash)
 	if err != nil {
 		return false, err
@@ -388,10 +402,16 @@ func (p *Poller) match(ctx context.Context, box storage.Location, item sqlcgen.I
 	if !p.canFile() || !isMedia(ext) {
 		return p.settle(ctx, item, StateHeld, ReasonNoMatch, hash)
 	}
-	if mediatype.IsVideo(ext) && hasManifest(item.Path) {
-		return p.settle(ctx, item, StateHeld, ReasonFinalManifest, hash)
+	if mediatype.IsVideo(ext) {
+		if done, changed, err := p.matchFinal(ctx, box, item, info, hash); done {
+			return changed, err
+		}
 	}
-	found, how, holdReason, err := p.findOriginals(ctx, box, item.FileName, item.Path, info, hash)
+	found, how, holdReason, err := p.findOriginals(ctx, item.FileName, item.Path, func() (*pipeline.Result, error) {
+		return pipeline.ProcessFile(ctx, p.deps, box,
+			indexer.Record{Path: item.Path, Size: info.Size(), ModTime: info.ModTime()},
+			pipeline.WithPrecomputedFullHash(hash))
+	})
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}

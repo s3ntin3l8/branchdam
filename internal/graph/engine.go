@@ -40,6 +40,7 @@ var relationshipTypes = map[string]bool{
 	"DUPLICATE_OF":    true,
 	"FRAME_OF":        true,
 	"CAMERA_PAIR":     true,
+	"USED_IN":         true,
 }
 
 // AndroidCameraPairResolver is the resolver name branchdam-mobile gives the
@@ -190,6 +191,12 @@ func (e *Engine) resolveCandidates(ctx context.Context, child Node) ([]sqlcgen.M
 		all = append(all, candidates...)
 	}
 
+	clips, err := e.finalClipCandidates(ctx, child)
+	if err != nil {
+		return nil, 0, err
+	}
+	all = append(all, clips...)
+
 	var existingRefs []sqlcgen.NodeReference
 	var refsErr error
 	if e.db != nil && (refsParsed || child.FileExt == "") {
@@ -230,7 +237,7 @@ func (e *Engine) resolveCandidates(ctx context.Context, child Node) ([]sqlcgen.M
 
 	var committed []sqlcgen.MediaEdge
 	var created int
-	err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+	err = e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		if refsChanged {
 			if err := q.DeleteNodeReferencesByNode(ctx, child.ID); err != nil {
 				return fmt.Errorf("clear node references: %w", err)
@@ -272,6 +279,16 @@ func (e *Engine) upsertCandidates(ctx context.Context, q *sqlcgen.Queries, merge
 				return nil, 0, fmt.Errorf("recheck corrected capture times: %w", err)
 			}
 			if !aligned {
+				continue
+			}
+		}
+
+		if versionRelationships[c.Rel] {
+			final, err := q.IsFinal(ctx, c.ChildID)
+			if err != nil {
+				return nil, 0, fmt.Errorf("check final %d: %w", c.ChildID, err)
+			}
+			if final {
 				continue
 			}
 		}

@@ -1,0 +1,43 @@
+# Single-host evaluation setup: no Traefik, no Authentik, password login
+# (auth.mode: local). See "Try it on one machine" in README.md. For
+# production use compose.yaml and docs/deploy.md instead.
+#
+#   docker compose -f compose.local.yaml up -d
+#
+# Needs BRANCHDAM_SECRET_KEY in .env and a config.local.yaml copied from
+# config.local.example.yaml.
+
+# Its own project name, so it never replaces the container or reuses the
+# data volume of a compose.yaml deployment in the same directory.
+name: branchdam-local
+
+services:
+  branchdam:
+    image: ghcr.io/s3ntin3l8/branchdam:latest
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TZ=UTC
+      - BRANCHDAM_SECRET_KEY=${BRANCHDAM_SECRET_KEY:?set BRANCHDAM_SECRET_KEY in .env (openssl rand -base64 32)}
+    ports:
+      # Loopback only: just this machine can reach it. To reach it from your
+      # LAN, change to "8080:8080" -- but traffic is then plain HTTP (passwords
+      # included), and until the first admin exists anyone who can reach the
+      # port can create it. Create the admin first, then widen.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - branchdam-data:/data
+      - type: bind
+        source: ./config.local.yaml
+        target: /config/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false # fail clearly if the config was not copied
+      # Example storage: put a few photos or videos in ./media, or point this
+      # at a folder you already have. Mounted read-only so an evaluation
+      # cannot change your files.
+      - ./media:/storage/archive:ro
+
+volumes:
+  branchdam-data:

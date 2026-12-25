@@ -26,6 +26,11 @@ they are under **+ Filter** as Origin and Device, with each device shown by its
 pairing label. `GET /api/v1/assets/facets` returns the `origin` and `device`
 counts. See [`schema.md`](schema.md) "Node origins".
 
+## Finals
+
+`final=true` keeps finished films (the `finals` table, [`schema.md`](schema.md) "Finals and `USED_IN`"). Saved
+collections store it like any other filter, so a publishing collection with it publishes films without their clips.
+
 ## Filtering by publish state
 
 `published` keeps assets by whether they are in Immich: `yes`, `no`, `pending`
