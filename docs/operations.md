@@ -62,7 +62,8 @@ The server gzips responses itself when the client sends
 JSON API responses and the web app's HTML, JavaScript, CSS, SVG and JSON
 files (also plain text and CSV) of at least 1 KiB, and sends
 `Vary: Accept-Encoding` with them. Web app files are compressed once per
-process; API responses on each request.
+process and the stored bytes served; `index.html` (the page shell, which is
+filled in per request) and API responses are compressed on each request.
 
 It leaves these uncompressed:
 
@@ -74,7 +75,7 @@ It leaves these uncompressed:
 - responses that carry a credential, because the length of a compressed secret
   can leak it: sign-in, session, MFA, password reset, user administration,
   access token, pairing and agent handshake routes, `/.well-known/`, the
-  publish preview, `/api/v1/config`, `/api/v1/settings`, and any response that
+  publish preview, activate and apply-rules routes, `/api/v1/config`, `/api/v1/settings`, and any response that
   sets a cookie;
 - responses with a strong `ETag` or an existing `Content-Encoding`.
 

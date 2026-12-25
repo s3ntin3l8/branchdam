@@ -18,8 +18,8 @@ type spaGzipCache struct {
 	files sync.Map // file name -> func() []byte
 }
 
-// gzipped returns name's compressed bytes, or nil when the file is not worth
-// compressing.
+// gzipped returns name's compressed bytes, or nil when the file is below
+// gzipMinSize or cannot be read.
 func (c *spaGzipCache) gzipped(name string) []byte {
 	load, ok := c.files.Load(name)
 	if !ok {
@@ -41,7 +41,9 @@ func gzipFile(fsys fs.FS, name string) []byte {
 	if _, err := zw.Write(data); err != nil {
 		return nil
 	}
-	if err := zw.Close(); err != nil || buf.Len() >= len(data) {
+	// The result is kept even when it is no smaller: declining would hand the
+	// file to compressMiddleware, which would gzip it again on every request.
+	if err := zw.Close(); err != nil {
 		return nil
 	}
 	return buf.Bytes()

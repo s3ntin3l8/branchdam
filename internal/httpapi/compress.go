@@ -48,7 +48,7 @@ var uncompressedRoots = []string{
 	"/api/v1/setup", "/api/v1/login", "/api/v1/session", "/api/v1/mfa",
 	"/api/v1/password-reset", "/api/v1/admin", "/api/v1/users/me/pats",
 	"/api/v1/companion/pairings", "/api/v1/agent/handshake",
-	"/api/v1/publish/preview",
+	"/api/v1/publish/preview", "/api/v1/publish/activate", "/api/v1/publish/apply-rules",
 	// Uploads and backups.
 	"/api/v1/upload", "/api/v1/uploads/tus",
 	"/api/v1/agent/upload", "/api/v1/agent/uploads/tus",
@@ -63,6 +63,10 @@ func uncompressedPath(method, p string) bool {
 		if p == root || strings.HasPrefix(p, root+"/") {
 			return true
 		}
+	}
+	// The multipart LUT upload; GET /api/v1/settings/luts stays compressible.
+	if method == http.MethodPut && strings.HasPrefix(p, "/api/v1/settings/luts/") {
+		return true
 	}
 	switch p {
 	// The Mapbox token and tile URL keys. Exact: their sub-routes carry none.

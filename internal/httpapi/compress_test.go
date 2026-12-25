@@ -7,9 +7,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -183,13 +186,16 @@ func TestCompressExclusions(t *testing.T) {
 		"/api/v1/admin/users/1/reset-password", "/api/v1/users/me/pats",
 		"/api/v1/companion/pairings", "/api/v1/companion/pairings/1/credentials",
 		"/api/v1/companion/pairings/1/qr.svg", "/api/v1/agent/handshake",
-		"/api/v1/publish/preview", "/api/v1/config", "/api/v1/settings",
+		"/api/v1/publish/preview", "/api/v1/publish/activate", "/api/v1/publish/apply-rules",
+		"/api/v1/config", "/api/v1/settings",
 		"/api/v1/upload", "/api/v1/uploads/tus/x", "/api/v1/agent/upload",
 		"/api/v1/agent/uploads/tus/x", "/api/v1/backup",
 	} {
 		kinds = append(kinds, kind{name: path, path: path})
 	}
-	kinds = append(kinds, kind{name: "inbox upload", method: http.MethodPost, path: "/api/v1/agent/inbox"})
+	kinds = append(kinds,
+		kind{name: "inbox upload", method: http.MethodPost, path: "/api/v1/agent/inbox"},
+		kind{name: "LUT upload", method: http.MethodPut, path: "/api/v1/settings/luts/dlog"})
 
 	for _, k := range kinds {
 		t.Run(k.name, func(t *testing.T) {
@@ -327,4 +333,47 @@ func TestCompressLeavesEventsAlone(t *testing.T) {
 		}
 	}
 	cancel()
+}
+
+// countingFS counts how often each file is opened.
+type countingFS struct {
+	fs.FS
+	opens *atomic.Int32
+}
+
+func (c countingFS) Open(name string) (fs.File, error) {
+	c.opens.Add(1)
+	return c.FS.Open(name)
+}
+
+func TestSPAGzipCache(t *testing.T) {
+	t.Parallel()
+	// Random bytes do not shrink: the stored form must be served all the same.
+	random := make([]byte, 4*gzipMinSize)
+	_, _ = rand.NewChaCha8([32]byte{1}).Read(random)
+	for name, data := range map[string][]byte{"text": []byte(compressibleJS), "incompressible": random} {
+		t.Run(name, func(t *testing.T) {
+			var opens atomic.Int32
+			c := &spaGzipCache{fsys: countingFS{fstest.MapFS{"assets/a.js": {Data: data}}, &opens}}
+			first := c.gzipped("assets/a.js")
+			afterFirst := opens.Load()
+			second := c.gzipped("assets/a.js")
+			if len(first) == 0 || &first[0] != &second[0] {
+				t.Fatal("second call did not return the stored bytes")
+			}
+			if got := opens.Load(); got != afterFirst {
+				t.Errorf("file reopened: %d opens, then %d", afterFirst, got)
+			}
+			if !bytes.Equal(gunzip(t, first), data) {
+				t.Error("decoded bytes differ")
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/assets/a.js", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			rr := httptest.NewRecorder()
+			if !c.serve(rr, req, "assets/a.js") || !bytes.Equal(rr.Body.Bytes(), first) {
+				t.Error("serve did not answer with the stored bytes")
+			}
+		})
+	}
 }
