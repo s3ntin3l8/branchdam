@@ -6,8 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"image/jpeg"
+	"log/slog"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // flakyRecognizer times out on 8x8 video frames only; diesWithCall makes the
@@ -47,6 +51,8 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	w := e.worker(e.frames)
 	flaky := &flakyRecognizer{fakeRecognizer: e.engine}
 	w.engine = func(Config) Recognizer { return flaky }
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	for range 3 {
 		if _, err := w.Run(context.Background()); err != nil {
@@ -60,6 +66,10 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	if s := scans[good]; s.State != "DONE" {
 		t.Fatalf("second node scan %+v", s)
 	}
+	// Once per failing item per pass.
+	if got := warns.Nodes("engine failed on this file"); !slices.Equal(got, []int64{bad, bad, bad}) {
+		t.Fatalf("warned for nodes %v, want %d once per pass", got, bad)
+	}
 }
 
 func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
@@ -70,11 +80,16 @@ func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
 	w := e.worker(e.frames)
 	flaky := &flakyRecognizer{fakeRecognizer: e.engine, diesWithCall: true}
 	w.engine = func(Config) Recognizer { return flaky }
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	if _, err := w.Run(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 	if len(e.scans()) != 0 {
 		t.Fatalf("outage wrote %+v", e.scans())
+	}
+	if got := warns.Nodes("engine failed on this file"); len(got) != 0 {
+		t.Fatalf("outage warned for nodes %v", got)
 	}
 }

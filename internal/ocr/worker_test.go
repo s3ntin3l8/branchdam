@@ -372,8 +372,9 @@ func TestWorkerWritesNothingWhenEngineIsDown(t *testing.T) {
 		t.Fatal("an unreachable engine wrote lines")
 	}
 
-	// A pass whose Ping succeeds but whose recognition call fails must also
-	// leave every line and scan row unwritten.
+	// An outage that starts mid-pass (the recognition call fails, then the
+	// health check does too) must also leave every line and scan row
+	// unwritten.
 	e.engine.mu.Lock()
 	e.engine.down = false
 	e.engine.recognizeDown = true

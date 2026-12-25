@@ -5,7 +5,11 @@ import (
 	"context"
 	"errors"
 	"image/jpeg"
+	"log/slog"
+	"slices"
 	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // flakyDetector times out on the first node's images only; diesWithCall makes
@@ -41,6 +45,8 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	good, _ := e.node(".jpg", e.locID, []int{2})
 	flaky := &flakyDetector{world: e.world}
 	w := e.worker(WithDetector(func(Config) Detector { return flaky }))
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	for range 3 {
 		if _, err := w.Run(context.Background()); err != nil {
@@ -54,6 +60,10 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	if s, err := e.db.Reader.GetFaceScanState(context.Background(), good); err != nil || s.State != "DONE" {
 		t.Fatalf("second node state %+v, %v", s, err)
 	}
+	// Once per failing item per pass.
+	if got := warns.Nodes("engine failed on this file"); !slices.Equal(got, []int64{bad, bad, bad}) {
+		t.Fatalf("warned for nodes %v, want %d once per pass", got, bad)
+	}
 }
 
 func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
@@ -61,11 +71,16 @@ func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
 	e.node(".jpg", e.locID, []int{1})
 	flaky := &flakyDetector{world: e.world, diesWithCall: true}
 	w := e.worker(WithDetector(func(Config) Detector { return flaky }))
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	if _, err := w.Run(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 	if n, err := e.db.Reader.CountFaceScanStates(context.Background()); err != nil || len(n) != 0 {
 		t.Fatalf("outage wrote %v, %v", n, err)
+	}
+	if got := warns.Nodes("engine failed on this file"); len(got) != 0 {
+		t.Fatalf("outage warned for nodes %v", got)
 	}
 }

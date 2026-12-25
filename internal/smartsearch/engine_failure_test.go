@@ -8,9 +8,13 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // flakyEncoder times out on 64 px wide images only; diesWithCall makes the
@@ -62,6 +66,8 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	w := e.worker()
 	enc := &flakyEncoder{}
 	w.encoder = func(Config) Encoder { return enc }
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	for range 3 {
 		if _, err := w.Run(context.Background()); err != nil {
@@ -75,6 +81,10 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	if s := states[good]; s.State != "DONE" {
 		t.Fatalf("second node %+v", s)
 	}
+	// Once per failing item per pass.
+	if got := warns.Nodes("engine failed on this file"); !slices.Equal(got, []int64{bad, bad, bad}) {
+		t.Fatalf("warned for nodes %v, want %d once per pass", got, bad)
+	}
 }
 
 func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
@@ -85,11 +95,30 @@ func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
 	w := e.worker()
 	enc := &flakyEncoder{diesWithCall: true}
 	w.encoder = func(Config) Encoder { return enc }
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	if _, err := w.Run(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 	if st := e.states(); len(st) != 0 {
 		t.Fatalf("outage wrote %+v", st)
+	}
+	if got := warns.Nodes("engine failed on this file"); len(got) != 0 {
+		t.Fatalf("outage warned for nodes %v", got)
+	}
+}
+
+func TestClipScanWarnsOncePerItem(t *testing.T) {
+	warns := &testutil.WarnLog{}
+	scan := clipScan{log: slog.New(warns), node: 7}
+	enc := &flakyEncoder{}
+	for ms := range int64(3) {
+		if err := scan.add(context.Background(), enc, image.NewRGBA(image.Rect(0, 0, 64, 64)), ms); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := warns.Nodes("engine failed on this file"); !slices.Equal(got, []int64{7}) {
+		t.Fatalf("warned for nodes %v, want one for node 7", got)
 	}
 }

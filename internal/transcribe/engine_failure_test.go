@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/s3ntin3l8/branchdam/internal/testutil"
 )
 
 // namedAudio writes the source's base name as the audio, so an engine fake
@@ -74,6 +78,8 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	e := newEnv(t)
 	bad, good := flakyClip(t, e, "long.mp4"), flakyClip(t, e, "short.mp4")
 	w := flakyWorker(e, &flakyTranscriber{fakeEngine: e.engine})
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	for range 3 {
 		if _, err := w.Run(context.Background()); err != nil {
@@ -87,17 +93,26 @@ func TestWorkerRecordsFailedWhenEngineAnswersPing(t *testing.T) {
 	if r := rows[good]; r.State != "DONE" {
 		t.Fatalf("second node %+v", r)
 	}
+	// Once per failing item per pass.
+	if got := warns.Nodes("engine failed on this file"); !slices.Equal(got, []int64{bad, bad, bad}) {
+		t.Fatalf("warned for nodes %v, want %d once per pass", got, bad)
+	}
 }
 
 func TestWorkerRecordsNothingWhenPingFailsToo(t *testing.T) {
 	e := newEnv(t)
 	flakyClip(t, e, "long.mp4")
 	w := flakyWorker(e, &flakyTranscriber{fakeEngine: e.engine, diesWithCall: true})
+	warns := &testutil.WarnLog{}
+	w.log = slog.New(warns)
 
 	if _, err := w.Run(context.Background()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 	if rows := e.transcripts(); len(rows) != 0 {
 		t.Fatalf("outage wrote %+v", rows)
+	}
+	if got := warns.Nodes("engine failed on this file"); len(got) != 0 {
+		t.Fatalf("outage warned for nodes %v", got)
 	}
 }
