@@ -220,6 +220,10 @@ type Querier interface {
 	// failures (CountFailedOcr, ListFailedOcr, RetryOcr match
 	// ListOcrScanCandidates).
 	CountFailedOcr(ctx context.Context, arg CountFailedOcrParams) (int64, error)
+	// Preview clips: a row is eligible while preview_clip_candidates holds the
+	// node (live, server-readable video master without a proxy). UNSUPPORTED is
+	// not a failure, as for thumbnails. No reason is stored.
+	CountFailedPreviewClip(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedReprobe(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	CountFailedSummary(ctx context.Context, arg CountFailedSummaryParams) (int64, error)
@@ -1622,6 +1626,9 @@ type Querier interface {
 	ListFailedFace(ctx context.Context, arg ListFailedFaceParams) ([]ListFailedFaceRow, error)
 	ListFailedHashBackfill(ctx context.Context, arg ListFailedHashBackfillParams) ([]ListFailedHashBackfillRow, error)
 	ListFailedOcr(ctx context.Context, arg ListFailedOcrParams) ([]ListFailedOcrRow, error)
+	// FAILED means all 5 attempts (thumbs.DefaultMaxAttempts) were used; older
+	// rows recorded 0 attempts with it.
+	ListFailedPreviewClip(ctx context.Context, arg ListFailedPreviewClipParams) ([]ListFailedPreviewClipRow, error)
 	ListFailedRehash(ctx context.Context, arg ListFailedRehashParams) ([]ListFailedRehashRow, error)
 	ListFailedReprobe(ctx context.Context, arg ListFailedReprobeParams) ([]ListFailedReprobeRow, error)
 	ListFailedSummary(ctx context.Context, arg ListFailedSummaryParams) ([]ListFailedSummaryRow, error)
@@ -2975,6 +2982,8 @@ type Querier interface {
 	RetryHashBackfill(ctx context.Context, arg RetryHashBackfillParams) (int64, error)
 	RetryInboxItem(ctx context.Context, id int64) (int64, error)
 	RetryOcr(ctx context.Context, arg RetryOcrParams) (int64, error)
+	// No updated_at: it is the thumbnail's cache key (preview_clips.sql).
+	RetryPreviewClip(ctx context.Context, nodeID sql.NullInt64) (int64, error)
 	// ERROR waits on rehash_checked_at and MISMATCH on rehash_retry_at: only
 	// that one timestamp moves. Never source, full_hash, state or counters.
 	RetryRehash(ctx context.Context, nodeID sql.NullInt64) (int64, error)

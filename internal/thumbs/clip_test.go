@@ -334,7 +334,7 @@ func TestClipWorkerRetriesCameraRaw(t *testing.T) {
 	clock.Freeze(time.Now().Add(time.Hour))
 	t.Cleanup(clock.Unfreeze)
 	processClips(t, w)
-	if got := clipRow(t, database, node.ID).PreviewClipState; got != ClipUnsupported {
-		t.Errorf("after the last attempt = %s, want UNSUPPORTED", got)
+	if got := clipRow(t, database, node.ID); got.PreviewClipState != ClipUnsupported || got.PreviewClipAttempts != 2 {
+		t.Errorf("after the last attempt = %s/%d, want UNSUPPORTED/2", got.PreviewClipState, got.PreviewClipAttempts)
 	}
 }

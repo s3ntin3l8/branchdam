@@ -20,6 +20,7 @@ const (
 	WorkerFaces         = "faces"
 	WorkerSummaries     = "summaries"
 	WorkerThumbnails    = "thumbnails"
+	WorkerPreviewClips  = "previewClips"
 	WorkerHashBackfill  = "hashBackfill"
 	WorkerRehash        = "rehash"
 	WorkerReprobe       = "reprobe"
@@ -29,8 +30,8 @@ const (
 func ProcessingWorkers() []string {
 	return []string{
 		WorkerTranscription, WorkerOCR, WorkerSmartSearch, WorkerFaces,
-		WorkerSummaries, WorkerThumbnails, WorkerHashBackfill, WorkerRehash,
-		WorkerReprobe,
+		WorkerSummaries, WorkerThumbnails, WorkerPreviewClips, WorkerHashBackfill,
+		WorkerRehash, WorkerReprobe,
 	}
 }
 
@@ -78,6 +79,8 @@ func CountFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID 
 		return q.CountFailedSummary(ctx, sqlcgen.CountFailedSummaryParams{NodeID: nodeID, Model: s.SummaryModel})
 	case WorkerThumbnails:
 		return q.CountFailedThumbnail(ctx, nodeID)
+	case WorkerPreviewClips:
+		return q.CountFailedPreviewClip(ctx, nodeID)
 	case WorkerHashBackfill:
 		if s.HashDisabled {
 			return 0, nil
@@ -112,6 +115,9 @@ func ListFailed(ctx context.Context, q *sqlcgen.Queries, worker string, nodeID s
 	case WorkerThumbnails:
 		rows, err := q.ListFailedThumbnail(ctx, sqlcgen.ListFailedThumbnailParams{NodeID: nodeID, Lim: limit, Off: offset})
 		return failedItems(rows, err, func(r sqlcgen.ListFailedThumbnailRow) FailedItem { return FailedItem(r) })
+	case WorkerPreviewClips:
+		rows, err := q.ListFailedPreviewClip(ctx, sqlcgen.ListFailedPreviewClipParams{NodeID: nodeID, Lim: limit, Off: offset})
+		return failedItems(rows, err, func(r sqlcgen.ListFailedPreviewClipRow) FailedItem { return FailedItem(r) })
 	case WorkerHashBackfill:
 		if s.HashDisabled {
 			return nil, nil
@@ -158,6 +164,8 @@ func RetryFailedTx(ctx context.Context, q *sqlcgen.Queries, worker string, nodeI
 		return q.RetrySummary(ctx, sqlcgen.RetrySummaryParams{NodeID: nodeID, Model: s.SummaryModel})
 	case WorkerThumbnails:
 		return q.RetryThumbnail(ctx, nodeID)
+	case WorkerPreviewClips:
+		return q.RetryPreviewClip(ctx, nodeID)
 	case WorkerHashBackfill:
 		if s.HashDisabled {
 			return 0, nil

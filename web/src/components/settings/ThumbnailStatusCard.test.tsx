@@ -11,6 +11,7 @@ describe("ThumbnailStatusCard", () => {
     vi.mocked(api.getThumbnailStatus).mockResolvedValue({
       thumbnails: { pending: 1, ready: 2, unsupported: 3, failed: 4 },
       previewClips: { pending: 5, ready: 6, unsupported: 7, failed: 8 },
+      previewClipsEnabled: true,
     });
     render(
       <QueryClientProvider client={new QueryClient()}>

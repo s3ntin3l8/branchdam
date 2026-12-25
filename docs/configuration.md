@@ -698,8 +698,9 @@ whole video when shorter). The asset list's peek plays it instead of the origina
 `preview_clip_state` is `NONE`, `PENDING`, `READY`, `UNSUPPORTED` (no `ffmpeg`, no video stream,
 or camera raw video `ffmpeg` cannot decode) or `FAILED` (five attempts failed). `UNSUPPORTED` and
 `FAILED` are retried after a restart once the clip version or the availability of `ffmpeg` or
-`ffprobe` differs, or through **Settings → Processing & performance → Retry failed thumbnails**. Settings shows the
-counts for thumbnails and clips.
+`ffprobe` differs, or through **Settings → Processing & performance → Retry failed thumbnails**. The
+[Processing page](operations.md#processing) lists `FAILED` clips and retries them one at a time or
+together. Settings shows the counts for thumbnails and clips.
 
 ### Display LUTs
 

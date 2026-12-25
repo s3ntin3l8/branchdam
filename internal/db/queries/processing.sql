@@ -450,6 +450,40 @@ WHERE thumb_state = 'FAILED' AND id IN (
       AND n.thumb_state = 'FAILED'
       AND l.tier <> 'TIER0_LOCAL_STAGING');
 
+-- Preview clips: a row is eligible while preview_clip_candidates holds the
+-- node (live, server-readable video master without a proxy). UNSUPPORTED is
+-- not a failure, as for thumbnails. No reason is stored.
+
+-- name: CountFailedPreviewClip :one
+SELECT COUNT(*)
+FROM media_nodes n
+JOIN preview_clip_candidates c ON c.node_id = n.id
+WHERE (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND n.preview_clip_state = 'FAILED';
+
+-- name: ListFailedPreviewClip :many
+-- FAILED means all 5 attempts (thumbs.DefaultMaxAttempts) were used; older
+-- rows recorded 0 attempts with it.
+SELECT n.id AS node_id, n.file_path,
+       CAST('failed after ' || COALESCE(NULLIF(n.preview_clip_attempts, 0), 5) || ' attempts' AS TEXT) AS error,
+       CAST(COALESCE(NULLIF(n.preview_clip_attempts, 0), 5) AS INTEGER) AS attempts,
+       CAST(0 AS INTEGER) AS last_attempt_at
+FROM media_nodes n
+JOIN preview_clip_candidates c ON c.node_id = n.id
+WHERE (n.id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL)
+  AND n.preview_clip_state = 'FAILED'
+ORDER BY n.id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: RetryPreviewClip :execrows
+-- No updated_at: it is the thumbnail's cache key (preview_clips.sql).
+UPDATE media_nodes
+SET preview_clip_state = 'PENDING', preview_clip_version = '',
+    preview_clip_attempts = 0, preview_clip_next_attempt_unix = 0
+WHERE preview_clip_state = 'FAILED' AND id IN (
+    SELECT c.node_id FROM preview_clip_candidates c
+    WHERE c.node_id = sqlc.narg('node_id') OR sqlc.narg('node_id') IS NULL);
+
 -- name: CountFailedHashBackfill :one
 SELECT COUNT(*)
 FROM hash_backfill_attempts a
