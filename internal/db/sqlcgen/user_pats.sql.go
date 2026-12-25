@@ -78,7 +78,9 @@ SELECT up.id AS id, up.user_id AS user_id, up.name AS name, up.hashed_key AS has
        up.expires_at AS expires_at, up.revoked_at AS revoked_at,
        u.username AS owner_username, u.email AS owner_email,
        u.is_admin AS owner_is_admin, u.disabled_at AS owner_disabled_at,
-       u.idp_admin_lost_at AS owner_idp_admin_lost_at
+       u.idp_admin_lost_at AS owner_idp_admin_lost_at,
+       u.source AS owner_source, u.auth_provider AS owner_auth_provider,
+       u.idp_admin_confirmed_at AS owner_idp_admin_confirmed_at
 FROM user_pats AS up
 JOIN users AS u ON u.id = up.user_id
 WHERE up.hashed_key = ?1 AND up.revoked_at IS NULL
@@ -95,20 +97,23 @@ WHERE up.hashed_key = ?1 AND up.revoked_at IS NULL
 `
 
 type GetUserPATByHashRow struct {
-	ID                  int64
-	UserID              int64
-	Name                string
-	HashedKey           string
-	ScopesJson          string
-	CreatedAt           int64
-	LastUsedAt          sql.NullInt64
-	ExpiresAt           sql.NullInt64
-	RevokedAt           sql.NullInt64
-	OwnerUsername       string
-	OwnerEmail          sql.NullString
-	OwnerIsAdmin        int64
-	OwnerDisabledAt     sql.NullInt64
-	OwnerIdpAdminLostAt sql.NullInt64
+	ID                       int64
+	UserID                   int64
+	Name                     string
+	HashedKey                string
+	ScopesJson               string
+	CreatedAt                int64
+	LastUsedAt               sql.NullInt64
+	ExpiresAt                sql.NullInt64
+	RevokedAt                sql.NullInt64
+	OwnerUsername            string
+	OwnerEmail               sql.NullString
+	OwnerIsAdmin             int64
+	OwnerDisabledAt          sql.NullInt64
+	OwnerIdpAdminLostAt      sql.NullInt64
+	OwnerSource              string
+	OwnerAuthProvider        string
+	OwnerIdpAdminConfirmedAt sql.NullInt64
 }
 
 // Hot path: called on every authenticated PAT request. UNIQUE on
@@ -123,6 +128,10 @@ type GetUserPATByHashRow struct {
 // Demoting an admin therefore invalidates their non-MCP tokens on the
 // next request: the token surfaces as sql.ErrNoRows, which the
 // middleware turns into 401, identical to a revoked token.
+// A forward-auth owner's stale admin confirmation (00127) depends on
+// authz.adminConfirmMaxAge, so it is not filtered here: the owner_source,
+// owner_auth_provider and owner_idp_admin_confirmed_at columns are for
+// PATService.Lookup, which every other reader of this query must copy.
 // Lookup repeats the admin-or-MCP-only check so a query change cannot
 // silently widen it.
 //
@@ -152,6 +161,9 @@ func (q *Queries) GetUserPATByHash(ctx context.Context, hashedKey string) (GetUs
 		&i.OwnerIsAdmin,
 		&i.OwnerDisabledAt,
 		&i.OwnerIdpAdminLostAt,
+		&i.OwnerSource,
+		&i.OwnerAuthProvider,
+		&i.OwnerIdpAdminConfirmedAt,
 	)
 	return i, err
 }

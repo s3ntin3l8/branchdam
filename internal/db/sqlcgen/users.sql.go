@@ -22,8 +22,10 @@ func (q *Queries) CountAttributionUsers(ctx context.Context) (int64, error) {
 }
 
 const createAttributionUser = `-- name: CreateAttributionUser :one
-INSERT INTO users (auth_provider, external_uid, username, email, is_admin, source, password_hash, last_seen_at, created_at, created_by)
-VALUES (?1, ?2, ?3, ?4, ?5, 'forward-link', NULL, unixepoch(), unixepoch(), 'attribution-bootstrap')
+INSERT INTO users (auth_provider, external_uid, username, email, is_admin, source, password_hash, last_seen_at, created_at, created_by,
+                   idp_admin_confirmed_at)
+VALUES (?1, ?2, ?3, ?4, ?5, 'forward-link', NULL, unixepoch(), unixepoch(), 'attribution-bootstrap',
+        CASE WHEN ?5 = 1 THEN unixepoch() END)
 ON CONFLICT (auth_provider, external_uid) DO UPDATE SET external_uid = excluded.external_uid
 RETURNING id
 `
@@ -238,13 +240,17 @@ func (q *Queries) GetSystemUserID(ctx context.Context) (int64, error) {
 }
 
 const getUserAdminStatus = `-- name: GetUserAdminStatus :one
-SELECT is_admin, disabled_at, idp_admin_lost_at FROM users WHERE id = ?1
+SELECT is_admin, disabled_at, idp_admin_lost_at, source, auth_provider, idp_admin_confirmed_at
+FROM users WHERE id = ?1
 `
 
 type GetUserAdminStatusRow struct {
-	IsAdmin        int64
-	DisabledAt     sql.NullInt64
-	IdpAdminLostAt sql.NullInt64
+	IsAdmin             int64
+	DisabledAt          sql.NullInt64
+	IdpAdminLostAt      sql.NullInt64
+	Source              string
+	AuthProvider        string
+	IdpAdminConfirmedAt sql.NullInt64
 }
 
 // Live authority check for PAT minting (issue #453 PR E): the PAT
@@ -258,7 +264,14 @@ type GetUserAdminStatusRow struct {
 func (q *Queries) GetUserAdminStatus(ctx context.Context, id int64) (GetUserAdminStatusRow, error) {
 	row := q.db.QueryRowContext(ctx, getUserAdminStatus, id)
 	var i GetUserAdminStatusRow
-	err := row.Scan(&i.IsAdmin, &i.DisabledAt, &i.IdpAdminLostAt)
+	err := row.Scan(
+		&i.IsAdmin,
+		&i.DisabledAt,
+		&i.IdpAdminLostAt,
+		&i.Source,
+		&i.AuthProvider,
+		&i.IdpAdminConfirmedAt,
+	)
 	return i, err
 }
 

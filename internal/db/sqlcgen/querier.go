@@ -1019,6 +1019,10 @@ type Querier interface {
 	// Demoting an admin therefore invalidates their non-MCP tokens on the
 	// next request: the token surfaces as sql.ErrNoRows, which the
 	// middleware turns into 401, identical to a revoked token.
+	// A forward-auth owner's stale admin confirmation (00127) depends on
+	// authz.adminConfirmMaxAge, so it is not filtered here: the owner_source,
+	// owner_auth_provider and owner_idp_admin_confirmed_at columns are for
+	// PATService.Lookup, which every other reader of this query must copy.
 	// Lookup repeats the admin-or-MCP-only check so a query change cannot
 	// silently widen it.
 	//
@@ -3072,6 +3076,9 @@ type Querier interface {
 	SetDevicePairingKind(ctx context.Context, arg SetDevicePairingKindParams) error
 	SetFaceClusterHidden(ctx context.Context, arg SetFaceClusterHiddenParams) (int64, error)
 	SetFaceClusterName(ctx context.Context, arg SetFaceClusterNameParams) error
+	// Stamps a browser request that asserted an admin group on a forward-auth
+	// row. See 00127. At most one write per row and hour: ?3 is now - 3600.
+	SetIdPAdminConfirmed(ctx context.Context, arg SetIdPAdminConfirmedParams) error
 	// Records (non-NULL) or clears (NULL) the loss of the IdP admin group on
 	// a forward-jit row. See 00118.
 	SetIdPAdminLost(ctx context.Context, arg SetIdPAdminLostParams) error

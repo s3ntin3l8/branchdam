@@ -152,6 +152,24 @@ person never comes back through the proxy, disable the account in
 branchDAM (`auth.mode` `local` or `both`). Regaining the group restores the
 tokens, once the user next opens the web UI (it loads `/api/v1/me`).
 
+Because an owner who stops using the browser is never seen to lose the
+group, the admin status of a forward-auth user (forward-link or
+forward-JIT) also expires. Each browser request that asserts an admin group
+confirms it (recorded at most once an hour). Once the last confirmation is
+older than `authz.adminConfirmMaxAge` (default `720h`, 30 days), the owner
+counts as a non-admin for tokens: admin-scoped tokens answer 401, minting
+them is 403, and `mcp:*`-only tokens keep working without admin rights. The
+next browser request asserting the group restores them, provided it is
+recognisably the same person: a forward-link account is matched by the
+proxy's uid (or email and username together), a forward-JIT account by
+email (or by username when the proxy sends none). A request that only
+shares the username confirms nothing, so a forward-JIT account whose email
+changes at the identity provider, or a forward-link account whose uid and
+email both change, stays expired; restore the old value, or use an account
+branchDAM can match. `0` disables the expiry. Local accounts and the bootstrap token's service account never
+expire. On upgrade, current admins count as confirmed at the time of the
+migration.
+
 For an MCP-only token, `LocalUserView.IsAdmin`
 is the owner's actual `is_admin`, so a non-admin assistant credential
 does not pass `RequireAdmin` on admin routes. Every other token keeps

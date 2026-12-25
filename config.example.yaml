@@ -125,6 +125,10 @@ authz:
   # Empty list (default) permits all authenticated users and logs a WARN at startup.
   groups:
     - branchdam-admins
+  # Personal access tokens carry no groups. A forward-auth user stays an
+  # admin for them this long after the last browser request that asserted
+  # an admin group. 0 disables the check (docs/admin-pats.md).
+  adminConfirmMaxAge: 720h
 
 # Admin Personal Access Tokens (docs/admin-pats.md). When bootstrapPAT
 # is non-empty, the first boot mints a one-shot wildcard admin PAT and
