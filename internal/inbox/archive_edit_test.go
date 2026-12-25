@@ -14,6 +14,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/metadata"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -423,5 +424,52 @@ func TestArchiveSweepRetriesAChangedSidecar(t *testing.T) {
 	})
 	if err != nil || v != "55" {
 		t.Errorf("rating = %q, %v; want 55", v, err)
+	}
+}
+
+// A video with a render manifest beside it is a finished film, not an edit.
+func TestMatchEditLeavesAVideoWithAManifestAlone(t *testing.T) {
+	e := newEditEnv(t)
+	ctx := context.Background()
+	e.original(t, "clip.mp4", camera("R5", shot)...)
+	path := filepath.Join(e.archive, "clip_edit.mp4")
+	// A tagged JPEG under a video name: exiftool will not write a stand-in video.
+	e.photo(t, path+".jpg", camera("R5", shot)...)
+	if err := os.Rename(path+".jpg", path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, err := e.guard.Resolve(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := pipeline.ProcessFile(ctx, e.deps, loc,
+		indexer.Record{Path: path, Size: info.Size(), ModTime: info.ModTime()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := func() pipeline.EditLink {
+		t.Helper()
+		link, err := e.p.MatchEdit(ctx, *r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	if match() == nil {
+		t.Fatal("without a manifest: no link, want one")
+	}
+	for _, name := range []string{"clip_edit.mp4.dam.json", "clip_edit.dam.json"} {
+		manifest := filepath.Join(e.archive, name)
+		write(t, manifest, `{}`)
+		if match() != nil {
+			t.Errorf("%s: got a link, want none", name)
+		}
+		if err := os.Remove(manifest); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
