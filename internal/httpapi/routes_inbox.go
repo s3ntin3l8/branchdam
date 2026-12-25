@@ -63,6 +63,8 @@ func toInboxItemDTO(r sqlcgen.InboxItem) inboxItemDTO {
 type ListInboxOutput struct {
 	Body struct {
 		Items []inboxItemDTO `json:"items"`
+		// Configured says whether a storage location is marked inbox: true.
+		Configured bool `json:"configured"`
 	}
 }
 
@@ -94,6 +96,7 @@ func (s *Server) handleListInbox(ctx context.Context, _ *struct{}) (*ListInboxOu
 		return nil, huma.Error500InternalServerError("list inbox", err)
 	}
 	out := &ListInboxOutput{}
+	_, out.Body.Configured = inbox.Location(s.guard)
 	out.Body.Items = make([]inboxItemDTO, 0, len(rows))
 	for _, r := range rows {
 		out.Body.Items = append(out.Body.Items, toInboxItemDTO(r))

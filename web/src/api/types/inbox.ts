@@ -26,4 +26,12 @@ export interface InboxItem {
 
 export interface ListInboxResponse {
   items: InboxItem[];
+  // Whether a storage location is marked inbox: true.
+  configured: boolean;
+}
+
+export interface FileInboxItemRequest {
+  as: "edit" | "final";
+  // Required with as: "edit".
+  originalId?: number;
 }

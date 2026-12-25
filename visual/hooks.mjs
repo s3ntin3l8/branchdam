@@ -65,6 +65,10 @@ export async function beforeScene({ context, page, scene }) {
       }
     });
   }
+  if (scene.name === "inbox-empty") {
+    // The demo has an inbox with one file per state; only this scene sees an install without one.
+    await context.route("**/api/v1/inbox", (route) => route.fulfill({ json: { items: [], configured: false } }));
+  }
   if (scene.name === "ingest-leave-uploads") {
     // Never answered, so the run stays in flight and nothing is written to the demo.
     await context.route("**/api/v1/upload", () => {});
