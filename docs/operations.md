@@ -84,6 +84,28 @@ didn't rebuild `web/`. Re-pull with `--no-cache` and confirm the new UI build sh
 A mismatch on UI build between the Settings page and the value `/api/v1/config` returns
 means the browser is holding a stale shell: hard-refresh (`Ctrl/Cmd+Shift+R`).
 
+### One-off path repair
+
+Paths stored before device paths were cleaned can be spelled like `/archive/a/./b.mov` or
+`/archive/a//b.mov`, which a lookup by `/archive/a/b.mov` misses. The first start after the upgrade
+rewrites them (`media_nodes.file_path` and `node_path_history.file_path`) and logs one line,
+`path repair: canonicalised stored paths`, with `rewritten`, `collisions` and `skipped` counts.
+Nothing is merged or deleted, and later starts neither rescan nor log. `skipped` counts values left
+as they were: not an absolute path, outside every location, in a virtual one, reserved (`.trash`,
+`.part`, inbox), ending in a segment that cleaning would change (a trailing `/.`), with a `..` after
+anything but an existing real directory, running through a file where a directory was, or a history row whose clean spelling the node already has.
+While a location cannot be loaded or a path cannot be read (`retryNextStart=true`), or a re-path
+move is still being recovered, the repair runs again on the next start.
+
+A warning `path repair: two live nodes are the same path, both left unchanged` names both nodes
+(`nodeId`/`nodeUuid` and `otherNodeId`/`otherNodeUuid`) that would end up at `path`: one file
+indexed twice. Both rows are left as they were. There is no in-app merge. Take care before
+trashing one of the two: both name the same file, so outside a Tier-3 or read-only location trashing
+either moves that file into `.trash`. The repair does not revisit them by itself: if only one of a
+pair is live later and is still spelled the old way, stop the server, run
+`DELETE FROM worker_fingerprints WHERE worker = 'path_canonicalisation';` on the database and start
+it again.
+
 ## Backup and restore
 
 ### Automatic snapshot before a migration

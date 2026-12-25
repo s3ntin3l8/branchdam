@@ -50,7 +50,8 @@ type ingestDeps struct {
 // startIngest starts the ingest pipeline: the hash and probe pools, the graph
 // engine, the Immich supervisor, attribution, re-path recovery, the watcher and
 // sweeper supervisors and the agent drainer. A startup failure exits the
-// process.
+// process. It returns nil, with the database already closed, when ctx was
+// cancelled during the stored-path repair.
 func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger, cfg *config.Config, st *storageDeps) *ingestDeps {
 	database, guard, settingsStore, tusStore := st.database, st.guard, st.settingsStore, st.tusStore
 
@@ -166,6 +167,22 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	// any scan or watcher can see a file under two names.
 	if err := repath.NewRunner(database, guard, log, nil, nil).RecoverAtStartup(ctx); err != nil {
 		log.Error("repath: recovery incomplete; scans of the affected location stay blocked until it succeeds", "err", err)
+	} else {
+		// One-off: rewrite paths stored before agent paths were cleaned.
+		// Not while a re-path move is pending, whose journal names the old
+		// spelling.
+		_, err := pipeline.RepairNonCanonicalPaths(ctx, database, guard, log, st.skippedLocations)
+		if ctx.Err() != nil {
+			closeDatabase(log, database, false)
+			prober.Close()
+			return nil
+		}
+		if err != nil {
+			log.Error("repair non-canonical stored paths", "err", err)
+			closeDatabase(log, database, false)
+			prober.Close()
+			os.Exit(1)
+		}
 	}
 
 	var supervisor *pipeline.WatcherSupervisor

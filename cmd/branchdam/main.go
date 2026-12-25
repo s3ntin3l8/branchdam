@@ -91,6 +91,9 @@ func main() {
 		return
 	}
 	in := startIngest(ctx, stop, log, &cfg, st)
+	if in == nil {
+		return
+	}
 	defer in.peopleUnsubscribe()
 	bg := startBackgroundWorkers(ctx, log, &cfg, st, in)
 	defer bg.geotagUnsubscribe()

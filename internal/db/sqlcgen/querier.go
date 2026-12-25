@@ -2103,6 +2103,9 @@ type Querier interface {
 	// One internal metadata value per node, for the given nodes; node_ids is a
 	// JSON array. Backs the captureTimeSource field of the asset list.
 	ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error)
+	// Queries for the one-off rewrite of non-canonical stored paths
+	// (internal/pipeline.RepairNonCanonicalPaths). Keep this file ASCII-only.
+	ListNodePathsForRepair(ctx context.Context, arg ListNodePathsForRepairParams) ([]ListNodePathsForRepairRow, error)
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)
@@ -2170,6 +2173,7 @@ type Querier interface {
 	// NULL or sealed, so it is read for completeness but never re-written
 	// here (the plaintext key for a legacy row is not recoverable).
 	ListPairingSecrets(ctx context.Context) ([]ListPairingSecretsRow, error)
+	ListPathHistoryForRepair(ctx context.Context, arg ListPathHistoryForRepairParams) ([]ListPathHistoryForRepairRow, error)
 	// Claims only rows whose retry backoff has elapsed (next_attempt_at <= now,
 	// unix seconds from the drainer's clock). A row deferred by
 	// ScheduleAgentEventRetry stays PENDING but is skipped until then, so it
@@ -3059,6 +3063,12 @@ type Querier interface {
 	// matches reality. Keyed by hashed_key because the bootstrap path
 	// knows the hash, not the row id.
 	RevokeUserPATByHash(ctx context.Context, hashedKey string) (int64, error)
+	// Changes the spelling of one path only. file_name, filename_stem, the
+	// location, the lifecycle state and the hashes stay as they are.
+	RewriteNodeFilePath(ctx context.Context, arg RewriteNodeFilePathParams) (int64, error)
+	// OR IGNORE: when the node already has a row for the clean spelling, the old
+	// row is left as it is rather than deleted.
+	RewritePathHistoryFilePath(ctx context.Context, arg RewritePathHistoryFilePathParams) (int64, error)
 	// Records one more failed attempt and defers the row until next_attempt_at
 	// (unix seconds), computed by the drainer's exponential backoff.
 	ScheduleAgentEventRetry(ctx context.Context, arg ScheduleAgentEventRetryParams) error
