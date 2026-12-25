@@ -112,6 +112,16 @@ func commitOne(ctx context.Context, q *sqlcgen.Queries, locationID int64, r Resu
 			stats.Touched++
 			return q.TouchMediaNode(ctx, sqlcgen.TouchMediaNodeParams{ID: existing.ID, MtimeUnix: existing.MtimeUnix})
 		}
+		// r read a file the server wrote and could not record: refresh the
+		// row first, so it is committed as unchanged content.
+		if u := inPlaceRewrites.unrefreshed(r.Path); u != nil && u.describes(existing, r) {
+			if err := refreshRowAfterWrite(ctx, q, existing.ID, r.Size, r.ModTime.Unix(), r.FastHash); err != nil {
+				return fmt.Errorf("refresh node after in-place write: %w", err)
+			}
+			if existing, err = q.GetMediaNodeByID(ctx, existing.ID); err != nil {
+				return fmt.Errorf("re-read refreshed node: %w", err)
+			}
+		}
 		if existing.FastHash != nil && *existing.FastHash == r.FastHash {
 			// The full hash is the authority on whether the bytes changed.
 			// fast_hash samples only three 2 MiB windows, so a same-size
