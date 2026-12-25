@@ -51,8 +51,19 @@ func TestSweepMissingHonoursWalkVerdict(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	deps, location, paths := scannedLocation(t)
-	// A later pass that saw one unrelated file: both nodes are sweepable.
-	seen := seenFiles{startedAt: mustGetLiveNode(t, deps.DB, paths[0]).LastSeenAt + 1, count: 1}
+	// The first scan may stamp the files in different seconds. Force that case,
+	// with paths[0] the earlier one, so a cutoff taken from it alone fails.
+	if _, err := deps.DB.ExecInTx(ctx, "UPDATE media_nodes SET last_seen_at = ? WHERE id = ?",
+		mustGetLiveNode(t, deps.DB, paths[1]).LastSeenAt-1, mustGetLiveNode(t, deps.DB, paths[0]).ID); err != nil {
+		t.Fatalf("backdate %s: %v", filepath.Base(paths[0]), err)
+	}
+	// A later pass that saw one unrelated file: both nodes are sweepable, so cut
+	// off after the latest one.
+	var lastSeen int64
+	for _, p := range paths {
+		lastSeen = max(lastSeen, mustGetLiveNode(t, deps.DB, p).LastSeenAt)
+	}
+	seen := seenFiles{startedAt: lastSeen + 1, count: 1}
 
 	sweepMissing(ctx, deps, location, seen, newUncertainPaths(), false)
 	requireLifecycle(t, deps, paths, "ACTIVE")
