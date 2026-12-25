@@ -308,7 +308,7 @@ Every migration after `00001_init.sql`, in order:
 | `00128_inbox_lookup_indexes.sql` | `idx_inbox_items_full_hash` and `idx_inbox_items_agent` | Lookups of `inbox_items` by content hash and by device, for device uploads |
 | `00129_published_copies.sql` | `published_copies` (`source_node_id` UNIQUE and `copy_node_id` FK RESTRICT, `path` UNIQUE, `method` `LINK`/`COPY`/`PREVIEW`, `source_hash`, `size_bytes`, `mtime_unix`, `state` `PENDING`/`PUBLISHED`/`REMOVING`/`REMOVED`/`CONFLICT`/`FAILED`, `error`, retry columns) and `publish_dirty` (`node_id`, `created_at`, `generation`) | What the publish reconciler wrote into the exports folder and which groups it still has to look at (`docs/curation.md` 4). Down drops both tables |
 | `00130_pairing_client_version.sql` | `device_pairing_seen.client_version` (`TEXT NOT NULL DEFAULT ''`) | The `clientVersion` a paired device sent on its latest handshake, shown on the Companion pairing page. Down drops the column |
-| `00131_event_queue_first_failed_at.sql` | `event_queue.first_failed_at` (`INTEGER`, nullable) | When a re-queued agent event first failed permanently; NULL means the row was never re-queued. The drainer re-checks a re-queued row for newer changes before applying it. Down drops the column |
+| `00132_event_queue_first_failed_at.sql` | `event_queue.first_failed_at` (`INTEGER`, nullable) | When a re-queued agent event first failed permanently; NULL means the row was never re-queued. The drainer re-checks a re-queued row for newer changes before applying it. Down drops the column |
 
 ### Camera names
 
