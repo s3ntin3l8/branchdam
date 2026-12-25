@@ -499,6 +499,10 @@ func WithMoveLog(ctx context.Context) (context.Context, *MoveLog) {
 	return context.WithValue(ctx, moveLogKey{}, ml), ml
 }
 
+// Trashed lists the nodes recorded as flipped to TRASHED, for
+// QueueDeviceRemovalsTx.
+func (m *moveLog) Trashed() []int64 { return m.trashed }
+
 // Undo renames every recorded move back (newest first, best effort).
 func (m *moveLog) Undo(guard *storage.Guard, log *slog.Logger) { m.undo(guard, log) }
 

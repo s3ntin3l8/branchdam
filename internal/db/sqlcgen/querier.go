@@ -995,6 +995,7 @@ type Querier interface {
 	GetRemoteSyncState(ctx context.Context, arg GetRemoteSyncStateParams) (RemoteSyncState, error)
 	GetRepathMove(ctx context.Context, id int64) (RepathMove, error)
 	GetReprobeAttempt(ctx context.Context, nodeID int64) (ReprobeAttempt, error)
+	GetRetireCandidate(ctx context.Context, id int64) (RetireCandidate, error)
 	GetSavedAssetFilterName(ctx context.Context, arg GetSavedAssetFilterNameParams) (string, error)
 	GetScanJob(ctx context.Context, id int64) (ScanJob, error)
 	GetServerID(ctx context.Context) (string, error)
@@ -1211,6 +1212,7 @@ type Querier interface {
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	InsertRepathMove(ctx context.Context, arg InsertRepathMoveParams) (int64, error)
 	InsertRepathRun(ctx context.Context, storageLocationID int64) error
+	InsertRetireCandidate(ctx context.Context, arg InsertRetireCandidateParams) error
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
 	InsertTranscriptSegment(ctx context.Context, arg InsertTranscriptSegmentParams) error
@@ -1430,6 +1432,8 @@ type Querier interface {
 	// itself reported (internal:camera_model_raw, empty when camera_model is it).
 	// Backs the camera-name worker's keyset batches (internal/cameranames).
 	ListCameraNameBatch(ctx context.Context, arg ListCameraNameBatchParams) ([]ListCameraNameBatchRow, error)
+	// The other half of each RAW+JPEG pair among the given nodes.
+	ListCameraPairPartners(ctx context.Context, nodeIds string) ([]ListCameraPairPartnersRow, error)
 	// The subset of node_ids (JSON array) that are the source of an active,
 	// accepted/confirmed CAMERA_PAIR edge from a still RAW to a live JPEG/HEIC
 	// target. Matches companion_nodes so the RAW+JPEG badge never shows unless
@@ -1561,6 +1565,8 @@ type Querier interface {
 	// when a stale .srt stamp still nominates the video. When include_unpaired is
 	// 0, only videos with a paired .srt are returned.
 	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
+	// What a person kept or unpublished, which the pass must not list again.
+	ListDecidedRetireCandidates(ctx context.Context) ([]RetireCandidate, error)
 	// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
 	// the default, when a trustworthy first-hand geotagged neighbour sits within
 	// margin_seconds (wide enough for any applied_tz offset plus the neighbour
@@ -2202,6 +2208,8 @@ type Querier interface {
 	ListNodePeople(ctx context.Context, nodeID int64) ([]NodePerson, error)
 	ListNodePlaces(ctx context.Context, nodeID int64) ([]ListNodePlacesRow, error)
 	ListNodeReferences(ctx context.Context, nodeID int64) ([]NodeReference, error)
+	// The given nodes and every version that replaced one of them.
+	ListNodeSuccessors(ctx context.Context, nodeIds string) ([]ListNodeSuccessorsRow, error)
 	// Every tag row of the given nodes (a JSON array of ids) with its source.
 	ListNodeTagSources(ctx context.Context, nodeIds string) ([]ListNodeTagSourcesRow, error)
 	ListNodeTrack(ctx context.Context, nodeID int64) ([]ListNodeTrackRow, error)
@@ -2250,6 +2258,7 @@ type Querier interface {
 	// Scan outcomes (status: done and failed counts).
 	ListOcrStates(ctx context.Context) ([]ListOcrStatesRow, error)
 	ListOpenInboxItems(ctx context.Context) ([]InboxItem, error)
+	ListOpenRetireCandidates(ctx context.Context) ([]RetireCandidate, error)
 	// Exports or companions cascade-trashed with parent ?1 that have not been
 	// restored since. pipeline.RestoreTrashedAsset restores only these, so an
 	// export or companion the user trashed on its own stays in the trash when
@@ -2438,6 +2447,8 @@ type Querier interface {
 	// (ix_full_hash_provenance_agent) so a fully verified archive costs an
 	// empty index range per pass, not a media_nodes scan.
 	ListRehashCandidates(ctx context.Context, arg ListRehashCandidatesParams) ([]ListRehashCandidatesRow, error)
+	// The review list (docs/curation.md 6). Id lists are JSON arrays.
+	ListRejectedNodeIDs(ctx context.Context) ([]int64, error)
 	// Backs GET /api/v1/assets/{id}/sync-status: every remote_sync_state row for
 	// a node (both remotes), ordered by remote for a stable DTO.
 	ListRemoteSyncStateByNode(ctx context.Context, nodeID int64) ([]RemoteSyncState, error)
@@ -2459,6 +2470,9 @@ type Querier interface {
 	ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
+	ListRetireCandidates(ctx context.Context, arg ListRetireCandidatesParams) ([]ListRetireCandidatesRow, error)
+	// Each node with the signals the review list and its guards look at.
+	ListRetireNodes(ctx context.Context, nodeIds string) ([]ListRetireNodesRow, error)
 	ListSavedAssetFilters(ctx context.Context, userID int64) ([]SavedAssetFilter, error)
 	ListSavedSearchIncludedIDs(ctx context.Context, savedSearchID int64) ([]int64, error)
 	ListSavedSearchItems(ctx context.Context, savedSearchID int64) ([]ListSavedSearchItemsRow, error)
@@ -2630,6 +2644,11 @@ type Querier interface {
 	// (upload_captured_at_unix) or an uploader. The caller applies the
 	// finer rules; this is only the cheap pre-filter. Keyset on id.
 	ListUploadRefileCandidates(ctx context.Context, arg ListUploadRefileCandidatesParams) ([]ListUploadRefileCandidatesRow, error)
+	// Every film each clip is used in. An edge of a superseded clip counts for
+	// its latest version. A rejection of the same pair drops a resolver's link,
+	// not a person's. qualifies marks a film that is ACTIVE in the archive with a
+	// server-verified hash; trashed one that is gone.
+	ListUsedInPairs(ctx context.Context) ([]ListUsedInPairsRow, error)
 	// Backs GET /api/v1/users/me/pats -- lists all the calling user's
 	// PATs, including revoked (so the UI can show "last used 3 days ago,
 	// revoked yesterday" history). Plaintext is never stored, so the
@@ -3138,6 +3157,7 @@ type Querier interface {
 	// Moves one of the caller's pending removals to a final state. Zero rows
 	// means the id is not the caller's, or is not pending.
 	ResolveDeviceRemoval(ctx context.Context, arg ResolveDeviceRemovalParams) (int64, error)
+	ResolveRetireCandidate(ctx context.Context, arg ResolveRetireCandidateParams) (int64, error)
 	ResolveTimelineScopeOwner(ctx context.Context, arg ResolveTimelineScopeOwnerParams) (bool, error)
 	// Backs T7's regression guard: v_media_edges_resolved.parent_missing must
 	// be true for every relationship_type, not just DERIVED_FROM -- the thing
@@ -3302,6 +3322,7 @@ type Querier interface {
 	SetPublishedCopyPending(ctx context.Context, arg SetPublishedCopyPendingParams) error
 	SetPublishedCopyPublished(ctx context.Context, arg SetPublishedCopyPublishedParams) error
 	SetPublishedCopyState(ctx context.Context, arg SetPublishedCopyStateParams) error
+	SetRetireEvidence(ctx context.Context, arg SetRetireEvidenceParams) error
 	// Turning a rule on also shares the collection; turning it off leaves it
 	// shared.
 	SetSavedSearchPublish(ctx context.Context, arg SetSavedSearchPublishParams) error

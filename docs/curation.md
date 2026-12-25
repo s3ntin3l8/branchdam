@@ -312,7 +312,9 @@ Actions:
   choice publishes it. A rejected file stays hidden until its flag is cleared. A kept file is listed
   again only on new evidence: a new reject, another final, or another device delete.
 - **Remove from Immich** sets a manual unpublish on that file.
-- **Move to trash** runs the trash flow, companions included, and moves archive files (§6.5).
+- **Move to trash** runs the trash flow, companions included, and moves archive files (§6.5). The
+  camera JPEG of a RAW is such a companion. A file with a companion or export used in a film is refused,
+  and nothing is moved.
 
 ### 6.2 When a file is listed
 
@@ -327,6 +329,9 @@ Actions:
 
 If the reason goes away (the flag is cleared, the link rejected, the final trashed, the photo
 restored), an open candidate is withdrawn.
+
+The pass runs after each publish reconciler pass, so only while publishing is on; while it is off
+`GET /retire` returns nothing and every action is refused. Device deletes are not listed yet (#887).
 
 ### 6.3 Device deletes
 

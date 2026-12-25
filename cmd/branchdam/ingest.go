@@ -18,6 +18,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/repath"
+	"github.com/s3ntin3l8/branchdam/internal/retire"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/sync"
@@ -138,6 +139,8 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 		func() string { return settingsStore.Effective().Immich.ExportPath },
 		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast),
 		publish.WithRules(httpapi.NewPublishRuleFilter(database)),
+		// The review list reads which files are published, so it follows each pass.
+		publish.WithAfterPass(func(ctx context.Context) (bool, error) { return retire.Sync(ctx, database) }),
 		publish.WithPreviews(prober, func() int { return settingsStore.Effective().Publish.MinPreviewEdge }))
 	publishWorker.Start(ctx)
 

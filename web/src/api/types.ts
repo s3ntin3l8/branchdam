@@ -29,3 +29,4 @@ export * from "./types/faces";
 export * from "./types/trash";
 export * from "./types/inbox";
 export * from "./types/publish";
+export * from "./types/retire";

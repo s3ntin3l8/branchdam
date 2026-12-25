@@ -187,6 +187,10 @@ const (
 	// or clear (docs/curation.md 7.1).
 	EventPublishOverridesChanged = "publish.overrides_changed"
 
+	// EventRetireActions is a keep, unpublish or trash on the review list
+	// (docs/curation.md 7.4). Each trashed file also gets asset.trashed.
+	EventRetireActions = "retire.actions"
+
 	// EventUploadsRefiled records one applied "fix dates and folders of
 	// uploads" run (never a dry run).
 	EventUploadsRefiled = "uploads.refiled"

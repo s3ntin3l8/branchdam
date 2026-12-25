@@ -1,5 +1,9 @@
 import type {
   InboxItem,
+  ListRetireParams,
+  ListRetireResponse,
+  RetireActionsRequest,
+  RetireActionsResponse,
   ListInboxResponse,
   AssetPublish,
   PublishOverridesRequest,
@@ -732,6 +736,18 @@ export const api = {
     request<PublishPreview>("/api/v1/publish/apply-rules", { method: "POST", body: JSON.stringify(body) }),
   setCollectionPublish: (id: number, body: CollectionPublishInput) =>
     request<Collection>(`/api/v1/collections/${id}/publish`, { method: "PUT", body: JSON.stringify(body) }),
+
+  // The review list (docs/curation.md 7.4); the actions are admin only.
+  listRetire: (params: ListRetireParams = {}) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) query.set(key, String(value));
+    }
+    const qs = query.toString();
+    return request<ListRetireResponse>(`/api/v1/retire${qs ? `?${qs}` : ""}`);
+  },
+  runRetireActions: (body: RetireActionsRequest) =>
+    request<RetireActionsResponse>("/api/v1/retire/actions", { method: "POST", body: JSON.stringify(body) }),
 
   // Companion pairing API. /qr.svg is registered directly on the mux
   // (Huma is JSON-only), so it lives outside request<T> -- the SPA
