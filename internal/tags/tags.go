@@ -1,7 +1,8 @@
 // Package tags owns the projected asset_tags sources: catalog (the pick and
 // reject flags of a desktop photo catalog, refreshCatalogTx), embedded (keywords
 // the file carries) and lineage (tags copied down the graph). Every function
-// here runs inside the caller's writer transaction and does no I/O.
+// here runs inside the caller's writer transaction and does no I/O, except
+// ComputeLineageDiff, which only reads.
 //
 // It also writes the auto rows (SetAutoTx) the smart-search tag rules
 // compute.
@@ -258,26 +259,69 @@ type lineageRow struct {
 }
 
 // RefreshLineageTx makes every lineage row match ListDerivedTagLineage: the
-// global pass the coalesced scan/edge loop runs (internal/sync), which also
-// catches edge and lifecycle changes no tag write saw.
+// global pass, which also catches edge and lifecycle changes no tag write saw.
+// It is for callers already inside a writer transaction; the coalesced
+// scan/edge loop (internal/sync) uses ComputeLineageDiff and
+// ApplyLineageDiffTx, so it does not walk the graph on the writer.
 func RefreshLineageTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
-	derived, err := q.ListDerivedTagLineage(ctx)
+	want, have, err := globalLineage(ctx, q)
 	if err != nil {
 		return false, err
+	}
+	return applyLineage(ctx, q, want, have)
+}
+
+// LineageDiff names the nodes whose stored lineage rows did not match the
+// walk when ComputeLineageDiff read them.
+type LineageDiff struct{ nodeIDs []int64 }
+
+// Empty reports that there is nothing to apply.
+func (d LineageDiff) Empty() bool { return len(d.nodeIDs) == 0 }
+
+// ComputeLineageDiff is the read side of RefreshLineageTx. It writes nothing,
+// so q may be a reader transaction (db.DB.ReadTx).
+func ComputeLineageDiff(ctx context.Context, q *sqlcgen.Queries) (LineageDiff, error) {
+	want, have, err := globalLineage(ctx, q)
+	if err != nil {
+		return LineageDiff{}, err
+	}
+	stale, missing := diffLineage(want, have)
+	var ids []int64
+	for _, row := range slices.Concat(stale, missing) {
+		ids = append(ids, row.node)
+	}
+	slices.Sort(ids)
+	return LineageDiff{nodeIDs: slices.Compact(ids)}, nil
+}
+
+// ApplyLineageDiffTx applies diff inside the writer transaction. The diff may
+// be stale by now, so only its node ids are used: their rows (and those below
+// them) are derived again from the current state, and an edge or tag committed
+// since the read is never undone.
+func ApplyLineageDiffTx(ctx context.Context, q *sqlcgen.Queries, diff LineageDiff) (bool, error) {
+	return refreshLineageBelowTx(ctx, q, diff.nodeIDs)
+}
+
+// globalLineage reads the derived (want) and stored (have) rows of the whole
+// library.
+func globalLineage(ctx context.Context, q *sqlcgen.Queries) (want, have []lineageRow, err error) {
+	derived, err := q.ListDerivedTagLineage(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	stored, err := q.ListLineageTags(ctx)
 	if err != nil {
-		return false, err
+		return nil, nil, err
 	}
-	want := make([]lineageRow, len(derived))
+	want = make([]lineageRow, len(derived))
 	for i, row := range derived {
 		want[i] = lineageRow{node: row.NodeID, tag: row.Tag, origin: row.OriginID, hasOrigin: true}
 	}
-	have := make([]lineageRow, len(stored))
+	have = make([]lineageRow, len(stored))
 	for i, row := range stored {
 		have[i] = lineageRow{node: row.NodeID, tag: row.Tag, origin: row.SourceNodeID.Int64, hasOrigin: row.SourceNodeID.Valid}
 	}
-	return applyLineage(ctx, q, want, have)
+	return want, have, nil
 }
 
 // refreshLineageBelowTx makes the lineage rows of nodeIDs and every node
@@ -317,22 +361,36 @@ func refreshLineageBelowTx(ctx context.Context, q *sqlcgen.Queries, nodeIDs []in
 	return applyLineage(ctx, q, want, have)
 }
 
-// applyLineage diffs the derived rows (sorted, never on a node already
-// holding the tag from another source) against the stored ones: a stored
-// row the walk no longer explains (or explains from another origin) goes, a
-// missing one is added.
-func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lineageRow) (bool, error) {
+// diffLineage compares the derived rows (sorted, never on a node already
+// holding the tag from another source) with the stored ones: stale holds the
+// stored rows the walk no longer explains (or explains from another origin),
+// missing the derived rows to add, in derived order.
+func diffLineage(derived, stored []lineageRow) (stale, missing []lineageRow) {
 	want := make(map[lineageKey]int64, len(derived))
 	for _, row := range derived {
 		want[lineageKey{row.node, row.tag}] = row.origin
 	}
-	changed := false
 	for _, row := range stored {
 		key := lineageKey{row.node, row.tag}
 		if origin, ok := want[key]; ok && row.hasOrigin && row.origin == origin {
 			delete(want, key)
 			continue
 		}
+		stale = append(stale, row)
+	}
+	for _, row := range derived {
+		if _, ok := want[lineageKey{row.node, row.tag}]; ok {
+			missing = append(missing, row)
+		}
+	}
+	return stale, missing
+}
+
+// applyLineage writes what diffLineage finds between derived and stored.
+func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lineageRow) (bool, error) {
+	stale, missing := diffLineage(derived, stored)
+	changed := false
+	for _, row := range stale {
 		if err := q.DeleteLineageTag(ctx, sqlcgen.DeleteLineageTagParams{NodeID: row.node, Tag: row.tag}); err != nil {
 			return false, err
 		}
@@ -341,7 +399,7 @@ func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lin
 		}
 		changed = true
 	}
-	if len(want) == 0 {
+	if len(missing) == 0 {
 		return changed, nil
 	}
 	system, err := systemUserID(ctx, q)
@@ -349,14 +407,10 @@ func applyLineage(ctx context.Context, q *sqlcgen.Queries, derived, stored []lin
 		return false, err
 	}
 	// derived is sorted; insert in that order so ids are deterministic.
-	for _, row := range derived {
-		origin, ok := want[lineageKey{row.node, row.tag}]
-		if !ok {
-			continue
-		}
+	for _, row := range missing {
 		n, err := q.InsertLineageTag(ctx, sqlcgen.InsertLineageTagParams{
 			NodeID: row.node, Tag: row.tag, CreatedByUserID: system,
-			SourceNodeID: sql.NullInt64{Int64: origin, Valid: true},
+			SourceNodeID: sql.NullInt64{Int64: row.origin, Valid: true},
 		})
 		if err != nil {
 			return false, err

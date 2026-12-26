@@ -2879,6 +2879,14 @@ type Querier interface {
 	// candidate with the exact same direction and FINAL_EXPORT type so it can
 	// still refresh that edge.
 	PairHasBlockingFinalExport(ctx context.Context, arg PairHasBlockingFinalExportParams) (bool, error)
+	// Whether the people refresh (internal/sync, refreshPeopleLineageTx) would
+	// write anything, so it can ask on the reader and leave the writer alone when
+	// it would not. Each branch mirrors one statement of the refresh:
+	// DeleteRejectionsOfEmptyFaceClusters/DeleteEmptyFaceClusters,
+	// DeleteStalePeopleLineage, InsertPeopleLineage (node_people.sql) and the four
+	// Delete/InsertMissing face statements (faces.sql). Change them together;
+	// TestPeopleRefreshPendingMatchesRefresh checks each branch.
+	PeopleRefreshPending(ctx context.Context) (int64, error)
 	// Queries behind GET /readyz. Keep them trivial: the writer check holds the
 	// single writer connection for as long as PingDatabase takes.
 	PingDatabase(ctx context.Context) (int64, error)

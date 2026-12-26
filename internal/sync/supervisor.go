@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
@@ -50,8 +51,10 @@ type Supervisor struct {
 	peopleKick   chan struct{}
 	peopleEvents <-chan struct{}
 	peopleNotify func()
-	peopleQueued bool         // a triggered import has not started yet; guarded by mu
-	peopleStatus PeopleStatus // guarded by mu
+	peopleMinGap time.Duration // 0 = defaultPeopleMinGap
+	peoplePasses atomic.Int64  // lineage passes run, read by tests
+	peopleQueued bool          // a triggered import has not started yet; guarded by mu
+	peopleStatus PeopleStatus  // guarded by mu
 	closing      bool
 	mu           sync.Mutex
 	rootCtx      context.Context // set by Start; every worker's context is derived from this
