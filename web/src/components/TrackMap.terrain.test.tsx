@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TrackMap from "./TrackMap";
 import type { AssetTrackGeoJSON } from "../api/types";
 import { createMapLibreMock, stubWebGL } from "./vectorMapTestKit";
+import type { Track3DLayer } from "../lib/track3dLayer";
 
 const kit = vi.hoisted(() => ({ current: null as unknown }));
 type Kit = ReturnType<typeof createMapLibreMock>;
@@ -140,6 +141,66 @@ describe("TrackMap 3D terrain on the vector renderer", () => {
     k().map.queryTerrainElevation.mockReturnValue(1200);
     act(() => k().state.handlers.idle?.());
     expect(k().state.layers.map((l) => l.id)).toContain("bdam-track-3d");
+  });
+
+  // Runs the 3D layer the way MapLibre does, on a WebGL whose shaders compile and link, or do not.
+  function paint3D(shadersWork: boolean) {
+    const gl = new Proxy({} as Record<string, unknown>, {
+      get: (_, name) =>
+        name === "getShaderParameter" || name === "getProgramParameter" ? () => shadersWork : () => ({}),
+    }) as unknown as WebGL2RenderingContext;
+    const layer = k().state.layers.find((l) => l.id === "bdam-track-3d") as unknown as Track3DLayer;
+    layer.onAdd!(k().map as never, gl);
+    act(() => void layer.render(gl, { modelViewProjectionMatrix: new Array(16).fill(0) } as never));
+  }
+
+  it("marks the 3D path only once it is painted, and the map drawn only at the idle after that", async () => {
+    renderMap();
+    await loaded();
+    const { container } = k().state;
+    act(() => k().state.handlers.idle?.());
+    expect(container.dataset.mapTrack).toBe("true");
+    act(() => screen.getByRole("button", { name: "3D" }).click());
+    expect(container.dataset.track3d).toBeUndefined();
+
+    // The idle that rebuilds the path leaves the map not drawn and the new path not painted.
+    paint3D(true);
+    act(() => k().state.handlers.idle?.());
+    expect(container.dataset.mapDrawn).toBe("false");
+    expect(container.dataset.track3d).toBeUndefined();
+
+    paint3D(true);
+    expect(container.dataset.track3d).toBe("true");
+    act(() => k().state.handlers.idle?.());
+    expect(container.dataset.mapDrawn).toBe("true");
+
+    act(() => screen.getByRole("button", { name: "3D" }).click());
+    expect(container.dataset.track3d).toBeUndefined();
+  });
+
+  it.each(["bdam-track-line", "bdam-track-ends"])(
+    "never marks the flight path when the map goes idle without %s",
+    async (missing) => {
+      k().map.queryRenderedFeatures.mockImplementation((o) => (o!.layers.includes(missing) ? [] : [{}]));
+      renderMap();
+      await loaded();
+      act(() => k().state.handlers.idle?.());
+      expect(k().state.container.dataset.mapDrawn).toBe("true");
+      expect(k().state.container.dataset.mapTrack).toBeUndefined();
+    },
+  );
+
+  it("never marks the 3D path when its shaders fail, so it is never painted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    renderMap();
+    await loaded();
+    act(() => screen.getByRole("button", { name: "3D" }).click());
+    paint3D(false);
+    act(() => k().state.handlers.idle?.());
+    paint3D(false);
+    act(() => k().state.handlers.idle?.());
+    expect(k().state.container.dataset.mapDrawn).toBe("true");
+    expect(k().state.container.dataset.track3d).toBeUndefined();
   });
 
   it("waits for the map to be idle before building the 3D path while the DEM tiles load", async () => {

@@ -432,6 +432,41 @@ async function holdScroll(page, scene, where) {
   if (!settled) throw new Error(`${scene.name}: the page keeps scrolling ${where}`);
 }
 
+// What a vector map scene must show before its shot: `data-map-drawn` is set by web/src/lib/mapDrawnSignal.ts,
+// `data-map-points` by VectorMap, `data-map-track` by VectorTrackCanvas and `data-track3d` by useTerrainTrack. A map that never gets there
+// fails the capture instead of being shot empty. The flight path scenes name their map: without a track the panel shows a pin-only Location map.
+const FLIGHT_PATH_DRAWN = '[aria-label="Flight path map"][data-map-track="true"][data-map-drawn="true"]';
+const MAP_READY = {
+  "map-vector": '[data-map-drawn="true"][data-map-points="true"]',
+  "asset-flight-path-vector": FLIGHT_PATH_DRAWN,
+  // Without `data-map-track`: 3D hides the flat line, so a map rebuilt after a lost WebGL context cannot set it again.
+  "asset-flight-path-terrain": '[aria-label="Flight path map"][data-map-drawn="true"][data-track3d="true"]',
+};
+// The demo renders WebGL in software, several pages at once.
+const MAP_WAIT_MS = 30_000;
+
+async function waitForMap(page, scene) {
+  // settle also runs right after goto, on the asset list: the Location panel (and its map) exists only after the click step.
+  if (scene.name.startsWith("asset-") && (await page.getByText("From DJI flight log").count()) === 0) return;
+  const wait = async (selector) => {
+    await page
+      .locator(selector)
+      .first()
+      .waitFor({ state: "attached", timeout: MAP_WAIT_MS })
+      .catch(() => {
+        throw new Error(`${scene.name}: no ${selector} after ${MAP_WAIT_MS / 1000}s, the map is not drawn`);
+      });
+  };
+  if (scene.name === "asset-flight-path-terrain" && (await page.locator('button:text-is("3D")[aria-pressed="true"]').count()) === 0) {
+    // Turn 3D on here, not in a scene step: the button enables only once the style has loaded.
+    // The flat track first: 3D hides its line, so `data-map-track` could not be set after the click.
+    await wait(FLIGHT_PATH_DRAWN);
+    await wait('button:text-is("3D"):not([disabled])');
+    await page.locator('button:text-is("3D")').click();
+  }
+  await wait(MAP_READY[scene.name]);
+}
+
 export async function settle({ page, scene }) {
   // The first call, before the click steps: queue one file for them to start.
   if (scene.name === "ingest-leave-uploads" && (await page.getByText("Upload Queue").count()) === 0) {
@@ -444,16 +479,6 @@ export async function settle({ page, scene }) {
     // Type once the field rows are in (so the filter has registry fields to search); a repeat call refills the same text.
     await page.locator('[data-testid="settings-page"] [data-testid^="field-row-"]').first().waitFor({ timeout: 10000 });
     await page.getByRole("searchbox", { name: "Filter settings" }).fill("log");
-  }
-  if (scene.name === "map-vector") {
-    // The 3D button enables once the style has loaded; give the canvas a few frames to draw its layers.
-    await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
-    await page.waitForTimeout(1500);
-  }
-  // settle also runs right after goto, on the asset list, before the click step: no map exists yet then.
-  if (scene.name === "asset-flight-path-vector" && (await page.locator("canvas.maplibregl-canvas").count()) > 0) {
-    // The flight path is a non-interactive preview with no 3D button: wait for its layers to draw.
-    await page.waitForTimeout(1500);
   }
   if (scene.name === "asset-capture-clock") {
     const disclosure = page.getByText("Set offset from a reference", { exact: true });
@@ -752,18 +777,7 @@ export async function settle({ page, scene }) {
     }
   }
 
-  // settle also runs right after goto, on the asset list: the Location panel (and its map) exists only after the click step.
-  if (scene.name === "asset-flight-path-terrain" && (await page.getByText("From DJI flight log").count()) > 0) {
-    // Turn 3D on here, not in a scene step, so a browser without WebGL still gets the Leaflet fallback shot (no 3D
-    // button then). The button enables once the style has loaded; the flat DEM tile and the 3D path then need a few frames.
-    const toggle = page.locator('button:text-is("3D")');
-    await toggle.waitFor({ timeout: 10000 }).catch(() => {});
-    if ((await toggle.count()) > 0) {
-      await page.locator('button:text-is("3D"):not([disabled])').waitFor({ timeout: 10000 }).catch(() => {});
-      if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-      await page.waitForTimeout(2500);
-    }
-  }
+  if (Object.hasOwn(MAP_READY, scene.name)) await waitForMap(page, scene);
   if (scene.name === "asset-capture-clock" || scene.name === "asset-capture-edit") {
     // The app scrolls inside <main>, so the document is only as tall as the viewport and visual-kit clamps the
     // target's padding to it. Left to scrollIntoViewIfNeeded, this tall card can end flush with the viewport's
