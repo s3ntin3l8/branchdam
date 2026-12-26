@@ -38,7 +38,10 @@ SELECT n.id, n.file_ext,
        CAST(EXISTS (SELECT 1 FROM retire_candidates r
                     WHERE r.node_id IN (SELECT v.version_id FROM versions v WHERE v.node_id = n.id)
                       AND r.state = 'OPEN' AND r."trigger" = 'USED_IN_FINAL'
-                      AND json_extract(r.evidence_json, '$.hide') = 1) AS INTEGER) AS in_review
+                      AND json_extract(r.evidence_json, '$.hide') = 1) AS INTEGER) AS in_review,
+       CAST(EXISTS (SELECT 1 FROM retire_candidates r
+                    WHERE r.node_id = n.id AND r."trigger" = 'DEVICE_DELETE'
+                      AND r.state = 'OPEN') AS INTEGER) AS device_deleted
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 LEFT JOIN edit_versions v ON v.node_id = n.id

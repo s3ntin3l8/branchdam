@@ -29,6 +29,7 @@ export type PublishState = "published" | "not_published";
 export type PublishReason =
   | "manual_publish"
   | "manual_unpublish"
+  | "device_deleted"
   | "original_unpublished"
   | "rejected"
   | "original_published"

@@ -23,8 +23,9 @@ export interface CompanionPairingListItem {
 
 // What a device delete without a scope does on the server: "ignore" keeps the
 // server copy, "trash" moves it to the server trash, "ask" keeps it and lets
-// the device ask the user later.
-export type DeviceDeleteDefault = "ignore" | "trash" | "ask";
+// the device ask the user later, "hide_and_review" keeps it, hides it from
+// Immich and puts it on the review list.
+export type DeviceDeleteDefault = "ignore" | "trash" | "ask" | "hide_and_review";
 
 // UpdatePairing: PATCH /{id}. Admin only.
 export interface UpdateCompanionPairingRequest {

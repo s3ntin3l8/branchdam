@@ -75,6 +75,7 @@ const DELETE_DEFAULT_OPTIONS: { value: DeviceDeleteDefault; label: string }[] = 
   { value: "ignore", label: "Ignore on server" },
   { value: "trash", label: "Move to server trash" },
   { value: "ask", label: "Ask on the device" },
+  { value: "hide_and_review", label: "Hide and review" },
 ];
 
 function pairingStatusColor(p: CompanionPairingListItem): string {
@@ -373,6 +374,10 @@ export default function CompanionPairingsPage() {
           <h1 className="text-xl font-semibold text-neutral-100">Companion Pairing</h1>
           <p className="mt-1 text-sm text-neutral-400">
             Pair mobile devices (Android, iOS) with this server. Each device gets its own API key.
+          </p>
+          <p className="mt-1 text-sm text-neutral-400">
+            Under Device deletes, &ldquo;Hide and review&rdquo; hides a deleted photo from Immich, keeps it in the archive and
+            puts it on the review list (needs publishing on).
           </p>
         </div>
         <button

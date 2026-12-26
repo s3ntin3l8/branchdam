@@ -60,8 +60,9 @@ type pairingListItemDTO struct {
 	CreatedBy      string `json:"createdBy"`
 	RevokedAtUnix  *int64 `json:"revokedAtUnix,omitempty"`
 	ActiveKeyCount int64  `json:"activeKeyCount"`
-	// DeleteDefault is "ignore", "trash" or "ask": what a device delete
-	// without a scope does on the server (see docs/agent-api.md).
+	// DeleteDefault is "ignore", "trash", "ask" or "hide_and_review": what a
+	// device delete without a scope does on the server (see
+	// docs/agent-api.md).
 	DeleteDefault string `json:"deleteDefault"`
 	// OwnerDisabled: the pairing's owner is disabled, so the device's
 	// requests are refused (403 ACCOUNT_DISABLED) until re-enabled.
@@ -183,7 +184,7 @@ type RenamePairingOutput struct {
 type UpdatePairingInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		DeleteDefault string `json:"deleteDefault" enum:"ignore,trash,ask"`
+		DeleteDefault string `json:"deleteDefault" enum:"ignore,trash,ask,hide_and_review"`
 	}
 }
 
@@ -507,13 +508,17 @@ func (s *Server) handleUpdatePairing(ctx context.Context, in *UpdatePairingInput
 	if err != nil {
 		return nil, err
 	}
+	if in.Body.DeleteDefault == pairing.DeleteDefaultHideAndReview && !s.publishingOn() {
+		return nil, huma.Error422UnprocessableEntity(
+			"hide_and_review needs publishing to be on: while it is off nothing could hide the file")
+	}
 	p, err := svc.SetDeleteDefault(ctx, in.ID, in.Body.DeleteDefault, actorFromCtx(ctx))
 	if err != nil {
 		if errors.Is(err, pairing.ErrPairingNotFound) {
 			return nil, huma.Error404NotFound("pairing not found")
 		}
 		if errors.Is(err, pairing.ErrInvalidDeleteDefault) {
-			return nil, huma.Error422UnprocessableEntity("deleteDefault must be ignore, trash or ask")
+			return nil, huma.Error422UnprocessableEntity("deleteDefault must be ignore, trash, ask or hide_and_review")
 		}
 		return nil, huma.Error500InternalServerError("update pairing", err)
 	}

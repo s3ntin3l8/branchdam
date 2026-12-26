@@ -173,8 +173,8 @@ type NodeMovedPayload struct {
 // NodeDeletedPayload represents the payload for EVENT_NODE_DELETED.
 type NodeDeletedPayload struct {
 	NodeUUID string `json:"nodeUuid"`
-	// Scope is DeleteScopeHere or DeleteScopeEverywhere. Absent on events
-	// from older clients: the pairing's delete_default decides then.
+	// Scope is DeleteScopeHere, DeleteScopeEverywhere or DeleteScopeReview.
+	// Absent on events from older clients: the pairing's delete_default decides then.
 	Scope string `json:"scope,omitempty"`
 }
 
@@ -191,6 +191,9 @@ const (
 	DeleteScopeHere = "here"
 	// DeleteScopeEverywhere: also trash the asset on the server.
 	DeleteScopeEverywhere = "everywhere"
+	// DeleteScopeReview: keep the file, hide it from Immich and put it on the
+	// review list.
+	DeleteScopeReview = "review"
 )
 
 // The values of device_pairings.delete_default (mirrors internal/pairing,
@@ -198,6 +201,7 @@ const (
 const (
 	deleteDefaultTrash = "trash"
 	deleteDefaultAsk   = "ask"
+	deleteDefaultHide  = "hide_and_review"
 )
 
 // PathRebasedPayload represents the payload for EVENT_PATH_REBASED.

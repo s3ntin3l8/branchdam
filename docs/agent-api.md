@@ -191,7 +191,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "ok": true,
   "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry"],
   "minClientVersion": "",
   "serverTimeUnix": 1723985000,
@@ -201,6 +201,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "pendingRemovalsCount": 0,
   "namingTemplate": "{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}",
   "deleteDefault": "ask",
+  "deleteAction": "ask",
   "currentKeyId": 3,
   "pendingRotation": {
     "keyId": 4,
@@ -261,7 +262,10 @@ only the count, not which events failed or why.
 that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller
 with none). When it is above zero the device fetches them from
 [`GET /api/v1/agent/removals`](#106-removals-get-apiv1agentremovals).
-`namingTemplate` is the effective `ingest.namingTemplate`. `deleteDefault` is the calling
+`namingTemplate` is the effective `ingest.namingTemplate`. `deleteAction` is the calling
+pairing's full setting (`ignore`, `trash`, `ask` or `hide_and_review`); use it when present.
+`deleteDefault` is the same value for older apps, with `hide_and_review` sent as `ask`. With
+`hide_and_review` the device sends `scope: "review"`. `deleteDefault` is the calling
 pairing's default for a device delete (`ignore`, `trash` or `ask`; always present, `ask` for a
 caller with no pairing row). The device shows it read-only: an admin changes it on the server's
 Companion pairing page (`PATCH /api/v1/companion/pairings/{id}`). It applies to deletes the
@@ -689,9 +693,18 @@ Every device delete carries a **scope**, the optional `scope` field of the paylo
   `agent.deletion_applied` activity audit entry (`details`: `agentId`, `assetId`) and sets
   `node_trash_times.trashed_by_agent_id` to the device's agent ID. That column stays `NULL` for a
   trash from the web UI, MCP or the API, and is left alone for a node that was already trashed.
+- `"review"`: keep the file, hide it from Immich and put it on the review list
+  (`docs/curation.md` 6.3). Nothing is trashed. As with `everywhere`, the device **need not own**
+  the node and an alias uuid acts on the canonical node. An open `DEVICE_DELETE` candidate is
+  opened (or the device added to the one already open) and audited as `agent.deletion_review`. A
+  manual publish on the file still wins, and edits of the file are not hidden. While publishing
+  is off the candidate is kept and takes effect once it is turned on. A node that cannot be listed (trashed, or a companion
+  file) records `agent.deletion_ignored`. `EVENT_NODE_RESTORED` from the same device withdraws the
+  candidate; if another device also deleted the file, it stays until that one restores it too.
 - **No `scope`** (older clients): the pairing's `delete_default` decides (see the handshake's
-  `deleteDefault`). `trash` behaves as `everywhere`; `ignore` and `ask` behave as `here`, because
-  an old client cannot be asked. This legacy path keeps the earlier rules: only the device that
+  `deleteAction`). `trash` behaves as `everywhere`; `hide_and_review` behaves as `review`, but
+  only for nodes this device created; `ignore` and `ask` behave as `here`, because an old client
+  cannot be asked. This legacy path keeps the earlier rules: only the device that
   created a node may report its deletion (the event fails
   permanently), and a content-deduplicated alias uuid is acknowledged without touching the
   canonical node.
@@ -780,6 +793,11 @@ scope `everywhere`, see §3.4). The restore is the one the web route runs: the f
 restored. The server records an `agent.restore_applied` activity audit entry (`details`: `agentId`,
 `assetId`).
 
+A restore also takes back this device's `review` delete (§3.4): the open `DEVICE_DELETE` candidate
+is withdrawn, the file returns to Immich and `agent.restore_applied` is recorded. While another
+device that deleted it has not restored it, the candidate stays (`agent.restore_ignored`,
+`deleted_by_other_device`).
+
 Every other case is acknowledged (the event is `PROCESSED`, nothing changes) and recorded as an
 `agent.restore_ignored` entry whose `details` also carry a `reason`:
 
@@ -787,6 +805,7 @@ Every other case is acknowledged (the event is `PROCESSED`, nothing changes) and
 |---|---|
 | `trashed_by_other` | The node is trashed, but by the web UI, MCP, the API, a scan or another device. |
 | `not_trashed` | The node is not trashed (already restored, or never trashed). |
+| `deleted_by_other_device` | Another device's `review` delete still hides the file. |
 | `archived` | The node is `ARCHIVED` (a superseded version); a device never restores one. |
 | `purged` | The trash copy was permanently deleted by retention. |
 | `trash_file_missing` | The file is gone from `.trash/`. |
@@ -1774,7 +1793,7 @@ All management endpoints require an authenticated administrator session (`auth.R
 | `/api/v1/companion/pairings/{id}` | `GET` | Retrieve details for a specific companion pairing. |
 | `/api/v1/companion/pairings/{id}/rotate` | `POST` | Rotate device API key. Previous keys keep working for the grace window (or until the device adopts the new key -- see [Key rotation delivery](#key-rotation-delivery)); returns the new plaintext token. Errors: `404` unknown pairing; `409` revoked pairing (re-pair the device instead). |
 | `/api/v1/companion/pairings/{id}/revoke` | `POST` | Revoke device access immediately. Enforces a 401 Unauthorized response on subsequent agent calls. Errors: `404` unknown pairing. |
-| `/api/v1/companion/pairings/{id}` | `PATCH` | Set a pairing's `deleteDefault` (`ignore`, `trash` or `ask`; body `{"deleteDefault": "..."}`): what a device delete without a scope does on the server. New pairings start on `ask`. Admin only; audited as `DELETE_DEFAULT_SET` (details `old`, `new`). Allowed on revoked pairings. Errors: `404` unknown pairing; `422` unknown value. The list and detail responses carry `deleteDefault` too. |
+| `/api/v1/companion/pairings/{id}` | `PATCH` | Set a pairing's `deleteDefault` (`ignore`, `trash`, `ask` or `hide_and_review`, the last one only while publishing is on, else 422; body `{"deleteDefault": "..."}`): what a device delete without a scope does on the server. New pairings start on `ask`. Admin only; audited as `DELETE_DEFAULT_SET` (details `old`, `new`). Allowed on revoked pairings. Errors: `404` unknown pairing; `422` unknown value. The list and detail responses carry `deleteDefault` too. |
 | `/api/v1/companion/pairings/{id}/rename` | `POST` | Update a pairing's operator-facing `friendlyLabel`. Allowed on revoked pairings too (history rename is harmless). Empty labels are rejected (Huma `minLength` → 422). Audited as `LABEL_RENAMED`. |
 | `/api/v1/companion/pairings/{id}/credentials` | `GET` | Re-open the full credential set (QR SVG, pairing URL, parsed API key + preview) for an existing pairing's current key. Requires an authenticated admin session (`requireSettingsAdmin` — same gate as `GET /api/v1/settings`, stricter than the global `auth.RequireAdmin` GET bypass). Each successful read is audited fail-closed as `CREDENTIALS_REVEALED` before the response is served; response is `Cache-Control: private, no-store`. `keyPreview` is always the newest active key's last-4 from the DB (never key material). `apiKey`/`pairingUrl` are empty when the row has no sealed `pairing_url` (keyless server or pre-migration legacy row). `sealingEnabled` is whether a `BRANCHDAM_SECRET_KEY` box is configured on this server *right now* (not row provenance); with an empty `pairingUrl` the SPA uses it as `false` = keyless vs `true` = legacy row — rotate to seal. Errors: `404` unknown pairing; `410` revoked/expired (no active key); `409` sealed under a different `BRANCHDAM_SECRET_KEY`; `500` sealed credentials exist but no key is configured (same detail as `GET qr.svg` when the box is unset). |
 | `/api/v1/companion/pairings/{id}` | `DELETE` | Delete device pairing record and its key history. Requires the pairing to be revoked first (`POST /revoke`), returning `409 Conflict` otherwise. |

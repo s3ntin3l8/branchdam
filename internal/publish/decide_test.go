@@ -212,3 +212,28 @@ func TestDecideHidesAClipInReview(t *testing.T) {
 	members[0].Action = ActionPublish
 	assert.True(t, Decide(members, matches).Files[0].Published)
 }
+
+// A device delete hides the file like a reject, except that a manual publish
+// wins and adoption does not keep it.
+func TestDecideDeviceDeleted(t *testing.T) {
+	deleted := Member{ID: 1, Original: true, Active: true, DeviceDeleted: true, Adopted: true}
+	d, _ := Decide([]Member{deleted}, []Match{{NodeID: 1, RuleID: 1}}).File(1)
+	if d.Published || d.Reason != ReasonDeviceDeleted {
+		t.Fatalf("got %+v, want hidden as device deleted", d)
+	}
+	deleted.Action = ActionPublish
+	d, _ = Decide([]Member{deleted}, nil).File(1)
+	if !d.Published || d.Reason != ReasonManualPublish {
+		t.Fatalf("got %+v, want the manual publish to win", d)
+	}
+}
+
+// The motion half of a Live Photo stays hidden when only it was deleted.
+func TestDecideDeviceDeletedMotion(t *testing.T) {
+	still := Member{ID: 1, Original: true, Active: true, Action: ActionPublish}
+	video := Member{ID: 2, MotionOf: 1, Active: true, DeviceDeleted: true}
+	d, _ := Decide([]Member{still, video}, nil).File(2)
+	if d.Published || d.Reason != ReasonDeviceDeleted {
+		t.Fatalf("got %+v, want hidden as device deleted", d)
+	}
+}

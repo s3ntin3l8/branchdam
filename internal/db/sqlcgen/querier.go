@@ -990,6 +990,7 @@ type Querier interface {
 	GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error)
 	GetNodeUUIDAlias(ctx context.Context, aliasUuid string) (NodeUuidAlias, error)
 	GetOcrScan(ctx context.Context, nodeID int64) (OcrScan, error)
+	GetOpenRetireCandidate(ctx context.Context, arg GetOpenRetireCandidateParams) (RetireCandidate, error)
 	// Confirm-time lookup: scan the active-token index for a specific
 	// token_hash. The active-partial unique index keeps the candidate
 	// set small. The handler iterates and finds the row whose hash
@@ -2861,6 +2862,9 @@ type Querier interface {
 	// Merging cluster from into into. Counted members (ASSIGNED, UNNAMED) take
 	// into's state; proposals (NEEDS_REVIEW) follow along as proposals.
 	MoveFaceAppearancesToCluster(ctx context.Context, arg MoveFaceAppearancesToClusterParams) error
+	// Carries a superseded node's open device delete to its successor, so the new
+	// version stays hidden. One the successor already has is kept.
+	MoveOpenDeviceDelete(ctx context.Context, arg MoveOpenDeviceDeleteParams) error
 	// Used by /agent/handshake to find the device's newest unexpired key that
 	// the caller hasn't been told about yet. ?2 is the caller's current
 	// key_id; we filter strictly newer (created_at, id) so the caller is

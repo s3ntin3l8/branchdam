@@ -337,6 +337,8 @@ func toMember(n sqlcgen.ListPublishNodesRow) Member {
 		Adopted:   n.Adopted != 0,
 		InReview:  n.InReview != 0,
 		Trashed:   n.IsTrashed != 0,
+
+		DeviceDeleted: n.DeviceDeleted != 0,
 	}
 }
 

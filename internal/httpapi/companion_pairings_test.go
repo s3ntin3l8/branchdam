@@ -969,6 +969,19 @@ func TestCompanionPairings_DeleteDefault(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Equal(t, "trash", listDefault())
 
+	// Nothing could hide a file while publishing is off.
+	rec = doAdmin(t, srv, http.MethodPatch, path, map[string]string{"deleteDefault": "hide_and_review"})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	assert.Contains(t, rec.Body.String(), "publishing")
+	assert.Equal(t, "trash", listDefault())
+	srv.cfg().Publish.Enabled = true
+	rec = doAdmin(t, srv, http.MethodPatch, path, map[string]string{"deleteDefault": "hide_and_review"})
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	assert.Equal(t, "hide_and_review", listDefault())
+	rec = doAdmin(t, srv, http.MethodPatch, path, map[string]string{"deleteDefault": "trash"})
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	srv.cfg().Publish.Enabled = false
+
 	rec = doAdmin(t, srv, http.MethodPatch, "/api/v1/companion/pairings/99999", map[string]string{"deleteDefault": "ignore"})
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 

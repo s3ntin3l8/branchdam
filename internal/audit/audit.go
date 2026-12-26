@@ -85,6 +85,7 @@ const (
 	EventMovedToArchive      = "asset.moved_to_archive"
 	EventAgentDeleteIgnored  = "agent.deletion_ignored"
 	EventAgentDeleteApplied  = "agent.deletion_applied"
+	EventAgentDeleteReview   = "agent.deletion_review"
 	EventAgentRestoreApplied = "agent.restore_applied"
 	EventAgentRestoreIgnored = "agent.restore_ignored"
 	EventUserCreated         = "user.created"

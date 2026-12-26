@@ -10,6 +10,33 @@ import (
 	"database/sql"
 )
 
+const getOpenRetireCandidate = `-- name: GetOpenRetireCandidate :one
+SELECT id, node_id, "trigger", evidence_json, state, resolved_by, resolved_at, created_at, updated_at FROM retire_candidates
+WHERE node_id = ?1 AND "trigger" = ?2 AND state = 'OPEN'
+`
+
+type GetOpenRetireCandidateParams struct {
+	NodeID      int64
+	TriggerName string
+}
+
+func (q *Queries) GetOpenRetireCandidate(ctx context.Context, arg GetOpenRetireCandidateParams) (RetireCandidate, error) {
+	row := q.db.QueryRowContext(ctx, getOpenRetireCandidate, arg.NodeID, arg.TriggerName)
+	var i RetireCandidate
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Trigger,
+		&i.EvidenceJson,
+		&i.State,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getRetireCandidate = `-- name: GetRetireCandidate :one
 SELECT id, node_id, "trigger", evidence_json, state, resolved_by, resolved_at, created_at, updated_at FROM retire_candidates WHERE id = ?1
 `
@@ -108,7 +135,7 @@ func (q *Queries) ListCameraPairPartners(ctx context.Context, nodeIds string) ([
 const listDecidedRetireCandidates = `-- name: ListDecidedRetireCandidates :many
 SELECT id, node_id, "trigger", evidence_json, state, resolved_by, resolved_at, created_at, updated_at FROM retire_candidates
 WHERE state IN ('KEPT', 'UNPUBLISHED', 'WITHDRAWN')
-   OR ("trigger" = 'REJECTED' AND state = 'TRASHED')
+   OR ("trigger" IN ('REJECTED', 'DEVICE_DELETE') AND state = 'TRASHED')
 ORDER BY id
 `
 
@@ -265,6 +292,10 @@ JOIN media_nodes n ON n.id = c.node_id
 WHERE c.state = ?1
   AND (c."trigger" = ?2 OR ?2 IS NULL)
   AND c.id > ?3
+  -- A trashed or archived file's device delete waits, unlisted, until the
+  -- file is back.
+  AND (c.state <> 'OPEN' OR c."trigger" <> 'DEVICE_DELETE'
+       OR n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
 ORDER BY c.id
 LIMIT ?4
 `
@@ -352,7 +383,9 @@ SELECT n.id, n.file_name, n.file_ext,
        CAST(EXISTS (SELECT 1 FROM media_edges fr
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
-                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame
+                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
+       CAST(n.lifecycle_state = 'ARCHIVED' AS INTEGER) AS is_archived
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
@@ -373,6 +406,8 @@ type ListRetireNodesRow struct {
 	Published   int64
 	IsCopy      int64
 	IsFrame     int64
+	IsTrashed   int64
+	IsArchived  int64
 }
 
 // Each node with the signals the review list and its guards look at.
@@ -399,6 +434,8 @@ func (q *Queries) ListRetireNodes(ctx context.Context, nodeIds string) ([]ListRe
 			&i.Published,
 			&i.IsCopy,
 			&i.IsFrame,
+			&i.IsTrashed,
+			&i.IsArchived,
 		); err != nil {
 			return nil, err
 		}
@@ -566,6 +603,28 @@ func (q *Queries) ListUsedInPairsOf(ctx context.Context, nodeIds string) ([]List
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveOpenDeviceDelete = `-- name: MoveOpenDeviceDelete :exec
+UPDATE retire_candidates
+SET node_id = ?1, updated_at = unixepoch()
+WHERE retire_candidates.node_id = ?2
+  AND retire_candidates."trigger" = 'DEVICE_DELETE' AND retire_candidates.state = 'OPEN'
+  AND NOT EXISTS (SELECT 1 FROM retire_candidates o
+                  WHERE o.node_id = ?1
+                    AND o."trigger" = 'DEVICE_DELETE' AND o.state = 'OPEN')
+`
+
+type MoveOpenDeviceDeleteParams struct {
+	SuccessorID  int64
+	SupersededID int64
+}
+
+// Carries a superseded node's open device delete to its successor, so the new
+// version stays hidden. One the successor already has is kept.
+func (q *Queries) MoveOpenDeviceDelete(ctx context.Context, arg MoveOpenDeviceDeleteParams) error {
+	_, err := q.db.ExecContext(ctx, moveOpenDeviceDelete, arg.SuccessorID, arg.SupersededID)
+	return err
 }
 
 const resolveRetireCandidate = `-- name: ResolveRetireCandidate :execrows

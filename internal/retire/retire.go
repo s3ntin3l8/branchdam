@@ -46,6 +46,9 @@ type Evidence struct {
 	// Hide keeps a used clip out of Immich while the candidate is open. It is
 	// set when the candidate is listed, so a later setting change leaves it.
 	Hide bool `json:"hide,omitempty"`
+	// AgentIDs are the devices that deleted the file. The candidate is
+	// withdrawn once every one of them has restored it.
+	AgentIDs []string `json:"agentIds,omitempty"`
 }
 
 // ParseEvidence reads a stored evidence_json. A value that cannot be read is
@@ -59,7 +62,7 @@ func ParseEvidence(s string) Evidence {
 }
 
 func (e Evidence) String() string {
-	b, _ := json.Marshal(e) // int64s and a bool cannot fail
+	b, _ := json.Marshal(e) // int64s, strings and bools cannot fail
 	return string(b)
 }
 
@@ -184,6 +187,11 @@ func (f *Facts) Reason(trigger string, id int64, prior Evidence) (Evidence, bool
 	case TriggerUsedInFinal:
 		finals := f.qualifyingFinals(id, prior.Hide)
 		return Evidence{FinalNodeIDs: finals, Hide: prior.Hide}, len(finals) > 0
+	case TriggerDeviceDelete:
+		// The delete itself is the reason, and a MISSING file keeps it: the
+		// file must stay hidden if it comes back.
+		n, ok := f.nodes[id]
+		return Evidence{}, ok && n.IsTrashed == 0 && n.IsArchived == 0 && n.SuccessorID == 0 && n.IsCopy == 0 && !isCompanion(n)
 	}
 	return Evidence{}, false
 }
@@ -333,6 +341,8 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries, cfg Config) (plan, error)
 		for _, id := range versions[c.NodeID] {
 			p.listed[id] = true
 		}
+		// A device delete stays until the device restores the file or a
+		// person decides, so a trash and restore keeps it hidden.
 		if c.Trigger == TriggerDeviceDelete {
 			continue
 		}
@@ -397,6 +407,11 @@ func makePlan(ctx context.Context, q *sqlcgen.Queries, cfg Config) (plan, error)
 						seenFinals[id][v] = true
 					}
 				}
+			}
+		case TriggerDeviceDelete:
+			// Listed before, so a later reject stays for review.
+			for _, id := range versions[c.NodeID] {
+				p.listed[id] = true
 			}
 		}
 	}

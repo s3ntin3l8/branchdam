@@ -344,7 +344,10 @@ If the reason goes away (the flag is cleared, the link rejected, the final trash
 restored), an open candidate is withdrawn.
 
 The pass runs after each publish reconciler pass, so only while publishing is on; while it is off
-`GET /retire` returns nothing and every action is refused. Device deletes are not listed yet (#887).
+`GET /retire` returns nothing and every action is refused. A device delete is listed by the event
+itself and the pass never withdraws it: while the file is trashed or archived it is not shown,
+and it is listed again once the file is back. A delete of an archived file that no version
+replaced is only audited.
 
 ### 6.3 Device deletes
 
@@ -357,6 +360,8 @@ The default stays **ask**, as decided in #1247. One option is added per device: 
   full value, while `deleteDefault` keeps sending only `ignore`, `trash` or `ask`, and sends `ask`
   for a device set to "hide and review". An older app therefore keeps asking.
 - A delete without a scope from a device set to "hide and review" is treated as `review`, for nodes that device created.
+- The hide covers that file only, as a reject does: an edit of it stays visible.
+- A `review` received while publishing is off is kept, and takes effect once publishing is on.
 
 ### 6.4 Guards no setting can override
 

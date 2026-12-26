@@ -9,8 +9,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 )
 
-// Superseding a node carries its publish override to the successor, at both
-// supersede sites.
+// Superseding a node carries its publish override and open device delete to
+// the successor, at both supersede sites.
 func TestCommit_SupersedeCarriesPublishOverride(t *testing.T) {
 	t.Parallel()
 	for name, archived := range map[string]bool{"version collision": false, "archived successor": true} {
@@ -39,6 +39,11 @@ func TestCommit_SupersedeCarriesPublishOverride(t *testing.T) {
 				if err := q.SetPublishPinned(ctx, sqlcgen.SetPublishPinnedParams{NodeID: old.ID, UserID: userID}); err != nil {
 					return err
 				}
+				if err := q.InsertRetireCandidate(ctx, sqlcgen.InsertRetireCandidateParams{
+					NodeID: old.ID, TriggerName: "DEVICE_DELETE", EvidenceJson: "{}",
+				}); err != nil {
+					return err
+				}
 				if archived {
 					return q.ArchiveMediaNode(ctx, old.ID)
 				}
@@ -58,6 +63,11 @@ func TestCommit_SupersedeCarriesPublishOverride(t *testing.T) {
 			}
 			if got.Action.String != "PUBLISH" || got.Pinned != 1 || got.UserID != userID {
 				t.Fatalf("override = %+v, want the predecessor's", got)
+			}
+			if _, err := database.Reader.GetOpenRetireCandidate(ctx, sqlcgen.GetOpenRetireCandidateParams{
+				NodeID: successor.ID, TriggerName: "DEVICE_DELETE",
+			}); err != nil {
+				t.Fatalf("device delete of the successor: %v", err)
 			}
 		})
 	}

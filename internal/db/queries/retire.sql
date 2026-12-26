@@ -28,7 +28,9 @@ SELECT n.id, n.file_name, n.file_ext,
        CAST(EXISTS (SELECT 1 FROM media_edges fr
                     WHERE fr.target_node_id = n.id AND fr.relationship_type = 'FRAME_OF'
                       AND fr.is_active = 1
-                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame
+                      AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
+       CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
+       CAST(n.lifecycle_state = 'ARCHIVED' AS INTEGER) AS is_archived
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 WHERE n.id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
@@ -165,8 +167,23 @@ SELECT * FROM retire_candidates WHERE state = 'OPEN' ORDER BY id;
 -- every withdrawn or trashed row: a file listed before is not trashed by itself.
 SELECT * FROM retire_candidates
 WHERE state IN ('KEPT', 'UNPUBLISHED', 'WITHDRAWN')
-   OR ("trigger" = 'REJECTED' AND state = 'TRASHED')
+   OR ("trigger" IN ('REJECTED', 'DEVICE_DELETE') AND state = 'TRASHED')
 ORDER BY id;
+
+-- name: GetOpenRetireCandidate :one
+SELECT * FROM retire_candidates
+WHERE node_id = sqlc.arg(node_id) AND "trigger" = sqlc.arg(trigger_name) AND state = 'OPEN';
+
+-- name: MoveOpenDeviceDelete :exec
+-- Carries a superseded node's open device delete to its successor, so the new
+-- version stays hidden. One the successor already has is kept.
+UPDATE retire_candidates
+SET node_id = sqlc.arg(successor_id), updated_at = unixepoch()
+WHERE retire_candidates.node_id = sqlc.arg(superseded_id)
+  AND retire_candidates."trigger" = 'DEVICE_DELETE' AND retire_candidates.state = 'OPEN'
+  AND NOT EXISTS (SELECT 1 FROM retire_candidates o
+                  WHERE o.node_id = sqlc.arg(successor_id)
+                    AND o."trigger" = 'DEVICE_DELETE' AND o.state = 'OPEN');
 
 -- name: GetRetireCandidate :one
 SELECT * FROM retire_candidates WHERE id = sqlc.arg(id);
@@ -195,5 +212,9 @@ JOIN media_nodes n ON n.id = c.node_id
 WHERE c.state = sqlc.arg(state)
   AND (c."trigger" = sqlc.narg(trigger_name) OR sqlc.narg(trigger_name) IS NULL)
   AND c.id > sqlc.arg(after_id)
+  -- A trashed or archived file's device delete waits, unlisted, until the
+  -- file is back.
+  AND (c.state <> 'OPEN' OR c."trigger" <> 'DEVICE_DELETE'
+       OR n.lifecycle_state NOT IN ('TRASHED', 'ARCHIVED'))
 ORDER BY c.id
 LIMIT sqlc.arg('limit');

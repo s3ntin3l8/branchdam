@@ -200,7 +200,10 @@ SELECT n.id, n.file_ext,
        CAST(EXISTS (SELECT 1 FROM retire_candidates r
                     WHERE r.node_id IN (SELECT v.version_id FROM versions v WHERE v.node_id = n.id)
                       AND r.state = 'OPEN' AND r."trigger" = 'USED_IN_FINAL'
-                      AND json_extract(r.evidence_json, '$.hide') = 1) AS INTEGER) AS in_review
+                      AND json_extract(r.evidence_json, '$.hide') = 1) AS INTEGER) AS in_review,
+       CAST(EXISTS (SELECT 1 FROM retire_candidates r
+                    WHERE r.node_id = n.id AND r."trigger" = 'DEVICE_DELETE'
+                      AND r.state = 'OPEN') AS INTEGER) AS device_deleted
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 LEFT JOIN edit_versions v ON v.node_id = n.id
@@ -209,22 +212,23 @@ ORDER BY n.id
 `
 
 type ListPublishNodesRow struct {
-	ID           int64
-	FileExt      string
-	IsLive       int64
-	IsActive     int64
-	SuccessorID  int64
-	EditOf       int64
-	EditName     string
-	EditSequence int64
-	Choice       string
-	Pinned       int64
-	Rejected     int64
-	IsCopy       int64
-	IsFrame      int64
-	IsTrashed    int64
-	Adopted      int64
-	InReview     int64
+	ID            int64
+	FileExt       string
+	IsLive        int64
+	IsActive      int64
+	SuccessorID   int64
+	EditOf        int64
+	EditName      string
+	EditSequence  int64
+	Choice        string
+	Pinned        int64
+	Rejected      int64
+	IsCopy        int64
+	IsFrame       int64
+	IsTrashed     int64
+	Adopted       int64
+	InReview      int64
+	DeviceDeleted int64
 }
 
 // publish_overrides and the reads that load a publish group
@@ -258,6 +262,7 @@ func (q *Queries) ListPublishNodes(ctx context.Context, nodeIds string) ([]ListP
 			&i.IsTrashed,
 			&i.Adopted,
 			&i.InReview,
+			&i.DeviceDeleted,
 		); err != nil {
 			return nil, err
 		}

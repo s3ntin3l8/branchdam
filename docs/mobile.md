@@ -107,9 +107,10 @@ zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
 
 When a user deletes a photo or video:
 - The mobile companion app enqueues an `EVENT_NODE_DELETED` agent event.
-- Every delete carries a scope: `here` (only on the phone) or `everywhere` (also trash on the server). A scope-less event from an older app follows the device's default.
-- Each device has a default for deletes the app cannot ask about when they happen (a photo deleted in the system gallery): `ignore`, `trash` or `ask`. An admin sets it per device on the server's Companion pairing page; the app shows it read-only (the handshake's `deleteDefault`). New pairings start on `ask`.
+- Every delete carries a scope: `here` (only on the phone), `everywhere` (also trash on the server) or `review` (keep the file, hide it from Immich and put it on the review list). A scope-less event from an older app follows the device's default.
+- Each device has a default for deletes the app cannot ask about when they happen (a photo deleted in the system gallery): `ignore`, `trash`, `ask` or `hide_and_review`. An admin sets it per device on the server's Companion pairing page; the app shows it read-only (the handshake's `deleteAction`; `deleteDefault` sends `ask` for `hide_and_review`, for older apps). New pairings start on `ask`. `hide_and_review` can only be chosen while publishing is on.
 - A device may trash a server item it did not upload, when it says `everywhere`.
+- With `review`, nothing is trashed: the file disappears from Immich (unless someone published it by hand) and waits on the review list. Restoring it on the same device undoes this.
 - With `here`, the server acknowledges and audits the delete and keeps the master and linked exports intact. With `everywhere`, the server does the following.
   1. **Instant Gallery Purge**: Any Immich export linked by a reviewed (`AUTO_ACCEPTED` or `CONFIRMED`) edge is moved into `.trash/` immediately, its remote sync state is purged, and an Immich library rescan is triggered so the deleted item vanishes from galleries right away. Restoring the master restores exactly the exports its deletion took.
   2. **Soft-Delete Isolation**: The server marks the master as trashed. Tier-3 and read-only files stay at their original paths. Files eligible for a move go into `.trash/` inside the storage location.

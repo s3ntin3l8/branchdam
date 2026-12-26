@@ -59,7 +59,7 @@ type Pairing struct {
 	// paired-device uploads back to the human who paired them.
 	UserID sql.NullInt64
 	// DeleteDefault is what a device delete without a scope does on the
-	// server: DeleteDefaultIgnore, DeleteDefaultTrash or DeleteDefaultAsk.
+	// server: one of the DeleteDefault values.
 	// Empty only for a row the startup fill has not reached yet.
 	DeleteDefault string
 	// OwnerDisabled is set by GetPairing only.
@@ -71,15 +71,22 @@ const (
 	DeleteDefaultIgnore = "ignore"
 	DeleteDefaultTrash  = "trash"
 	DeleteDefaultAsk    = "ask"
+	// DeleteDefaultHideAndReview keeps the file, hides it from Immich and
+	// lists it for review. It can only be chosen while publishing is on.
+	DeleteDefaultHideAndReview = "hide_and_review"
 )
 
 // ErrInvalidDeleteDefault is returned by SetDeleteDefault for a value other
-// than ignore, trash or ask.
+// than ignore, trash, ask or hide_and_review.
 var ErrInvalidDeleteDefault = errors.New("pairing: invalid delete default")
 
 // ValidDeleteDefault reports whether v is a delete_default value.
 func ValidDeleteDefault(v string) bool {
-	return v == DeleteDefaultIgnore || v == DeleteDefaultTrash || v == DeleteDefaultAsk
+	switch v {
+	case DeleteDefaultIgnore, DeleteDefaultTrash, DeleteDefaultAsk, DeleteDefaultHideAndReview:
+		return true
+	}
+	return false
 }
 
 // Key is a device's API key, plaintext included. The plaintext shown to

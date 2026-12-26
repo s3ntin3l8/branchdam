@@ -275,3 +275,28 @@ func TestRetireHiddenClipStaysHiddenWhenResaved(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, rows[0].InReview)
 }
+
+// A device delete counts as listed before: with onReject=trash, a later reject
+// of that file is listed for review, not trashed.
+func TestRetireTrashSparesDeviceDeletes(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"", "keep", "trash"} {
+		t.Run("closed by "+action, func(t *testing.T) {
+			t.Parallel()
+			e := newRetireEnv(t, true)
+			a := e.node("a.jpg")
+			e.deviceDelete(a)
+			if action != "" {
+				require.Equal(t, 1, e.act(action, e.list("")[0].ID).Body.Succeeded)
+			}
+			if action == "trash" {
+				rec := publishReq(t, e.srv, http.MethodPost, fmt.Sprintf("/api/v1/assets/%d/restore", a), "", "dam-admins")
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			}
+			e.setField(a, "pick", "reject")
+			assert.Empty(t, e.pass(config.RetireTrash))
+			assert.Equal(t, "ACTIVE", e.state(a))
+			assert.Len(t, e.list("?trigger=REJECTED"), 1)
+		})
+	}
+}

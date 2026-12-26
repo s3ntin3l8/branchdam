@@ -89,6 +89,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.PendingRemovalsCount = 3
 	hsOut.Body.NamingTemplate = naming.DefaultPathTemplate
 	hsOut.Body.DeleteDefault = "ask"
+	hsOut.Body.DeleteAction = "hide_and_review"
 	hsOut.Body.CurrentKeyID = 7
 	hsOut.Body.PendingRotation = &pendingRotationDTO{
 		KeyID:                8,

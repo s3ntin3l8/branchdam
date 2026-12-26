@@ -64,6 +64,8 @@ type retireCandidateDTO struct {
 	State    string `json:"state" enum:"OPEN,KEPT,UNPUBLISHED,TRASHED,WITHDRAWN"`
 	// FinalNodeIDs are the films a used clip was listed for.
 	FinalNodeIDs []int64 `json:"finalNodeIds"`
+	// AgentIDs are the devices that deleted a DEVICE_DELETE file.
+	AgentIDs []string `json:"agentIds"`
 	// UsedInFinal marks a file that is in a film now: it cannot be trashed
 	// here, and a rejected one belongs out of a batch trash.
 	UsedInFinal bool `json:"usedInFinal"`
@@ -185,6 +187,7 @@ func (s *Server) handleListRetire(ctx context.Context, in *ListRetireInput) (*Li
 				ID: r.ID, NodeID: r.NodeID, FileName: r.FileName, FilePath: r.FilePath,
 				Trigger: r.Trigger, State: r.State,
 				FinalNodeIDs: append([]int64{}, retire.ParseEvidence(r.EvidenceJson).FinalNodeIDs...),
+				AgentIDs:     append([]string{}, retire.ParseEvidence(r.EvidenceJson).AgentIDs...),
 				UsedInFinal:  facts.UsedInFinal(r.NodeID),
 				PairedWith:   partners[r.NodeID],
 				ResolvedBy:   r.ResolvedBy.Int64, ResolvedAt: r.ResolvedAt.Int64,
@@ -318,6 +321,11 @@ func (s *Server) runRetireAction(ctx context.Context, id int64, action string, u
 				err = q.MarkPublishDirty(ctx, c.NodeID)
 			}
 		}
+		// Closing a device delete, by action or withdrawal, stops it hiding
+		// the file.
+		if err == nil && c.Trigger == retire.TriggerDeviceDelete {
+			return q.MarkPublishDirty(ctx, c.NodeID)
+		}
 		return err
 	})
 	if err != nil {
@@ -335,8 +343,6 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 		return retireRefusal{msg: "publishing is off"}
 	case c.State != retire.StateOpen:
 		return retireRefusal{msg: "this candidate is already closed"}
-	case c.Trigger == retire.TriggerDeviceDelete:
-		return retireRefusal{msg: "device deletes cannot be reviewed yet"}
 	case action == retireActionTrash && c.Trigger == retire.TriggerUsedInFinal:
 		return retireRefusal{msg: "a clip used in a film is never trashed here"}
 	case action == retireActionUnpublish && c.Trigger == retire.TriggerRejected:
@@ -350,7 +356,12 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 		return err
 	}
 	if _, ok := facts.Reason(c.Trigger, c.NodeID, retire.ParseEvidence(c.EvidenceJson)); !ok {
-		return retireRefusal{msg: "the reason for listing this file no longer holds", withdraw: true}
+		// A device delete is withdrawn only by its device: a trashed file
+		// must stay hidden if it is restored.
+		return retireRefusal{
+			msg:      "the reason for listing this file no longer holds",
+			withdraw: c.Trigger != retire.TriggerDeviceDelete,
+		}
 	}
 
 	var state string
