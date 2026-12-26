@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { signalMapDrawn } from "./mapDrawnSignal";
+import { signalMapDrawn, signalRendered } from "./mapDrawnSignal";
+import { createMapLibreMock } from "../components/vectorMapTestKit";
 
 describe("signalMapDrawn", () => {
   it("is true only while the map is idle", () => {
@@ -40,5 +41,44 @@ describe("signalMapDrawn", () => {
     expect(container.dataset.mapDrawn).toBe("false");
     handlers.idle!();
     expect(container.dataset.mapDrawn).toBe("true");
+  });
+});
+
+describe("signalRendered", () => {
+  function start() {
+    const { map, state } = createMapLibreMock();
+    const m = map as unknown as MapLibreMap;
+    const container = document.createElement("div");
+    signalMapDrawn(m, container);
+    const stop = signalRendered(m, container, "mapTrack", [["bdam-track-line"]]);
+    return { map, state, container, stop };
+  }
+
+  it("drops the flag with a lost WebGL context and checks the rebuilt layers again", () => {
+    const { map, state, container } = start();
+    state.handlers.idle!();
+    expect(container.dataset.mapTrack).toBe("true");
+
+    state.handlers.webglcontextlost!();
+    expect(container.dataset.mapTrack).toBeUndefined();
+
+    // The rebuilt source failed to load: the map goes idle with nothing rendered.
+    state.handlers.webglcontextrestored!();
+    map.queryRenderedFeatures.mockReturnValue([]);
+    state.handlers.idle!();
+    expect(container.dataset.mapDrawn).toBe("true");
+    expect(container.dataset.mapTrack).toBeUndefined();
+
+    map.queryRenderedFeatures.mockReturnValue([{}]);
+    state.handlers.idle!();
+    expect(container.dataset.mapTrack).toBe("true");
+  });
+
+  it("stops listening when told to", () => {
+    const { state, container, stop } = start();
+    stop();
+    state.handlers.webglcontextrestored!();
+    state.handlers.idle!();
+    expect(container.dataset.mapTrack).toBeUndefined();
   });
 });
