@@ -345,6 +345,13 @@ export async function beforeScene({ context, page, scene }) {
   // background layer only, so nothing leaves the machine, as with the raster tiles below.
   const vectorPage = VECTOR_SCENE_PAGES[scene.name];
   if (vectorPage) {
+    // Keep a drawn WebGL frame readable after it was shown, so holdMapStill can check and copy it.
+    await context.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, options) {
+        return getContext.call(this, type, /^webgl/.test(type) ? { ...options, preserveDrawingBuffer: true } : options);
+      };
+    });
     const STYLE_PATH = "/__visual/map-style.json";
     // Not a /z/x/y.png path: the raster-tile stub below answers those with a 1 px blank.
     const DEM_PREFIX = "/__visual/dem-";
@@ -465,6 +472,61 @@ async function waitForMap(page, scene) {
     await page.locator('button:text-is("3D")').click();
   }
   await wait(MAP_READY[scene.name]);
+  await holdMapStill(page, scene);
+}
+
+const MAP_STILL_TRIES = 3;
+
+/**
+ * Checks the map's own pixels and lays a copy of them over the live canvas. The signals above only say that MapLibre
+ * drew a frame: on a busy runner the shot still showed an empty canvas now and then. The shot itself also resizes the
+ * page after this hook, so a check alone could pass and the canvas be lost afterwards; a plain 2D copy cannot be.
+ * A blank canvas is redrawn (MapLibre does so when its container changes size), and one that stays blank fails.
+ */
+async function holdMapStill(page, scene) {
+  let state;
+  for (let i = 1; i <= MAP_STILL_TRIES; i++) {
+    state = await page
+      .locator("[data-map-drawn] canvas.maplibregl-canvas")
+      .first()
+      .evaluate((map) => {
+        // settle can run twice: drop the copy of the first run.
+        map.parentElement.querySelector("[data-map-still]")?.remove();
+        const still = document.createElement("canvas");
+        still.width = map.width;
+        still.height = map.height;
+        // Read often: keeps the copy in main memory, not on the GPU.
+        const ctx = still.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(map, 0, 0);
+        const px = new Uint32Array(ctx.getImageData(0, 0, still.width, still.height).data.buffer);
+        // Drawn: the style's background covers every pixel, and there is something on top of it.
+        if (!px.every((p) => p >>> 24 === 255)) return `blank canvas, context lost: ${map.getContext("webgl2")?.isContextLost()}`;
+        if (px.every((p) => p === px[0])) return "only the background";
+        still.dataset.mapStill = "";
+        still.setAttribute("aria-hidden", "true");
+        still.style.cssText = `position:absolute;left:0;top:0;width:${map.style.width};height:${map.style.height};pointer-events:none`;
+        map.after(still);
+        // Not both: two layers would blend at the map's rounded corners.
+        map.style.opacity = "0";
+        return "drawn";
+      });
+    if (state === "drawn") return;
+    console.log(`  ${scene.name}: the map is not on its canvas (${state}), try ${i} of ${MAP_STILL_TRIES}`);
+    if (i === MAP_STILL_TRIES) break;
+    await page.locator("[data-map-drawn]").first().evaluate(async (box) => {
+      const { width } = box.style;
+      box.style.width = `${box.clientWidth - 1}px`;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      box.style.width = width;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    await page
+      .locator(MAP_READY[scene.name])
+      .first()
+      .waitFor({ state: "attached", timeout: MAP_WAIT_MS })
+      .catch(() => {});
+  }
+  throw new Error(`${scene.name}: the map reports drawn but its canvas does not show it (${state})`);
 }
 
 export async function settle({ page, scene }) {
