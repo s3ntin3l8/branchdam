@@ -127,6 +127,8 @@ export default function ReviewGrid({ items, selected, onSelectedChange, errors, 
   );
 }
 
+// The film and pair-partner links stay in the tab order, unlike the tile's other controls: the grid has no key
+// that opens them, so Tab is their only keyboard route.
 function FilmLink({ nodeId }: { nodeId: number }) {
   const { data } = useAsset(nodeId);
   return (

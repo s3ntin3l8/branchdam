@@ -83,7 +83,7 @@ export async function beforeScene({ context, page, scene }) {
     await context.route(/\/api\/v1\/retire(\?.*)?$/, (route) =>
       answer(route, async () => {
         const origin = new URL(route.request().url()).origin;
-        const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
+        const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false&includeCompanions=true`, { headers: DEMO_HEADERS });
         return cannedRetireList((await res.json()).assets);
       }),
     );

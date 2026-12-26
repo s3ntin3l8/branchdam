@@ -17,7 +17,8 @@ const ROWS = [
   { id: 8, file: "DSC01304.ARW", trigger: "DEVICE_DELETE", agent: "demo-pixel-9" },
 ];
 
-// The GET /api/v1/retire body, built from the GET /api/v1/assets list.
+// The GET /api/v1/retire body, built from the GET /api/v1/assets list with includeCompanions, as a pair's
+// camera JPEG is a companion of its RAW.
 export function cannedRetireList(assets) {
   const node = (file) => {
     const found = assets.find((a) => a.fileName === file);
@@ -36,8 +37,7 @@ export function cannedRetireList(assets) {
       finalNodeIds: row.final ? [node(row.final).id] : [],
       agentIds: row.agent ? [row.agent] : [],
       usedInFinal: row.usedInFinal === true,
-      // The camera JPEG is a companion the list above does not return; only its name is on screen.
-      ...(row.pair && { pairedWith: { nodeId: n.id, fileName: row.pair } }),
+      ...(row.pair && { pairedWith: { nodeId: node(row.pair).id, fileName: row.pair } }),
       createdAt: SEEDED_AT,
       updatedAt: SEEDED_AT,
     };
