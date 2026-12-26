@@ -775,6 +775,29 @@ and any interrupted scan's `scan_jobs` row is reconciled as orphaned on the next
 self-heal that already covers an ungraceful crash), so restarting mid-scan is disruptive but never
 unsafe.
 
+## Stop grace period
+
+On `SIGTERM` the server shuts down in two steps, each with its own 10-second deadline:
+
+1. up to 10 s for the HTTP server to finish the requests in flight;
+2. then up to 10 s, shared, to join the background workers and drain the worker pools.
+
+After that it closes the metadata-probe processes and then the database (it skips the database
+close if a join timed out, and leaves SQLite's WAL to recover). That is about 20 s in the worst
+case, for example when a scan is hashing a large file or a long `ffmpeg` run is in progress.
+
+Docker sends `SIGKILL` 10 s after `SIGTERM` by default, which would cut the second step off:
+the joins never finish and cleanups such as removing the transcription worker's temporary WAV
+file never run. The compose files therefore set `stop_grace_period: 30s`. Keep it at 25 s or
+more if you write your own, and give other supervisors the same margin (`docker stop -t 30`,
+systemd's `TimeoutStopSec=30`). A shutdown that finishes sooner is not delayed.
+
+They also set `init: true` (`docker run --init`), so a small init process runs as PID 1, passes
+`SIGTERM` on to the server and reaps the subprocesses orphaned by a timed-out join.
+
+`compose-dev.yaml` sets both too, but it runs the server under `sh` and `go run`, which do not
+pass `SIGTERM` on to it, so that stack does not shut down gracefully.
+
 ## Troubleshooting
 
 ### `/readyz` and `/healthz`

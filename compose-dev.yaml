@@ -5,6 +5,10 @@ services:
   backend:
     image: golang:1.27-bookworm
     working_dir: /src
+    # Same as compose.yaml. Under `go run` the server does not receive Docker's
+    # SIGTERM, so this stack still stops without a graceful shutdown.
+    stop_grace_period: 30s
+    init: true
     # web/dist is gitignored and only exists after `npm run build` or (as
     # here) .github/ci-prebuild.sh's stub -- a fresh checkout has neither,
     # and web/embed.go's //go:embed fails to compile without at least the
