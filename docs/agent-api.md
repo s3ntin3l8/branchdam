@@ -635,7 +635,8 @@ these rules (issue #504). Every violation marks the event `FAILED` without retry
 - **UUIDs only.** Both nodes are named by canonical UUID. `sourceNodeId`/`targetNodeId` (integer
   row IDs) are refused if present at all, even next to valid UUIDs.
 - **`relationshipType`** must be one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,
-  `PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF`, `CAMERA_PAIR`. Empty defaults to `DERIVED_FROM`.
+  `PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF`, `CAMERA_PAIR`, `USED_IN` (from a clip, the source,
+  to a finished film, the target). Empty defaults to `DERIVED_FROM`.
   An edge with resolver `android_camera_pair` and type `DERIVED_FROM` (the phone's in-camera
   RAW+JPEG pair) is stored as `CAMERA_PAIR`, which never authorises pruning; the contract and the
   app are unchanged.

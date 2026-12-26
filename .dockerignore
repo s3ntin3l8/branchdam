@@ -11,6 +11,7 @@ web/*.tsbuildinfo
 
 data
 config.yaml
+config.local.yaml
 .env
 *.db
 *.db-wal
@@ -18,6 +19,8 @@ config.yaml
 
 # Local camera sample clips (large, private); never part of a build context.
 .samples
+# Example storage folder of the compose.local.yaml quickstart.
+media
 
 coverage.txt
 junit.xml
