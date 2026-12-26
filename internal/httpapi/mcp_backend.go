@@ -258,14 +258,15 @@ type getAssetResult struct {
 	Location    **locationDTO       `json:"location,omitempty"`
 	// LocationSuggestion: see GetAssetOutput.
 	LocationSuggestion *locationSuggestionHintDTO `json:"locationSuggestion,omitempty"`
-	Faces              *[]assetFaceDTO            `json:"faces,omitempty"`
+	Faces              *[]mcpFaceDTO              `json:"faces,omitempty"`
 	Fields             *[]assetFieldDTO           `json:"fields,omitempty"`
 	Transcript         **transcriptExcerptDTO     `json:"transcript,omitempty"`
 }
 
 // GetAsset returns the asset plus the parts named in include (every part when
 // include is empty). The handler of a part that is left out is not called.
-func (b mcpBackend) GetAsset(ctx context.Context, id int64, include []string) (any, error) {
+// faceBoxes adds seenBoxes to the faces part.
+func (b mcpBackend) GetAsset(ctx context.Context, id int64, include []string, faceBoxes bool) (any, error) {
 	// First, so a missing or hidden asset is a 404 whatever include names.
 	asset, err := b.s.handleGetAsset(ctx, &AssetPathInput{ID: id})
 	if err != nil {
@@ -332,9 +333,11 @@ func (b mcpBackend) GetAsset(ctx context.Context, id int64, include []string) (a
 		if err != nil && !humaNotFound(err) {
 			return nil, err
 		}
-		rows := []assetFaceDTO{}
+		rows := []mcpFaceDTO{}
 		if faceList != nil {
-			rows = faceList.Body.Faces
+			if rows, err = b.s.mcpFaces(ctx, faceList.Body.Faces, faceBoxes); err != nil {
+				return nil, err
+			}
 		}
 		out.Faces = &rows
 	}
