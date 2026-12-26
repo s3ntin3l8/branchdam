@@ -145,8 +145,10 @@ Agent authentication is per-device pairing only — no shared `apiKey` field exi
 
 A non-admin is a local user with `users.is_admin` off, or a forward-auth user outside a non-empty
 `authz.groups`. The exception: in `auth.mode: both`, such a user is an admin when their groups match
-`auth.forward.adminGroups` and their `forward-jit` row has `users.is_admin` on. Besides reading, `openAPIMiddleware` (`internal/httpapi/server.go`) lets an
-authenticated non-admin user through to:
+`auth.forward.adminGroups` and their `forward-jit` row has `users.is_admin` on.
+
+Besides reading, `openAPIMiddleware` (`internal/httpapi/server.go`) lets an authenticated non-admin
+user through to:
 
 - **Enrichment writes** (`isUserEnrichment`): tags and annotations (`isEnrichmentAPI`; not
   `/api/v1/tags/revert`, which is admin-only), manual locations, capture time, named places and
