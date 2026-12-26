@@ -197,3 +197,18 @@ func TestDecideRawPreview(t *testing.T) {
 	d, _ = Decide([]Member{raw, jpg}, nil).File(1)
 	assert.Equal(t, ReasonRaw, d.Reason)
 }
+
+func TestDecideHidesAClipInReview(t *testing.T) {
+	members := []Member{
+		{ID: 1, Original: true, Active: true, Live: true, Adopted: true, InReview: true},
+		{ID: 2, MotionOf: 1, Active: true, Live: true},
+	}
+	matches := []Match{{NodeID: 1, RuleID: 1, RuleName: "all"}}
+	for _, d := range Decide(members, matches).Files {
+		assert.False(t, d.Published, "adopted, rule-matched and motion half")
+		assert.Equal(t, ReasonInReview, d.Reason)
+	}
+	// A person's publish wins.
+	members[0].Action = ActionPublish
+	assert.True(t, Decide(members, matches).Files[0].Published)
+}

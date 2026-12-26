@@ -18,7 +18,6 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/publish"
 	"github.com/s3ntin3l8/branchdam/internal/repath"
-	"github.com/s3ntin3l8/branchdam/internal/retire"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
 	"github.com/s3ntin3l8/branchdam/internal/sync"
@@ -132,18 +131,6 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	immichSupervisor.Start(ctx, cfg)
 	settingsStore.Subscribe(immichSupervisor.Reload)
 
-	// Keeps the exports folder in step with the publish decisions
-	// (docs/curation.md 4). Idle while publish.enabled is false.
-	publishWorker := publish.NewWorker(database, guard, log,
-		func() bool { return settingsStore.Effective().Publish.Enabled },
-		func() string { return settingsStore.Effective().Immich.ExportPath },
-		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast),
-		publish.WithRules(httpapi.NewPublishRuleFilter(database)),
-		// The review list reads which files are published, so it follows each pass.
-		publish.WithAfterPass(func(ctx context.Context) (bool, error) { return retire.Sync(ctx, database) }),
-		publish.WithPreviews(prober, func() int { return settingsStore.Effective().Publish.MinPreviewEdge }))
-	publishWorker.Start(ctx)
-
 	watched := watchedFromConfig(cfg.StorageLocations)
 	swept := sweptFromConfig(cfg.StorageLocations)
 	warnOverlappingWatchAndSweep(log, watched, swept)
@@ -165,6 +152,20 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 		os.Exit(1)
 	}
 	auditSvc := audit.NewService(database, attributionSvc)
+
+	// Keeps the exports folder in step with the publish decisions
+	// (docs/curation.md 4). Idle while publish.enabled is false.
+	publishWorker := publish.NewWorker(database, guard, log,
+		func() bool { return settingsStore.Effective().Publish.Enabled },
+		func() string { return settingsStore.Effective().Immich.ExportPath },
+		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast),
+		publish.WithRules(httpapi.NewPublishRuleFilter(database)),
+		// The review list reads which files are published, so it follows each pass.
+		publish.WithAfterPass(func(ctx context.Context) (bool, error) {
+			return syncReviewList(ctx, database, guard, log, auditSvc, settingsStore.Effective())
+		}),
+		publish.WithPreviews(prober, func() int { return settingsStore.Effective().Publish.MinPreviewEdge }))
+	publishWorker.Start(ctx)
 
 	// Once watchers start, a later boot error may leave live ExifTool
 	// processes. Close them explicitly since os.Exit skips defers.

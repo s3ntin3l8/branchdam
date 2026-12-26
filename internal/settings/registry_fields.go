@@ -373,6 +373,30 @@ var trashFields = []Field{
 		Editable: true,
 		Doc:      "Whether a server trash also queues a removal on each paired device that holds a copy, when the trash request does not say. Restoring the asset cancels removals not yet carried out.",
 	},
+	{
+		Key:      "retire.onReject",
+		Type:     KindString,
+		Label:    "When A File Is Rejected",
+		Group:    "Trash & Retention",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Retire.OnReject },
+		Set:      func(cfg *config.Config, v any) error { cfg.Retire.OnReject = v.(string); return nil },
+		Validate: oneOf(config.RetireIgnore, config.RetireReview, config.RetireTrash),
+		Editable: true,
+		Doc:      "While publishing is on, a rejected file is hidden in Immich. ignore does nothing more, review also lists it for review, trash moves it to the trash (archive bytes stay) unless it is picked, rated, pinned, manually published or used in a film. Files already listed are never trashed.",
+	},
+	{
+		Key:      "retire.onUsedInFinal",
+		Type:     KindString,
+		Label:    "When A Clip Is Used In A Film",
+		Group:    "Trash & Retention",
+		Apply:    ApplyLive,
+		Get:      func(cfg *config.Config) any { return cfg.Retire.OnUsedInFinal },
+		Set:      func(cfg *config.Config, v any) error { cfg.Retire.OnUsedInFinal = v.(string); return nil },
+		Validate: oneOf(config.RetireIgnore, config.RetireReview, config.RetireHideAndReview),
+		Editable: true,
+		Doc:      "While publishing is on: ignore lists nothing, review lists the clip and leaves it in Immich, hide_and_review hides it and lists it until someone decides. Keep makes it visible again. The archive file is never trashed.",
+	},
 }
 
 var metadataFields = []Field{

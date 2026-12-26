@@ -1593,7 +1593,8 @@ type Querier interface {
 	// of the current track stamp hides the video until its retryAt. When include_unpaired is
 	// 0, only videos with a paired .srt are returned.
 	ListDJITrackCandidates(ctx context.Context, arg ListDJITrackCandidatesParams) ([]ListDJITrackCandidatesRow, error)
-	// What a person kept or unpublished, which the pass must not list again.
+	// What a person kept or unpublished, which the pass must not list again, and
+	// every withdrawn or trashed row: a file listed before is not trashed by itself.
 	ListDecidedRetireCandidates(ctx context.Context) ([]RetireCandidate, error)
 	// Automatic zone re-resolution: live exif_local nodes whose zone fell back to
 	// the default, when a trustworthy first-hand geotagged neighbour sits within
@@ -2424,6 +2425,7 @@ type Querier interface {
 	// (docs/curation.md 3). Id lists are JSON arrays.
 	// Each node with its signals. is_copy marks an Immich copy (target of an
 	// immich_export edge, or a reconciler copy), is_frame a frame-set frame.
+	// in_review also counts a candidate on any version the node superseded.
 	ListPublishNodes(ctx context.Context, nodeIds string) ([]ListPublishNodesRow, error)
 	// The group-forming edges into the given nodes or into a version one of them
 	// superseded, so a re-saved file stays in its group. target_node_id is the

@@ -10,6 +10,7 @@ const REASONS: Record<Exclude<PublishReason, "rule">, string> = {
   not_selected: "No one published it and no collection selects it",
   replaced_by_edit: "Hidden: an edit is shown in its place",
   older_edit_version: "Hidden: a newer version of this edit is shown",
+  in_review: "Hidden: used in a film and waiting for review",
   raw: "A RAW file is never published itself",
   not_active: "Only active files are published",
   companion: "Companion files are not published",

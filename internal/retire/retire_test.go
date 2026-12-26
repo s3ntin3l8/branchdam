@@ -164,7 +164,7 @@ func (l *library) usedClip() (clip, final int64) {
 
 func (l *library) sync() {
 	l.t.Helper()
-	_, err := retire.Sync(context.Background(), l.db)
+	_, err := retire.Sync(context.Background(), l.db, retire.Config{})
 	require.NoError(l.t, err)
 }
 
@@ -296,9 +296,9 @@ func TestRejectedListedAndWithdrawn(t *testing.T) {
 	l.sync()
 	assert.Equal(t, []string{entry(id, retire.TriggerRejected)}, l.list(retire.StateOpen), "a companion is not listed")
 
-	changed, err := retire.Sync(context.Background(), l.db)
+	res, err := retire.Sync(context.Background(), l.db, retire.Config{})
 	require.NoError(t, err)
-	assert.False(t, changed, "a pass with nothing to do writes nothing")
+	assert.False(t, res.Changed, "a pass with nothing to do writes nothing")
 
 	l.field(id, "pick", "none")
 	l.sync()

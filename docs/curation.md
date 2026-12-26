@@ -400,7 +400,8 @@ broadcast over SSE.
 The asset list gets a `published` filter (`yes`, `no`, `pending`, `conflict`), and its rows get a publish badge.
 
 Any signed-in person can already set fields, so any of them can reject a file and thereby hide it
-from Immich. Trashing still needs an admin.
+from Immich. Trashing still needs an admin, unless an admin sets `retire.onReject` to `trash` (§8.2): that setting
+deliberately lets every such reject, a paired device's included, trash the file under the §6.4 guards.
 
 ### 7.2 Rules and activation (admin)
 
@@ -485,7 +486,10 @@ same transaction, as collection items are today.
 | `storageLocations[].inbox` | `false` | Marks the inbox location |
 | `immich.autoExport` | unchanged | Used only until activation, then removed (§9) |
 
-`retire.onReject = trash` obeys §6.4, skips files used in a final, and is a logical trash (§6.5).
+`retire.onReject = trash` obeys §6.4, skips files used in a final, and is a logical trash (§6.5). It runs when a file
+is first listed: a file listed before, or restored from the trash, stays for review until its flag is cleared. A
+manually published file is listed for review too. `hide_and_review` is recorded on the candidate when it is listed, so
+a later change of the setting does not show or hide entries already open.
 Device deletes are set per device on the Companion pairing page.
 
 ## 9. Turning it on

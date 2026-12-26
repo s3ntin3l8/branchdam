@@ -202,6 +202,7 @@ type Config struct {
 	Pruning    Pruning    `yaml:"pruning"`
 	Ingest     Ingest     `yaml:"ingest"`
 	Trash      Trash      `yaml:"trash"`
+	Retire     Retire     `yaml:"retire"`
 	Metadata   Metadata   `yaml:"metadata"`
 	Map        Map        `yaml:"map"`
 	AssetList  AssetList  `yaml:"assetList"`
@@ -494,6 +495,22 @@ type Trash struct {
 	// omitted): true queues a removal per device that holds a copy.
 	RemoveFromDevicesDefault bool `yaml:"removeFromDevicesDefault"`
 }
+
+// Retire configures what the review list does about a new reject and a newly
+// used clip (docs/curation.md 8.2). An empty or unknown value means review.
+type Retire struct {
+	OnReject      string `yaml:"onReject"`
+	OnUsedInFinal string `yaml:"onUsedInFinal"`
+}
+
+// The values of the Retire keys. OnReject takes ignore, review and trash,
+// OnUsedInFinal ignore, review and hide_and_review.
+const (
+	RetireIgnore        = "ignore"
+	RetireReview        = "review"
+	RetireTrash         = "trash"
+	RetireHideAndReview = "hide_and_review"
+)
 
 // Ingest configures server-side ingest, folder naming templates and the
 // two-stage ingest worker pools.
@@ -1096,6 +1113,7 @@ func defaultConfig() Config {
 		Trash: Trash{
 			RetentionDays: 30,
 		},
+		Retire: Retire{OnReject: RetireReview, OnUsedInFinal: RetireReview},
 		Immich: Immich{
 			AutoExport: true,
 		},

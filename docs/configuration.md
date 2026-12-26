@@ -53,6 +53,7 @@ One domain is intentionally excluded from the registry, not just left for later:
 
 - `live`: `immich.apiUrl`, `immich.apiKey`, `immich.libraryId`, `immich.exportPath`, `immich.libraryPathPrefix`, `immich.autoExport`,
   `pruning.enabled`, `pathRewrites`, `ingest.namingTemplate`, `trash.retentionDays`, `trash.removeFromDevicesDefault`,
+  `retire.onReject`, `retire.onUsedInFinal`,
   `metadata.autoInherit`, `metadata.defaultTimezone`, `cameraClockOffsets`, `cameraTimezones`,
   `publish.minPreviewEdge` (default 2000: the shortest long edge a RAW's embedded preview needs to be published).
 - `restart`: `logLevel`, `workers.*`, `ingest.hashWorkers`, `ingest.probeWorkers`, `thumbnails.*`, `http.readTimeoutSecs`,
@@ -425,6 +426,23 @@ Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_U
 |---|---|---|---|
 | `retentionDays` | int | `30` | Number of days deleted files are safely preserved under `.trash/` in their storage location before permanent background prune. Counted from when the asset was trashed, as recorded in the database (`node_trash_times`); only a `.trash/` file that no trashed asset owns is aged by its mtime. `0` disables automated unlinking. Only writable locations are purged; a `readOnly` location is never touched. A Tier-3 master is trashed logically only (its file never moves to `.trash/`), so retention never deletes it; delete it from the trash view (**Delete permanently** / **Empty trash**, `POST /api/v1/trash/purge`), which only its uploader or an admin may do. After each pass, trashed assets whose files are gone are marked permanently deleted and drop out of the trash view. Editable live via web UI settings. |
 | `removeFromDevicesDefault` | bool | `false` | What a server trash does about the copies on paired devices when the request leaves `removeFromDevices` out (`POST /api/v1/assets/{id}/trash`, the MCP `trash_asset` tool). `true` queues a removal for every active pairing that created the node or holds an alias for it; the device fetches them with `GET /api/v1/agent/removals` ([agent API](agent-api.md#106-removals-get-apiv1agentremovals)). A restore on the server cancels removals not yet carried out. `DELETE /api/v1/assets/{id}` always follows this default. Editable live via web UI settings. |
+
+## `retire`
+
+What the review list does about a new reject and a newly used clip ([curation](curation.md) 6). It acts only while
+publishing is on. Both are editable live in the settings UI, under "Trash & Retention".
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `onReject` | string | `review` | `ignore`: the file is hidden in Immich and not listed. `review`: it is also listed. `trash`: a newly listed file is moved to the trash, with its companions and exports. Archive bytes stay, and the normal trash rules apply to other locations. A file that is picked, rated, pinned, manually published or used in a film, or whose trash would take such a file or one already listed, is listed for review instead. `trash.removeFromDevicesDefault` applies. **Security:** this needs no admin. Anyone who can set a file's fields, or a paired device whose catalog marks a reject, can then trash it and, with `trash.removeFromDevicesDefault`, queue its removal from devices. |
+| `onUsedInFinal` | string | `review` | `ignore`: not listed. `review`: listed, and stays in Immich until someone decides. `hide_and_review`: hidden at once and listed; "keep" makes it visible again. |
+
+A change applies to newly listed files. Setting `ignore` withdraws the open entries of that trigger. Switching to `trash`
+never trashes a file that was listed before, including one withdrawn by `ignore`, or one restored from the trash, until
+its reject flag is cleared. A reject from any source counts, including one a paired device sends in a catalog snapshot, so with `trash` a device's
+reject trashes the file. Rejects that were never listed (made while the value was `ignore`, or before publishing was
+turned on) count as new and are trashed, so clear any you want to keep before switching. An unknown value in
+`config.yaml` behaves like `review`.
 
 ## `immich`
 

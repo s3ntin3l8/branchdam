@@ -4,6 +4,15 @@
 -- name: ListPublishNodes :many
 -- Each node with its signals. is_copy marks an Immich copy (target of an
 -- immich_export edge, or a reconciler copy), is_frame a frame-set frame.
+-- in_review also counts a candidate on any version the node superseded.
+WITH RECURSIVE versions(node_id, version_id) AS (
+    SELECT CAST(value AS INTEGER) AS node_id, CAST(value AS INTEGER) AS version_id
+    FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT))
+    UNION
+    SELECT v.node_id, p.id
+    FROM versions v
+    JOIN media_nodes p ON p.superseded_by = v.version_id
+)
 SELECT n.id, n.file_ext,
        CAST(n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AS INTEGER) AS is_live,
        CAST(n.lifecycle_state = 'ACTIVE' AS INTEGER) AS is_active,
@@ -25,7 +34,11 @@ SELECT n.id, n.file_ext,
                       AND fr.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')) AS INTEGER) AS is_frame,
        CAST(n.lifecycle_state = 'TRASHED' AS INTEGER) AS is_trashed,
        CAST(EXISTS (SELECT 1 FROM published_copies a
-                    WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted
+                    WHERE a.source_node_id = n.id AND a.adopted = 1) AS INTEGER) AS adopted,
+       CAST(EXISTS (SELECT 1 FROM retire_candidates r
+                    WHERE r.node_id IN (SELECT v.version_id FROM versions v WHERE v.node_id = n.id)
+                      AND r.state = 'OPEN' AND r."trigger" = 'USED_IN_FINAL'
+                      AND json_extract(r.evidence_json, '$.hide') = 1) AS INTEGER) AS in_review
 FROM media_nodes n
 LEFT JOIN publish_overrides o ON o.node_id = n.id
 LEFT JOIN edit_versions v ON v.node_id = n.id

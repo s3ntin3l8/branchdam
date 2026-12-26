@@ -314,7 +314,9 @@ func (s *Server) runRetireAction(ctx context.Context, id int64, action string, u
 		if errors.As(err, &refusal) && refusal.withdraw {
 			// Commit the withdrawal, then report the refusal.
 			refused = refusal
-			_, err = q.ResolveRetireCandidate(ctx, sqlcgen.ResolveRetireCandidateParams{ID: c.ID, State: retire.StateWithdrawn})
+			if _, err = q.ResolveRetireCandidate(ctx, sqlcgen.ResolveRetireCandidateParams{ID: c.ID, State: retire.StateWithdrawn}); err == nil {
+				err = q.MarkPublishDirty(ctx, c.NodeID)
+			}
 		}
 		return err
 	})
@@ -347,7 +349,7 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 	if err != nil {
 		return err
 	}
-	if _, ok := facts.Reason(c.Trigger, c.NodeID); !ok {
+	if _, ok := facts.Reason(c.Trigger, c.NodeID, retire.ParseEvidence(c.EvidenceJson)); !ok {
 		return retireRefusal{msg: "the reason for listing this file no longer holds", withdraw: true}
 	}
 
@@ -355,6 +357,10 @@ func (s *Server) applyRetireActionTx(ctx context.Context, q *sqlcgen.Queries, c 
 	switch action {
 	case retireActionKeep:
 		state = retire.StateKept
+		// A clip hidden for review shows again.
+		if err := q.MarkPublishDirty(ctx, c.NodeID); err != nil {
+			return err
+		}
 	case retireActionUnpublish:
 		state = retire.StateUnpublished
 		if err := applyPublishActionTx(ctx, q, c.NodeID, publishActionUnpublish, userID); err != nil {

@@ -154,7 +154,7 @@ func (e *retireEnv) usedClip() (clip, final int64) {
 
 func (e *retireEnv) sync() {
 	e.t.Helper()
-	_, err := retire.Sync(context.Background(), e.srv.db)
+	_, err := retire.Sync(context.Background(), e.srv.db, retire.Config{})
 	require.NoError(e.t, err)
 }
 

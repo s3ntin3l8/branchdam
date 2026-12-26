@@ -161,8 +161,12 @@ ORDER BY 1, 2;
 SELECT * FROM retire_candidates WHERE state = 'OPEN' ORDER BY id;
 
 -- name: ListDecidedRetireCandidates :many
--- What a person kept or unpublished, which the pass must not list again.
-SELECT * FROM retire_candidates WHERE state IN ('KEPT', 'UNPUBLISHED') ORDER BY id;
+-- What a person kept or unpublished, which the pass must not list again, and
+-- every withdrawn or trashed row: a file listed before is not trashed by itself.
+SELECT * FROM retire_candidates
+WHERE state IN ('KEPT', 'UNPUBLISHED', 'WITHDRAWN')
+   OR ("trigger" = 'REJECTED' AND state = 'TRASHED')
+ORDER BY id;
 
 -- name: GetRetireCandidate :one
 SELECT * FROM retire_candidates WHERE id = sqlc.arg(id);
