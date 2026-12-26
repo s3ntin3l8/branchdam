@@ -637,6 +637,7 @@ export function useAssetListFilters({
     labelValues,
     hasMetadataConflicts,
     editedNotExported,
+    editOutdated,
     smart,
     smartStatus,
     smartAvailable,

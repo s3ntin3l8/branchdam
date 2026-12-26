@@ -213,6 +213,40 @@ describe("AssetListPage + Filter menu and chips", () => {
     expect(screen.getByRole("button", { name: "Remove metadata conflicts filter" })).toBeInTheDocument();
   });
 
+  it("toggles Export outdated on and off from the + Filter menu", async () => {
+    renderAt();
+    await screen.findByText("/scratch/photo1.jpg");
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export outdated" }));
+    await waitFor(() => expect(query().get("editOutdated")).toBe("true"));
+
+    await userEvent.click(screen.getByRole("button", { name: "+ Filter" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export outdated" }));
+    await waitFor(() => expect(query().has("editOutdated")).toBe(false));
+  });
+
+  describe("phone filter sheet", () => {
+    const width = window.innerWidth;
+    afterEach(() => {
+      window.innerWidth = width;
+    });
+
+    it("toggles Export outdated on and off", async () => {
+      window.innerWidth = 390;
+      renderAt();
+      await screen.findByText("/scratch/photo1.jpg");
+      await userEvent.click(screen.getByRole("button", { name: "Filters (0)" }));
+      const sheet = screen.getByRole("dialog", { name: "Filters" });
+      const toggle = within(sheet).getByRole("checkbox", { name: "Export outdated" });
+      await userEvent.click(toggle);
+      await waitFor(() => expect(query().get("editOutdated")).toBe("true"));
+      expect(toggle).toBeChecked();
+      await userEvent.click(toggle);
+      await waitFor(() => expect(query().has("editOutdated")).toBe(false));
+      expect(toggle).not.toBeChecked();
+    });
+  });
+
   it("navigates the menu with arrow keys and Esc returns focus to + Filter", async () => {
     renderAt();
     await screen.findByText("/scratch/photo1.jpg");
