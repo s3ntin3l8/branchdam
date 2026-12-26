@@ -1,0 +1,517 @@
+{
+  "total": 18,
+  "changed": 4,
+  "new": 0,
+  "removed": 0,
+  "same": 14,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          1269
+        ],
+        "head": [
+          1440,
+          1269
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          1269
+        ],
+        "head": [
+          1440,
+          1269
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1699
+        ],
+        "head": [
+          390,
+          1699
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1699
+        ],
+        "head": [
+          390,
+          1699
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-retention.desktop.dark.png",
+      "scene": "settings-retention",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 17814,
+      "resized": false,
+      "size": {
+        "base": [
+          984,
+          900
+        ],
+        "head": [
+          984,
+          900
+        ]
+      },
+      "region": {
+        "x": 24,
+        "y": 519,
+        "width": 936,
+        "height": 269,
+        "share": 28.4
+      },
+      "text": {
+        "lines": [
+          "+ text: When A File Is Rejected from config.yaml / .env",
+          "+ paragraph: While publishing is on, a rejected file is hidden in Immich. ignore does nothing more, review also lists i…",
+          "+ combobox \"When A File Is Rejected\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"trash\"",
+          "+ text: When A Clip Is Used In A Film from config.yaml / .env",
+          "+ paragraph: \"While publishing is on: ignore lists nothing, review lists the clip and leaves it in Immich, hide_and_rev…",
+          "+ combobox \"When A Clip Is Used In A Film\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"hide_and_review\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 226,
+        "width": 936,
+        "height": 562
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-retention.desktop.light.png",
+      "scene": "settings-retention",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 11929,
+      "resized": false,
+      "size": {
+        "base": [
+          984,
+          900
+        ],
+        "head": [
+          984,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 520,
+        "width": 896,
+        "height": 224,
+        "share": 22.7
+      },
+      "text": {
+        "lines": [
+          "+ text: When A File Is Rejected from config.yaml / .env",
+          "+ paragraph: While publishing is on, a rejected file is hidden in Immich. ignore does nothing more, review also lists i…",
+          "+ combobox \"When A File Is Rejected\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"trash\"",
+          "+ text: When A Clip Is Used In A Film from config.yaml / .env",
+          "+ paragraph: \"While publishing is on: ignore lists nothing, review lists the clip and leaves it in Immich, hide_and_rev…",
+          "+ combobox \"When A Clip Is Used In A Film\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"hide_and_review\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div[data-testid=field-row-retire.onReject]",
+        "x": 41,
+        "y": 508,
+        "width": 902,
+        "height": 132
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-retention.phone.dark.png",
+      "scene": "settings-retention",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 4699,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          815
+        ],
+        "head": [
+          390,
+          815
+        ]
+      },
+      "region": {
+        "x": 24,
+        "y": 651,
+        "width": 342,
+        "height": 164,
+        "share": 17.6
+      },
+      "text": {
+        "lines": [
+          "+ text: When A File Is Rejected from config.yaml / .env",
+          "+ paragraph: While publishing is on, a rejected file is hidden in Immich. ignore does nothing more, review also lists i…",
+          "+ combobox \"When A File Is Rejected\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"trash\"",
+          "+ text: When A Clip Is Used In A Film from config.yaml / .env",
+          "+ paragraph: \"While publishing is on: ignore lists nothing, review lists the clip and leaves it in Immich, hide_and_rev…",
+          "+ combobox \"When A Clip Is Used In A Film\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"hide_and_review\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "p.mb-2",
+        "x": 41,
+        "y": 705,
+        "width": 308,
+        "height": 80
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-retention.phone.light.png",
+      "scene": "settings-retention",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 3927,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          815
+        ],
+        "head": [
+          390,
+          815
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 656,
+        "width": 304,
+        "height": 159,
+        "share": 15.2
+      },
+      "text": {
+        "lines": [
+          "+ text: When A File Is Rejected from config.yaml / .env",
+          "+ paragraph: While publishing is on, a rejected file is hidden in Immich. ignore does nothing more, review also lists i…",
+          "+ combobox \"When A File Is Rejected\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"trash\"",
+          "+ text: When A Clip Is Used In A Film from config.yaml / .env",
+          "+ paragraph: \"While publishing is on: ignore lists nothing, review lists the clip and leaves it in Immich, hide_and_rev…",
+          "+ combobox \"When A Clip Is Used In A Film\":",
+          "+ option \"ignore\"",
+          "+ option \"review\" [selected]",
+          "+ option \"hide_and_review\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "p.mb-2",
+        "x": 41,
+        "y": 705,
+        "width": 308,
+        "height": 80
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

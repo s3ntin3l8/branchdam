@@ -1,0 +1,517 @@
+{
+  "total": 18,
+  "changed": 4,
+  "new": 0,
+  "removed": 0,
+  "same": 14,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.desktop.dark.png",
+      "scene": "processing",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 330,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 774,
+        "y": 393,
+        "width": 337,
+        "height": 84,
+        "share": 2.2
+      },
+      "text": {
+        "lines": [
+          "- row \"Thumbnails — — — 0\":",
+          "+ row \"Thumbnails 74 0 6 0\":",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "+ cell \"74\"",
+          "+ cell \"6\"",
+          "+ cell \"0\"",
+          "- row \"Hash backfill — — — 0\":",
+          "+ row \"Hash backfill 36 0 — 0\":",
+          "- cell \"—\"",
+          "- cell \"—\""
+        ],
+        "more": 8
+      },
+      "element": {
+        "label": "tbody.divide-y in region \"Worker status\"",
+        "x": 248,
+        "y": 159,
+        "width": 1168,
+        "height": 331
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.desktop.light.png",
+      "scene": "processing",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 293,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 774,
+        "y": 393,
+        "width": 336,
+        "height": 84,
+        "share": 2.2
+      },
+      "text": {
+        "lines": [
+          "- row \"Thumbnails — — — 0\":",
+          "+ row \"Thumbnails 74 0 6 0\":",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "+ cell \"74\"",
+          "+ cell \"6\"",
+          "+ cell \"0\"",
+          "- row \"Hash backfill — — — 0\":",
+          "+ row \"Hash backfill 36 0 — 0\":",
+          "- cell \"—\"",
+          "- cell \"—\""
+        ],
+        "more": 8
+      },
+      "element": {
+        "label": "tbody.divide-y in region \"Worker status\"",
+        "x": 248,
+        "y": 159,
+        "width": 1168,
+        "height": 331
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.phone.dark.png",
+      "scene": "processing",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 163,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 260,
+        "y": 446,
+        "width": 91,
+        "height": 84,
+        "share": 2.3
+      },
+      "text": {
+        "lines": [
+          "- row \"Thumbnails — — — 0\":",
+          "+ row \"Thumbnails 74 0 6 0\":",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "+ cell \"74\"",
+          "+ cell \"6\"",
+          "+ cell \"0\"",
+          "- row \"Hash backfill — — — 0\":",
+          "+ row \"Hash backfill 36 0 — 0\":",
+          "- cell \"—\"",
+          "- cell \"—\""
+        ],
+        "more": 8
+      },
+      "element": {
+        "label": "tbody.divide-y in region \"Worker status\"",
+        "x": 24,
+        "y": 212,
+        "width": 366,
+        "height": 331
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "processing.phone.light.png",
+      "scene": "processing",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 160,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 260,
+        "y": 446,
+        "width": 91,
+        "height": 84,
+        "share": 2.3
+      },
+      "text": {
+        "lines": [
+          "- row \"Thumbnails — — — 0\":",
+          "+ row \"Thumbnails 74 0 6 0\":",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "- cell \"—\"",
+          "+ cell \"74\"",
+          "+ cell \"6\"",
+          "+ cell \"0\"",
+          "- row \"Hash backfill — — — 0\":",
+          "+ row \"Hash backfill 36 0 — 0\":",
+          "- cell \"—\"",
+          "- cell \"—\""
+        ],
+        "more": 8
+      },
+      "element": {
+        "label": "tbody.divide-y in region \"Worker status\"",
+        "x": 24,
+        "y": 212,
+        "width": 366,
+        "height": 331
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

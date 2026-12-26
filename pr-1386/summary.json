@@ -1,0 +1,779 @@
+{
+  "total": 30,
+  "changed": 8,
+  "new": 0,
+  "removed": 0,
+  "same": 22,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.desktop.dark.png",
+      "scene": "settings-camera-clock",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          222
+        ],
+        "head": [
+          1016,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.desktop.light.png",
+      "scene": "settings-camera-clock",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          222
+        ],
+        "head": [
+          1016,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.phone.dark.png",
+      "scene": "settings-camera-clock",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          292
+        ],
+        "head": [
+          390,
+          292
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.phone.light.png",
+      "scene": "settings-camera-clock",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          292
+        ],
+        "head": [
+          390,
+          292
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 244987,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          1642
+        ],
+        "head": [
+          1016,
+          1468
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 7,
+        "width": 1016,
+        "height": 1635,
+        "share": 99.6
+      },
+      "text": {
+        "lines": [
+          "- heading \"Ingest & Archive\" [level=3]",
+          "+ heading \"Naming\" [level=3]",
+          "- text: Hash Backfill Concurrency from config.yaml / .env",
+          "- paragraph: Files the background full-hash backfill reads at once (paused while a scan runs).",
+          "- spinbutton \"Hash Backfill Concurrency\": \"1\"",
+          "- text: Ingest Hash Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest hash stage (open + fast_hash + full_hash). 0 = auto (workers.hashWorkers w…",
+          "- spinbutton \"Ingest Hash Workers\": \"0\"",
+          "- text: Ingest Probe Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest probe stage (exiftool, ffprobe, perceptual hashes). 0 = auto (4).",
+          "- spinbutton \"Ingest Probe Workers\": \"1\""
+        ],
+        "more": 0
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.light.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 229593,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          1642
+        ],
+        "head": [
+          1016,
+          1468
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 7,
+        "width": 1016,
+        "height": 1635,
+        "share": 99.6
+      },
+      "text": {
+        "lines": [
+          "- heading \"Ingest & Archive\" [level=3]",
+          "+ heading \"Naming\" [level=3]",
+          "- text: Hash Backfill Concurrency from config.yaml / .env",
+          "- paragraph: Files the background full-hash backfill reads at once (paused while a scan runs).",
+          "- spinbutton \"Hash Backfill Concurrency\": \"1\"",
+          "- text: Ingest Hash Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest hash stage (open + fast_hash + full_hash). 0 = auto (workers.hashWorkers w…",
+          "- spinbutton \"Ingest Hash Workers\": \"0\"",
+          "- text: Ingest Probe Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest probe stage (exiftool, ffprobe, perceptual hashes). 0 = auto (4).",
+          "- spinbutton \"Ingest Probe Workers\": \"1\""
+        ],
+        "more": 0
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 112172,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          2012
+        ],
+        "head": [
+          390,
+          1792
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 1959,
+        "share": 97.4
+      },
+      "text": {
+        "lines": [
+          "- heading \"Ingest & Archive\" [level=3]",
+          "+ heading \"Naming\" [level=3]",
+          "- text: Hash Backfill Concurrency from config.yaml / .env",
+          "- paragraph: Files the background full-hash backfill reads at once (paused while a scan runs).",
+          "- spinbutton \"Hash Backfill Concurrency\": \"1\"",
+          "- text: Ingest Hash Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest hash stage (open + fast_hash + full_hash). 0 = auto (workers.hashWorkers w…",
+          "- spinbutton \"Ingest Hash Workers\": \"0\"",
+          "- text: Ingest Probe Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest probe stage (exiftool, ffprobe, perceptual hashes). 0 = auto (4).",
+          "- spinbutton \"Ingest Probe Workers\": \"1\""
+        ],
+        "more": 0
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.light.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 109105,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          2012
+        ],
+        "head": [
+          390,
+          1792
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 56,
+        "width": 390,
+        "height": 1956,
+        "share": 97.2
+      },
+      "text": {
+        "lines": [
+          "- heading \"Ingest & Archive\" [level=3]",
+          "+ heading \"Naming\" [level=3]",
+          "- text: Hash Backfill Concurrency from config.yaml / .env",
+          "- paragraph: Files the background full-hash backfill reads at once (paused while a scan runs).",
+          "- spinbutton \"Hash Backfill Concurrency\": \"1\"",
+          "- text: Ingest Hash Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest hash stage (open + fast_hash + full_hash). 0 = auto (workers.hashWorkers w…",
+          "- spinbutton \"Ingest Hash Workers\": \"0\"",
+          "- text: Ingest Probe Workers from config.yaml / .env",
+          "- paragraph: Worker pool size for the ingest probe stage (exiftool, ffprobe, perceptual hashes). 0 = auto (4).",
+          "- spinbutton \"Ingest Probe Workers\": \"1\""
+        ],
+        "more": 0
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.desktop.dark.png",
+      "scene": "settings-naming-template",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2373,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          774
+        ],
+        "head": [
+          982,
+          773
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 1,
+        "width": 982,
+        "height": 773,
+        "share": 99.9
+      },
+      "element": {
+        "label": "div.min-w-0",
+        "x": 7,
+        "y": 0,
+        "width": 968,
+        "height": 773
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.desktop.light.png",
+      "scene": "settings-naming-template",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 2257,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          774
+        ],
+        "head": [
+          982,
+          773
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 1,
+        "width": 982,
+        "height": 773,
+        "share": 99.9
+      },
+      "element": {
+        "label": "div.min-w-0",
+        "x": 7,
+        "y": 0,
+        "width": 968,
+        "height": 773
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.phone.dark.png",
+      "scene": "settings-naming-template",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 356,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          1000
+        ],
+        "head": [
+          356,
+          999
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 999,
+        "width": 356,
+        "height": 1,
+        "share": 0.1
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.phone.light.png",
+      "scene": "settings-naming-template",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 356,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          1000
+        ],
+        "head": [
+          356,
+          999
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 999,
+        "width": 356,
+        "height": 1,
+        "share": 0.1
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.desktop.dark.png",
+      "scene": "settings-smart-search",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.desktop.light.png",
+      "scene": "settings-smart-search",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.phone.dark.png",
+      "scene": "settings-smart-search",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.phone.light.png",
+      "scene": "settings-smart-search",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

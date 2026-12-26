@@ -1,0 +1,485 @@
+{
+  "total": 18,
+  "changed": 4,
+  "new": 0,
+  "removed": 0,
+  "same": 14,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.desktop.dark.png",
+      "scene": "audit-queue-locations",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 235,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 388,
+        "y": 493,
+        "width": 877,
+        "height": 12,
+        "share": 0.8
+      },
+      "text": {
+        "lines": [
+          "- text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 5:14:26 PM Camera: X-T5 Suggested location Pl…",
+          "+ text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 6:14:26 PM (UTC+1) Camera: X-T5 Suggested loc…",
+          "- text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 5:21:39 PM Time apart: 7 min ap…",
+          "+ text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 6:21:39 PM (UTC+1) Time apart: …"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-2 in tabpanel \"Locations\"",
+        "x": 1045,
+        "y": 490,
+        "width": 341,
+        "height": 36
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.desktop.light.png",
+      "scene": "audit-queue-locations",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 226,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 388,
+        "y": 493,
+        "width": 877,
+        "height": 12,
+        "share": 0.8
+      },
+      "text": {
+        "lines": [
+          "- text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 5:14:26 PM Camera: X-T5 Suggested location Pl…",
+          "+ text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 6:14:26 PM (UTC+1) Camera: X-T5 Suggested loc…",
+          "- text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 5:21:39 PM Time apart: 7 min ap…",
+          "+ text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 6:21:39 PM (UTC+1) Time apart: …"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-2 in tabpanel \"Locations\"",
+        "x": 1045,
+        "y": 490,
+        "width": 341,
+        "height": 36
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.phone.dark.png",
+      "scene": "audit-queue-locations",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 62,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 165,
+        "y": 582,
+        "width": 109,
+        "height": 12,
+        "share": 0.4
+      },
+      "text": {
+        "lines": [
+          "- text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 5:14:26 PM Camera: X-T5 Suggested location Pl…",
+          "+ text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 6:14:26 PM (UTC+1) Camera: X-T5 Suggested loc…",
+          "- text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 5:21:39 PM Time apart: 7 min ap…",
+          "+ text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 6:21:39 PM (UTC+1) Time apart: …"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-2 in tabpanel \"Locations\"",
+        "x": 54,
+        "y": 579,
+        "width": 282,
+        "height": 36
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.phone.light.png",
+      "scene": "audit-queue-locations",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 62,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 165,
+        "y": 582,
+        "width": 109,
+        "height": 12,
+        "share": 0.4
+      },
+      "text": {
+        "lines": [
+          "- text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 5:14:26 PM Camera: X-T5 Suggested location Pl…",
+          "+ text: \"/tmp/branchdam-demo/exports/web/DSC01203.jpg Captured: 8/2/2026, 6:14:26 PM (UTC+1) Camera: X-T5 Suggested loc…",
+          "- text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 5:21:39 PM Time apart: 7 min ap…",
+          "+ text: \"/tmp/branchdam-demo/archive/2026/lisbon-coast/DSC01204.RAF Captured: 8/2/2026, 6:21:39 PM (UTC+1) Time apart: …"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-2 in tabpanel \"Locations\"",
+        "x": 54,
+        "y": 579,
+        "width": 282,
+        "height": 36
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}
