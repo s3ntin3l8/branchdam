@@ -589,6 +589,35 @@ func TestEditHeldWhenCandidatesReachTheCap(t *testing.T) {
 	e := newEditEnv(t)
 	e.p.candidateCap = 1
 	orig := e.original(t, "IMG_1.jpg", camera("R5", shot)...)
-	e.wantHeld(t, e.export(t, "IMG_1.jpg", camera("R5", shot)...), ReasonSeveralMatches)
-	e.wantHeld(t, e.export(t, "beach.jpg", "-XMP-xmpMM:DerivedFromDocumentID="+orig.NodeUuid), ReasonSeveralMatches)
+	// One candidate is listed, but a second may have been cut off.
+	listed := func(item sqlcgen.InboxItem) {
+		t.Helper()
+		e.wantHeld(t, item, ReasonSeveralMatches)
+		if !strings.Contains(item.CandidatesJson.String, orig.FilePath) {
+			t.Fatalf("candidates = %q", item.CandidatesJson.String)
+		}
+	}
+	listed(e.export(t, "IMG_1.jpg", camera("R5", shot)...))
+	listed(e.export(t, "beach.jpg", "-XMP-xmpMM:DerivedFromDocumentID="+orig.NodeUuid))
+
+	// A full page with no name match has nothing to list.
+	item := e.export(t, "other.jpg", camera("R5", shot)...)
+	e.wantHeld(t, item, ReasonTooManyCandidates)
+	if item.CandidatesJson.Valid {
+		t.Fatalf("candidates = %q", item.CandidatesJson.String)
+	}
+
+	// A full id page whose only row is of the other class has nothing to list.
+	video, err := e.db.Reader.GetMediaNodeByID(context.Background(), e.node(t, "m.mov", "video", "video"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	item = e.export(t, "still.jpg", "-XMP-xmpMM:DerivedFromDocumentID="+video.NodeUuid)
+	e.wantHeld(t, item, ReasonTooManyCandidates)
+	if item.CandidatesJson.Valid {
+		t.Fatalf("candidates = %q", item.CandidatesJson.String)
+	}
+	if got := e.files(t, e.archive); !slices.Equal(got, []string{"IMG_1.jpg", "m.mov"}) {
+		t.Fatalf("archive = %v", got)
+	}
 }

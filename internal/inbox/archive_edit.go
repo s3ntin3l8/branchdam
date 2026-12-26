@@ -30,7 +30,7 @@ func (p *Poller) MatchEdit(ctx context.Context, r pipeline.Result) (pipeline.Edi
 	}
 	found, how, _, err := p.findOriginals(ctx, r.FileName, r.Path,
 		func() (*pipeline.Result, error) { return &r, nil })
-	if err != nil || len(found) != 1 {
+	if err != nil || len(found) != 1 || how == matchCapped {
 		return nil, err
 	}
 	o := found[0]

@@ -1834,7 +1834,7 @@ sends the row back to `WAITING`.
 | `state` | Meaning | `reason` |
 |---|---|---|
 | `WAITING` | Not processed yet, changed since, or retried | NULL |
-| `HELD` | Waits for a person | `no_match`; `several_matches` (listed in `candidates_json`); `missing_capture_data`; `final_manifest` (a render manifest waiting for its video to be filed); `render_missing` (a render manifest with no video here); `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
+| `HELD` | Waits for a person | `no_match`; `several_matches` (listed in `candidates_json`; the list may be partial when the candidate query filled its page); `too_many_candidates` (the candidate query filled its page and none of the rows read can be listed); `missing_capture_data`; `final_manifest` (a render manifest waiting for its video to be filed); `render_missing` (a render manifest with no video here); `duplicate_unverified` (a node records these bytes, but its file does not prove it) |
 | `FILED` | The archive holds the bytes (`filed_node_id`); the inbox file was removed. History: kept, and outside the one-open-row-per-path index | `duplicate`; `edit`; `final` (a film or its manifest) |
 | `DISMISSED` | A person dismissed it; kept until the file changes | NULL |
 | `FAILED` | The server could not finish | `read_error`; `filing_failed` (nothing was filed); `remove_failed` (in the archive, but the inbox file was kept) |
