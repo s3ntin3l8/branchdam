@@ -22,6 +22,7 @@ const TABS: { id: InboxState; slug: string; label: string; empty: string }[] = [
 const REASONS: Record<string, string> = {
   no_match: "No original was found for this file.",
   several_matches: "More than one file could be the original.",
+  too_many_candidates: "Too many files could be the original to list them.",
   missing_capture_data: "It names no original and has no capture time and camera to match one by.",
   duplicate_unverified: "The library lists these bytes already, but the archived copy could not be checked.",
   duplicate: "The archive already held this file.",
