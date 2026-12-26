@@ -15,11 +15,23 @@ import (
 func TestComposeStopGracePeriod(t *testing.T) {
 	const minGrace = 25 * time.Second
 	// Compose file at the repo root -> the service that runs the server.
-	for file, service := range map[string]string{
+	services := map[string]string{
 		"compose.yaml":       "branchdam",
 		"compose.local.yaml": "branchdam",
 		"compose-dev.yaml":   "backend",
-	} {
+	}
+	// Every compose file on disk must be listed above, so a new example
+	// cannot skip the checks.
+	files, err := filepath.Glob(filepath.Join("..", "..", "*compose*.y*ml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if _, ok := services[filepath.Base(path)]; !ok {
+			t.Errorf("%s: add it to this test with the service that runs the server", filepath.Base(path))
+		}
+	}
+	for file, service := range services {
 		t.Run(file, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("..", "..", file))
 			if err != nil {

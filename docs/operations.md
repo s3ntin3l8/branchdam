@@ -775,7 +775,7 @@ and any interrupted scan's `scan_jobs` row is reconciled as orphaned on the next
 self-heal that already covers an ungraceful crash), so restarting mid-scan is disruptive but never
 unsafe.
 
-### Stop grace period
+## Stop grace period
 
 On `SIGTERM` the server shuts down in two steps, each with its own 10-second deadline:
 
