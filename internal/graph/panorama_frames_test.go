@@ -24,6 +24,7 @@ func (l *panoLookup) ByOriginalDocumentID(context.Context, string) ([]Node, erro
 func (l *panoLookup) ByPath(context.Context, string) (*Node, error)                { return nil, nil }
 func (l *panoLookup) ByPreviousPath(context.Context, string) ([]Node, error)       { return nil, nil }
 func (l *panoLookup) ByFileName(context.Context, string) ([]Node, error)           { return nil, nil }
+func (l *panoLookup) IsPublishedCopy(context.Context, int64) (bool, error)         { return false, nil }
 func (l *panoLookup) DerivedParents(_ context.Context, id int64) ([]Node, error) {
 	return l.parents[id], nil
 }

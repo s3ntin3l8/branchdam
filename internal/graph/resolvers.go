@@ -1036,16 +1036,52 @@ func (r *ProjectSidecarResolver) resolveReference(ctx context.Context, rawPath, 
 	return resolveReferenceTarget(ctx, rawPath, childPath, 0, rewrites, lookup, "project_sidecar")
 }
 
+// resolveReferenceTarget finds the file a stored or parsed reference names.
+//
+// A published copy usually has its source's file name. A render manifest
+// names the clips a film was cut from, so a copy is never a candidate there.
+// A project file or evidence payload may really use a copy: an exact path
+// reaches it, and a name does when only copies match.
 func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, childID int64, rewrites []config.PathRewrite, lookup Lookup, logName string) *Node {
+	isCopy := func(id int64) bool {
+		copied, err := lookup.IsPublishedCopy(ctx, id)
+		if err != nil {
+			// It stays a candidate, so same-named files stay ambiguous.
+			slog.Warn(logName+" published copy check failed", "node_id", id, "err", err)
+		}
+		return copied
+	}
+	named := func(node *Node) bool {
+		return node != nil && node.ID != childID && (logName != renderManifestResolver || !isCopy(node.ID))
+	}
+
+	// candidates drops the referring node, and copies as described above.
+	candidates := func(nodes []Node) []Node {
+		var originals, copies []Node
+		for _, n := range nodes {
+			switch {
+			case n.ID == childID:
+			case isCopy(n.ID):
+				copies = append(copies, n)
+			default:
+				originals = append(originals, n)
+			}
+		}
+		if len(originals) == 0 && logName != renderManifestResolver {
+			return copies
+		}
+		return originals
+	}
+
 	// 1. Try exact container path match
-	if node, err := lookup.ByPath(ctx, rawPath); err == nil && node != nil && node.ID != childID {
+	if node, err := lookup.ByPath(ctx, rawPath); err == nil && named(node) {
 		return node
 	}
 
 	// 2. Try operator prefix rewrites
 	rewritten := applyPathRewrite(rawPath, rewrites)
 	if rewritten != rawPath {
-		if node, err := lookup.ByPath(ctx, rewritten); err == nil && node != nil && node.ID != childID {
+		if node, err := lookup.ByPath(ctx, rewritten); err == nil && named(node) {
 			return node
 		}
 	}
@@ -1062,16 +1098,13 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 		if err != nil {
 			continue
 		}
-		var matches []Node
-		for _, n := range nodes {
-			if n.ID != childID {
-				matches = append(matches, n)
-			}
-		}
-		if len(matches) == 1 {
+		matches := candidates(nodes)
+		// A lookup cut off at its cap may hide another match.
+		truncated := len(nodes) >= previousPathCandidateCap
+		if len(matches) == 1 && !truncated {
 			return &matches[0]
 		}
-		if len(matches) > 1 {
+		if len(matches) > 1 || truncated {
 			slog.Warn(logName+" ambiguous previous-path reference match skipped",
 				"project_file", childPath,
 				"raw_reference", rawPath,
@@ -1091,13 +1124,9 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 	if base != "" && base != "." && base != "/" {
 		nodes, err := lookup.ByFileName(ctx, base)
 		if err == nil {
-			var matches []Node
-			for _, n := range nodes {
-				if n.ID != childID {
-					matches = append(matches, n)
-				}
-			}
-			if len(matches) == 1 {
+			matches := candidates(nodes)
+			// As above: a truncated group is not a single match.
+			if len(matches) == 1 && len(nodes) < FileNameCandidateCap {
 				return &matches[0]
 			}
 			if len(matches) > 1 {

@@ -1865,6 +1865,7 @@ so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (ta
 - **Links:** the manifest's references are stored in `node_references` on the film. Each one that resolves
   (with `pathRewrites`) becomes a `USED_IN` edge, resolver `render_manifest`, `AUTO_ACCEPTED` at 1.00. The others
   stay and link when the clip arrives. A person can add `USED_IN` edges through the edge routes.
+  A published copy is never a candidate for these references (`docs/integrations.md`, previous-path and basename matching).
 - **Not a version:** no view, publish group, trash or restore cascade, prune query, tag, people or metadata
   inheritance, or export master path follows `USED_IN`. A resolver never proposes `DERIVED_FROM`,
   `FINAL_EXPORT`, `PROXY_OF`, `DUPLICATE_OF`, `FRAME_OF` or `CAMERA_PAIR` into a film; a person still can.

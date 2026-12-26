@@ -1273,6 +1273,8 @@ type Querier interface {
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
 	IsFinal(ctx context.Context, nodeID int64) (bool, error)
+	// The is_copy rule of ListPublishNodes for one node.
+	IsImmichCopy(ctx context.Context, nodeID int64) (int64, error)
 	IsNodePersonHidden(ctx context.Context, arg IsNodePersonHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
 	IsPublishedCopyNode(ctx context.Context, nodeID sql.NullInt64) (int64, error)

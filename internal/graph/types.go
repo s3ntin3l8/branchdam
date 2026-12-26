@@ -72,6 +72,9 @@ type Lookup interface {
 	ByPreviousPath(ctx context.Context, filePath string) ([]Node, error)
 	// ByFileName returns live nodes sharing exact file_name.
 	ByFileName(ctx context.Context, fileName string) ([]Node, error)
+	// IsPublishedCopy reports whether nodeID is the copy Immich shows of
+	// another file (the is_copy rule of queries/publish.sql).
+	IsPublishedCopy(ctx context.Context, nodeID int64) (bool, error)
 	// DerivedParents returns the live parents of childID's active DERIVED_FROM
 	// edges whose review state is not REJECTED, whichever resolver made them
 	// except panorama_frames, whose own edges are never anchors (even a

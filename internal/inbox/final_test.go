@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,8 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
+	"github.com/s3ntin3l8/branchdam/internal/publish"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 var renderedAt = time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
@@ -146,6 +149,82 @@ func TestFinalFiledWithItsClipsInEitherOrder(t *testing.T) {
 				t.Fatalf("clips after the late one = %v", got)
 			}
 		})
+	}
+}
+
+// publish runs one pass of the publish worker with node chosen, into a new
+// exports location, and returns the copy's node id.
+func (e *editEnv) publish(t *testing.T, node int64) int64 {
+	t.Helper()
+	ctx := context.Background()
+	exports := realDir(t)
+	var exportsID int64
+	if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		loc, err := q.CreateStorageLocation(ctx, sqlcgen.CreateStorageLocationParams{
+			Name: "exports", RootPath: exports, Tier: "TIER2_EXPORTS",
+		})
+		if err != nil {
+			return err
+		}
+		exportsID = loc.ID
+		if err := q.SetPublishAction(ctx, sqlcgen.SetPublishActionParams{
+			NodeID: node, Choice: sql.NullString{String: string(publish.ActionPublish), Valid: true}, UserID: e.userID,
+		}); err != nil {
+			return err
+		}
+		return q.MarkPublishDirty(ctx, node)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	guard := storage.NewGuard([]storage.Location{
+		{ID: e.archiveID, Name: "archive", RootPath: e.archive, Tier: "TIER3_MASTER_ARCHIVE"},
+		{ID: exportsID, Name: "exports", RootPath: exports, Tier: "TIER2_EXPORTS"},
+	})
+	w := publish.NewWorker(e.db, guard, nil, func() bool { return true }, func() string { return exports })
+	if err := w.Pass(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	row, err := e.db.Reader.GetPublishedCopyBySource(ctx, node)
+	if err != nil || !row.CopyNodeID.Valid {
+		t.Fatalf("published copy = %+v, %v", row, err)
+	}
+	return row.CopyNodeID.Int64
+}
+
+func TestFinalLinksAPublishedClip(t *testing.T) {
+	e := newFinalEnv(t)
+	clip := e.clip(t, "A001.mp4")
+	copyID := e.publish(t, clip.ID)
+	made, err := e.db.Reader.GetMediaNodeByID(context.Background(), copyID)
+	if err != nil || made.FileName != clip.FileName {
+		t.Fatalf("copy = %+v, %v; want the clip's file name", made, err)
+	}
+
+	e.render(t, "trip.mp4", "the film")
+	e.manifest(t, "trip.mp4.dam.json", "A001.mp4")
+	e.poll(t, 4)
+
+	if got := e.usedIn(t, e.film(t, "trip.mp4").ID); !slices.Equal(got, []int64{clip.ID}) {
+		t.Fatalf("clips = %v, want %d", got, clip.ID)
+	}
+}
+
+func TestFinalLeavesTwoArchiveClipsOfOneNameAmbiguous(t *testing.T) {
+	e := newFinalEnv(t)
+	for _, dir := range []string{"one", "two"} {
+		if err := os.Mkdir(filepath.Join(e.archive, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		e.clip(t, filepath.Join(dir, "A001.mp4"))
+	}
+	e.publish(t, e.archived(t, "one", "A001.mp4").ID)
+
+	e.render(t, "trip.mp4", "the film")
+	e.manifest(t, "trip.mp4.dam.json", "A001.mp4")
+	e.poll(t, 4)
+
+	if got := e.usedIn(t, e.film(t, "trip.mp4").ID); len(got) != 0 {
+		t.Fatalf("clips = %v, want none", got)
 	}
 }
 
