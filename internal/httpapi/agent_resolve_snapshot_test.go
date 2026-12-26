@@ -21,7 +21,12 @@ import (
 
 func resolveSnapshotServer(t *testing.T) (*Server, *db.DB, string, string) {
 	t.Helper()
-	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "resolve.db"))
+	return resolveSnapshotServerAt(t, filepath.Join(t.TempDir(), "resolve.db"))
+}
+
+func resolveSnapshotServerAt(t *testing.T, dbPath string) (*Server, *db.DB, string, string) {
+	t.Helper()
+	database, err := db.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -191,8 +191,8 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "ok": true,
   "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
-  "apiVersion": 3,
-  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry", "imports"],
+  "apiVersion": 4,
+  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry", "imports", "resolveClipMatching"],
   "minClientVersion": "",
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
@@ -239,6 +239,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 | `checkContent` | `GET /api/v1/agent/check-content` |
 | `telemetry` | `POST /api/v1/agent/telemetry` |
 | `imports` | `PUT /api/v1/agent/imports/{runId}` |
+| `resolveClipMatching` | `fastHash`, `sizeBytes` and `dryRun` on `POST /api/v1/agent/resolve-snapshot` (§2.1) |
 
 `clientVersion` is stored per device (at most 64 bytes). When it is a semantic version below
 `minClientVersion`, the handshake still answers `200` with `ok: true`; the server logs a warning and
@@ -473,7 +474,7 @@ are accepted; oversized snapshots fail closed rather than truncating and
 removing edges.
 
 The response fields are `created`, `refreshed`, `removed`, `unchanged`,
-`unresolved`, and `reviewedConflicts`. The request's `agentId` must match the
+`unresolved`, `reviewedConflicts`, and `matchedByFastHash` (member paths the server matched). The request's `agentId` must match the
 machine principal attached to the paired device that authenticated the
 request -- issue #453 PR F removed the legacy env-bootstrap carve-out, so
 there is no remaining path where a single credential can drive an arbitrary
@@ -483,6 +484,29 @@ location.
 Migration 26 retains inactive edges for audit. Its down migration refuses to
 run while any inactive edge exists because the older schema cannot represent
 that state; restoring a pre-migration backup is the safe rollback in that case.
+
+#### Matching clips by fast hash (`resolveClipMatching`)
+
+Send these fields only to a server that lists the capability. On a member it could not identify (no
+`sourceNodeUuid`), a device may send `fastHash` (xxHash64, 16 hex characters) and `sizeBytes`; both
+are ignored when `sourceNodeUuid` is set. The server matches them against `ACTIVE` and `HIDDEN`
+nodes with that fast hash and exact size (current, or from before an in-place rewrite). An unknown
+size on either side is no match. Originals outrank published copies, and only a single remaining
+node is a match; otherwise the member stays unresolved. A match is never disclosed: the response
+carries counts only.
+
+A matched member creates a `resolve_project_db` edge with confidence `0.95`, `AUTO_ACCEPTED`, whose
+evidence has `"matchedBy": "fast_hash"`. It is the member's `evidenceJson` when sent (validated like
+a resolved member's), else `mediaFilePath` and `timelineId`. Several paths matching one node, or
+matching a node the device identified in the same timeline, make one edge; the paths are recorded in
+`mediaFilePaths` (and in `fastHashPaths` on an edge the device identified), and stay recorded while
+later snapshots list them without identifying them. A match never lowers an edge's confidence, a
+later `sourceNodeUuid` for the same pair raises an unreviewed edge to `1`, and `CONFIRMED` and
+`REJECTED` edges are not changed. A match also never removes a stronger edge recorded for the same
+path, fails the snapshot over another resolver's edge (it is left as is), or adds an edge that would
+close a lineage cycle (the member stays unresolved).
+
+`"dryRun": true` does the same work, rolls it back and returns the counts.
 
 
 ---

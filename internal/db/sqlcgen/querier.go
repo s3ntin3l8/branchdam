@@ -2511,6 +2511,11 @@ type Querier interface {
 	// waits for its reprobe_attempts row's retry_at; a row recorded for another
 	// size, mtime or fingerprint is ignored.
 	ListReprobeCandidates(ctx context.Context, arg ListReprobeCandidatesParams) ([]ListReprobeCandidatesRow, error)
+	// Live nodes with a clip's fast hash and exact size, current or from before an
+	// in-place rewrite. size_bytes must be positive: an unknown stored size (0 or
+	// NULL) then never equals it. The node's identity stays on the server: a
+	// 64-bit fast hash is not proof of content.
+	ListResolveClipCandidates(ctx context.Context, arg ListResolveClipCandidatesParams) ([]ListResolveClipCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListRetireCandidates(ctx context.Context, arg ListRetireCandidatesParams) ([]ListRetireCandidatesRow, error)
@@ -3129,6 +3134,7 @@ type Querier interface {
 	// may match a clock offset keyed by the raw model; the insert and update queries
 	// see only the stored model, so the pipeline calls this once the raw row is written.
 	RefreshNodeClockOffset(ctx context.Context, id int64) error
+	// confidence only goes up: a fast-hash match never lowers a stronger edge.
 	RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error
 	// Refreshes the names of a person's location after a geocoder data bump,
 	// keeping their coordinates and attribution.
