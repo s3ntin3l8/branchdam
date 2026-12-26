@@ -97,7 +97,11 @@ func LoadFactsFor(ctx context.Context, q *sqlcgen.Queries, nodeIDs []int64) (*Fa
 	for _, r := range rows {
 		pairs = append(pairs, sqlcgen.ListUsedInPairsRow(r))
 	}
-	return newFacts(ctx, q, slices.Clone(nodeIDs), pairs)
+	ids := slices.Clone(nodeIDs)
+	for _, p := range pairs {
+		ids = append(ids, p.ClipID)
+	}
+	return newFacts(ctx, q, ids, pairs)
 }
 
 func newFacts(ctx context.Context, q *sqlcgen.Queries, ids []int64, pairs []sqlcgen.ListUsedInPairsRow) (*Facts, error) {

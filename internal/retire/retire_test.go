@@ -363,3 +363,22 @@ func TestUsedClipWithdrawn(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadFactsForFollowsTheClipToItsLatestVersion(t *testing.T) {
+	t.Parallel()
+	l := newLibrary(t)
+	clip, _ := l.usedClip()
+	successor := l.node(l.archive, "clip-v2.mp4", false)
+	l.publish(successor)
+	l.tx(func(q *sqlcgen.Queries) error {
+		if err := q.ArchiveMediaNode(context.Background(), clip); err != nil {
+			return err
+		}
+		return q.SetSupersededBy(context.Background(), sqlcgen.SetSupersededByParams{ID: clip, SupersededBy: sql.NullInt64{Int64: successor, Valid: true}})
+	})
+
+	facts, err := retire.LoadFactsFor(context.Background(), l.db.Reader, []int64{clip})
+	require.NoError(t, err)
+	_, ok := facts.Reason(retire.TriggerUsedInFinal, successor, retire.Evidence{})
+	assert.True(t, ok)
+}

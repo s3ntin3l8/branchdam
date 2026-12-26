@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -98,16 +96,4 @@ func (p *Poller) MatchEdit(ctx context.Context, r pipeline.Result) (pipeline.Edi
 			EvidenceJson: string(evidence), ReviewState: "AUTO_ACCEPTED",
 		})
 	}, nil
-}
-
-// hasManifest reports whether anything sits under a render manifest name of
-// the video at path. Unlike manifestPath it also counts a manifest that cannot
-// be read, so a doubtful file is never linked as an edit.
-func hasManifest(path string) bool {
-	for _, m := range manifestNames(path) {
-		if _, err := os.Lstat(m); !errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
-	}
-	return false
 }

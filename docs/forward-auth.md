@@ -174,8 +174,8 @@ Given that, the auth model does **not** change based on network location. `Agent
 authenticates on `X-API-Key` and has no path-matching logic of its own -- the `PathPrefix`
 dispatch to it happens in `internal/auth.Route` ("the only place that decides which auth chain
 applies to a request", per its own doc comment) and in Traefik's `branchdam-agent` router rule
-(§2), not in `AgentChain`. Neither `Route` nor `AgentChain` reads source IP or cares which
-network the request arrived over. `http.trustedProxies` (§3) gates browser identity headers in
+(§2), not in `AgentChain`. For `/api/v1/agent/*`, neither `Route`'s dispatch nor `AgentChain` reads
+source IP or cares which network the request arrived over. `http.trustedProxies` (§3) gates browser identity headers in
 `auth.mode: both` (`forwardIdentityTrusted`), not the agent key check, and it names the proxy's
 address, which stays the same however a client reaches Traefik. The security boundary is the per-device key, not the
 network: the same paired-device key that authenticates a request from the LAN

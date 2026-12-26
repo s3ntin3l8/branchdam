@@ -41,6 +41,18 @@ func manifestNames(video string) []string {
 	return []string{video + manifestSuffix, strings.TrimSuffix(video, filepath.Ext(video)) + manifestSuffix}
 }
 
+// hasManifest reports whether anything sits under a render manifest name of
+// the video at path. Unlike manifestPath it also counts a manifest that cannot
+// be read, so a doubtful file is never linked as an edit.
+func hasManifest(path string) bool {
+	for _, m := range manifestNames(path) {
+		if _, err := os.Lstat(m); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
 // manifestPath is the manifest beside the video at path, or "".
 func manifestPath(path string) string {
 	for _, m := range manifestNames(path) {

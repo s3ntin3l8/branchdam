@@ -451,7 +451,8 @@ It is not in `pipeline.ValidParentRelationships`, so inherit-metadata does not s
 ### Timelapse and panorama frame sets
 
 `media_edges.relationship_type` is one of `DERIVED_FROM`, `FINAL_EXPORT`, `PROXY_OF`,
-`PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF` and `CAMERA_PAIR`. `FRAME_OF` runs from a set's first frame
+`PROJECT_SIDECAR`, `DUPLICATE_OF`, `FRAME_OF`, `CAMERA_PAIR` and `USED_IN` (see
+"Finals and `USED_IN`" below). `FRAME_OF` runs from a set's first frame
 (source) to each other frame (target). It never authorizes pruning and copies no tags.
 
 `internal/graph.FrameSetResolver` (Tier 1, `frame_set`) writes these edges:
@@ -1881,7 +1882,7 @@ so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (ta
   `USED_IN` edges are copied too.
 - The list and collection filter `final=true` keeps films.
 
-### Archive moves (migration 00138)
+### Archive moves (migration 00140)
 
 `archive_moves` records each "Move to archive" of a file that was only in exports (`docs/curation.md` 5.4), so
 that removing the exports file survives a restart.
