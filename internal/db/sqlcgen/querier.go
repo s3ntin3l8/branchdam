@@ -1697,6 +1697,9 @@ type Querier interface {
 	// Every projected tag of a page of nodes; same -joined export order as the
 	// asset detail page (asset_tags.tag ASC).
 	ListExportTags(ctx context.Context, nodeIds string) ([]ListExportTagsRow, error)
+	// The box (fractions of the displayed frame) and score at each sampled time of
+	// the listed appearances; appearance_ids is a JSON array.
+	ListFaceAppearanceFrameBoxes(ctx context.Context, appearanceIds string) ([]FaceAppearanceFrame, error)
 	// The sampled times (ms, ascending) of the listed appearances; appearance_ids
 	// is a JSON array.
 	ListFaceAppearanceFrameMs(ctx context.Context, appearanceIds string) ([]ListFaceAppearanceFrameMsRow, error)

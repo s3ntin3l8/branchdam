@@ -286,6 +286,13 @@ SELECT appearance_id, frame_ms FROM face_appearance_frames
 WHERE appearance_id IN (SELECT value FROM json_each(CAST(sqlc.arg('appearance_ids') AS TEXT)))
 ORDER BY appearance_id, frame_ms;
 
+-- name: ListFaceAppearanceFrameBoxes :many
+-- The box (fractions of the displayed frame) and score at each sampled time of
+-- the listed appearances; appearance_ids is a JSON array.
+SELECT appearance_id, frame_ms, x1, y1, x2, y2, score FROM face_appearance_frames
+WHERE appearance_id IN (SELECT value FROM json_each(CAST(sqlc.arg('appearance_ids') AS TEXT)))
+ORDER BY appearance_id, frame_ms;
+
 -- name: ListFaceSampleSteps :many
 -- The spacing (ms) between sampled frames of the scan that stored each node's
 -- faces; node_ids is a JSON array.

@@ -932,6 +932,45 @@ func (q *Queries) InsertMissingFacesProxyPeopleForMaster(ctx context.Context, ma
 	return result.RowsAffected()
 }
 
+const listFaceAppearanceFrameBoxes = `-- name: ListFaceAppearanceFrameBoxes :many
+SELECT appearance_id, frame_ms, x1, y1, x2, y2, score FROM face_appearance_frames
+WHERE appearance_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY appearance_id, frame_ms
+`
+
+// The box (fractions of the displayed frame) and score at each sampled time of
+// the listed appearances; appearance_ids is a JSON array.
+func (q *Queries) ListFaceAppearanceFrameBoxes(ctx context.Context, appearanceIds string) ([]FaceAppearanceFrame, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceAppearanceFrameBoxes, appearanceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FaceAppearanceFrame{}
+	for rows.Next() {
+		var i FaceAppearanceFrame
+		if err := rows.Scan(
+			&i.AppearanceID,
+			&i.FrameMs,
+			&i.X1,
+			&i.Y1,
+			&i.X2,
+			&i.Y2,
+			&i.Score,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceAppearanceFrameMs = `-- name: ListFaceAppearanceFrameMs :many
 SELECT appearance_id, frame_ms FROM face_appearance_frames
 WHERE appearance_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
