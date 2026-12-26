@@ -1868,7 +1868,8 @@ to the successor. Such a node also keeps the arrival bytes' `ingest_full_hash`, 
 so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (target).
 
 - **Filing:** the inbox files a video that has a `.dam.json` beside it, or one a person files with
-  `{"as": "final"}`, to `finals/yyyy/yyyy-mm-dd/<render name>` (date in UTC) in the writable Tier-3 location
+  `{"as": "final"}`, to `finals/yyyy/yyyy-mm-dd/<render name>` (the manifest's `film_date`, else the file
+  time in UTC) in the writable Tier-3 location
   with the lowest id, adding `_2`, `_3` on a collision. The manifest goes beside it. Manifests are not treated as
   duplicates of each other; where identical bytes are already a live node, `manifest_node_id` points at that node.
 - **Links:** the manifest's references are stored in `node_references` on the film. Each one that resolves

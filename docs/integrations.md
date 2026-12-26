@@ -30,6 +30,21 @@ A manifest beside a video that arrives in the inbox also files that video as a *
       "type": "string",
       "example": "Commercial Spot 2026"
     },
+    "film_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Finals only. Calendar day (YYYY-MM-DD, no time zone) of the finals folder.",
+      "example": "2026-08-14"
+    },
+    "film_id": {
+      "type": "string",
+      "description": "Says which films are versions of one film. Not read by the server."
+    },
+    "version_label": {
+      "type": "string",
+      "description": "Names this version of the film. Not read by the server.",
+      "example": "vertical"
+    },
     "media_references": {
       "type": "array",
       "items": {
@@ -69,8 +84,8 @@ Set the Resolve render target to the inbox folder (the storage location with `in
 agent's folder, which must upload both the render and its manifest. The render hook writes the manifest beside
 the render, and branchDAM then:
 
-1. files the video under `finals/yyyy/yyyy-mm-dd/` in the archive, dated by the render's file time (UTC), with
-   the manifest beside it;
+1. files the video under `finals/yyyy/yyyy-mm-dd/` in the archive, dated by the manifest's `film_date`, or
+   without one by the render's file time (UTC), with the manifest beside it;
 2. links each clip the manifest names to the film with `USED_IN` ("Used in" on a clip, "Made from" on the film).
    Workstation paths go through `pathRewrites`; a clip that is not indexed yet links when it arrives.
 
@@ -78,6 +93,17 @@ Either file may arrive first. A video without a manifest is held: file it with
 `POST /api/v1/inbox/{id}/file` and `{"as": "final"}`. A manifest whose video never arrives stays held as
 `render_missing`. A film is not a version of its clips, so trashing one leaves the others, and a publishing
 collection with `final=true` publishes films only.
+
+#### Film date and versions
+
+- **`film_date`** (optional, `YYYY-MM-DD`): the day of the `finals/` folder, for example the last day of the
+  trip the film shows. A value that is not a real date in that format is a malformed manifest: the video's
+  inbox item is `FAILED` with `filing_failed`, nothing is filed, and a corrected manifest gets another try.
+  It sets only the folder. The capture date shown by branchDAM and Immich comes from the video file's own
+  metadata, so a tool that sets `film_date` should write the same day there.
+- **`film_id`** and **`version_label`** (optional strings): say which films are versions of one film, such as
+  a 16:9 and a vertical cut. Each version is a film of its own with its own manifest. The server does not
+  read these fields yet; they stay in the archived manifest.
 
 ---
 

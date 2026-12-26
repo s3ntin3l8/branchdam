@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
@@ -27,7 +29,8 @@ import (
 
 // Filing a finished film (docs/curation.md 5.4): a video with a render
 // manifest, or one a person files as a final. It goes to
-// finals/yyyy/yyyy-mm-dd/ in the archive, its manifest beside it, and the
+// finals/yyyy/yyyy-mm-dd/ in the archive (the manifest's film_date, else the
+// file time in UTC), its manifest beside it, and the
 // clips the manifest names are linked to it with USED_IN.
 
 const manifestSuffix = ".dam.json"
@@ -73,6 +76,8 @@ type renderManifest struct {
 	data      []byte
 	hash      string
 	refs      []projectfile.Reference
+	// filmDate is the manifest's film_date, or nil.
+	filmDate *time.Time
 }
 
 func (p *Poller) openItems(ctx context.Context) (map[string]sqlcgen.InboxItem, error) {
@@ -231,8 +236,8 @@ func (p *Poller) readManifest(ctx context.Context, path string) (renderManifest,
 	return m, true, nil
 }
 
-// parseManifest reads the render manifest at path: its bytes, their hash and
-// the clips it names.
+// parseManifest reads the render manifest at path: its bytes, their hash, the
+// clips it names and its film_date.
 func (p *Poller) parseManifest(ctx context.Context, path string) (renderManifest, error) {
 	f, err := p.guard.OpenRead(path)
 	if err != nil {
@@ -250,11 +255,34 @@ func (p *Poller) parseManifest(ctx context.Context, path string) (renderManifest
 	if err != nil {
 		return renderManifest{}, err
 	}
+	filmDate, err := parseFilmDate(data)
+	if err != nil {
+		return renderManifest{}, err
+	}
 	hash, err := hashing.FullHash(bytes.NewReader(data))
 	if err != nil {
 		return renderManifest{}, err
 	}
-	return renderManifest{data: data, hash: hash, refs: refs}, nil
+	return renderManifest{data: data, hash: hash, refs: refs, filmDate: filmDate}, nil
+}
+
+// parseFilmDate is the calendar day a render manifest files its film under, or
+// nil if it names none.
+func parseFilmDate(data []byte) (*time.Time, error) {
+	var manifest struct {
+		FilmDate *string `json:"film_date"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, fmt.Errorf("%w: %v", projectfile.ErrMalformedManifest, err)
+	}
+	if manifest.FilmDate == nil {
+		return nil, nil
+	}
+	day, err := time.Parse(time.DateOnly, *manifest.FilmDate)
+	if err != nil {
+		return nil, fmt.Errorf("%w: film_date: %v", projectfile.ErrMalformedManifest, err)
+	}
+	return &day, nil
 }
 
 // FileFinalByHand files a held video as a finished film. A manifest beside it
@@ -388,6 +416,9 @@ func (p *Poller) fileFinal(ctx context.Context, in filing, manifest renderManife
 		return err
 	}
 	day := info.ModTime().UTC()
+	if manifest.filmDate != nil {
+		day = *manifest.filmDate
+	}
 	dir := filepath.Join(archive.RootPath, "finals", day.Format("2006"), day.Format("2006-01-02"))
 	loc, err := p.guard.Resolve(dir)
 	if err != nil {
