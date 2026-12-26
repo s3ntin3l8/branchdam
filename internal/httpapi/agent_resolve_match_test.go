@@ -296,6 +296,11 @@ func TestResolveSnapshotDryRunWritesNothing(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
 
+	// The timeline is new, so the dry run also rolls back its node, origin
+	// and dirty mark.
+	_, err = database.Reader.GetMediaNodeByUUID(context.Background(), timeline)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
 	body := matchBody(timeline, unidentifiedMember("D:\\clip.mov"))
 	body["dryRun"] = true
 	before := dumpTables(t, raw)
