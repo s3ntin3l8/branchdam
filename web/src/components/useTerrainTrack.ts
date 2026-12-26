@@ -77,16 +77,19 @@ export function useTerrainTrack(
       const geometry = buildTrack3D(points, heights, (lon, lat) => elevationAt(lon, lat) ?? base ?? 0);
       if (!geometry) return false;
       if (!layerRef.current) {
-        layerRef.current = createTrack3DLayer();
+        // For the visual capture: set only by a frame that drew the path, not by building it.
+        layerRef.current = createTrack3DLayer(() => {
+          m.getContainer().dataset.track3d = "true";
+        });
         m.addLayer(layerRef.current);
       }
       heightsRef.current = heights;
+      // The new path is not drawn yet; the map is not done until it is (lib/mapDrawnSignal).
+      delete m.getContainer().dataset.track3d;
+      m.getContainer().dataset.mapDrawn = "false";
       layerRef.current.setTrack(geometry);
       moveMarker(layerRef.current, heights, points, timeRef.current);
       setFlatLayersVisible(m, false);
-      // For the visual capture: the path exists, but is painted only at the next idle (lib/mapDrawnSignal).
-      m.getContainer().dataset.track3d = "true";
-      m.getContainer().dataset.mapDrawn = "false";
       return true;
     };
 

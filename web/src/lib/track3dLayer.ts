@@ -150,8 +150,9 @@ export interface Track3DLayer extends CustomLayerInterface {
  * 3D line at its real height, a faint curtain down to the ground, a shadow line
  * on the ground and the playback position. Everything is positioned relative to
  * the path's first point, so float32 keeps its precision at street zoom.
+ * `onPaint` runs after each frame that drew the path's line.
  */
-export function createTrack3DLayer(): Track3DLayer {
+export function createTrack3DLayer(onPaint?: () => void): Track3DLayer {
   let map: MapLibreMap | null = null;
   let geometry: Track3DGeometry | null = null;
   let marker: { x: number; y: number; z: number } | null = null;
@@ -288,6 +289,7 @@ export function createTrack3DLayer(): Track3DLayer {
       }
       gl.bindVertexArray(null);
       gl.depthMask(true);
+      if (ribbon) onPaint?.();
     },
   };
   return layer;

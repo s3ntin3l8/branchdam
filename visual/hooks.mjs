@@ -433,11 +433,13 @@ async function holdScroll(page, scene, where) {
 }
 
 // What a vector map scene must show before its shot: `data-map-drawn` is set by web/src/lib/mapDrawnSignal.ts,
-// `data-map-points` by VectorMap and `data-track3d` by useTerrainTrack. A map that never gets there fails the capture instead of being shot empty.
+// `data-map-points` by VectorMap, `data-map-track` by VectorTrackCanvas and `data-track3d` by useTerrainTrack. A map that never gets there
+// fails the capture instead of being shot empty. The flight path scenes name their map: without a track the panel shows a pin-only Location map.
+const FLIGHT_PATH_DRAWN = '[aria-label="Flight path map"][data-map-track="true"][data-map-drawn="true"]';
 const MAP_READY = {
   "map-vector": '[data-map-drawn="true"][data-map-points="true"]',
-  "asset-flight-path-vector": '[data-map-drawn="true"]',
-  "asset-flight-path-terrain": '[data-map-drawn="true"][data-track3d="true"]',
+  "asset-flight-path-vector": FLIGHT_PATH_DRAWN,
+  "asset-flight-path-terrain": `${FLIGHT_PATH_DRAWN}[data-track3d="true"]`,
 };
 // The demo renders WebGL in software, several pages at once.
 const MAP_WAIT_MS = 30_000;

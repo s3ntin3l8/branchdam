@@ -120,6 +120,11 @@ export default function VectorTrackCanvas({
     const { line, ends } = trackToGeoJSON(track);
     (m.getSource(TRACK_SOURCE) as GeoJSONSource | undefined)?.setData(line);
     (m.getSource(ENDS_SOURCE) as GeoJSONSource | undefined)?.setData(ends);
+    // For the visual capture: tells a map holding the flight path from one without it.
+    if (track?.features.length && containerRef.current) {
+      containerRef.current.dataset.mapTrack = "true";
+      containerRef.current.dataset.mapDrawn = "false";
+    }
     if (track?.bbox?.length === 4) {
       const [minLon, minLat, maxLon, maxLat] = track.bbox as [number, number, number, number];
       m.resize();
@@ -131,7 +136,7 @@ export default function VectorTrackCanvas({
         { padding: 32, maxZoom: 16, animate: false },
       );
     }
-  }, [ready, track, mapRef]);
+  }, [ready, track, mapRef, containerRef]);
 
   useEffect(() => {
     const m = mapRef.current;
