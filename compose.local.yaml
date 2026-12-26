@@ -15,6 +15,11 @@ services:
   branchdam:
     image: ghcr.io/s3ntin3l8/branchdam:latest
     restart: unless-stopped
+    # The server's shutdown takes up to about 20 s (docs/operations.md
+    # "Stop grace period"); Docker's default grace is 10 s.
+    stop_grace_period: 30s
+    # An init process as PID 1 reaps the orphans of a timed-out shutdown join.
+    init: true
     security_opt:
       - no-new-privileges:true
     environment:
