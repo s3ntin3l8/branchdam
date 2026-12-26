@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.46.0](https://github.com/s3ntin3l8/branchdam/compare/v0.45.0...v0.46.0) (2026-12-26)
+
+
+### Features
+
+* **agent:** device deletes can hide a file and put it up for review ([f4f481a](https://github.com/s3ntin3l8/branchdam/commit/f4f481a8ccbef71c31d4ae260269b27173088929))
+* **api:** move a render that is already in exports to the archive ([477f2cb](https://github.com/s3ntin3l8/branchdam/commit/477f2cba550799634a5e81d1af8c3211986e9f74))
+* **api:** review-page trash moves archive files into .trash ([af5b170](https://github.com/s3ntin3l8/branchdam/commit/af5b170d329d1cfe20098451da218510341c14e8))
+* **api:** settings for what a reject and a used clip do ([9d99129](https://github.com/s3ntin3l8/branchdam/commit/9d99129e220f1f750d1fd1bf6f9ee86b8e183534))
+* **api:** show photos that are edited but not exported yet ([7d4c0ed](https://github.com/s3ntin3l8/branchdam/commit/7d4c0ed54d5849ac90b4bd3e27b00e265e24f91b))
+* **uiux:** add an Export outdated entry to the asset filters ([7e169b9](https://github.com/s3ntin3l8/branchdam/commit/7e169b9029228d39d5d84f27dab930505fbb43d8))
+* **web:** inbox page for files that need a decision ([0fadbff](https://github.com/s3ntin3l8/branchdam/commit/0fadbff8f08371288308b8a37a3c1784198107e0))
+* **web:** link each publishing preview count to its exact files ([c033284](https://github.com/s3ntin3l8/branchdam/commit/c033284037bcb2ffa0e843d55258f6819196c7ab))
+* **web:** review page for rejected, used and deleted files ([a826993](https://github.com/s3ntin3l8/branchdam/commit/a8269935e66a79b0fb9b012430167e33b9158ab3))
+
+
+### Bug Fixes
+
+* **ci:** keep host disk figures out of the storage-health-details shot ([418655b](https://github.com/s3ntin3l8/branchdam/commit/418655b909dc8c3ec33addfe2187acdffe4820cb)), refs [#1789](https://github.com/s3ntin3l8/branchdam/issues/1789)
+* **ci:** wait for the map to draw in the asset-flight-path-terrain scene ([013e6b6](https://github.com/s3ntin3l8/branchdam/commit/013e6b65f074ee1debdc0a893e912e0c06cea331))
+* **graph:** a published copy makes a film's clip reference ambiguous ([5eb0fe7](https://github.com/s3ntin3l8/branchdam/commit/5eb0fe7743d8a10404bb785794a48881a4a8bdad))
+* **upload:** list candidates when an inbox match reaches the candidate cap ([bbe7612](https://github.com/s3ntin3l8/branchdam/commit/bbe7612355a6bc7dc2050edec75927e540896af8))
+
+
+### Performance Improvements
+
+* **api:** gzip JSON responses and the web app's files ([3401e96](https://github.com/s3ntin3l8/branchdam/commit/3401e962366b754a62bb2144818afae734a67007))
+* **sync:** compute people and tag lineage on the reader and throttle refreshes ([05b3d4f](https://github.com/s3ntin3l8/branchdam/commit/05b3d4fad0531f1def477cba3a79252c99bccb16))
+
 ## [0.45.0](https://github.com/s3ntin3l8/branchdam/compare/v0.44.0...v0.45.0) (2026-12-25)
 
 
