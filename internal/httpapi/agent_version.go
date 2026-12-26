@@ -9,7 +9,7 @@ import (
 
 // agentAPIVersion is the handshake's apiVersion. Bump it on every change to
 // the agent contract (/api/v1/agent: routes, DTOs, error codes, hashing).
-const agentAPIVersion = 2
+const agentAPIVersion = 3
 
 // The handshake's capabilities. Clients match on these names, so the list is
 // append-only: never rename or reuse one. Each needs a row in
@@ -24,6 +24,7 @@ const (
 	capResolveSnapshot = "resolveSnapshot"
 	capCheckContent    = "checkContent"
 	capTelemetry       = "telemetry"
+	capImports         = "imports"
 )
 
 // agentCapabilities lists what this server supports. tusUpload is left out
@@ -34,7 +35,7 @@ func (s *Server) agentCapabilities() []string {
 		caps = append(caps, capTUSUpload)
 	}
 	return append(caps, capRemovals, capRebase, capNodeStatus, capCatalogSnapshot,
-		capResolveSnapshot, capCheckContent, capTelemetry)
+		capResolveSnapshot, capCheckContent, capTelemetry, capImports)
 }
 
 // maxClientVersionBytes bounds the device-supplied clientVersion kept and logged.

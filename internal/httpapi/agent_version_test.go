@@ -40,6 +40,7 @@ func TestAgentCapabilitiesMatchRoutes(t *testing.T) {
 		"resolveSnapshot": "POST /api/v1/agent/resolve-snapshot",
 		"checkContent":    "GET /api/v1/agent/check-content",
 		"telemetry":       "POST /api/v1/agent/telemetry",
+		"imports":         "PUT /api/v1/agent/imports/{runId}",
 	}
 	caps := srv.agentCapabilities()
 	assert.Len(t, caps, len(routes))
