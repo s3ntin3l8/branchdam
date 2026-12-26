@@ -1009,7 +1009,7 @@
       "steps": [{ "click": "div.rounded-lg:has(h3:text-is(\"archive\")) button:text-is(\"Details\")" }],
       "settle": "[role=\"dialog\"]:has-text(\"Largest files\")",
       "target": "[role=\"dialog\"]",
-      "padding": 8,
+      "padding": 0,
       "mask": ["[data-testid=\"location-server-data-values\"]"]
     },
     {
