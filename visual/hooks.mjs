@@ -476,6 +476,7 @@ async function waitForMap(page, scene) {
 }
 
 const MAP_STILL_TRIES = 3;
+const MAP_REDRAW_MS = 10_000;
 
 /**
  * Checks the map's own pixels and lays a copy of them over the live canvas. The signals above only say that MapLibre
@@ -492,6 +493,8 @@ async function holdMapStill(page, scene) {
       .evaluate((map) => {
         // settle can run twice: drop the copy of the first run.
         map.parentElement.querySelector("[data-map-still]")?.remove();
+        const lost = `context lost: ${map.getContext("webgl2")?.isContextLost()}`;
+        if (!map.width || !map.height) return `zero-sized canvas, ${lost}`;
         const still = document.createElement("canvas");
         still.width = map.width;
         still.height = map.height;
@@ -500,8 +503,8 @@ async function holdMapStill(page, scene) {
         ctx.drawImage(map, 0, 0);
         const px = new Uint32Array(ctx.getImageData(0, 0, still.width, still.height).data.buffer);
         // Drawn: the style's background covers every pixel, and there is something on top of it.
-        if (!px.every((p) => p >>> 24 === 255)) return `blank canvas, context lost: ${map.getContext("webgl2")?.isContextLost()}`;
-        if (px.every((p) => p === px[0])) return "only the background";
+        if (!px.every((p) => p >>> 24 === 255)) return `blank canvas, ${lost}`;
+        if (px.every((p) => p === px[0])) return `only the background, ${lost}`;
         still.dataset.mapStill = "";
         still.setAttribute("aria-hidden", "true");
         still.style.cssText = `position:absolute;left:0;top:0;width:${map.style.width};height:${map.style.height};pointer-events:none`;
@@ -517,13 +520,14 @@ async function holdMapStill(page, scene) {
       const { width } = box.style;
       box.style.width = `${box.clientWidth - 1}px`;
       await new Promise((resolve) => setTimeout(resolve, 500));
+      // A resize alone does not reset the signal: clear it, so the wait below is for the redraw's own idle.
+      box.dataset.mapDrawn = "false";
       box.style.width = width;
-      await new Promise((resolve) => setTimeout(resolve, 500));
     });
     await page
       .locator(MAP_READY[scene.name])
       .first()
-      .waitFor({ state: "attached", timeout: MAP_WAIT_MS })
+      .waitFor({ state: "attached", timeout: MAP_REDRAW_MS })
       .catch(() => {});
   }
   throw new Error(`${scene.name}: the map reports drawn but its canvas does not show it (${state})`);
