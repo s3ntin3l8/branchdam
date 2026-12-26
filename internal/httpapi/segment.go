@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,8 @@ const (
 	segmentResponseMargin = 15 * time.Second
 	// maxSegmentMs is the longest range one request may ask for.
 	maxSegmentMs = 120_000
+	// segmentTempPattern names the temp files in thumbs.Cache.SegmentDir.
+	segmentTempPattern = "segment-*.mp4"
 )
 
 // isSegmentAPI reports a read of GET /api/v1/assets/{id}/segment.
@@ -163,7 +166,7 @@ func (s *Server) encodeSegment(ctx context.Context, node sqlcgen.MediaNode, req 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("segment directory: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, "segment-*.mp4")
+	tmp, err := os.CreateTemp(dir, segmentTempPattern)
 	if err != nil {
 		return nil, fmt.Errorf("segment temp file: %w", err)
 	}
@@ -175,6 +178,26 @@ func (s *Server) encodeSegment(ctx context.Context, node sqlcgen.MediaNode, req 
 		return nil, err
 	}
 	return os.Open(tmp.Name())
+}
+
+// removeStaleSegments deletes temp files a killed process left behind. It runs
+// before the server takes requests, so no file is in use.
+func (s *Server) removeStaleSegments() {
+	if s.thumbs == nil {
+		return
+	}
+	entries, err := os.ReadDir(s.thumbs.SegmentDir())
+	if err != nil {
+		return // not created yet
+	}
+	for _, entry := range entries {
+		if ok, _ := filepath.Match(segmentTempPattern, entry.Name()); !ok {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.thumbs.SegmentDir(), entry.Name())); err != nil {
+			s.log.Warn("segment: remove stale temp file", "err", err)
+		}
+	}
 }
 
 func (s *Server) failSegment(w http.ResponseWriter, r *http.Request, node sqlcgen.MediaNode, err error) {

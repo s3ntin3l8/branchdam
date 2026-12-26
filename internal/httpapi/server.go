@@ -555,6 +555,7 @@ func New(d Deps) *Server {
 	}
 	s.viewFramesBudget = viewFramesTimeout
 	s.segmentSlots = make(chan struct{}, segmentConcurrency)
+	s.removeStaleSegments()
 	// Resumable uploads: the store must never keep partial data inside a
 	// storage location (it would be indexed as an asset and could be pruned
 	// or exported), and it must have an ingest hook before any upload can

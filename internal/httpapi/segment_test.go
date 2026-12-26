@@ -374,6 +374,18 @@ func TestSegmentConcurrencyAndCancel(t *testing.T) {
 	require.Eventually(t, func() bool { return len(e.temps(t)) == 0 && len(e.srv.segmentSlots) == 0 }, wait, 10*time.Millisecond)
 }
 
+func TestSegmentRemovesLeftoversAtStart(t *testing.T) {
+	t.Parallel()
+	cache := thumbs.New(t.TempDir(), nil, nil, 0)
+	require.NoError(t, os.MkdirAll(cache.SegmentDir(), 0o700))
+	for _, name := range []string{"segment-1.mp4", "other"} {
+		require.NoError(t, os.WriteFile(filepath.Join(cache.SegmentDir(), name), nil, 0o600))
+	}
+	New(Deps{ThumbCache: cache})
+	assert.NoFileExists(t, filepath.Join(cache.SegmentDir(), "segment-1.mp4"))
+	assert.FileExists(t, filepath.Join(cache.SegmentDir(), "other"))
+}
+
 // An encode that outlasts the server's read and write timeouts still arrives.
 func TestSegmentOutlivesServerTimeouts(t *testing.T) {
 	e := newSegmentEnv(t)
