@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/publish/dirty"
@@ -37,6 +38,10 @@ type ResolveSnapshotMembership struct {
 	MediaFilePath  string          `json:"mediaFilePath"`
 	SourceNodeUUID string          `json:"sourceNodeUuid,omitempty"`
 	EvidenceJSON   json.RawMessage `json:"evidenceJson,omitempty"`
+	// FastHash and SizeBytes identify a member the device could not: the
+	// server matches them itself. Ignored when SourceNodeUUID is set.
+	FastHash  string `json:"fastHash,omitempty"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"`
 }
 
 type ResolveSnapshotInput struct {
@@ -47,6 +52,7 @@ type ResolveSnapshotInput struct {
 		Memberships             []ResolveSnapshotMembership `json:"memberships" required:"true"`
 		LegacyTimelineNodeUUIDs []string                    `json:"legacyTimelineNodeUuids,omitempty"`
 		RetireScopeID           string                      `json:"retireScopeId,omitempty"`
+		DryRun                  bool                        `json:"dryRun,omitempty"`
 	}
 }
 
@@ -61,6 +67,7 @@ type ResolveSnapshotResult struct {
 	Unchanged         int `json:"unchanged"`
 	Unresolved        int `json:"unresolved"`
 	ReviewedConflicts int `json:"reviewedConflicts"`
+	MatchedByFastHash int `json:"matchedByFastHash"`
 }
 
 const maxResolveSnapshotMemberships = 10_000
@@ -131,7 +138,8 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 		timelines[tl.TimelineID] = tl
 	}
 	protected := make(map[string]map[string]bool, len(timelines))
-	desired := make(map[string]map[string]ResolveSnapshotMembership, len(timelines))
+	desired := make(map[string]map[string]resolveMember, len(timelines))
+	var unidentified []ResolveSnapshotMembership // no sourceNodeUuid, but matchable
 	resolvedSources := make(map[string]map[string]bool, len(timelines))
 	seen := make(map[string]bool, len(b.Memberships))
 	for _, m := range b.Memberships {
@@ -144,6 +152,13 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 		}
 		seen[key] = true
 		if m.SourceNodeUUID == "" {
+			matchable, err := validateResolveClipMatch(&m)
+			if err != nil {
+				return nil, err
+			}
+			if matchable {
+				unidentified = append(unidentified, m)
+			}
 			if protected[m.TimelineID] == nil {
 				protected[m.TimelineID] = make(map[string]bool)
 			}
@@ -162,23 +177,35 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			return nil, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "duplicate Resolve source membership for timeline")
 		}
 		resolvedSources[m.TimelineID][m.SourceNodeUUID] = true
-		var ev struct {
-			MediaFilePath string `json:"mediaFilePath"`
-			TimelineID    string `json:"timelineId"`
-		}
-		if err := json.Unmarshal(m.EvidenceJSON, &ev); err != nil || ev.MediaFilePath != m.MediaFilePath || ev.TimelineID != m.TimelineID {
-			return nil, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "Resolve evidence path/timeline does not match membership", err)
+		if err := validateResolveEvidence(m); err != nil {
+			return nil, err
 		}
 		if desired[m.TimelineID] == nil {
-			desired[m.TimelineID] = make(map[string]ResolveSnapshotMembership)
+			desired[m.TimelineID] = make(map[string]resolveMember)
 		}
-		desired[m.TimelineID][m.MediaFilePath] = m
+		desired[m.TimelineID][m.MediaFilePath] = resolveMember{ResolveSnapshotMembership: m}
+	}
+
+	matched, err := s.matchResolveClips(ctx, unidentified)
+	if err != nil {
+		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "Resolve clip matching failed", err)
 	}
 
 	out := &ResolveSnapshotOutput{}
-	out.Body.Unresolved = len(b.Memberships) - len(seenResolved(desired))
+	out.Body.Unresolved = len(b.Memberships) - len(seenResolved(desired)) - len(matched)
+	// A matched path no longer protects every edge by path, only one that is
+	// stronger than the match (see reconcileResolveTimeline).
+	matchedPaths := make(map[string]map[string]bool)
+	for _, m := range matched {
+		delete(protected[m.TimelineID], m.MediaFilePath)
+		if matchedPaths[m.TimelineID] == nil {
+			matchedPaths[m.TimelineID] = make(map[string]bool)
+		}
+		matchedPaths[m.TimelineID][m.MediaFilePath] = true
+	}
+	addResolveMatches(desired, matched)
 	var indexedTimelines []sqlcgen.MediaNode
-	err := s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		sourcesByUUID, err := batchResolveSourceNodes(ctx, q, desired)
 		if err != nil {
 			return err
@@ -288,7 +315,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			return err
 		}
 		for _, id := range ids {
-			if err := reconcileResolveTimeline(ctx, q, id, targets[id], desired[targets[id]], protected[targets[id]], sourcesByUUID, &out.Body); err != nil {
+			if err := reconcileResolveTimeline(ctx, q, id, targets[id], desired[targets[id]], protected[targets[id]], matchedPaths[targets[id]], sourcesByUUID, &out.Body); err != nil {
 				return err
 			}
 		}
@@ -301,13 +328,19 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 				if _, current := targets[id]; current {
 					continue
 				}
-				if err := reconcileResolveTimeline(ctx, q, id, "", nil, nil, sourcesByUUID, &out.Body); err != nil {
+				if err := reconcileResolveTimeline(ctx, q, id, "", nil, nil, nil, sourcesByUUID, &out.Body); err != nil {
 					return err
 				}
 			}
 		}
+		if b.DryRun {
+			return errResolveDryRun
+		}
 		return nil
 	})
+	if errors.Is(err, errResolveDryRun) {
+		return out, nil
+	}
 	if err != nil {
 		var conflict resolveSnapshotConflict
 		if errors.As(err, &conflict) {
@@ -331,7 +364,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 	return out, nil
 }
 
-func seenResolved(desired map[string]map[string]ResolveSnapshotMembership) map[string]bool {
+func seenResolved(desired map[string]map[string]resolveMember) map[string]bool {
 	out := make(map[string]bool)
 	for tl, members := range desired {
 		for path := range members {
@@ -347,7 +380,7 @@ func seenResolved(desired map[string]map[string]ResolveSnapshotMembership) map[s
 // still exclusively by node_uuid: a membership's SourceNodeUUID is client
 // input, so it is only ever used as an IN-list lookup key here, never as (or
 // to derive) a trusted internal media_nodes.id.
-func batchResolveSourceNodes(ctx context.Context, q *sqlcgen.Queries, desired map[string]map[string]ResolveSnapshotMembership) (map[string]sqlcgen.GetMediaNodesByUUIDsRow, error) {
+func batchResolveSourceNodes(ctx context.Context, q *sqlcgen.Queries, desired map[string]map[string]resolveMember) (map[string]sqlcgen.GetMediaNodesByUUIDsRow, error) {
 	uuidSet := make(map[string]bool)
 	for _, members := range desired {
 		for _, m := range members {
@@ -376,7 +409,7 @@ func batchResolveSourceNodes(ctx context.Context, q *sqlcgen.Queries, desired ma
 	return byUUID, nil
 }
 
-func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID int64, timelineID string, desired map[string]ResolveSnapshotMembership, protected map[string]bool, sources map[string]sqlcgen.GetMediaNodesByUUIDsRow, stats *ResolveSnapshotResult) error {
+func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID int64, timelineID string, desired map[string]resolveMember, protected, matched map[string]bool, sources map[string]sqlcgen.GetMediaNodesByUUIDsRow, stats *ResolveSnapshotResult) error {
 	existing, err := q.ListResolveEdgesForTimeline(ctx, targetID)
 	if err != nil {
 		return err
@@ -406,14 +439,65 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 				// The edge's recorded paths may not include this member's.
 				keep[src.ID] = true
 			}
-			skipped[m.MediaFilePath] = true
-			stats.Unresolved++
+			for _, path := range m.paths() {
+				skipped[path] = true
+				stats.Unresolved++
+			}
 			continue
 		}
 		keep[src.ID] = true
-		evidenceJSON := string(m.EvidenceJSON)
-		if edge, found := bySource[src.ID]; found {
-			if edge.Resolver != "resolve_project_db" && edge.Resolver != "evidence_reference" {
+		confidence := 1.0
+		if m.byFastHash {
+			confidence = resolveFastHashConfidence
+		}
+		edge, found := bySource[src.ID]
+		ownable := edge.Resolver == "resolve_project_db" || edge.Resolver == "evidence_reference"
+		// The device never learns which member matched, so a match must not
+		// fail the snapshot: it leaves another resolver's edge as it is.
+		if found && !ownable && m.byFastHash {
+			stats.MatchedByFastHash += m.matchedCount()
+			if edge.ReviewState == "REJECTED" {
+				stats.ReviewedConflicts++
+			} else {
+				stats.Unchanged++
+			}
+			continue
+		}
+		if !found {
+			if descendantsOfTarget == nil {
+				descendantIDs, cycleErr := q.DescendantNodeIDs(ctx, targetID)
+				if cycleErr != nil {
+					return cycleErr
+				}
+				descendantsOfTarget = make(map[int64]bool, len(descendantIDs))
+				for _, id := range descendantIDs {
+					descendantsOfTarget[id] = true
+				}
+			}
+			if descendantsOfTarget[src.ID] {
+				if !m.byFastHash {
+					return resolveSnapshotConflict{message: "Resolve edge would create a lineage cycle"}
+				}
+				for _, path := range m.paths() {
+					skipped[path] = true
+					stats.Unresolved++
+				}
+				continue
+			}
+		}
+		stats.MatchedByFastHash += m.matchedCount()
+		var evidenceJSON string
+		if found && m.byFastHash && edge.Confidence > resolveFastHashConfidence {
+			// A weaker match only adds paths the stronger edge does not name.
+			evidenceJSON, err = addResolvePaths(edge.EvidenceJson, m.paths())
+		} else {
+			evidenceJSON, err = resolveEvidence(m, edge.EvidenceJson, protected)
+		}
+		if err != nil {
+			return err
+		}
+		if found {
+			if !ownable {
 				return resolveSnapshotConflict{message: "matching edge is owned by another resolver"}
 			}
 			if edge.ReviewState == "CONFIRMED" || edge.ReviewState == "REJECTED" {
@@ -423,7 +507,7 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 				continue
 			}
 			if edge.Resolver == "evidence_reference" {
-				if err := q.AdoptResolveEdge(ctx, sqlcgen.AdoptResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON}); err != nil {
+				if err := q.AdoptResolveEdge(ctx, sqlcgen.AdoptResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON, Confidence: confidence}); err != nil {
 					return err
 				}
 				if edge.IsActive == 0 {
@@ -434,11 +518,11 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 				stats.Refreshed++
 				continue
 			}
-			if edge.EvidenceJson == evidenceJSON && edge.IsActive == 1 {
+			if edge.EvidenceJson == evidenceJSON && edge.IsActive == 1 && edge.Confidence >= confidence {
 				stats.Unchanged++
 				continue
 			}
-			if err := q.RefreshResolveEdge(ctx, sqlcgen.RefreshResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON}); err != nil {
+			if err := q.RefreshResolveEdge(ctx, sqlcgen.RefreshResolveEdgeParams{ID: edge.ID, EvidenceJson: evidenceJSON, Confidence: confidence}); err != nil {
 				return err
 			}
 			if edge.IsActive == 0 {
@@ -449,22 +533,9 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 			stats.Refreshed++
 			continue
 		}
-		if descendantsOfTarget == nil {
-			descendantIDs, cycleErr := q.DescendantNodeIDs(ctx, targetID)
-			if cycleErr != nil {
-				return cycleErr
-			}
-			descendantsOfTarget = make(map[int64]bool, len(descendantIDs))
-			for _, id := range descendantIDs {
-				descendantsOfTarget[id] = true
-			}
-		}
-		if descendantsOfTarget[src.ID] {
-			return resolveSnapshotConflict{message: "Resolve edge would create a lineage cycle"}
-		}
 		if _, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
 			SourceNodeID: src.ID, TargetNodeID: targetID, RelationshipType: "PROJECT_SIDECAR",
-			Confidence: 1, Tier: 1, Resolver: "resolve_project_db", EvidenceJson: evidenceJSON,
+			Confidence: confidence, Tier: 1, Resolver: "resolve_project_db", EvidenceJson: evidenceJSON,
 			ReviewState: "AUTO_ACCEPTED",
 		}); err != nil {
 			return err
@@ -485,15 +556,12 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 		if json.Unmarshal([]byte(edge.EvidenceJson), &ev) != nil {
 			return resolveSnapshotConflict{message: "existing Resolve edge has malformed evidence; refusing to remove it"}
 		}
-		protectedByAlias := protected[ev.MediaFilePath] || skipped[ev.MediaFilePath]
-		if !protectedByAlias {
-			for _, alias := range ev.MediaFilePaths {
-				if protected[alias] || skipped[alias] {
-					protectedByAlias = true
-					break
-				}
-			}
-		}
+		// A fast-hash match of a recorded path does not replace a stronger
+		// edge: the path still protects it.
+		stronger := edge.Confidence > resolveFastHashConfidence
+		protectedByAlias := slices.ContainsFunc(append(ev.MediaFilePaths, ev.MediaFilePath), func(path string) bool {
+			return protected[path] || skipped[path] || (stronger && matched[path])
+		})
 		if timelineID != "" && protectedByAlias {
 			continue
 		}

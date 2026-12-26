@@ -80,7 +80,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.ServerVersion = "1.2.3"
 	hsOut.Body.APIVersion = agentAPIVersion
 	hsOut.Body.Capabilities = []string{capUpload, capTUSUpload, capRemovals, capRebase, capNodeStatus,
-		capCatalogSnapshot, capResolveSnapshot, capCheckContent, capTelemetry, capImports}
+		capCatalogSnapshot, capResolveSnapshot, capCheckContent, capTelemetry, capImports, capResolveClipMatching}
 	hsOut.Body.MinClientVersion = "0.9.0"
 	hsOut.Body.ServerTimeUnix = 1760000000
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID
@@ -346,12 +346,17 @@ func contractFixtures(t *testing.T) map[string]any {
 		MediaFilePath:  "/data/archive/2025/2025-10-16/A001_C002.MOV",
 		SourceNodeUUID: fxNodeUUID,
 		EvidenceJSON:   json.RawMessage(`{"clip":"A001_C002"}`),
+		// FastHash and SizeBytes are what a device sends instead of the two
+		// fields above for a clip it could not identify.
+		FastHash:  "0123456789abcdef",
+		SizeBytes: 734003200,
 	}}
 	rsIn.Body.LegacyTimelineNodeUUIDs = []string{fxNodeUUID}
 	rsIn.Body.RetireScopeID = fxOldScope
+	rsIn.Body.DryRun = true
 	fx["resolve_snapshot_request"] = rsIn.Body
 	fx["resolve_snapshot_response"] = ResolveSnapshotResult{
-		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6,
+		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6, MatchedByFastHash: 7,
 	}
 
 	fx["catalog_snapshot_request"] = CatalogSnapshotRequest{

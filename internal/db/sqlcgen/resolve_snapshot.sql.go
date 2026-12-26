@@ -11,18 +11,21 @@ import (
 
 const adoptResolveEdge = `-- name: AdoptResolveEdge :exec
 UPDATE media_edges
-SET resolver = 'resolve_project_db', evidence_json = ?2, is_active = 1, updated_at = unixepoch()
-WHERE id = ?1 AND resolver = 'evidence_reference'
+SET resolver = 'resolve_project_db', evidence_json = ?1,
+    confidence = MAX(confidence, CAST(?2 AS REAL)),
+    is_active = 1, updated_at = unixepoch()
+WHERE id = ?3 AND resolver = 'evidence_reference'
   AND review_state NOT IN ('CONFIRMED', 'REJECTED')
 `
 
 type AdoptResolveEdgeParams struct {
-	ID           int64
 	EvidenceJson string
+	Confidence   float64
+	ID           int64
 }
 
 func (q *Queries) AdoptResolveEdge(ctx context.Context, arg AdoptResolveEdgeParams) error {
-	_, err := q.db.ExecContext(ctx, adoptResolveEdge, arg.ID, arg.EvidenceJson)
+	_, err := q.db.ExecContext(ctx, adoptResolveEdge, arg.EvidenceJson, arg.Confidence, arg.ID)
 	return err
 }
 
@@ -100,9 +103,62 @@ func (q *Queries) InactivateResolveEdge(ctx context.Context, id int64) error {
 	return err
 }
 
+const listResolveClipCandidates = `-- name: ListResolveClipCandidates :many
+SELECT m.node_uuid,
+       CAST(EXISTS (SELECT 1 FROM published_copies c WHERE c.copy_node_id = m.id) AS INTEGER) AS is_copy
+FROM media_nodes m
+WHERE m.id IN (
+    SELECT m1.id FROM media_nodes m1
+    WHERE m1.fast_hash = CAST(?1 AS TEXT)
+      AND m1.size_bytes = CAST(?2 AS INTEGER)
+    UNION
+    SELECT m2.id FROM media_nodes m2
+    WHERE m2.ingest_fast_hash = CAST(?1 AS TEXT)
+      AND m2.ingest_size_bytes = CAST(?2 AS INTEGER)
+)
+  AND m.lifecycle_state IN ('ACTIVE', 'HIDDEN')
+`
+
+type ListResolveClipCandidatesParams struct {
+	FastHash  string
+	SizeBytes int64
+}
+
+type ListResolveClipCandidatesRow struct {
+	NodeUuid string
+	IsCopy   int64
+}
+
+// Live nodes with a clip's fast hash and exact size, current or from before an
+// in-place rewrite. size_bytes must be positive: an unknown stored size (0 or
+// NULL) then never equals it. The node's identity stays on the server: a
+// 64-bit fast hash is not proof of content.
+func (q *Queries) ListResolveClipCandidates(ctx context.Context, arg ListResolveClipCandidatesParams) ([]ListResolveClipCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listResolveClipCandidates, arg.FastHash, arg.SizeBytes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListResolveClipCandidatesRow{}
+	for rows.Next() {
+		var i ListResolveClipCandidatesRow
+		if err := rows.Scan(&i.NodeUuid, &i.IsCopy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listResolveEdgesForTimeline = `-- name: ListResolveEdgesForTimeline :many
 SELECT id, source_node_id, target_node_id, resolver, evidence_json,
-       review_state, is_active
+       review_state, is_active, confidence
 FROM media_edges
 WHERE target_node_id = ?1 AND relationship_type = 'PROJECT_SIDECAR'
 `
@@ -115,6 +171,7 @@ type ListResolveEdgesForTimelineRow struct {
 	EvidenceJson string
 	ReviewState  string
 	IsActive     int64
+	Confidence   float64
 }
 
 func (q *Queries) ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error) {
@@ -134,6 +191,7 @@ func (q *Queries) ListResolveEdgesForTimeline(ctx context.Context, targetNodeID 
 			&i.EvidenceJson,
 			&i.ReviewState,
 			&i.IsActive,
+			&i.Confidence,
 		); err != nil {
 			return nil, err
 		}
@@ -183,18 +241,22 @@ func (q *Queries) ListResolveTimelineScopes(ctx context.Context, arg ListResolve
 
 const refreshResolveEdge = `-- name: RefreshResolveEdge :exec
 UPDATE media_edges
-SET evidence_json = ?2, is_active = 1, updated_at = unixepoch()
-WHERE id = ?1 AND resolver = 'resolve_project_db'
+SET evidence_json = ?1,
+    confidence = MAX(confidence, CAST(?2 AS REAL)),
+    is_active = 1, updated_at = unixepoch()
+WHERE id = ?3 AND resolver = 'resolve_project_db'
   AND review_state NOT IN ('CONFIRMED', 'REJECTED')
 `
 
 type RefreshResolveEdgeParams struct {
-	ID           int64
 	EvidenceJson string
+	Confidence   float64
+	ID           int64
 }
 
+// confidence only goes up: a fast-hash match never lowers a stronger edge.
 func (q *Queries) RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error {
-	_, err := q.db.ExecContext(ctx, refreshResolveEdge, arg.ID, arg.EvidenceJson)
+	_, err := q.db.ExecContext(ctx, refreshResolveEdge, arg.EvidenceJson, arg.Confidence, arg.ID)
 	return err
 }
 
