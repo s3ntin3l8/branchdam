@@ -70,6 +70,7 @@ const CompanionPairingsPage = lazy(() => import("./pages/CompanionPairingsPage")
 const ProcessingPage = lazy(() => import("./pages/ProcessingPage"));
 const AuditLogPage = lazy(() => import("./pages/AuditLogPage"));
 const InboxPage = lazy(() => import("./pages/InboxPage"));
+const ReviewPage = lazy(() => import("./pages/ReviewPage"));
 const UsersPage = lazy(() => import("./pages/UsersPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const MfaSetupPage = lazy(() => import("./pages/MfaSetupPage"));
@@ -134,6 +135,7 @@ export const routeConfig: RouteObject[] = [
       { path: "assets/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading asset…</div>}><AssetDetailPage /></Suspense> },
       { path: "audit", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading audit queue…</div>}><AuditQueuePage /></Suspense> },
       { path: "inbox", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading inbox…</div>}><InboxPage /></Suspense> },
+      { path: "review", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading review list…</div>}><ReviewPage /></Suspense> },
       { path: "collections", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading collections…</div>}><CollectionsPage /></Suspense> },
       { path: "people", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading people…</div>}><PeoplePage /></Suspense> },
       { path: "people/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading person…</div>}><PersonPage /></Suspense> },

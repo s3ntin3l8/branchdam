@@ -91,6 +91,7 @@ export function useEventStream({ enabled }: { enabled: boolean }): { disconnecte
       void queryClient.invalidateQueries({ queryKey: ["publish-status"] });
       void queryClient.invalidateQueries({ queryKey: ["publish-preview-assets"] });
       void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+      void queryClient.invalidateQueries({ queryKey: ["retire"] });
       refreshAssetLists();
       void queryClient.invalidateQueries({ queryKey: ["asset-metadata"] });
       void queryClient.invalidateQueries({ queryKey: ["audit-queue"] });

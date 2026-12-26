@@ -5,6 +5,7 @@
 // would. The theme needs no hook either: the app follows `prefers-color-scheme` until a stored choice says
 // otherwise, and visual-kit emulates the scheme of each shot.
 import { DEMO_HEADERS } from "../scripts/demo/headers.mjs";
+import { cannedRetireList, cannedRetireTrash } from "../scripts/demo/retire.mjs";
 import { DEMO_TAG_RULE, cannedTagRulePreview } from "../scripts/demo/tagrules.mjs";
 
 const BLANK_TILE_PNG = Buffer.from(
@@ -64,6 +65,31 @@ export async function beforeScene({ context, page, scene }) {
         await route.abort().catch(() => {});
       }
     });
+  }
+  if (scene.name.startsWith("review-")) {
+    // The demo keeps publishing off, so only these scenes see it on, with a canned review list over the demo's own
+    // assets (scripts/demo/retire.mjs). Only the dry run is ever posted, so nothing is written to the demo.
+    const answer = async (route, body) => {
+      try {
+        await route.fulfill({ json: await body() });
+      } catch (err) {
+        // A read still in flight when the scene's context closes; an unhandled rejection would kill the capture.
+        if (!/closed|disposed/i.test(String(err?.message))) throw err;
+      }
+    };
+    await context.route("**/api/v1/publish/status", (route) =>
+      answer(route, async () => ({ ...(await (await route.fetch()).json()), enabled: true })),
+    );
+    await context.route(/\/api\/v1\/retire(\?.*)?$/, (route) =>
+      answer(route, async () => {
+        const origin = new URL(route.request().url()).origin;
+        const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
+        return cannedRetireList((await res.json()).assets);
+      }),
+    );
+    await context.route("**/api/v1/retire/actions", (route) =>
+      answer(route, async () => cannedRetireTrash(route.request().postDataJSON().ids)),
+    );
   }
   if (scene.name === "inbox-empty") {
     // The demo has an inbox with one file per state; only this scene sees an install without one.

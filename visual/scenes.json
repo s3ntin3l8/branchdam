@@ -848,6 +848,35 @@
       "settle": "main:has-text(\"No inbox is set up\")"
     },
     {
+      "name": "review-rejected",
+      "path": "/review",
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"review-tile\"] img >> nth=3"
+    },
+    {
+      "name": "review-used",
+      "path": "/review?tab=used",
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"review-tile\"]:has-text(\"trailhead-walkthrough.mp4\") img >> nth=0"
+    },
+    {
+      "name": "review-deleted",
+      "path": "/review?tab=deleted",
+      "tags": ["check", "audit"],
+      "settle": "[data-testid=\"review-tile\"] img >> nth=1"
+    },
+    {
+      "name": "review-trash-dialog",
+      "path": "/review",
+      "viewports": ["desktop", "phone"],
+      "tags": ["check", "audit"],
+      "steps": [
+        { "click": "button:text-is(\"Select all\")" },
+        { "click": "button:text-is(\"Move to trash\")" }
+      ],
+      "settle": "[role=\"dialog\"]:has-text(\"will be deleted on\")"
+    },
+    {
       "name": "collections",
       "path": "/collections",
       "tags": ["presentation", "check", "audit"],

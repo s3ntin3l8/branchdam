@@ -18,6 +18,8 @@ export interface ConfirmDialogProps {
   isPending: boolean;
   error?: unknown;
   errorLabel?: string;
+  // Keeps Confirm off while the body is not ready to be confirmed.
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -32,6 +34,7 @@ export default function ConfirmDialog({
   isPending,
   error,
   errorLabel = "Failed",
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -56,7 +59,7 @@ export default function ConfirmDialog({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={isPending}
+            disabled={isPending || confirmDisabled}
             className="rounded bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
           >
             {isPending ? pendingLabel : confirmLabel}

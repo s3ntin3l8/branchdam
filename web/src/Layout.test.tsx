@@ -17,6 +17,7 @@ vi.mock("./hooks/queries", () => ({
   useUnlinkedCount: vi.fn(() => ({ data: 0 })),
   useInbox: vi.fn(() => ({ data: { configured: true, items: [{ state: "HELD" }, { state: "FILED" }] } })),
   usePeopleNavVisible: vi.fn(() => false),
+  useRetireCandidates: vi.fn(() => ({ data: [{ id: 1 }, { id: 2 }] })),
   useConfig: vi.fn(() => ({ data: { version: "v1.0.0", map: { enabled: true, tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "© OpenStreetMap contributors" } } })),
 }));
 
@@ -395,9 +396,11 @@ describe("Layout administration navigation group", () => {
   it("links the inbox with its held count for admins only", () => {
     const admin = renderLayout({ kind: "user", authenticated: true, isAdmin: true });
     expect(screen.getByRole("link", { name: /^Inbox\s*1$/ })).toHaveAttribute("href", "/inbox");
+    expect(screen.getByRole("link", { name: /^Review\s*2$/ })).toHaveAttribute("href", "/review");
     admin.unmount();
     renderLayout({ kind: "user", authenticated: true, isAdmin: false });
     expect(screen.queryByRole("link", { name: /Inbox/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Review/ })).not.toBeInTheDocument();
   });
 
   it("lists every admin page under the Administration heading for an admin", () => {
