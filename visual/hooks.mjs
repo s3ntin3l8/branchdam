@@ -458,6 +458,8 @@ async function waitForMap(page, scene) {
   };
   if (scene.name === "asset-flight-path-terrain") {
     // Turn 3D on here, not in a scene step: the button enables only once the style has loaded.
+    // The flat track first: 3D hides its line, so `data-map-track` could not be set after the click.
+    await wait(FLIGHT_PATH_DRAWN);
     await wait('button:text-is("3D"):not([disabled])');
     const toggle = page.locator('button:text-is("3D")');
     if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();

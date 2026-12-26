@@ -158,6 +158,7 @@ describe("TrackMap 3D terrain on the vector renderer", () => {
     renderMap();
     await loaded();
     const { container } = k().state;
+    act(() => k().state.handlers.idle?.());
     expect(container.dataset.mapTrack).toBe("true");
     act(() => screen.getByRole("button", { name: "3D" }).click());
     expect(container.dataset.track3d).toBeUndefined();
@@ -176,6 +177,18 @@ describe("TrackMap 3D terrain on the vector renderer", () => {
     act(() => screen.getByRole("button", { name: "3D" }).click());
     expect(container.dataset.track3d).toBeUndefined();
   });
+
+  it.each(["bdam-track-line", "bdam-track-ends"])(
+    "never marks the flight path when the map goes idle without %s",
+    async (missing) => {
+      k().map.queryRenderedFeatures.mockImplementation((o) => (o!.layers.includes(missing) ? [] : [{}]));
+      renderMap();
+      await loaded();
+      act(() => k().state.handlers.idle?.());
+      expect(k().state.container.dataset.mapDrawn).toBe("true");
+      expect(k().state.container.dataset.mapTrack).toBeUndefined();
+    },
+  );
 
   it("never marks the 3D path when its shaders fail, so it is never painted", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

@@ -19,8 +19,18 @@ const h = vi.hoisted(() => {
 
 const mapInstance = {
   on: vi.fn((event: string, a: string | Handler, b?: Handler) => {
-    h.handlers[typeof a === "string" ? `${event}:${a}` : event] = (typeof a === "string" ? b : a) as Handler;
+    const key = typeof a === "string" ? `${event}:${a}` : event;
+    const handler = (typeof a === "string" ? b : a) as Handler;
+    // Every listener of an event runs, as on MapLibre.
+    const previous = h.handlers[key];
+    h.handlers[key] = previous
+      ? (e) => {
+          previous(e);
+          handler(e);
+        }
+      : handler;
   }),
+  queryRenderedFeatures: vi.fn((): unknown[] => [{}]),
   remove: vi.fn(),
   resize: vi.fn(),
   getStyle: vi.fn(() => ({ layers: h.styleLayers })),
@@ -184,10 +194,17 @@ describe("MapPage vector renderer", () => {
     expect(container.dataset.mapDrawn).toBe("false");
     expect(container.dataset.mapPoints).toBeUndefined();
 
+    // Submitted but not rendered, as after a source that failed to load.
+    mapInstance.queryRenderedFeatures.mockReturnValue([]);
     act(() => h.handlers.load?.());
-    await waitFor(() => expect(container.dataset.mapPoints).toBe("true"));
+    await waitFor(() => expect(h.sources["bdam-points"]!.setData.mock.lastCall![0].features).toHaveLength(2));
     act(() => h.handlers.idle?.());
     expect(container.dataset.mapDrawn).toBe("true");
+    expect(container.dataset.mapPoints).toBeUndefined();
+
+    mapInstance.queryRenderedFeatures.mockReturnValue([{}]);
+    act(() => h.handlers.idle?.());
+    expect(container.dataset.mapPoints).toBe("true");
   });
 
   it("keeps Leaflet with the raster renderer", async () => {

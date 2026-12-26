@@ -3,6 +3,7 @@ import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from "maplibre-
 import type { AssetTrackGeoJSON, TrackPoint } from "../api/types";
 import { interpolateTrackPoint, type PixelPoint } from "../lib/trackPlayback";
 import { trackToGeoJSON } from "../lib/vectorTrack";
+import { signalRendered } from "../lib/mapDrawnSignal";
 import { useVectorMap } from "./useVectorMap";
 import { useTerrainTrack } from "./useTerrainTrack";
 import VectorTiltButton from "./VectorTiltButton";
@@ -120,11 +121,10 @@ export default function VectorTrackCanvas({
     const { line, ends } = trackToGeoJSON(track);
     (m.getSource(TRACK_SOURCE) as GeoJSONSource | undefined)?.setData(line);
     (m.getSource(ENDS_SOURCE) as GeoJSONSource | undefined)?.setData(ends);
-    // For the visual capture: tells a map holding the flight path from one without it.
-    if (track?.features.length && containerRef.current) {
-      containerRef.current.dataset.mapTrack = "true";
-      containerRef.current.dataset.mapDrawn = "false";
-    }
+    // For the visual capture: tells a map showing the flight path from one without it.
+    const stopSignal =
+      containerRef.current &&
+      signalRendered(m, containerRef.current, "mapTrack", [["bdam-track-line"], ["bdam-track-ends"]]);
     if (track?.bbox?.length === 4) {
       const [minLon, minLat, maxLon, maxLat] = track.bbox as [number, number, number, number];
       m.resize();
@@ -136,6 +136,7 @@ export default function VectorTrackCanvas({
         { padding: 32, maxZoom: 16, animate: false },
       );
     }
+    return () => stopSignal?.();
   }, [ready, track, mapRef, containerRef]);
 
   useEffect(() => {

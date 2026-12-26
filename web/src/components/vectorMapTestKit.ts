@@ -55,6 +55,8 @@ export function createMapLibreMock() {
       listeners.get(event)?.delete(handler);
     }),
     getZoom: vi.fn(() => 12),
+    // What the layers show; [] stands for a source that failed to load.
+    queryRenderedFeatures: vi.fn<(options?: { layers: string[] }) => unknown[]>(() => [{}]),
     triggerRepaint: vi.fn(),
     fitBounds: vi.fn(),
     easeTo: vi.fn(),

@@ -28,3 +28,26 @@ export function signalMapDrawn(m: MapLibreMap, container: HTMLElement): void {
     if (!lost) set(true)();
   });
 }
+
+/**
+ * Sets `data-<key>` on the map container at the first idle where every group of layers has a rendered feature. Handing
+ * data to a source is not enough: MapLibre counts a source that failed to load it as loaded, and still goes idle.
+ * Call it again for new data; the returned function stops waiting.
+ */
+export function signalRendered(
+  m: MapLibreMap,
+  container: HTMLElement,
+  key: "mapPoints" | "mapTrack",
+  layerGroups: string[][],
+): () => void {
+  delete container.dataset[key];
+  const check = () => {
+    if (!layerGroups.every((layers) => m.queryRenderedFeatures({ layers }).length > 0)) return;
+    container.dataset[key] = "true";
+    m.off("idle", check);
+  };
+  m.on("idle", check);
+  return () => {
+    m.off("idle", check);
+  };
+}
