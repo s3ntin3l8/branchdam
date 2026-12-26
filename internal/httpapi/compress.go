@@ -81,7 +81,7 @@ func uncompressedPath(method, p string) bool {
 		return false
 	}
 	switch path.Base(p) {
-	case "stream", "content", "thumbnail", "preview-clip", "crop":
+	case "stream", "content", "thumbnail", "preview-clip", "segment", "crop":
 		return true
 	}
 	return false

@@ -29,6 +29,10 @@ func (c *Cache) ClipPath(nodeUUID string) string {
 	return filepath.Join(c.root, clipsDir, shard, nodeUUID+".mp4")
 }
 
+// SegmentDir is where a video segment is encoded before it is served. Its
+// files live only as long as their request.
+func (c *Cache) SegmentDir() string { return filepath.Join(c.root, "segments") }
+
 func (c *Cache) hasFFmpeg() bool { return c.prober != nil && c.prober.HasFFmpeg() }
 
 func (c *Cache) clipCapability() string {

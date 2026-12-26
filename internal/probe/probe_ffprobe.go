@@ -165,9 +165,9 @@ func (t ffprobeTags) get(key string) string {
 	return ""
 }
 
-// FFProbe runs ffprobe against path and parses its JSON output. Same ctx
-// contract as Exif.
-func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, error) {
+// probeStreams is FFProbe without the DJI metadata reads, which can take long
+// on a big clip.
+func (p *Prober) probeStreams(ctx context.Context, path string) (*FFProbeResult, error) {
 	if !p.HasFFProbe() {
 		return nil, fmt.Errorf("%w: ffprobe", ErrToolUnavailable)
 	}
@@ -183,6 +183,16 @@ func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, erro
 	result, err := parseFFProbeJSON(stdout.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("probe: parse ffprobe output for %s: %w", path, err)
+	}
+	return result, nil
+}
+
+// FFProbe runs ffprobe against path and parses its JSON output. Same ctx
+// contract as Exif.
+func (p *Prober) FFProbe(ctx context.Context, path string) (*FFProbeResult, error) {
+	result, err := p.probeStreams(ctx, path)
+	if err != nil {
+		return nil, err
 	}
 	if result.hasDJMDStream {
 		pkt, err := p.readDJMDFirstPacket(ctx, path, result.djmdStreamIndex)

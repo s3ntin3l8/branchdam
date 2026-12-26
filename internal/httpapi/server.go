@@ -391,6 +391,8 @@ type Server struct {
 	mcpOAuth *auth.OAuthValidator
 	// viewFramesBudget is shortened by the MCP deadline tests.
 	viewFramesBudget time.Duration
+	// segmentSlots is the server-wide semaphore of segment encodes.
+	segmentSlots chan struct{}
 	// uploadTimeoutUnit scales the HTTP read and write timeouts for uploads.
 	// Zero means time.Second; the upload timeout tests shorten it.
 	uploadTimeoutUnit time.Duration
@@ -552,6 +554,8 @@ func New(d Deps) *Server {
 		tus:                d.TUS,
 	}
 	s.viewFramesBudget = viewFramesTimeout
+	s.segmentSlots = make(chan struct{}, segmentConcurrency)
+	s.removeStaleSegments()
 	// Resumable uploads: the store must never keep partial data inside a
 	// storage location (it would be indexed as an asset and could be pruned
 	// or exported), and it must have an ingest hook before any upload can
@@ -780,6 +784,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/faces/appearances/{id}/crop", s.handleFaceCrop)
 	// Asset media streaming with HTTP byte-range support for video and full-res preview
 	mux.HandleFunc("GET /api/v1/assets/{id}/stream", s.handleAssetStream)
+	// A trimmed range of a video, encoded per request.
+	mux.HandleFunc("GET /api/v1/assets/{id}/segment", s.handleAssetSegment)
 	// The display LUT the browser grades log video with: a raw .cube file.
 	mux.HandleFunc("GET /api/v1/luts/{profile}", s.handleGetLUT)
 	// Agent original download: raw bytes with Range, so not a Huma route.
@@ -958,8 +964,13 @@ func (s *Server) Handler() http.Handler {
 			// "*" as every listed scope.
 			"tags-read":  s.patService.MiddlewareAnyOf("admin", "mcp:read", "mcp:enrich").RequirePAT(authzHandler),
 			"tags-write": s.patService.MiddlewareAnyOf("admin", "mcp:enrich").RequirePAT(authzHandler),
+			// Trimmed video ranges, the one media route open to mcp:read.
+			"segment": s.patService.MiddlewareAnyOf("admin", "mcp:read").RequirePAT(authzHandler),
 		}
 		patScopeFor := func(method, path string) string {
+			if isSegmentAPI(method, path) {
+				return "segment"
+			}
 			if scope, ok := enrichmentPATScope(method, path); ok {
 				return scope
 			}

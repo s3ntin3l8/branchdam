@@ -788,6 +788,34 @@ or camera raw video `ffmpeg` cannot decode) or `FAILED` (five attempts failed). 
 [Processing page](operations.md#processing) lists `FAILED` clips and retries them one at a time or
 together. Settings shows the counts for thumbnails and clips.
 
+### Video segments
+
+`GET /api/v1/assets/{id}/segment?fromMs=&toMs=&quality=` returns a range of a video as a playable
+MP4, for a client that has no access to the files themselves. `GET /api/v1/assets/{id}/stream`
+serves the whole original and `GET /api/v1/assets/{id}/preview-clip` the fixed preview clip above.
+
+- **Range:** `fromMs` and `toMs` are whole milliseconds, required, with `toMs` greater than
+  `fromMs`, at most 120 seconds apart. Times past the end of the video are clamped to it. The
+  first frame is the first one at or after `fromMs`, the same frame the `get_frame` MCP tool
+  returns for that time.
+- **`quality`:** `preview` (default) is at most 1280 px on the long edge at about 3 Mbit/s; `high`
+  is at most 3840 px and visually lossless (CRF 16). Neither upscales.
+- **Output:** H.264 (yuv420p) at the source's frame rate, with stereo AAC when the source has
+  audio, rotated upright, without the source's metadata. Log and HDR footage gets the same
+  display transform as its thumbnail.
+- **Access:** any signed-in user, as for `/stream`, or a personal access token with `mcp:read`
+  ([mcp.md](mcp.md#0a-mcp-pat-scopes)).
+- **Errors:** 400 for bad parameters or a range that starts after the end, 404 for an asset
+  `/stream` does not serve, 422 for an asset that is not a video, 501 without `ffmpeg` and
+  `ffprobe`, 503 while the server shuts down or without a cache directory, 504 when the time
+  limit is reached.
+- **Cost:** every request is a new software encode, also a repeated or `Range` one; nothing is
+  kept on the server, so the client should store the file. The server encodes at most two
+  segments at once and further requests wait. Waiting and encoding together may take up to 5
+  minutes, during which no byte is sent, so **a reverse proxy's read timeout must be longer than 5
+  minutes** for this route. `http.writeTimeoutSecs` does not apply to it. The file is written under
+  `cacheDir/segments/` while the request runs.
+
 ### Display LUTs
 
 Log footage (today only the `dlog_m` colour profile) gets a display LUT, an Adobe `.cube` 3D LUT
