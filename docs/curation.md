@@ -287,8 +287,15 @@ edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md
 
 ### 5.4 Finals
 
-- **Path:** `finals/yyyy/yyyy-mm-dd/<render name>` in the archive, dated by the render's file time. On
-  a name collision: `_2`, `_3` and so on. The manifest is filed beside it.
+- **Path:** `finals/yyyy/yyyy-mm-dd/<render name>` in the archive, dated by the manifest's
+  `film_date`, or without one by the render's file time (UTC). On a name collision: `_2`, `_3` and so
+  on. The manifest is filed beside it.
+- **`film_date`:** an optional `YYYY-MM-DD` day without a time zone
+  ([integrations](integrations.md#film-date-and-versions)). Anything else makes the filing fail like a
+  malformed manifest. It sets only the folder: the capture date shown by branchDAM and Immich comes
+  from the video file's own metadata, so a tool should write the same day there.
+- **`film_id`, `version_label`:** optional strings that say which films are versions of one film. The
+  server does not read them yet; they stay in the archived manifest.
 - **Links to clips:** each clip in the manifest gets an edge clip → final of a **new relationship
   type, `USED_IN`**, `AUTO_ACCEPTED` at confidence 1.00. A person can add more by hand.
 - **Unknown clips:** the final is filed anyway. Unresolved references stay in `node_references` and
