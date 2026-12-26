@@ -245,6 +245,30 @@ table encrypted with `BRANCHDAM_SECRET_KEY` (AES-256-GCM). Two consequences:
   degradation as a lost key, not a restore failure — but any secret set through the UI has to be
   re-entered.
 
+### Backing up the archive, and rebuilding exports
+
+The database backups above hold no media. **The archive (`TIER3_MASTER_ARCHIVE`) is the copy that
+matters**: originals, filed edits and finished films live there, and branchDAM makes no second copy of
+it. Back it up with your usual file tools (filesystem snapshots, `rsync`, `restic`, a NAS replication
+job), including hidden files and the `.xmp` sidecars. `.trash/` holds files that are still restorable
+until the retention purge, so include it if you want that after a restore.
+
+Back up the database and the archive together: the database records each file by its path. Restore
+the archive to the same container path. An inbox may hold files that are not filed yet, so include it
+or empty it first.
+
+**Exports (`TIER2_EXPORTS`) need less.** Once publishing is on, every copy branchDAM publishes can be
+rebuilt from the archive, at the same path, because the database stores it. Mount an empty, writable
+exports folder at the same path and restart the server: the first pass after a start checks every
+published file and writes the missing ones again (a running server does so in its daily full pass).
+Then check `GET /api/v1/publish/status` for conflicts and errors. Not rebuilt:
+
+- files that branchDAM did not publish, such as a render saved straight into exports, or its
+  `.dam.json`;
+- automatic exports made before publishing was turned on, while it is still off.
+
+Back up the exports folder too if it holds any of those.
+
 ## One instance per database file
 
 Startup (`reconcileOrphanedScanJobs`) marks every `scan_jobs` row still `RUNNING` as `FAILED`,

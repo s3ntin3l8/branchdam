@@ -261,7 +261,7 @@ only the count, not which events failed or why.
 `pendingRemovalsCount` is the number of removals the server has queued for the calling device and
 that are still `pending` (unlike `pendingEventsCount` it is scoped to the caller; `0` for a caller
 with none). When it is above zero the device fetches them from
-[`GET /api/v1/agent/removals`](#106-removals-get-apiv1agentremovals).
+[`GET /api/v1/agent/removals`](#106-removals-get-apiv1agentremovals-post-apiv1agentremovalsack).
 `namingTemplate` is the effective `ingest.namingTemplate`. `deleteAction` is the calling
 pairing's full setting (`ignore`, `trash`, `ask` or `hide_and_review`); use it when present.
 `deleteDefault` is the same value for older apps, with `hide_and_review` sent as `ask`. With
@@ -721,6 +721,8 @@ Applying `everywhere` runs the existing soft delete:
   `node_trash_times`, using `trash.retentionDays` (30 days by default).
 - Purges linked Tier 2 Immich exports immediately (moving export files into `.trash/` and deleting
   sync state) and triggers an Immich library rescan so the asset disappears from galleries right away.
+  A copy written or adopted by publishing ([`curation.md`](curation.md) 4) is not moved here: the
+  publish reconciler removes it shortly afterwards, and publishes it again if the asset is restored.
   Only exports linked by an `AUTO_ACCEPTED` or `CONFIRMED` `FINAL_EXPORT` / `immich_export` edge are
   purged; a `NEEDS_REVIEW` or `REJECTED` link is never followed, and neither is a `frame_set_result` link
   to a timelapse or panorama the camera rendered.

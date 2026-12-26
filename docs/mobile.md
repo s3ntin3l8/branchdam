@@ -31,11 +31,11 @@ graph TD
     Daemon -->|Raw-Octet Streaming Upload| UploadAPI
     UploadAPI --> NamingEngine
     NamingEngine -->|Persist Master File| MasterArchive
-    NamingEngine -.->|Automatic Export| ImmichExports
+    NamingEngine -.->|Export: automatic before activation, by rule or choice after| ImmichExports
     UploadAPI -->|BLAKE3 Checksum Verified| Daemon
     Daemon -->|Proof of Backup| ReclaimEngine
     ReclaimEngine -.->|Safely Free Space| CameraRoll
-    TrashBuffer -->|Immediate Purge & Rescan| Immich
+    TrashBuffer -->|Remove exports & Rescan| Immich
 ```
 
 ---
@@ -59,8 +59,12 @@ graph TD
      - `X-Storage-Location-Id`: optional target Tier-3 `storage_locations.id` from the handshake's `storageLocations` (omitted or `0` = the first writable Tier-3 location).
    - The server streams bytes directly to disk in `TIER3_MASTER_ARCHIVE`, calculates its BLAKE3 hash during the stream write, resolves the folder structure according to the active naming template, records the `media_nodes` row, and returns `201` with status `UPLOADED` and the verified `blake3Hash` (or `200` with status `DEDUPLICATED` when a live node already holds the same content, or arrived with it before the server rewrote its file in place; the `blake3Hash` on that answer is then the node's current hash, or empty, not the one sent -- see [`agent-api.md` §4](agent-api.md)).
 
-4. **Automatic Immich Export**:
-   - With `immich.autoExport` enabled (the default), displayable images and videos (`.jpg`, `.jpeg`, `.heic`, `.png`, `.webp`, `.mp4`, `.mov`) are exported into a writable `TIER2_EXPORTS/immich/` under the matching folder structure. Set `immich.autoExport` to `false` to skip exports on subsequent uploads. Once publishing is turned on (`docs/curation.md` 9) this automatic export stops.
+4. **Immich Export**. What happens depends on whether an admin has turned publishing on ([`curation.md` §9](curation.md#9-turning-it-on)).
+
+   **After activation** an upload reaches Immich only if someone decides it should: a manual "publish" or a collection with "Publish to Immich" that matches it. A reject or an unpublish keeps it out. The publish reconciler writes the copy under `immich.exportPath` as `yyyy/yyyy-mm-dd/<file name>` and triggers the library scan.
+
+   **Before activation** every eligible upload is exported automatically:
+   - With `immich.autoExport` enabled (the default), displayable images and videos (`.jpg`, `.jpeg`, `.heic`, `.png`, `.webp`, `.mp4`, `.mov`) are exported into a writable `TIER2_EXPORTS/immich/` under the matching folder structure. Set `immich.autoExport` to `false` to skip exports on subsequent uploads.
    - Exports are hardlinked when possible. If branchDAM falls back to a byte copy, for example across filesystems, the copy uses additional disk space and branchDAM logs a warning with the configured exports root.
    - Each export is linked to its archive node by a `FINAL_EXPORT` edge for lineage.
    - For the Immich integration's prerequisites and operational caveats (external-library-only, matching `exportPath`, etc.), see [`integrations.md` §4](integrations.md#4-immich-external-library-push).
@@ -78,7 +82,7 @@ zero. The mobile clients' tus libraries (iOS, Android, Flutter) all speak it.
 
 - The upload metadata carries the same options as the header-based path: `filename` is required;
   `cameraModel`, `capturedAt`, `blake3`, `storageLocationId` and `applyNamingTemplate`/`relativePath`
-  are optional. Ingest, naming, BLAKE3 verification, lineage and the Immich export therefore behave
+  are optional. Ingest, naming, BLAKE3 verification, lineage and the Immich export (step 4) therefore behave
   identically on both paths.
 - The final `PATCH` ingests the file before it returns `204`; `X-Node-Uuid`, `X-Upload-Status`,
   `X-Blake3-Hash` and `X-Relative-Path` on that response carry the same answers the single-request
@@ -110,9 +114,9 @@ When a user deletes a photo or video:
 - Every delete carries a scope: `here` (only on the phone), `everywhere` (also trash on the server) or `review` (keep the file, hide it from Immich and put it on the review list). A scope-less event from an older app follows the device's default.
 - Each device has a default for deletes the app cannot ask about when they happen (a photo deleted in the system gallery): `ignore`, `trash`, `ask` or `hide_and_review`. An admin sets it per device on the server's Companion pairing page; the app shows it read-only (the handshake's `deleteAction`; `deleteDefault` sends `ask` for `hide_and_review`, for older apps). New pairings start on `ask`. `hide_and_review` can only be chosen while publishing is on.
 - A device may trash a server item it did not upload, when it says `everywhere`.
-- With `review`, nothing is trashed: the file disappears from Immich (unless someone published it by hand) and waits on the review list. Restoring it on the same device undoes this.
+- With `review`, nothing is trashed: the file disappears from Immich (unless someone published it by hand) and waits on the review list. Restoring it on the same device undoes this. While publishing is off, the delete is recorded and takes effect once it is turned on.
 - With `here`, the server acknowledges and audits the delete and keeps the master and linked exports intact. With `everywhere`, the server does the following.
-  1. **Instant Gallery Purge**: Any Immich export linked by a reviewed (`AUTO_ACCEPTED` or `CONFIRMED`) edge is moved into `.trash/` immediately, its remote sync state is purged, and an Immich library rescan is triggered so the deleted item vanishes from galleries right away. Restoring the master restores exactly the exports its deletion took.
+  1. **Gallery Purge**: before publishing is turned on, any Immich export linked by a reviewed (`AUTO_ACCEPTED` or `CONFIRMED`) edge is moved into `.trash/` immediately, its remote sync state is purged, and an Immich library rescan is triggered. Restoring the master restores exactly the exports its deletion took. After activation, a published copy is instead removed by the publish reconciler shortly afterwards, without going into `.trash/`, and restoring the master publishes it again at the same path. Exports that publishing does not manage are still handled the first way.
   2. **Soft-Delete Isolation**: The server marks the master as trashed. Tier-3 and read-only files stay at their original paths. Files eligible for a move go into `.trash/` inside the storage location.
   3. **30-Day Automated Retention**: A background pruning worker regularly scans `.trash/` across all storage locations and unlinks files trashed more than `trash.retentionDays` ago (measured from the trash time recorded in the database, not the file's mtime) (configurable via web UI settings, default: 30 days).
 

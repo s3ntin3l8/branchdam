@@ -425,7 +425,7 @@ Any other `${VAR}` is whatever your `config.yaml` references (e.g. `IMMICH_API_U
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `retentionDays` | int | `30` | Number of days deleted files are safely preserved under `.trash/` in their storage location before permanent background prune. Counted from when the asset was trashed, as recorded in the database (`node_trash_times`); only a `.trash/` file that no trashed asset owns is aged by its mtime. `0` disables automated unlinking. Only writable locations are purged; a `readOnly` location is never touched. A Tier-3 master is trashed logically only (its file never moves to `.trash/`), so retention never deletes it; delete it from the trash view (**Delete permanently** / **Empty trash**, `POST /api/v1/trash/purge`), which only its uploader or an admin may do. After each pass, trashed assets whose files are gone are marked permanently deleted and drop out of the trash view. Editable live via web UI settings. |
-| `removeFromDevicesDefault` | bool | `false` | What a server trash does about the copies on paired devices when the request leaves `removeFromDevices` out (`POST /api/v1/assets/{id}/trash`, the MCP `trash_asset` tool). `true` queues a removal for every active pairing that created the node or holds an alias for it; the device fetches them with `GET /api/v1/agent/removals` ([agent API](agent-api.md#106-removals-get-apiv1agentremovals)). A restore on the server cancels removals not yet carried out. `DELETE /api/v1/assets/{id}` always follows this default. Editable live via web UI settings. |
+| `removeFromDevicesDefault` | bool | `false` | What a server trash does about the copies on paired devices when the request leaves `removeFromDevices` out (`POST /api/v1/assets/{id}/trash`, the MCP `trash_asset` tool). `true` queues a removal for every active pairing that created the node or holds an alias for it; the device fetches them with `GET /api/v1/agent/removals` ([agent API](agent-api.md#106-removals-get-apiv1agentremovals-post-apiv1agentremovalsack)). A restore on the server cancels removals not yet carried out. `DELETE /api/v1/assets/{id}` always follows this default. Editable live via web UI settings. |
 
 ## `retire`
 
@@ -446,8 +446,8 @@ turned on) count as new and are trashed, so clear any you want to keep before sw
 
 ## `immich`
 
-Configures automatic upload exports, the external-library scan-trigger client (`internal/immich`), and its sync worker
-(`internal/sync`). The API URL and library ID enable the worker; the export path and optional
+Configures the automatic upload export (used until publishing is turned on, [curation](curation.md) 9), the
+external-library scan-trigger client (`internal/immich`), and its sync worker (`internal/sync`). The API URL and library ID enable the worker; the export path and optional
 library path prefix control how imported people are matched to branchDAM assets.
 
 All Immich fields are `applyMode: "live"` in the settings registry. A
@@ -463,9 +463,9 @@ worker. No restart of the branchDAM process itself is needed for an Immich chang
 | `apiUrl` | string | — | **Empty, or containing an unresolved `${VAR}`, disables the sync worker entirely** (`internal/sync.Supervisor`). This is a deliberate off-switch, not a misconfiguration — no Immich instance is required to run branchDAM. |
 | `apiKey` | string | — | Immich API key. An unresolved `${VAR}` here is a fatal load error only when `apiUrl` is set; with no `apiUrl` it is ignored. |
 | `libraryId` | string | — | Immich external-library ID to trigger scans against. **Also disables the worker if empty or unresolved** — an empty library ID would otherwise call `POST /api/libraries//scan` and 404 forever, retrying until the per-row retry bound trips and the row is stuck `PUSH_FAILED` with no recovery short of a config fix. branchDAM refuses to start the worker rather than run one that can only fail. |
-| `exportPath` | string | `/storage/exports/immich` | Container path where Immich's external-library mount indexes; the worker enqueues live nodes under this path. |
+| `exportPath` | string | `/storage/exports/immich` | Container path where Immich's external-library mount indexes; the worker enqueues live nodes under this path. Once publishing is on, published copies are written here, so it must be inside a writable `TIER2_EXPORTS` location. |
 | `libraryPathPrefix` | string | empty | Absolute external-library mount path as seen by Immich. Empty uses `exportPath`. People imports replace this prefix with `exportPath` to find branchDAM nodes; relative prefixes are rejected by settings and disable the worker at startup. |
-| `autoExport` | bool | `true` | Automatically export eligible new uploads into the `immich/` subdirectory of a writable Tier 2 exports location. Set to `false` to skip automatic exports on subsequent uploads. Replaced once publishing is turned on: uploads then export nothing themselves, and the setting is read-only (`docs/curation.md` 9). |
+| `autoExport` | bool | `true` | Automatically export eligible new uploads into the `immich/` subdirectory of a writable Tier 2 exports location. Set to `false` to skip automatic exports on subsequent uploads. Used only until publishing is turned on: after that uploads export nothing themselves, a manual choice or a publish rule decides ([curation](curation.md) 3), and the setting is read-only. |
 
 When a hardlink fails and branchDAM falls back to copying the file, it logs a warning with the
 configured exports root. A byte copy uses additional disk space, for example when the archive and

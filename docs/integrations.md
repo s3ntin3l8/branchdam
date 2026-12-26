@@ -132,8 +132,23 @@ branchDAM integrates with self-hosted [Immich](https://immich.app) instances to 
 
 ### Architecture
 - **External Library Mount:** Immich is configured with an **External Library** pointed at branchDAM's Tier-2 exports directory (`/storage/exports`).
-- **Rescan Trigger:** When branchDAM discovers new exported files in Tier 2, its sync worker triggers `POST /api/libraries/{id}/scan` to update Immich immediately.
+- **Rescan Trigger:** When branchDAM discovers new exported files in Tier 2, its sync worker triggers `POST /api/libraries/{id}/scan` to update Immich immediately. The publish reconciler triggers the same scan after a pass that changed exports.
 - **Supervisor Safety:** The Immich sync worker supports live settings reload (`PUT /api/v1/settings`) and joins cleanly during graceful server shutdown.
+
+### What gets into the exports folder
+
+There are two behaviours, and an admin switches from the first to the second once ([`curation.md` §9](curation.md#9-turning-it-on)):
+
+- **Before publishing is turned on:** with `immich.autoExport` (default `true`), eligible uploads are
+  exported automatically. Anything else you save into the exports folder is picked up as it is.
+- **After:** uploads export nothing by themselves. A manual "publish" or a collection with "Publish to
+  Immich" decides what appears; the publish reconciler writes and removes those copies. Files already
+  exported are adopted and kept until **Apply rules to existing exports**. Files branchDAM did not
+  write are left alone by the reconciler, so whatever you save there still reaches Immich.
+
+Turn it on under **Settings → Connections → Publishing**, which previews the effect first. Replacing a
+published original with an edit currently loses that photo's albums and favourite in Immich
+([`curation.md` §4.5](curation.md#45-replacing-an-original-with-an-edit)).
 
 ### Prerequisites & caveats
 - **Immich must use an external library, not a managed one.** An Immich library that is managed

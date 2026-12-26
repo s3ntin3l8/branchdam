@@ -59,8 +59,10 @@ UI in a pinned [visual-kit](https://github.com/s3ntin3l8/visual-kit) image (see
   - Direct streaming ingest (`POST /api/v1/agent/upload`) for mobile companion apps and workstation agents, and web browser multipart upload (`POST /api/v1/upload`).
   - Server-evaluated folder and naming templates (e.g. `{yyyy}/{yyyy}-{mm}-{dd}_{camera_model}/{original_name}`).
   - 30-day soft-delete trash buffer (`.trash/` isolation) on file deletion with automated retention pruning.
-  - Zero-storage hardlink export into Immich for instant gallery browsing.
+  - Publishing into Immich: once turned on, a person or a collection rule decides what appears there. Until then, uploads are exported automatically (`immich.autoExport`).
+  - An inbox that files finished edits beside their originals and finished films as finals.
 - **Delivery & Ecosystem Sync**:
+  - A review list for rejected shots, clips used in a finished film and device deletes ([curation](docs/curation.md)).
   - Automatically triggers external library rescans in **Immich** upon export discovery or deletion.
   - Metadata inheritance (`POST /api/v1/assets/{id}/inherit-metadata`) propagates parent EXIF, camera tags, and GPS coordinates down to exported deliverables.
   - Verified Tier-1 cache pruning safely purges local scratch copies only when verified Tier-3 archive masters exist on disk.
@@ -151,7 +153,7 @@ For detailed bring-up instructions and reverse proxy configurations, see [`docs/
 ### Workflows & Lineage
 - [`docs/integrations.md`](docs/integrations.md) — DaVinci Resolve, NLE timelines, Luminar, Immich, workstation agent, Google Photos spike.
 - [`docs/workflow-coverage.md`](docs/workflow-coverage.md) — Step-by-step SD card to Immich workflow audit.
-- [`docs/curation.md`](docs/curation.md) — Approved design for curating, publishing to Immich and retiring assets (not implemented yet).
+- [`docs/curation.md`](docs/curation.md) — Picking and rejecting, publishing to Immich, the inbox for edits and films, and the review list.
 
 ### Operations & Architecture
 - [`docs/operations.md`](docs/operations.md) — Upgrades, database backups, cache pruning, and troubleshooting.

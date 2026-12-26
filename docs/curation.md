@@ -1,14 +1,16 @@
 # Curate, publish and retire
 
-> **Status: approved design (#871), partly implemented; publishing is turned on through the API, the web page for it is pending (#1546).** It is the data model, API and settings behind
-> epic #870. Text marked **Open** still needs the owner's decision. Where this document and a
-> sub-issue of #870 disagree, this document wins.
+> **Status: implemented**, except what is marked **Not built**: keeping albums and favourites when an
+> edit replaces an original (§4.5, #881) and writing a pick or reject back to the sidecar (§2.1, #1553).
+> Publishing takes effect only once an admin has turned it on; until then uploads are still exported
+> automatically (§9).
 
 ## 1. The model
 
 - **The archive (Tier 3) is the truth.** Originals, edits and finals live there permanently.
-- **Exports (Tier 2) is a view of it.** It holds only what Immich should show, and can be rebuilt
-  from the archive at any time. Files branchDAM did not put there are never touched.
+- **Exports (Tier 2) is a view of it.** It holds what Immich should show, and what branchDAM
+  published there can be rebuilt from the archive. Files that branchDAM did not put there are left
+  alone, unless an admin moves one to the archive (§5.4).
 - **The inbox is the way back in.** Edits and renders arrive there, get filed in the archive, and
   are published from the archive.
 - **Nothing is published because it was uploaded.** A person or a rule has to say so.
@@ -35,7 +37,7 @@ editor / Resolve ──► INBOX ──────┘  └──► review list
 
 ### 2.1 Pick and reject
 
-A new `asset_fields` field, `pick`, with the values `pick`, `reject` and `none`.
+An `asset_fields` field, `pick`, with the values `pick`, `reject` and `none`.
 
 - **Precedence** is the existing one: user > catalog > assistant > embedded.
 - **`none`** is a stored user value, so a person can clear a catalog's reject. Deleting the user
@@ -46,11 +48,12 @@ A new `asset_fields` field, `pick`, with the values `pick`, `reject` and `none`.
 - **Filter:** the asset list's `pick` filter reads the effective field instead of
   `catalog_annotations`. Its parameter and values do not change.
 - **Tags:** the projected `pick` and `reject` catalog tags stay, so saved filters keep working.
-- **Sidecar write-back** writes a user's `pick` as `lc:flag`, under the existing loop-breaking rule.
+- **Not built** (#1553): sidecar write-back does not write `pick`. A pick set in branchDAM stays in
+  its database.
 
 ### 2.2 Where a file came from
 
-New table `node_origins`, one row per node, written when the node is created:
+Table `node_origins`, one row per node, written when the node is created:
 
 | Column | Values |
 |---|---|
@@ -66,11 +69,11 @@ New table `node_origins`, one row per node, written when the node is created:
   `origin` filter does not. The device's first telemetry post fills in its NULL rows.
 - Nodes without a `node_creators` row get no origin row and match neither filter. `node_creators`
   stays the authority for ownership checks.
-- New list and collection filters: `origin` and `device`, both any-of.
+- List and collection filters: `origin` and `device`, both any-of.
 
 ### 2.3 Finals
 
-New list and collection filter `final=true`: files recorded as finals (§5.4). It lets a rule publish
+The list and collection filter `final=true`: files recorded as finals (§5.4). It lets a rule publish
 finished films without publishing every clip.
 
 ## 3. The publish decision
@@ -98,13 +101,20 @@ For each file, the first line that applies decides:
 
 1. **Manual choice on this file:** publish or unpublish.
 2. **Unpublish on the original:** hides the whole group.
-3. **Reject on this file, or an open device-delete candidate** (§6.3): hidden.
+3. **Reject on this file or on the original, or an open device-delete candidate on this file** (§6.3):
+   hidden.
 4. **Publish on the original:** the group is published.
 5. **A publish rule matches** any member that is not rejected: the group is published.
 6. **Otherwise** it is not published.
 
+Two things are applied after that:
+
+- A used clip listed with `hide_and_review` (§8.2) is hidden unless it was published by hand.
+- An adopted export (§9) stays published unless a person's unpublish, a reject, a device delete, the
+  hiding above or a trash says otherwise.
+
 - **Rejecting or unpublishing an edit** hides only that edit.
-- **Rejecting an original** hides that file, not its edits.
+- **Rejecting an original** hides the whole group. A manual "publish" on a file still wins.
 - **Unpublishing an original** also clears manual "publish" choices on its edits, in the same
   transaction, so line 1 cannot keep one of them visible.
 
@@ -128,7 +138,7 @@ sidecar, a rating included, counts as a settings change.
 
 ### 3.4 Rules
 
-A rule is a collection with "Publish to Immich" switched on.
+A rule is a collection with "Publish to Immich" switched on (on the Collections page).
 
 - **Admins only.** Only an admin can switch it on or off, change the filters or hand-picked items of
   a publishing collection, or delete it. All rules write to one shared Immich library.
@@ -197,13 +207,13 @@ bytes. `published_copies.source_hash` detects this and the copy is replaced at t
 
 ### 4.5 Replacing an original with an edit
 
-The edit has a new path, so Immich sees a new asset. The reconciler publishes the edit, waits until
-Immich has indexed it, copies albums, favourite, shared links, stack and sidecar with
-`PUT /api/assets/copy`, and only then removes the original's copy. On failure both stay visible and
-it retries.
+The edit has a new path, so Immich sees a new asset. The reconciler publishes the edit and removes
+the original's copy.
 
-**Open:** what this keeps in practice depends on the test in #872. Until then (#881), replacing an
-original loses its albums and favourite in Immich.
+**Not built** (#881): albums, favourites, shared links, stacks and the Immich sidecar are not copied to
+the edit, so **replacing an original loses its albums and favourite in Immich**. Pin the original to
+keep it beside its edits. The design is to wait until Immich has indexed the edit and copy them with
+`PUT /api/assets/copy` before removing the original; how much that keeps depends on the test in #872.
 
 ## 5. Inbox, edits and finals
 
@@ -218,7 +228,8 @@ original loses its albums and favourite in Immich.
   inbox. It works offline through its queue and never deletes local files.
 - **Filing:** copy to a staged file in the archive, hash it, move it into place, commit, then remove
   the inbox file. If anything fails, the inbox file stays.
-- **Duplicates:** a file whose hash matches a node's `full_hash` or `ingest_full_hash` is not filed again.
+- **Duplicates:** a file whose hash matches a node's `full_hash` or `ingest_full_hash` is not filed
+  again. It is removed from the inbox once the archived copy has been read to prove it, else held.
 
 Each file has an `inbox_items` row:
 
@@ -236,7 +247,8 @@ Each file has an `inbox_items` row:
 |---|---|
 | A video with a `<name>.dam.json` manifest | Final |
 | A still or video with exactly one match | Edit |
-| A video with no manifest and no match | `HELD`; the person picks an original or "This is a final" |
+| A still or video with no match | `HELD`; the person picks an original, or for a video "This is a final" |
+| A manifest whose video is not there | `HELD` |
 | Anything ambiguous | `HELD` |
 
 A manifest that arrives after its render re-evaluates the held video.
@@ -269,7 +281,7 @@ A manifest that arrives after its render re-evaluates the held video.
 | `IMG_1_bw.jpg` | `IMG_1_edit_3.jpg` | `_edit_2` and `_edit_3` |
 
 Edits saved straight into the archive over the LAN have no inbox name, so each one is a separate
-edit. An opt-in sweep finds them (#889).
+edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md#edits-saved-straight-into-the-archive)).
 
 ### 5.4 Finals
 
@@ -285,7 +297,7 @@ edit. An opt-in sweep finds them (#889).
 trashing a RAW source could take the film with it. `USED_IN` never stacks, never cascades a trash
 and never authorises pruning.
 
-**Resolve setup:** set the render target to the inbox, or to the agent's folder. The existing render
+**Resolve setup** ([integrations](integrations.md#finals-render-into-the-inbox)): set the render target to the inbox, or to the agent's folder. The existing render
 hook already writes the manifest beside the render. The agent folder must upload both files.
 
 **Renders already in exports** stay untouched until an admin chooses "Move to archive" on the asset
@@ -360,7 +372,8 @@ The default stays **ask**, as decided in #1247. One option is added per device: 
   full value, while `deleteDefault` keeps sending only `ignore`, `trash` or `ask`, and sends `ask`
   for a device set to "hide and review". An older app therefore keeps asking.
 - A delete without a scope from a device set to "hide and review" is treated as `review`, for nodes that device created.
-- The hide covers that file only, as a reject does: an edit of it stays visible.
+- The hide covers that file only: an edit of it stays visible, unlike with a reject on an original,
+  which hides the whole group (§3.2).
 - A `review` received while publishing is off is kept, and takes effect once publishing is on.
 
 ### 6.4 Guards no setting can override
@@ -373,10 +386,10 @@ The default stays **ask**, as decided in #1247. One option is added per device: 
 
 ### 6.5 What "trash" does to an archive file
 
-Before this design, trashing an archive file only marks it `TRASHED`: the bytes stay at their path
-and are never deleted, so no disk space is freed.
+Trashing an archive file normally only marks it `TRASHED`: the bytes stay at their path,
+retention never deletes them, and no disk space is freed.
 
-**Decided:** "Move to trash" on the review page moves the bytes of archive files into the archive's
+"Move to trash" on the review page moves the bytes of archive files into the archive's
 `.trash/`. They are deleted after `trash.retentionDays` (30 by default) and can be restored until then.
 
 - Only a batch a person confirmed on the review page does this. Every other archive trash (single
@@ -385,16 +398,14 @@ and are never deleted, so no disk space is freed.
 - No purge deletes a file that is the only verified copy of a file pruned from local scratch. It stays in
   `.trash/` and the server log names it.
 - The confirmation states how many files will be deleted, and when.
-- This changes a documented invariant, so it gets its own issue. That issue updates §3 in both copies
-  of the skill, which must stay byte-identical: `.claude/skills/branchdam/SKILL.md` and
-  `.agents/skills/branchdam/SKILL.md`.
 
 ## 7. API
 
-Browser routes, all under `/api/v1`. Assistants are refused on every write. Writes are audited and
-broadcast over SSE.
+Browser routes, all under `/api/v1`. The publish and inbox routes and `POST /retire/actions` are for
+a signed-in admin: never a device, never an assistant. `GET /retire` is not restricted that way: any
+authenticated principal can read it, assistants included. Writes are audited and broadcast over SSE.
 
-### 7.1 Publish state (admin writes)
+### 7.1 Publish state
 
 | Route | Purpose |
 |---|---|
@@ -402,7 +413,8 @@ broadcast over SSE.
 | `GET /assets/{id}/publish` | State, the deciding reason, matching rules, copies, "awaiting export" |
 | `GET /publish/status` | Counts, pending work, conflicts, errors |
 
-The asset list gets a `published` filter (`yes`, `no`, `pending`, `conflict`), and its rows get a publish badge.
+The asset list has a `published` filter (`yes`, `no`, `pending`, `conflict`), and its rows carry a publish badge. The filters `editedNotExported` and `editOutdated` find the files
+marked "awaiting export" and "outdated" (§3.3).
 
 Any signed-in person can already set fields, so any of them can reject a file and thereby hide it
 from Immich. Trashing still needs an admin, unless an admin sets `retire.onReject` to `trash` (§8.2): that setting
@@ -431,7 +443,7 @@ publishing collection needs a token too.
 | `POST /inbox/{id}/dismiss`, `POST /inbox/{id}/retry` | |
 | `POST /assets/{id}/move-to-archive` | `{as: "final"}` or `{as: "edit", originalId}`, for unmanaged exports (§5.4) |
 
-### 7.4 Review list (admin writes)
+### 7.4 Review list
 
 | Route | Purpose |
 |---|---|
@@ -461,15 +473,15 @@ Every foreign key is `RESTRICT`. No triggers, no `CASCADE`.
 |---|---|
 | `node_origins` | `node_id` PK, `kind`, `agent_id`, `created_at` |
 | `publish_overrides` | `node_id` PK, `action` (`PUBLISH`, `UNPUBLISH`, NULL), `pinned`, `user_id`, `updated_at` |
-| `published_copies` | `id`, `source_node_id`, `copy_node_id`, `adopted`, `path` UNIQUE, `method` (`LINK`, `COPY`, `PREVIEW`), `source_hash`, `size_bytes`, `mtime_unix`, `state` (`PENDING`, `PUBLISHED`, `REMOVING`, `REMOVED`, `CONFLICT`, `FAILED`), `error`, retry columns |
-| `publish_dirty` | `node_id` PK, `created_at` |
-| `inbox_items` | `id`, `file_name`, `path`, `origin_kind`, `agent_id`, `full_hash`, `state`, `reason`, `candidates_json`, `filed_node_id` |
+| `published_copies` | `id`, `source_node_id` UNIQUE, `copy_node_id`, `adopted`, `path` UNIQUE, `method` (`LINK`, `COPY`, `PREVIEW`), `source_hash`, `input_hash`, `size_bytes`, `mtime_unix`, `state` (`PENDING`, `PUBLISHED`, `REMOVING`, `REMOVED`, `CONFLICT`, `FAILED`), `error`, retry columns |
+| `publish_dirty` | `node_id` PK, `generation`, `created_at` |
+| `inbox_items` | `id`, `file_name`, `path`, `origin_kind`, `agent_id`, `size_bytes`, `mtime_ns`, `full_hash`, `state`, `reason`, `candidates_json`, `filed_node_id` |
 | `edit_versions` | `node_id` PK, `original_node_id`, `export_name`, `sequence`; UNIQUE (`original_node_id`, `export_name`, `sequence`) |
 | `archive_moves` | `id`, `source_node_id`, `archive_node_id`, `path`, size, mtime and hash of the exports file and its manifest, `state` (`PENDING`, `REMOVED`, `KEPT`) |
 | `finals` | `node_id` PK, `rendered_at`, `manifest_node_id` |
 | `retire_candidates` | `id`, `node_id`, `trigger` (`REJECTED`, `USED_IN_FINAL`, `DEVICE_DELETE`), `evidence_json`, `state` (`OPEN`, `KEPT`, `UNPUBLISHED`, `TRASHED`, `WITHDRAWN`), `resolved_by`, timestamps; one `OPEN` row per node and trigger |
 
-Changed tables:
+Changed existing tables:
 
 - `saved_searches`: `publish_enabled`; a CHECK requires `shared = 1` with it.
 - `asset_fields`: `field` CHECK gains `pick` (table rebuild).
@@ -489,7 +501,7 @@ same transaction, as collection items are today.
 | `retire.onReject` | `review` | `ignore` (hide only), `review`, or `trash` |
 | `retire.onUsedInFinal` | `review` | `ignore`, `review`, or `hide_and_review` |
 | `storageLocations[].inbox` | `false` | Marks the inbox location |
-| `immich.autoExport` | unchanged | Used only until activation, then removed (§9) |
+| `immich.autoExport` | `true` | Used only until publishing is turned on; read-only after that (§9) |
 
 `retire.onReject = trash` obeys §6.4, skips files used in a final, and is a logical trash (§6.5). It runs when a file
 is first listed: a file listed before, or restored from the trash, stays for review until its flag is cleared. A
@@ -499,9 +511,12 @@ Device deletes are set per device on the Companion pairing page.
 
 ## 9. Turning it on
 
-Until activation nothing changes: `immich.autoExport` works as today, and rejects hide and list nothing.
+Until activation, `immich.autoExport` exports uploads as before, rules and manual choices are not
+applied, and rejects hide and list nothing. The inbox, edits and finals work either way, but nothing
+filed from the inbox reaches Immich before activation.
 
-Activation is one admin action with a dry run over the whole library. The preview shows what would be
+Activation is one admin action (Settings → Connections → Publishing, or
+`POST /api/v1/publish/activate`) with a dry run over the whole library. The preview shows what would be
 published, unpublished and listed, including the effect of **every reject already in the catalogs**.
 These can be many: one real catalog had 484 rejects among 998 images.
 
@@ -528,42 +543,11 @@ file is never removed or overwritten.
 **Never both writers.** Activation waits for uploads that are exporting, holds new ones, and
 commits the setting, the adopted rows and the photos rule in one transaction. It writes no file.
 
-## 10. Order of work
+## 10. History
 
-Next free migration: `00117`. One migration per step:
-
-1. `pick` field (#873)
-2. `node_origins` and its filters (#874)
-3. `publish_overrides`, `published_copies`, `publish_dirty` (#875), then the reconciler (#876)
-4. `saved_searches.publish_enabled` (#878), web controls (#879), then activation and adoption (#877)
-5. Inbox and edits: `storage_locations.inbox`, `inbox_items`, `edit_versions` (#882)
-6. Finals: `USED_IN`, `finals` (**new issue**)
-7. `retire_candidates` (#883), page (#888), settings (#886)
-8. `hide_and_review` and the `review` scope (#887)
-
-#877 moves behind #878: activation offers a rule, so rules must exist first.
-
-### What happens to the existing issues
-
-| Issue | Change when rewritten |
-|---|---|
-| #873 | The catalog flag and filter exist. Left: the field, user edits, XMP, bulk edit, web |
-| #874 | The device is in `node_creators`. Left: origin kind and the filters |
-| #876 | Path collisions, stale copies and trash hand-over as in §4 |
-| #877 | Becomes activation and adoption; blocked by #878 |
-| #882 | Inbox and single-source edits only; finals split out |
-| #883, #888 | Separate actions per trigger; no archive trash for used clips |
-| #884 | Delivered by #1330; close after checking nothing is left |
-| #885 | Delivered: `lc:settings`, "outdated" and the publish mark (§3.3) |
-| #886, #887 | Extend the per-device default from #1260; drop plain `hide` |
-| agent#430 | Upload through `POST /agent/inbox`, including `.dam.json` |
-| agent#431, agent#432 | Delivered by agent#516, as far as its spec shows; check, then close |
-| agent#433 | Send through the catalog snapshot |
-| mobile#369 | Also send the restore after a `review` delete |
-| **New** | Finals and `USED_IN` (step 6) |
-| **New** | "Move to archive" for renders already in exports |
-| **New** | Review-page trash moves archive files into `.trash/` (§6.5); blocks #888 |
-| **New** (mobile, agent) | Support `deleteAction: hide_and_review` |
+The design was approved in #871 and built in the sub-issues of epic #870, in migrations `00120` to
+`00141`: the pick field and node origins first, then publishing, the inbox, edits and finals, and last
+the review list and the `review` delete scope. #881 and #1553 are still open (see the status line).
 
 ## 11. Out of scope
 
