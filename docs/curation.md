@@ -9,8 +9,8 @@
 
 - **The archive (Tier 3) is the truth.** Originals, edits and finals live there permanently.
 - **Exports (Tier 2) is a view of it.** It holds what Immich should show, and what branchDAM
-  published there can be rebuilt from the archive. The reconciler never touches files it did not
-  put there.
+  published there can be rebuilt from the archive. Files that branchDAM did not put there are left
+  alone, unless an admin moves one to the archive (§5.4).
 - **The inbox is the way back in.** Edits and renders arrive there, get filed in the archive, and
   are published from the archive.
 - **Nothing is published because it was uploaded.** A person or a rule has to say so.
@@ -372,7 +372,8 @@ The default stays **ask**, as decided in #1247. One option is added per device: 
   full value, while `deleteDefault` keeps sending only `ignore`, `trash` or `ask`, and sends `ask`
   for a device set to "hide and review". An older app therefore keeps asking.
 - A delete without a scope from a device set to "hide and review" is treated as `review`, for nodes that device created.
-- The hide covers that file only, as a reject does: an edit of it stays visible.
+- The hide covers that file only: an edit of it stays visible, unlike with a reject on an original,
+  which hides the whole group (§3.2).
 - A `review` received while publishing is off is kept, and takes effect once publishing is on.
 
 ### 6.4 Guards no setting can override
@@ -400,8 +401,9 @@ retention never deletes them, and no disk space is freed.
 
 ## 7. API
 
-Browser routes, all under `/api/v1`. The publish, inbox and review-list routes are for a signed-in
-admin: never a device, never an assistant. Writes are audited and broadcast over SSE.
+Browser routes, all under `/api/v1`. The publish and inbox routes and `POST /retire/actions` are for
+a signed-in admin: never a device, never an assistant. `GET /retire` is not restricted that way: any
+authenticated principal can read it, assistants included. Writes are audited and broadcast over SSE.
 
 ### 7.1 Publish state
 
