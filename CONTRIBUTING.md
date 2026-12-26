@@ -134,9 +134,9 @@ unprefixed title silently drops out of the changelog.
 ## Branch protection
 
 `main` requires these status checks: `Go (build · vet · test) / lint-and-test`,
-`Web (typecheck · build) / lint-and-test`, `CodeQL`, `review / dependency-review`, and
-`golangci-lint`. `strict` is `false` (branches need not be up to date with `main` to merge) and
-`enforce_admins` is `false`. There are no required reviews (solo repo).
+`Web (typecheck · build) / lint-and-test`, `CodeQL`, `review / dependency-review`,
+`golangci-lint`, `File length / File length` and `sqlc diff`. `strict` is `false` (branches need
+not be up to date with `main` to merge) and `enforce_admins` is `false`. There are no required reviews (solo repo).
 
 One expected wrinkle: release-please's own release PR never gets a CI check reported --
 `release-please-action` opens/updates that PR using the default `GITHUB_TOKEN`, and GitHub's
