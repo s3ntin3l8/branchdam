@@ -41,7 +41,7 @@ Three things follow from that:
 | # | Step | Status | Detail |
 |---|---|---|---|
 | 1–2 | SD card → one copy to the NAS archive, one to local NVMe for editing | Built, in `branchdam-agent` | Not in this repo — `branchdam-agent`'s `ingest` subcommand (dual-copy write, bit-for-bit verification, safe-eject signalling). A manual copy still works without the agent, but loses that verification and the automatic folder mirror between the two copies |
-| 1b | Mobile companion → direct streaming ingest to Master Archive | Built (`branchdam-mobile` & `POST /api/v1/agent/upload`) | Direct binary streaming upload to `TIER3_MASTER_ARCHIVE` with server-evaluated naming templates (`ingest.namingTemplate`), single-pass BLAKE3 verification, zero-storage Immich hardlink export, and Safe Space device reclaim; see [`docs/mobile.md`](mobile.md) |
+| 1b | Mobile companion → direct streaming ingest to Master Archive | Built (`branchdam-mobile` & `POST /api/v1/agent/upload`) | Direct binary streaming upload to `TIER3_MASTER_ARCHIVE` with server-evaluated naming templates (`ingest.namingTemplate`), single-pass BLAKE3 verification, Immich export (automatic until publishing is turned on, [§8](#8-publishing-edits-films-and-rejects)), and Safe Space device reclaim; see [`docs/mobile.md`](mobile.md) |
 | 3 | Server learns about the new master | Automatic for streaming ingest; manual/differential for external mounts | Streaming ingest registers nodes instantly; for manual mounts `POST /api/v1/scan` (full) or `{differential: true}` (touch-only fast path for unchanged files, Tier-3 only) |
 | 4 | Master indexed: fast/full hash, EXIF, pHash, promoted camera columns | Works | Requires `exiftool` and `ffprobe`; degrades gracefully (fast-hash only) if either is absent |
 | 5 | Luminar: edit local copy → export to Tier 2 | Works via heuristics by default; confidence-1.00 available via `branchdam-agent` | Without the agent, falls back to Tier 2 (filename stem, `XMP:OriginalDocumentID`) and Tier 3 (camera serial + lens + ±2s + pHash Hamming ≤ 10 for a RAW original; for a phone HEIC/JPEG original with no serial, camera model + same second ±1s + pHash Hamming ≤ 12, when the export's `EXIF:Software`/`XMP:CreatorTool` names a photo editor such as Luminar and the original's does not, capped at 0.84 so it stays in the audit queue). `branchdam-agent`'s `luminar-sync` reads Luminar's `catalog.db` directly, though its schema mapping is unverified against a real catalog — see that repo's `docs/luminar-catalog.md` |
@@ -50,7 +50,7 @@ Three things follow from that:
 | 8 | Export linked to its source master | Works | Tier 1 (`.dam.json`/`.drp`/`.fcpxml`/`.edl`), Tier 2 (filename stem, `XMP:OriginalDocumentID`), Tier 3 (heuristic spatial-temporal; `panorama_frames` proposes the other source frames of a stitched panorama for review) |
 | 9 | Low-confidence matches routed to the audit queue | Works | `GET /api/v1/edges/audit` (server-side `tier`/`resolver`/`relationshipType`/`minConfidence` filters); a human `CONFIRMED`/`REJECTED` decision is never overridden by a later resolver run -- only an admin can hand it back to the queue, via the audited `POST /api/v1/edges/{id}/reset-review`; confirm/reject decisions are themselves recorded in `actor_audit` (`edge.review_confirmed` / `edge.review_rejected`), as is a manual link's creation (`edge.review_confirmed`, `source: manual`) |
 | 10 | Child export inherits parent EXIF/GPS | Works | Automatic by default (`metadata.autoInherit`, default `true`), and it **rewrites the child file in place**. It runs when a parent edge is auto-accepted during a scan, directory watch or upload (`resolveNodeEdges`; inbox filing and the edit sweep do not inherit), when a person confirms or creates the edge (`(*Server).autoInherit`), and when the geotag worker or a manual location re-resolves the child's place. `POST /api/v1/assets/{id}/inherit-metadata` (`handleInheritMetadata`) is the on-demand path. Exclusions: [`configuration.md`, `metadata`](configuration.md#metadata) |
-| 11 | Immich indexes the export | Works, with prerequisites | Requires a new **external** library in Immich; see §6 |
+| 11 | Immich indexes the export | Works, with prerequisites | Requires a new **external** library in Immich; see §6. What gets into the exports folder is in [§8](#8-publishing-edits-films-and-rejects) |
 | 12 | Local scratch pruned once the master is verified | Built, agent-orchestrated (Option 3 / #266) | Ephemeral NLE render caches (`CacheClip/`) and proxies are pruned client-side by `branchdam-agent` once `POST /api/v1/agent/node-status` confirms Tier-3 masters are live and hash-verified. Camera originals on `LocalEditRoot` remain user-governed. Storage metrics are reported via `POST /api/v1/agent/telemetry` |
 | 13 | 30-Day Trash Buffer & Gallery Deletion Sync | Built (`EVENT_NODE_DELETED`) | Each delete carries a scope: `here` is acknowledged and audited, `review` hides the file from Immich and puts it on the review list, `everywhere` trashes the master and linked Immich exports, triggers a rescan, and applies retention to files moved into `.trash/`. A delete without a scope follows the device's per-pairing default (`ignore`, `trash`, `ask` or `hide_and_review`, set on the Companion pairing page). [Mobile deletion behavior](mobile.md#3-deletion--30-day-trash-buffer) |
 | 14 | Google Photos push | No-go by decision | See [`google-photos.md`](google-photos.md) — the sync layer carries no file path, so no byte transfer is possible without reshaping it |
@@ -160,3 +160,77 @@ Because Resolve/Luminar project files and catalogs live only on the editing work
   read from the workstation.
 
 Do not configure a `PROJECTS` storage location for this setup; nothing would ever populate it.
+
+## 8. Publishing, edits, films and rejects
+
+Until an admin turns publishing on (**Settings → Connections → Publishing**, with a preview;
+[`curation.md` §9](curation.md#9-turning-it-on)), uploads are exported automatically. After that,
+nothing is published because it was uploaded: a manual choice or a collection with "Publish to
+Immich" decides.
+
+### 8.1 A phone photo to Immich
+
+1. The phone uploads it, and the server files it in the archive under `ingest.namingTemplate`.
+2. **Before activation:** with `immich.autoExport` (default `true`) it is exported into the exports
+   location's `immich/` folder and the library scan runs.
+3. **After activation:** it waits in the archive until you press **Publish** on it or a publish rule
+   matches it. If `immich.autoExport` was on at activation, you can have the rule "Photos to Immich"
+   created, so new photos keep appearing; new videos do not.
+4. The publish reconciler writes `<immich.exportPath>/yyyy/yyyy-mm-dd/<name>` and triggers the scan.
+
+A RAW is never published itself: its camera JPEG is, or a JPEG made from its embedded preview if
+that is at least `publish.minPreviewEdge` (default 2000) pixels on the long edge.
+
+### 8.2 Edit and re-export
+
+This uses the [inbox](configuration.md#the-inbox), a location with `inbox: true`.
+
+1. Export from the editor into the inbox. With exactly one possible original, the file is filed beside
+   it as `<original stem>_edit_1`, with a `DERIVED_FROM` edge. Otherwise it waits on the **Inbox**
+   page.
+2. Export to the same name again: it is filed as `_edit_2`, the newer version. A different name is a
+   separate edit.
+3. **Before activation** the filed edit stays in the archive; it is not exported.
+4. **After activation**, if the original's group is published, the latest version of each edit
+   replaces the original in Immich. **Pin** the original to keep both. Replacing it currently loses
+   its albums and favourite in Immich
+   ([`curation.md` §4.5](curation.md#45-replacing-an-original-with-an-edit)).
+
+A photo with develop settings or catalog edits and no export yet is marked "awaiting export", and one
+whose settings changed after its newest export "outdated". The asset list can filter for both.
+
+An export saved straight into Tier 2, as in step 5 of §2, still works: it is indexed and linked, and
+Immich sees it where it is. Publishing does not manage it; **Move to archive** on its page files it
+properly (needs publishing on). For edits saved straight into the archive, see
+[`sweepEdits`](configuration.md#edits-saved-straight-into-the-archive).
+
+### 8.3 A Resolve film
+
+1. Set the render target to the inbox, or to the agent's folder. The render hook writes the
+   `.dam.json` beside the render.
+2. The film is filed under `finals/yyyy/yyyy-mm-dd/` in the archive, and each clip the manifest names
+   is linked to it with `USED_IN`. This works before and after activation.
+3. **Before activation** the film does not reach Immich by itself.
+4. **After activation**, publish it by hand, or with a publishing collection filtered to "Finals only".
+5. A published clip that is used in the film, and is not picked, rated, pinned or published by hand,
+   is listed on the **Review** page under "Used in a film". **Keep** leaves it, **Remove from Immich**
+   unpublishes it. Its archive file is always kept. The film needs a server-verified `full_hash` first,
+   and RAW stills and camera-raw video are never listed.
+
+Rendering into Tier 2 instead (§5) still gives the lineage, but through the manifest, so the film is
+not a final and its clips are not listed.
+
+### 8.4 Clearing out bad shots
+
+1. Mark them **Reject**, on the asset page or with bulk edit. A reject from a catalog or an embedded
+   flag (`lc:flag`, or `xmp:Rating = -1`) counts too.
+2. **Before activation** the reject is only recorded: nothing is hidden or listed.
+3. **After activation** the file is hidden from Immich and listed on the **Review** page under
+   "Rejected" (admins only). Activation lists the rejects you already have, and its preview counts them.
+4. **Keep** closes the entry; the file stays hidden until the flag is cleared. **Move to trash** moves
+   the files into `.trash/`, archive files included (unless the archive is read-only), and they are
+   deleted after `trash.retentionDays` (default 30). A clip used in a film is never trashed this way.
+
+What a reject does is `retire.onReject` (`review` by default; `ignore` or `trash`,
+[`configuration.md`](configuration.md#retire)). Photos deleted on a phone set to "Hide and review"
+are listed on the same page under "Deleted on a device".
