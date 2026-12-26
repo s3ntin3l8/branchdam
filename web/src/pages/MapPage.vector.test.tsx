@@ -175,6 +175,21 @@ describe("MapPage vector renderer", () => {
     act(() => h.handlers.load!());
   }
 
+  it("marks the container drawn and holding points only once both are true (visual capture)", async () => {
+    stubWebGL(true);
+    configure("vector");
+    renderMapPage();
+    await waitFor(() => expect(h.constructed).toHaveLength(1));
+    const { container } = h.constructed[0] as { container: HTMLElement };
+    expect(container.dataset.mapDrawn).toBe("false");
+    expect(container.dataset.mapPoints).toBeUndefined();
+
+    act(() => h.handlers.load?.());
+    await waitFor(() => expect(container.dataset.mapPoints).toBe("true"));
+    act(() => h.handlers.idle?.());
+    expect(container.dataset.mapDrawn).toBe("true");
+  });
+
   it("keeps Leaflet with the raster renderer", async () => {
     stubWebGL(true);
     configure("raster");

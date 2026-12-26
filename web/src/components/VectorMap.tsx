@@ -5,6 +5,7 @@ import type { AssetTrackGeoJSON, LocationPoint } from "../api/types";
 import { trackToGeoJSON } from "../lib/vectorTrack";
 import { addExtrudedBuildings } from "../lib/vectorBuildings";
 import { setTerrainEnabled } from "../lib/vectorTerrain";
+import { signalMapDrawn } from "../lib/mapDrawnSignal";
 import { createMap, labelFont, loadMapLib } from "../lib/mapEngine";
 import { webglAvailable } from "../lib/webgl";
 import { useTerrainTrack } from "./useTerrainTrack";
@@ -115,6 +116,7 @@ export default function VectorMap({
       }
       const m = map;
       mapRef.current = m;
+      signalMapDrawn(m, container);
 
       const syncViewport = () => {
         callbacks.current.onViewportChange({
@@ -259,6 +261,8 @@ export default function VectorMap({
     const m = mapRef.current;
     if (!ready || !m) return;
     (m.getSource(POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(pointsToGeoJSON(points, selectedAssetId));
+    // For the visual capture: the points are requested only after the map has loaded, so idle alone is too early.
+    if (points?.length && containerRef.current) containerRef.current.dataset.mapPoints = "true";
   }, [ready, points, selectedAssetId]);
 
   useEffect(() => {

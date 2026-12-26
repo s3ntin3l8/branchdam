@@ -54,6 +54,11 @@ export function useTerrainTrack(
       }
       layerRef.current = null;
       heightsRef.current = null;
+      try {
+        delete m.getContainer().dataset.track3d;
+      } catch {
+        // The map is already gone.
+      }
     };
     if (!terrainOn || points.length < 2) {
       remove();
@@ -79,6 +84,9 @@ export function useTerrainTrack(
       layerRef.current.setTrack(geometry);
       moveMarker(layerRef.current, heights, points, timeRef.current);
       setFlatLayersVisible(m, false);
+      // For the visual capture: the path exists, but is painted only at the next idle (lib/mapDrawnSignal).
+      m.getContainer().dataset.track3d = "true";
+      m.getContainer().dataset.mapDrawn = "false";
       return true;
     };
 

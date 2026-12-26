@@ -142,6 +142,21 @@ describe("TrackMap 3D terrain on the vector renderer", () => {
     expect(k().state.layers.map((l) => l.id)).toContain("bdam-track-3d");
   });
 
+  it("marks the container once the 3D path is built, and as not drawn until the next idle", async () => {
+    renderMap();
+    await loaded();
+    const { container } = k().state;
+    expect(container.dataset.mapDrawn).toBe("false");
+    expect(container.dataset.track3d).toBeUndefined();
+
+    act(() => screen.getByRole("button", { name: "3D" }).click());
+    expect(container.dataset.track3d).toBe("true");
+    expect(container.dataset.mapDrawn).toBe("false");
+
+    act(() => screen.getByRole("button", { name: "3D" }).click());
+    expect(container.dataset.track3d).toBeUndefined();
+  });
+
   it("waits for the map to be idle before building the 3D path while the DEM tiles load", async () => {
     renderMap();
     await loaded();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap, MapOptions } from "maplibre-gl";
 import { addExtrudedBuildings } from "../lib/vectorBuildings";
 import { setTerrainEnabled } from "../lib/vectorTerrain";
+import { signalMapDrawn } from "../lib/mapDrawnSignal";
 import { createMap, loadMapLib, type MapLibreModule } from "../lib/mapEngine";
 import { webglAvailable } from "../lib/webgl";
 
@@ -82,6 +83,7 @@ export function useVectorMap({ styleUrl, terrainUrl, threeD = true, interactive,
       const m = map;
       mapRef.current = m;
       let loaded = false;
+      signalMapDrawn(m, container);
 
       m.on("error", () => {
         // Tile, glyph and sprite errors after the style is up are not fatal.

@@ -6,6 +6,7 @@ type Handler = (e?: unknown) => void;
 export function createMapLibreMock() {
   const state = {
     handlers: {} as Record<string, Handler>,
+    container: document.createElement("div") as HTMLElement,
     sources: {} as Record<string, { setData: ReturnType<typeof vi.fn> }>,
     layers: [] as Array<{ id: string; type: string; source?: string }>,
     markers: [] as Array<{
@@ -24,6 +25,7 @@ export function createMapLibreMock() {
     }),
     remove: vi.fn(),
     resize: vi.fn(),
+    getContainer: vi.fn(() => state.container),
     getStyle: vi.fn(() => ({ layers: [] })),
     addSource: vi.fn((id: string) => {
       state.sources[id] = { setData: vi.fn() };
@@ -58,6 +60,7 @@ export function createMapLibreMock() {
     NavigationControl: vi.fn(),
     Map: vi.fn(function (opts: Record<string, unknown>) {
       state.constructed.push(opts);
+      if (opts.container instanceof HTMLElement) state.container = opts.container;
       return map;
     }),
     Marker: vi.fn(function (options: Record<string, unknown>) {
