@@ -86,7 +86,7 @@ filled in per request) and API responses are compressed on each request.
 It leaves these uncompressed:
 
 - the event stream (`/api/v1/events`) and `/mcp`;
-- thumbnails, preview clips, face crops, media streaming and original
+- thumbnails, preview clips, video segments, face crops, media streaming and original
   downloads, and any other image (except SVG), video or audio response;
 - uploads, backups, range responses, `HEAD` requests and `204`/`304`
   responses;

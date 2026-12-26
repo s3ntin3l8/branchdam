@@ -180,7 +180,7 @@ func TestCompressExclusions(t *testing.T) {
 		"/api/v1/events", "/mcp", "/mcp/", "/.well-known/oauth-protected-resource",
 		"/api/v1/assets/1/stream", "/api/v1/agent/assets/u/content",
 		"/api/v1/assets/1/thumbnail", "/api/v1/agent/assets/u/thumbnail",
-		"/api/v1/assets/1/preview-clip", "/api/v1/faces/appearances/1/crop",
+		"/api/v1/assets/1/preview-clip", "/api/v1/assets/1/segment", "/api/v1/faces/appearances/1/crop",
 		"/api/v1/setup/admin", "/api/v1/login", "/api/v1/session",
 		"/api/v1/mfa/setup", "/api/v1/password-reset/confirm",
 		"/api/v1/admin/users/1/reset-password", "/api/v1/users/me/pats",

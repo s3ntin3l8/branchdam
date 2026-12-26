@@ -259,23 +259,26 @@ func (s *Server) handleAgentAssetContent(w http.ResponseWriter, r *http.Request)
 // and full-resolution image inspection. Gated identically to GET /thumbnail: any
 // authenticated browser principal can stream it.
 func (s *Server) handleAssetStream(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	node, ok := s.streamableNode(r)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	if s.guard == nil {
-		http.NotFound(w, r)
-		return
-	}
+	s.serveMasterFile(w, r, node, false)
+}
 
+// streamableNode resolves the {id} of a route that serves an asset's own
+// media: which assets those are is one rule for /stream and /segment.
+func (s *Server) streamableNode(r *http.Request) (sqlcgen.MediaNode, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || s.guard == nil {
+		return sqlcgen.MediaNode{}, false
+	}
 	node, err := s.db.Reader.GetMediaNodeByID(r.Context(), id)
 	if err != nil || node.LifecycleState == "ARCHIVED" || node.LifecycleState == "MISSING" {
-		http.NotFound(w, r)
-		return
+		return sqlcgen.MediaNode{}, false
 	}
-
-	s.serveMasterFile(w, r, node, false)
+	return node, true
 }
 
 // serveMasterFile streams node's stored master with Range support. The file is
@@ -344,6 +347,12 @@ func (s *Server) serveMasterFile(w http.ResponseWriter, r *http.Request, node sq
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Header().Set("Accept-Ranges", "bytes")
 
+	s.serveFileBody(w, r, node.FileName, time.Unix(node.UpdatedAt, 0), f)
+}
+
+// serveFileBody copies f to the client with Range support, for as long as the
+// client keeps reading and the server is not shutting down.
+func (s *Server) serveFileBody(w http.ResponseWriter, r *http.Request, name string, modtime time.Time, f io.ReadSeeker) {
 	// Opt this streamed response out of http.Server.WriteTimeout
 	// (cmd/branchdam/main.go, 15s by default). That timeout is one absolute
 	// deadline for the whole response and flushing does not extend it, so a
@@ -387,5 +396,5 @@ func (s *Server) serveMasterFile(w http.ResponseWriter, r *http.Request, node sq
 		}()
 	}
 
-	http.ServeContent(stream, r, node.FileName, time.Unix(node.UpdatedAt, 0), f)
+	http.ServeContent(stream, r, name, modtime, f)
 }

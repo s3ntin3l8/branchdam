@@ -120,6 +120,10 @@ The protocol is the [Model Context Protocol](https://modelcontextprotocol.io)
   `mcp:enrich`. `GET` on the location, people, face and collection routes
   admits the same two scopes for ordinary reads. Face crops, face naming and
   face review require a signed-in person.
+  `GET /api/v1/assets/{id}/segment` (a trimmed range of a video, see
+  [configuration.md](configuration.md#video-segments)) admits `mcp:read`
+  only. It is the one media route such a token may fetch: `/stream`,
+  `/preview-clip` and `/thumbnail` still answer 403.
 - **Scope check helper:** `auth.PATScopesFrom(ctx)` already exposes
   the token's scopes to handlers. The MCP layer uses it (via
   `scopeSatisfied`, exported as `auth.HasScope`) for per-tool checks.
