@@ -191,8 +191,8 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "ok": true,
   "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
-  "apiVersion": 2,
-  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry"],
+  "apiVersion": 3,
+  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry", "imports"],
   "minClientVersion": "",
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
@@ -238,6 +238,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 | `resolveSnapshot` | `POST /api/v1/agent/resolve-snapshot` |
 | `checkContent` | `GET /api/v1/agent/check-content` |
 | `telemetry` | `POST /api/v1/agent/telemetry` |
+| `imports` | `PUT /api/v1/agent/imports/{runId}` |
 
 `clientVersion` is stored per device (at most 64 bytes). When it is a semantic version below
 `minClientVersion`, the handshake still answers `200` with `ok: true`; the server logs a warning and

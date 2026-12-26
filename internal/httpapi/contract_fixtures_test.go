@@ -80,7 +80,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	hsOut.Body.ServerVersion = "1.2.3"
 	hsOut.Body.APIVersion = agentAPIVersion
 	hsOut.Body.Capabilities = []string{capUpload, capTUSUpload, capRemovals, capRebase, capNodeStatus,
-		capCatalogSnapshot, capResolveSnapshot, capCheckContent, capTelemetry}
+		capCatalogSnapshot, capResolveSnapshot, capCheckContent, capTelemetry, capImports}
 	hsOut.Body.MinClientVersion = "0.9.0"
 	hsOut.Body.ServerTimeUnix = 1760000000
 	hsOut.Body.AcknowledgedEventUUID = fxEventUUID
