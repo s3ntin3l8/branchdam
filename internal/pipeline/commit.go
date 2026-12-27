@@ -1800,8 +1800,11 @@ func nodePurged(ctx context.Context, q *sqlcgen.Queries, nodeID int64) bool {
 
 // carryOverRejectedLocations keeps a person's rejected location suggestions
 // in force across versions, both those made for the superseded node and those
-// based on it.
+// based on it, and withdraws the ones still open.
 func carryOverRejectedLocations(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
+	if err := q.ExpireSupersededPendingSuggestions(ctx, supersededID); err != nil {
+		return fmt.Errorf("expire open locations of node %d: %w", supersededID, err)
+	}
 	if err := q.MoveRejectedSuggestionsNode(ctx, sqlcgen.MoveRejectedSuggestionsNodeParams{
 		SupersededID: supersededID, SuccessorID: successorID,
 	}); err != nil {

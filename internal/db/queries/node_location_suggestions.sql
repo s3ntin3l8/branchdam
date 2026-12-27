@@ -149,6 +149,15 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = n.id)
 ORDER BY c.id, n.id;
 
+-- name: ExpireSupersededPendingSuggestions :exec
+-- A proposal for or based on a superseded node can no longer be decided: a
+-- rejection would stay behind on the old version. The next pass proposes
+-- again for the live nodes.
+UPDATE node_location_suggestions SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
+  AND (node_id = sqlc.arg('superseded_id') OR basis_node_id = sqlc.arg('superseded_id')
+       OR basis_after_node_id = sqlc.arg('superseded_id'));
+
 -- name: MoveRejectedSuggestionsNode :exec
 -- The rejections of a superseded asset now answer for its successor. Moving
 -- its file's bytes along corrects nothing.

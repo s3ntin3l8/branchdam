@@ -16,6 +16,44 @@ SET evidence_json = json_patch(
          WHERE n.id = node_location_suggestions.node_id)))
 WHERE state = 'REJECTED';
 
+-- Files replaced before versions carried their rejections along.
+UPDATE node_location_suggestions
+SET node_id = (
+    WITH RECURSIVE versions(id, depth) AS (
+        SELECT node_location_suggestions.node_id, 0
+        UNION ALL
+        SELECT n.superseded_by, v.depth + 1
+        FROM versions v JOIN media_nodes n ON n.id = v.id
+        WHERE n.superseded_by IS NOT NULL AND v.depth < 1000
+    )
+    SELECT id FROM versions ORDER BY depth DESC LIMIT 1)
+WHERE state = 'REJECTED'
+  AND node_id IN (SELECT id FROM media_nodes WHERE superseded_by IS NOT NULL);
+UPDATE node_location_suggestions
+SET basis_node_id = (
+    WITH RECURSIVE versions(id, depth) AS (
+        SELECT node_location_suggestions.basis_node_id, 0
+        UNION ALL
+        SELECT n.superseded_by, v.depth + 1
+        FROM versions v JOIN media_nodes n ON n.id = v.id
+        WHERE n.superseded_by IS NOT NULL AND v.depth < 1000
+    )
+    SELECT id FROM versions ORDER BY depth DESC LIMIT 1)
+WHERE state = 'REJECTED'
+  AND basis_node_id IN (SELECT id FROM media_nodes WHERE superseded_by IS NOT NULL);
+UPDATE node_location_suggestions
+SET basis_after_node_id = (
+    WITH RECURSIVE versions(id, depth) AS (
+        SELECT node_location_suggestions.basis_after_node_id, 0
+        UNION ALL
+        SELECT n.superseded_by, v.depth + 1
+        FROM versions v JOIN media_nodes n ON n.id = v.id
+        WHERE n.superseded_by IS NOT NULL AND v.depth < 1000
+    )
+    SELECT id FROM versions ORDER BY depth DESC LIMIT 1)
+WHERE state = 'REJECTED'
+  AND basis_after_node_id IN (SELECT id FROM media_nodes WHERE superseded_by IS NOT NULL);
+
 -- A new version of a clip looks up the rejections based on the old one.
 CREATE INDEX ix_rejected_location_suggestions_basis ON node_location_suggestions(basis_node_id)
     WHERE state = 'REJECTED';

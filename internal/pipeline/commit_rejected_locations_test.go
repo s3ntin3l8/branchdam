@@ -37,7 +37,9 @@ func TestCommit_SupersedeCarriesRejectedLocations(t *testing.T) {
 				(1, ?1, 1, 1, ?2, NULL, 'REJECTED', ?3, 5),
 				(2, ?2, 1, 1, ?1, NULL, 'REJECTED', ?3, 5),
 				(3, ?2, 2, 2, ?2, ?1, 'REJECTED', ?3, 5),
-				(4, ?1, 3, 3, ?2, NULL, 'CONFIRMED', ?3, 5)`, old, other, userID); err != nil {
+				(4, ?1, 3, 3, ?2, NULL, 'CONFIRMED', ?3, 5),
+				(5, ?1, 4, 4, ?2, NULL, 'NEEDS_REVIEW', NULL, NULL),
+				(6, ?2, 4, 4, ?1, NULL, 'NEEDS_REVIEW', NULL, NULL)`, old, other, userID); err != nil {
 				t.Fatal(err)
 			}
 			if archived {
@@ -53,7 +55,7 @@ func TestCommit_SupersedeCarriesRejectedLocations(t *testing.T) {
 			}
 			for id, want := range map[int64][3]int64{
 				1: {successor.ID, other, 0}, 2: {other, successor.ID, 0},
-				3: {other, other, successor.ID}, 4: {old, other, 0},
+				3: {other, other, successor.ID}, 4: {old, other, 0}, 5: {old, other, 0}, 6: {other, old, 0},
 			} {
 				s, err := database.Reader.GetLocationSuggestion(ctx, id)
 				if err != nil {
@@ -61,6 +63,9 @@ func TestCommit_SupersedeCarriesRejectedLocations(t *testing.T) {
 				}
 				if got := [3]int64{s.NodeID, s.BasisNodeID, s.BasisAfterNodeID.Int64}; got != want {
 					t.Errorf("suggestion %d = %v, want %v", id, got, want)
+				}
+				if s.ExpiredAt.Valid != (s.State == "NEEDS_REVIEW") {
+					t.Errorf("suggestion %d (%s) expired = %v", id, s.State, s.ExpiredAt.Valid)
 				}
 			}
 		})

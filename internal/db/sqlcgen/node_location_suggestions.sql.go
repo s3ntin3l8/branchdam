@@ -214,6 +214,21 @@ func (q *Queries) ExpirePendingSuggestionsIfCaptureMoved(ctx context.Context, ar
 	return err
 }
 
+const expireSupersededPendingSuggestions = `-- name: ExpireSupersededPendingSuggestions :exec
+UPDATE node_location_suggestions SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
+  AND (node_id = ?1 OR basis_node_id = ?1
+       OR basis_after_node_id = ?1)
+`
+
+// A proposal for or based on a superseded node can no longer be decided: a
+// rejection would stay behind on the old version. The next pass proposes
+// again for the live nodes.
+func (q *Queries) ExpireSupersededPendingSuggestions(ctx context.Context, supersededID int64) error {
+	_, err := q.db.ExecContext(ctx, expireSupersededPendingSuggestions, supersededID)
+	return err
+}
+
 const getLocationSuggestion = `-- name: GetLocationSuggestion :one
 SELECT id, node_id, lat, lon, basis_node_id, state, evidence_json,
        reviewed_by_user_id, reviewed_at, created_at, stamped_at, expired_at, basis_after_node_id

@@ -828,6 +828,10 @@ type Querier interface {
 	// ExpirePendingSuggestionForNode, but only when the node's corrected capture
 	// time or clock offset differs from what it was before the caller's write.
 	ExpirePendingSuggestionsIfCaptureMoved(ctx context.Context, arg ExpirePendingSuggestionsIfCaptureMovedParams) error
+	// A proposal for or based on a superseded node can no longer be decided: a
+	// rejection would stay behind on the old version. The next pass proposes
+	// again for the live nodes.
+	ExpireSupersededPendingSuggestions(ctx context.Context, supersededID int64) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	// Marks an item filed as an edit, only while it is still in the state and
 	// describes the bytes that were filed.

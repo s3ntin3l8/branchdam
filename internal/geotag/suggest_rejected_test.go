@@ -50,6 +50,15 @@ func TestRejectionHoldsUntilTheEvidenceChanges(t *testing.T) {
 		{"the clip's location corrected", func(e *env, phone, _ int64) {
 			e.setUserLocation(phone, lisbonLat+0.002, lisbonLon)
 		}, true},
+		{"the clip's location gone", func(e *env, phone, _ int64) {
+			if _, err := e.db.ExecInTx(context.Background(), `DELETE FROM node_locations WHERE node_id = ?`, phone); err != nil {
+				e.t.Fatal(err)
+			}
+			if _, err := e.db.ExecInTx(context.Background(), `DELETE FROM node_metadata WHERE node_id = ?`, phone); err != nil {
+				e.t.Fatal(err)
+			}
+			e.gps(e.capturedNode("phone", ".jpg", -700, 0), lisbonLat+0.002, lisbonLon)
+		}, false},
 		{"the clip's time corrected", func(e *env, phone, _ int64) {
 			e.moveCapture(phone, -700)
 			e.gps(e.capturedNode("phone", ".jpg", -650, 0), lisbonLat+0.002, lisbonLon)

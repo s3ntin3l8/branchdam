@@ -83,10 +83,9 @@ func rejectedGap(atRejection *int64, node, clip sql.NullInt64) (int64, bool) {
 }
 
 // pointMoved reports whether a clip is no longer where the rejected proposal
-// had it. A nil point was not recorded and shows nothing.
+// had it. A nil point was not recorded and shows nothing. Neither does a clip
+// without a location: a new version of its file has none until the location
+// pass reads it, and loses one that was set by hand.
 func pointMoved(was *suggestionPoint, lat, lon sql.NullFloat64) bool {
-	if !lat.Valid || !lon.Valid {
-		return true
-	}
-	return was != nil && geo.DistanceKm(was.Lat, was.Lon, lat.Float64, lon.Float64) > samePointKm
+	return was != nil && lat.Valid && lon.Valid && geo.DistanceKm(was.Lat, was.Lon, lat.Float64, lon.Float64) > samePointKm
 }
