@@ -1467,7 +1467,13 @@ clips are no longer within the window of the node, or no longer on both sides of
 it for an interpolated proposal, or whose recorded clock offsets are not the
 stored ones, because a capture time or offset changed since. A rescan,
 re-read, re-date or hand-set time that moves a node's capture time expires its
-pending proposals directly. The node is then a candidate again. Reviewed proposals
+pending proposals directly. The node is then a candidate again.
+
+A pending proposal also expires once its node is linked to a parent it takes its
+location from, by the same rule that keeps such a node from being a candidate:
+only the original is reviewed, even when no clip matches the original's own
+capture time. A trashed, archived or superseded parent counts only if it has a
+location. Reviewed proposals
 (`CONFIRMED` and `REJECTED`) are never expired and remain in the history.
 
 `GET /api/v1/location-suggestions` defaults to `state=pending` (proposals

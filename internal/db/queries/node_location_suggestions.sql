@@ -7,7 +7,9 @@
 -- targeting the node from a locatable photo or video source -- its location
 -- comes from that parent; an export of a project file stays a candidate
 -- because project files are not located automatically, so the export has
--- nothing to inherit unless a person locates the project by hand). A node whose own
+-- nothing to inherit unless a person locates the project by hand). A trashed,
+-- archived or superseded parent without a location does not count: nobody is
+-- asked to review it, so it would never pass one on. A node whose own
 -- GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
 -- tag, but there is no point in it.
 -- A frame of a timelapse or panorama set (FRAME_OF from the set's first
@@ -43,7 +45,9 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND e.tier IN (1, 2)
         AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
         AND lower(ltrim(src.file_ext, '.')) IN (
-            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT))))
+            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+        AND ((src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND src.superseded_by IS NULL)
+             OR EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = src.id)))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
                   WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW' AND s.expired_at IS NULL)
   AND NOT EXISTS (
@@ -115,7 +119,9 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND ce.tier IN (1, 2)
         AND ce.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
         AND lower(ltrim(src.file_ext, '.')) IN (
-            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT))))
+            SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+        AND ((src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND src.superseded_by IS NULL)
+             OR EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = src.id)))
   AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs
                   WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW' AND cs.expired_at IS NULL)
   AND NOT EXISTS (
@@ -279,20 +285,28 @@ WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL;
 
 -- name: ExpireLocatedPendingSuggestions :execrows
 -- Expire pending proposals whose asset now has a node_locations row, or
--- whose asset is a frame of a set (an accepted FRAME_OF parent): the set's
--- first frame is reviewed once for all of them. CONFIRMED and REJECTED rows are untouched so human decisions persist
--- and a rejected point continues to block re-proposing.
+-- takes its location from a lineage parent: the parent is reviewed once for
+-- all of them. A proposal can predate the edge (a proxy indexed before its
+-- original). The parent rule is the one ListLocationSuggestionCandidates
+-- excludes by; keep them the same, or a proposal is expired and written again
+-- on every pass. CONFIRMED and REJECTED rows are untouched so human decisions
+-- persist and a rejected point continues to block re-proposing.
 UPDATE node_location_suggestions
 SET expired_at = unixepoch()
 WHERE state = 'NEEDS_REVIEW'
   AND expired_at IS NULL
   AND (EXISTS (SELECT 1 FROM node_locations l WHERE l.node_id = node_location_suggestions.node_id)
        OR EXISTS (SELECT 1 FROM media_edges e
+                  JOIN media_nodes src ON src.id = e.source_node_id
                   WHERE e.target_node_id = node_location_suggestions.node_id
-                    AND e.relationship_type = 'FRAME_OF'
-                    AND e.is_active = 1
                     AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-                    AND e.tier IN (1, 2)));
+                    AND e.is_active = 1
+                    AND e.tier IN (1, 2)
+                    AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
+                    AND lower(ltrim(src.file_ext, '.')) IN (
+                        SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+                    AND ((src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND src.superseded_by IS NULL)
+                         OR EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = src.id))));
 
 -- name: ExpireOutdatedPendingSuggestions :execrows
 -- Expire pending proposals the capture times no longer support: a clip they
