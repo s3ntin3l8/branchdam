@@ -793,14 +793,8 @@
     },
     {
       "name": "audit-queue-locations",
-      "path": "/audit",
+      "path": "/audit?tab=locations&view=list",
       "tags": ["check", "audit"],
-      "steps": [
-        {
-          "click": "[role=tab]:has-text(\"Locations\")"
-        },
-        { "click": "role=button[name=\"One by one\"]" }
-      ],
       "settle": "[data-testid^=\"location-suggestion-row-\"], p:has-text(\"No location suggestions awaiting review.\")"
     },
     {
