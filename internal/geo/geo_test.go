@@ -240,6 +240,12 @@ func TestLookupCuratedBorderOverrides(t *testing.T) {
 		{"CI->LR Toyébli", 6.6197, -8.4806, "CI", "Toyébli"},
 		{"BE->NL Baarle-Hertog", 51.4050, 4.8923, "BE", "Baarle-Hertog"},
 		{"BE->DE La Calamine", 50.7181, 6.0111, "BE", "La Calamine"},
+		{"EE->RU Narva", 59.3772, 28.1903, "EE", "Narva"},
+		{"VA->IT Vatican City", 41.9027, 12.4541, "VA", "Vatican City"},
+		{"IN->MM Moreh", 24.2508, 94.3007, "IN", "Moreh"},
+		{"CD->RW Goma", -1.6741, 29.2284, "CD", "Goma"},
+		{"US->CA Blaine", 48.9937, -122.7471, "US", "Blaine"},
+		{"CO->BR Leticia", -4.2108, -69.9394, "CO", "Leticia"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
