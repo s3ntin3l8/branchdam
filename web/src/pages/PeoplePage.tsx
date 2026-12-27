@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { FaceCluster } from "../api/types";
 import ConfirmDialog from "../components/ConfirmDialog";
+import Pagination from "../components/Pagination";
 import { FaceCrop, NameEditor, PersonPickerDialog, Toast } from "../components/faces";
 import { personLabel } from "../lib/faceFormat";
 import {
@@ -11,6 +12,8 @@ import {
   useNameFaceCluster,
   useSetFaceClusterHidden,
 } from "../hooks/queries";
+import { useListScroll } from "../hooks/useListScroll";
+import { usePageParam } from "../hooks/usePageParam";
 import { errorMessage } from "../lib/errorMessage";
 
 // The People page (docs/people.md): everyone face recognition has grouped,
@@ -18,52 +21,79 @@ import { errorMessage } from "../lib/errorMessage";
 // with a single face are left out server-side (minAppearances, default 2)
 // unless "Show people seen once" is on; the server counts the ones it left
 // out (belowMinAppearances) so the page never looks empty while faces exist.
+// "Show hidden" adds the hidden people after the visible ones. The list is
+// paged; the page and both checkboxes live in the URL.
+const PAGE_SIZE = 100;
+
 export default function PeoplePage() {
-  const [showHidden, setShowHidden] = useState(false);
-  const [showSeenOnce, setShowSeenOnce] = useState(false);
-  const visible = useFaceClusters(showSeenOnce ? { minAppearances: 1, limit: 200 } : { limit: 200 });
-  // hidden=true lists only the hidden people, so they are a second list.
-  // The hidden list follows the same threshold, so a person seen once who was
-  // hidden while "Show people seen once" was on can be found and unhidden.
-  const hidden = useFaceClusters(
-    showSeenOnce ? { hidden: true, minAppearances: 1, limit: 200 } : { hidden: true, limit: 200 },
-    { enabled: showHidden },
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showHidden = searchParams.get("hidden") === "1";
+  const showSeenOnce = searchParams.get("seenOnce") === "1";
+  // A changed filter is a different list, so it starts at page 1.
+  const setFilter = (key: "hidden" | "seenOnce", on: boolean) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (on) next.set(key, "1");
+        else next.delete(key);
+        next.delete("page");
+        return next;
+      },
+      { replace: true },
+    );
+
+  const [page, setPage] = usePageParam();
+  const list = useFaceClusters(
+    {
+      ...(showSeenOnce && { minAppearances: 1 }),
+      ...(showHidden && { includeHidden: true }),
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+    },
+    { keepPrevious: true },
   );
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
   const [toast, setToast] = useState("");
 
-  const clusters = [...(visible.data?.clusters ?? []), ...(showHidden ? (hidden.data?.clusters ?? []) : [])];
-  // People seen once that the lists leave out; hidden ones count once "Show
+  const clusters = list.data?.clusters ?? [];
+  // People seen once that the list leaves out; hidden ones count once "Show
   // hidden" is on, so a hidden person seen once can always be reached.
-  const seenOnce = visible.data?.belowMinAppearances ?? 0;
-  const seenOnceAll = seenOnce + (showHidden ? (hidden.data?.belowMinAppearances ?? 0) : 0);
-  const loading = visible.isLoading || (showHidden && hidden.isLoading);
-  const hiddenFailed = showHidden && hidden.isError;
+  const seenOnce = list.data?.belowMinAppearances ?? 0;
+  const pageCount = Math.ceil((list.data?.total ?? 0) / PAGE_SIZE);
+  // A merge, hide or forget can empty the last page: go to the new one.
+  const pastEnd = !list.isFetching && !!list.data && clusters.length === 0 && page > 1 && page > pageCount;
+  useEffect(() => {
+    if (pastEnd) setPage(Math.max(pageCount, 1), { replace: true });
+  }, [pastEnd, pageCount, setPage]);
+  const loading = list.isLoading || pastEnd || (list.isPlaceholderData && clusters.length === 0);
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  useListScroll(pageRef, { grid: false, ready: !!list.data && !list.isPlaceholderData });
 
   return (
-    <div className="p-6 space-y-6">
+    <div ref={pageRef} className="p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-neutral-100">People</h1>
           <p className="text-sm text-neutral-400">Faces recognised in your footage, grouped by person.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          {(showSeenOnce || seenOnceAll > 0) && (
+          {(showSeenOnce || seenOnce > 0) && (
             <label className="flex items-center gap-2 text-sm text-neutral-300">
               <input
                 type="checkbox"
                 checked={showSeenOnce}
-                onChange={(e) => setShowSeenOnce(e.target.checked)}
+                onChange={(e) => setFilter("seenOnce", e.target.checked)}
                 className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
               />
-              Show people seen once{!showSeenOnce && ` (${seenOnceAll})`}
+              Show people seen once{!showSeenOnce && ` (${seenOnce})`}
             </label>
           )}
           <label className="flex items-center gap-2 text-sm text-neutral-300">
             <input
               type="checkbox"
               checked={showHidden}
-              onChange={(e) => setShowHidden(e.target.checked)}
+              onChange={(e) => setFilter("hidden", e.target.checked)}
               className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
             />
             Show hidden
@@ -73,34 +103,36 @@ export default function PeoplePage() {
 
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
 
-      {hiddenFailed && (
-        <p role="alert" className="text-red-400">
-          Could not load hidden people.
-        </p>
-      )}
-
       {loading ? (
         <p className="text-neutral-400">Loading people…</p>
-      ) : visible.isError ? (
+      ) : list.isError ? (
         <p role="alert" className="text-red-400">
           Could not load people.
         </p>
-      ) : clusters.length === 0 && seenOnceAll > 0 ? (
+      ) : clusters.length === 0 && seenOnce > 0 ? (
         <p className="text-neutral-400">
-          No people to show yet. {seenOnceAll === 1 ? "1 person" : `${seenOnceAll} people`} seen only once{" "}
-          {seenOnceAll === 1 ? "isn't" : "aren't"} listed.{" "}
-          <button type="button" onClick={() => setShowSeenOnce(true)} className="text-indigo-400 hover:underline">
+          No people to show yet. {seenOnce === 1 ? "1 person" : `${seenOnce} people`} seen only once{" "}
+          {seenOnce === 1 ? "isn't" : "aren't"} listed.{" "}
+          <button type="button" onClick={() => setFilter("seenOnce", true)} className="text-indigo-400 hover:underline">
             Show them
           </button>
         </p>
       ) : clusters.length === 0 ? (
         <p className="text-neutral-400">No people yet. Faces appear here once footage has been scanned.</p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4">
+        <ul
+          className={`grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4 ${list.isPlaceholderData ? "opacity-70" : ""}`}
+        >
           {clusters.map((c) => (
             <PersonCard key={c.id} cluster={c} named={named.data?.clusters ?? []} onToast={setToast} />
           ))}
         </ul>
+      )}
+
+      {pageCount > 1 && (
+        <div className="flex justify-end text-xs">
+          <Pagination page={page} pageCount={pageCount} onPage={setPage} disabled={list.isPlaceholderData} />
+        </div>
       )}
     </div>
   );

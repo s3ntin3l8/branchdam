@@ -26,14 +26,14 @@ const BEN: FaceCluster = { id: 2, name: "Ben", hidden: false, count: 2, review: 
 const STRANGER: FaceCluster = { id: 3, hidden: false, count: 3, review: 0, coverAppearanceId: 31 };
 const HIDDEN: FaceCluster = { id: 5, hidden: true, count: 2, review: 0, coverAppearanceId: 51 };
 
-function renderPeople() {
+function renderPeople(entry = "/people") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const router = createMemoryRouter(
     [
       { path: "/people", element: <PeoplePage /> },
       { path: "/people/:id", element: <PersonPage /> },
     ],
-    { initialEntries: ["/people"] },
+    { initialEntries: [entry] },
   );
   render(
     <QueryClientProvider client={queryClient}>
@@ -47,9 +47,9 @@ describe("PeoplePage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
-      if (q.hidden) return { clusters: [HIDDEN], belowMinAppearances: 0 };
-      if (q.named === "yes") return { clusters: [ANNA, BEN], belowMinAppearances: 0 };
-      return { clusters: [ANNA, BEN, STRANGER], belowMinAppearances: 0 };
+      if (q.includeHidden) return { clusters: [ANNA, BEN, STRANGER, HIDDEN], belowMinAppearances: 0, total: 4 };
+      if (q.named === "yes") return { clusters: [ANNA, BEN], belowMinAppearances: 0, total: 0 };
+      return { clusters: [ANNA, BEN, STRANGER], belowMinAppearances: 0, total: 0 };
     });
   });
 
@@ -76,7 +76,7 @@ describe("PeoplePage", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Show hidden" }));
     const hidden = await screen.findByTestId("person-5");
     expect(hidden).toHaveTextContent("Hidden");
-    expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }));
+    expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ includeHidden: true }));
     await userEvent.click(within(hidden).getByRole("button", { name: "Unhide Unnamed" }));
     await waitFor(() => expect(api.unhideFaceCluster).toHaveBeenCalledWith(5));
   });
@@ -84,9 +84,9 @@ describe("PeoplePage", () => {
   it("says how many people seen once are hidden when no one is listed, and shows them on request", async () => {
     const ONCE: FaceCluster = { id: 7, hidden: false, count: 1, review: 0, coverAppearanceId: 71 };
     vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
-      if (q.named === "yes") return { clusters: [], belowMinAppearances: 0 };
-      if (q.minAppearances === 1) return { clusters: [ONCE], belowMinAppearances: 0 };
-      return { clusters: [], belowMinAppearances: 1 };
+      if (q.named === "yes") return { clusters: [], belowMinAppearances: 0, total: 0 };
+      if (q.minAppearances === 1) return { clusters: [ONCE], belowMinAppearances: 0, total: 0 };
+      return { clusters: [], belowMinAppearances: 1, total: 0 };
     });
     renderPeople();
     expect(await screen.findByText(/1 person seen only once isn't listed/)).toBeInTheDocument();
@@ -94,17 +94,17 @@ describe("PeoplePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show them" }));
     expect(await screen.findByTestId("person-7")).toHaveTextContent("Unnamed");
     expect(screen.getByRole("checkbox", { name: "Show people seen once" })).toBeChecked();
-    // The hidden list uses the same threshold, so a hidden person seen once can be unhidden.
+    // The hidden people follow the same threshold, so a hidden person seen once can be unhidden.
     await userEvent.click(screen.getByRole("checkbox", { name: "Show hidden" }));
     await waitFor(() =>
-      expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ hidden: true, minAppearances: 1 })),
+      expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ includeHidden: true, minAppearances: 1 })),
     );
   });
 
   it("offers Show people seen once with a count alongside listed people", async () => {
     vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
-      if (q.named === "yes") return { clusters: [ANNA, BEN], belowMinAppearances: 0 };
-      return { clusters: [ANNA, BEN, STRANGER], belowMinAppearances: 3 };
+      if (q.named === "yes") return { clusters: [ANNA, BEN], belowMinAppearances: 0, total: 0 };
+      return { clusters: [ANNA, BEN, STRANGER], belowMinAppearances: 3, total: 3 };
     });
     renderPeople();
     await screen.findByTestId("person-1");
@@ -115,9 +115,9 @@ describe("PeoplePage", () => {
   it("counts a hidden person seen once under Show hidden, so they can be shown and unhidden", async () => {
     const HIDDEN_ONCE: FaceCluster = { id: 8, hidden: true, count: 1, review: 0, coverAppearanceId: 81 };
     vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
-      if (q.named === "yes") return { clusters: [], belowMinAppearances: 0 };
-      if (q.hidden) return q.minAppearances === 1 ? { clusters: [HIDDEN_ONCE], belowMinAppearances: 0 } : { clusters: [], belowMinAppearances: 1 };
-      return { clusters: [], belowMinAppearances: 0 };
+      if (q.named === "yes") return { clusters: [], belowMinAppearances: 0, total: 0 };
+      if (q.includeHidden) return q.minAppearances === 1 ? { clusters: [HIDDEN_ONCE], belowMinAppearances: 0, total: 0 } : { clusters: [], belowMinAppearances: 1, total: 0 };
+      return { clusters: [], belowMinAppearances: 0, total: 0 };
     });
     renderPeople();
     expect(await screen.findByText(/No people yet/)).toBeInTheDocument();
@@ -128,20 +128,8 @@ describe("PeoplePage", () => {
     await waitFor(() => expect(api.unhideFaceCluster).toHaveBeenCalledWith(8));
   });
 
-  it("keeps the listed people when only the hidden list fails", async () => {
-    vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
-      if (q.hidden) throw new Error("boom");
-      return { clusters: [ANNA], belowMinAppearances: 0 };
-    });
-    renderPeople();
-    await screen.findByTestId("person-1");
-    await userEvent.click(screen.getByRole("checkbox", { name: "Show hidden" }));
-    expect(await screen.findByText("Could not load hidden people.")).toBeInTheDocument();
-    expect(screen.getByTestId("person-1")).toBeInTheDocument();
-  });
-
   it("keeps the no-people message when nothing is hidden", async () => {
-    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [], belowMinAppearances: 0 });
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [], belowMinAppearances: 0, total: 0 });
     renderPeople();
     expect(await screen.findByText(/No people yet/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Show people seen once/ })).not.toBeInTheDocument();
@@ -206,5 +194,55 @@ describe("PeoplePage", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget" }));
     await waitFor(() => expect(api.forgetFaceCluster).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  // total people, 100 to a page, served by offset.
+  function servePages(total: () => number) {
+    vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
+      const offset = q.offset ?? 0;
+      const n = Math.max(0, Math.min(q.limit ?? 100, total() - offset));
+      const clusters = Array.from({ length: n }, (_, i) => ({ ...STRANGER, id: 1000 + offset + i }));
+      return { clusters: q.named === "yes" ? [] : clusters, belowMinAppearances: 2, total: total() };
+    });
+  }
+
+  it("asks for the page in the URL and links the other pages", async () => {
+    servePages(() => 250);
+    const router = renderPeople("/people?page=2");
+    await screen.findByTestId("person-1100");
+    expect(api.listFaceClusters).toHaveBeenCalledWith({ limit: 100, offset: 100 });
+    expect(screen.getByRole("button", { name: "Page 3" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Page 1" }));
+    await screen.findByTestId("person-1000");
+    expect(router.state.location.search).toBe("");
+  });
+
+  it.each(["Show hidden", "Show people seen once"])(
+    "restores both checkboxes from the URL, and changing %s returns to page 1",
+    async (name) => {
+      servePages(() => 250);
+      const router = renderPeople("/people?page=2&hidden=1&seenOnce=1");
+      await screen.findByTestId("person-1100");
+      expect(screen.getByRole("checkbox", { name: "Show hidden" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "Show people seen once" })).toBeChecked();
+      expect(api.listFaceClusters).toHaveBeenCalledWith({ includeHidden: true, minAppearances: 1, limit: 100, offset: 100 });
+      await userEvent.click(screen.getByRole("checkbox", { name }));
+      await screen.findByTestId("person-1000");
+      expect(new URLSearchParams(router.state.location.search).has("page")).toBe(false);
+    },
+  );
+
+  it("moves to the new last page when the last page is emptied", async () => {
+    let total = 201;
+    servePages(() => total);
+    vi.mocked(api.hideFaceCluster).mockImplementation(async () => {
+      total = 200;
+      return { ok: true };
+    });
+    const router = renderPeople("/people?page=3");
+    const last = await screen.findByTestId("person-1200");
+    await userEvent.click(within(last).getByRole("button", { name: "Hide Unnamed" }));
+    await screen.findByTestId("person-1100");
+    expect(router.state.location.search).toBe("?page=2");
   });
 });

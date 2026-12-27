@@ -483,6 +483,7 @@ export const api = {
     const qs = new URLSearchParams();
     if (params.named) qs.set("named", params.named);
     if (params.hidden) qs.set("hidden", "true");
+    if (params.includeHidden) qs.set("includeHidden", "true");
     if (params.minAppearances !== undefined) qs.set("minAppearances", String(params.minAppearances));
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));

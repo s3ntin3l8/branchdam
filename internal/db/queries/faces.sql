@@ -407,6 +407,8 @@ DELETE FROM node_people WHERE source IN ('faces', 'faces_proxy');
 
 -- name: ListFaceClusterSummaries :many
 -- The people page: named clusters first (by name), then unnamed by size.
+-- include_hidden = 1 ignores hidden and lists hidden people after all the
+-- visible ones. CountFaceClusters repeats the WHERE clause.
 -- count is members (ASSIGNED or UNNAMED); review counts open proposals.
 -- cover is the member with the best detection score. All three count live
 -- assets only (not archived, trashed or superseded), like the review queue;
@@ -426,7 +428,7 @@ SELECT c.id, c.person_name, c.hidden,
                       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
                       ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
 FROM face_clusters c
-WHERE (c.hidden = sqlc.arg('hidden'))
+WHERE (CAST(sqlc.arg('include_hidden') AS INTEGER) = 1 OR c.hidden = sqlc.arg('hidden'))
   AND (CAST(sqlc.arg('named') AS INTEGER) = -1
        OR (CAST(sqlc.arg('named') AS INTEGER) = 1) = (c.person_name IS NOT NULL))
   -- min_count hides one-off unnamed strangers; a named person is always
@@ -436,15 +438,29 @@ WHERE (c.hidden = sqlc.arg('hidden'))
            JOIN media_nodes ln ON ln.id = a.node_id
             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
            WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER))
-ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
+ORDER BY c.hidden, (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: CountFaceClusters :one
+-- How many people ListFaceClusterSummaries lists over all its pages. The
+-- conditions must stay the same as there.
+SELECT COUNT(*) FROM face_clusters c
+WHERE (CAST(sqlc.arg('include_hidden') AS INTEGER) = 1 OR c.hidden = sqlc.arg('hidden'))
+  AND (CAST(sqlc.arg('named') AS INTEGER) = -1
+       OR (CAST(sqlc.arg('named') AS INTEGER) = 1) = (c.person_name IS NOT NULL))
+  AND (c.person_name IS NOT NULL
+       OR (SELECT COUNT(*) FROM face_appearances a
+           JOIN media_nodes ln ON ln.id = a.node_id
+            AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER));
 
 -- name: CountUnnamedFaceClustersBelowMin :one
 -- Unnamed clusters ListFaceClusterSummaries leaves out for having fewer
 -- than min_count live members (but at least one), so the people page can
 -- say how many people it is not showing. Counted like that page's count.
 SELECT COUNT(*) FROM face_clusters c
-WHERE c.hidden = sqlc.arg('hidden') AND c.person_name IS NULL
+WHERE (CAST(sqlc.arg('include_hidden') AS INTEGER) = 1 OR c.hidden = sqlc.arg('hidden'))
+  AND c.person_name IS NULL
   AND (SELECT COUNT(*) FROM face_appearances a
        JOIN media_nodes ln ON ln.id = a.node_id
         AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL

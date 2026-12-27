@@ -237,6 +237,9 @@ type Querier interface {
 	// Face data made with a different model: embeddings of two models cannot
 	// be compared, so the worker refuses to scan until it is wiped.
 	CountFaceAppearancesOtherModel(ctx context.Context, model string) (int64, error)
+	// How many people ListFaceClusterSummaries lists over all its pages. The
+	// conditions must stay the same as there.
+	CountFaceClusters(ctx context.Context, arg CountFaceClustersParams) (int64, error)
 	CountFaceReviewQueue(ctx context.Context) (int64, error)
 	// How many originals ListFaceScanCandidates would still return (status):
 	// unscanned, changed, retryable, and videos waiting for a rescan because
@@ -1763,6 +1766,8 @@ type Querier interface {
 	// for RematchTx so it does not decode unrelated clusters' embeddings.
 	ListFaceClusterMemberEmbeddingsForClusters(ctx context.Context, clusterIds string) ([]ListFaceClusterMemberEmbeddingsForClustersRow, error)
 	// The people page: named clusters first (by name), then unnamed by size.
+	// include_hidden = 1 ignores hidden and lists hidden people after all the
+	// visible ones. CountFaceClusters repeats the WHERE clause.
 	// count is members (ASSIGNED or UNNAMED); review counts open proposals.
 	// cover is the member with the best detection score. All three count live
 	// assets only (not archived, trashed or superseded), like the review queue;

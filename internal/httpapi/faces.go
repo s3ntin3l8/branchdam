@@ -229,11 +229,14 @@ func (s *Server) handleFaceStatus(ctx context.Context, _ *struct{}) (*FaceStatus
 
 type ListFaceClustersInput struct {
 	// Named filters by whether the person has a name: all, yes or no.
-	Named          string `query:"named" enum:"all,yes,no" default:"all"`
-	Hidden         bool   `query:"hidden"`
-	MinAppearances int64  `query:"minAppearances" minimum:"0" default:"2"`
-	Limit          int64  `query:"limit" minimum:"1" maximum:"200" default:"100"`
-	Offset         int64  `query:"offset" minimum:"0" default:"0"`
+	Named  string `query:"named" enum:"all,yes,no" default:"all"`
+	Hidden bool   `query:"hidden"`
+	// IncludeHidden lists hidden people after all the visible ones, in the
+	// same paged list. It cannot be combined with hidden.
+	IncludeHidden  bool  `query:"includeHidden"`
+	MinAppearances int64 `query:"minAppearances" minimum:"0" default:"2"`
+	Limit          int64 `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	Offset         int64 `query:"offset" minimum:"0" default:"0"`
 }
 
 type ListFaceClustersOutput struct {
@@ -243,10 +246,16 @@ type ListFaceClustersOutput struct {
 		// fewer than minAppearances faces (but at least one), so the people
 		// page can say they exist. 0 when named=yes.
 		BelowMinAppearances int64 `json:"belowMinAppearances"`
+		// Total counts the people matching the filters, ignoring limit and
+		// offset.
+		Total int64 `json:"total"`
 	}
 }
 
 func (s *Server) handleListFaceClusters(ctx context.Context, in *ListFaceClustersInput) (*ListFaceClustersOutput, error) {
+	if in.Hidden && in.IncludeHidden {
+		return nil, huma.Error422UnprocessableEntity("hidden and includeHidden cannot both be set")
+	}
 	named := int64(-1)
 	switch in.Named {
 	case "yes":
@@ -258,16 +267,26 @@ func (s *Server) handleListFaceClusters(ctx context.Context, in *ListFaceCluster
 	if in.Hidden {
 		hidden = 1
 	}
+	includeHidden := int64(0)
+	if in.IncludeHidden {
+		includeHidden = 1
+	}
 	rows, err := s.db.Reader.ListFaceClusterSummaries(ctx, sqlcgen.ListFaceClusterSummariesParams{
-		Hidden: hidden, Named: named, MinCount: in.MinAppearances, Lim: in.Limit, Off: in.Offset,
+		IncludeHidden: includeHidden, Hidden: hidden, Named: named, MinCount: in.MinAppearances, Lim: in.Limit, Off: in.Offset,
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list people", err)
 	}
 	out := &ListFaceClustersOutput{}
+	out.Body.Total, err = s.db.Reader.CountFaceClusters(ctx, sqlcgen.CountFaceClustersParams{
+		IncludeHidden: includeHidden, Hidden: hidden, Named: named, MinCount: in.MinAppearances,
+	})
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list people", err)
+	}
 	if named != 1 && in.MinAppearances > 1 {
 		out.Body.BelowMinAppearances, err = s.db.Reader.CountUnnamedFaceClustersBelowMin(ctx, sqlcgen.CountUnnamedFaceClustersBelowMinParams{
-			Hidden: hidden, MinCount: in.MinAppearances,
+			IncludeHidden: includeHidden, Hidden: hidden, MinCount: in.MinAppearances,
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list people", err)
