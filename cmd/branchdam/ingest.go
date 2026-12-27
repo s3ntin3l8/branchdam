@@ -159,6 +159,13 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 		func() bool { return settingsStore.Effective().Publish.Enabled },
 		func() string { return settingsStore.Effective().Immich.ExportPath },
 		publish.WithScanner(immichSupervisor), publish.WithNotify(hub.Broadcast),
+		publish.WithImmich(func() (publish.Immich, bool) {
+			client, path, configured := immichSupervisor.AssetAPI()
+			if client == nil {
+				return publish.Immich{}, configured
+			}
+			return publish.Immich{API: client, Path: path}, configured
+		}),
 		publish.WithRules(httpapi.NewPublishRuleFilter(database)),
 		// The review list reads which files are published, so it follows each pass.
 		publish.WithAfterPass(func(ctx context.Context) (bool, error) {

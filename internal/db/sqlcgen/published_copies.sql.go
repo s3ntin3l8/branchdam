@@ -111,7 +111,7 @@ func (q *Queries) CountPublishedCopiesByState(ctx context.Context) ([]CountPubli
 }
 
 const getPublishedCopyBySource = `-- name: GetPublishedCopyBySource :one
-SELECT id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted, input_hash FROM published_copies WHERE source_node_id = ?1
+SELECT id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted, input_hash, handover_note, handover_done FROM published_copies WHERE source_node_id = ?1
 `
 
 func (q *Queries) GetPublishedCopyBySource(ctx context.Context, sourceNodeID int64) (PublishedCopy, error) {
@@ -134,6 +134,8 @@ func (q *Queries) GetPublishedCopyBySource(ctx context.Context, sourceNodeID int
 		&i.UpdatedAt,
 		&i.Adopted,
 		&i.InputHash,
+		&i.HandoverNote,
+		&i.HandoverDone,
 	)
 	return i, err
 }
@@ -381,7 +383,7 @@ INSERT INTO published_copies (
     ?5, ?6, ?7, ?8,
     ?9, ?10
 )
-RETURNING id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted, input_hash
+RETURNING id, source_node_id, copy_node_id, path, method, source_hash, size_bytes, mtime_unix, state, error, retry_count, next_retry_unix, created_at, updated_at, adopted, input_hash, handover_note, handover_done
 `
 
 type ReservePublishedCopyParams struct {
@@ -428,6 +430,8 @@ func (q *Queries) ReservePublishedCopy(ctx context.Context, arg ReservePublished
 		&i.UpdatedAt,
 		&i.Adopted,
 		&i.InputHash,
+		&i.HandoverNote,
+		&i.HandoverDone,
 	)
 	return i, err
 }

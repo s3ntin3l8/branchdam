@@ -712,6 +712,8 @@ type PublishedCopy struct {
 	UpdatedAt     int64
 	Adopted       int64
 	InputHash     string
+	HandoverNote  string
+	HandoverDone  string
 }
 
 type RemoteSyncState struct {
