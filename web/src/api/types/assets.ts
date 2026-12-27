@@ -206,6 +206,29 @@ export interface SimilarAsset {
   // Best frame-to-frame cosine similarity and this asset's frame of that
   // pair; semantic mode only.
   smartMatch?: SmartMatch;
+  // Read from the asset; omitted when unknown. width and height are the size
+  // as shown.
+  mediaType?: "photo" | "video" | "audio";
+  capturedAtUnix?: number;
+  captureUtcOffsetMin?: number;
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+  location?: SimilarAssetLocation;
+}
+
+// The asset detail's location without altitudes, source node ids and who set
+// it.
+export interface SimilarAssetLocation {
+  lat: number;
+  lon: number;
+  source: string;
+  countryCode: string;
+  country: string;
+  admin1: string;
+  city: string;
+  estimated: boolean;
+  places: { id: number; name: string }[];
 }
 
 export interface SimilarAssetsResponse {

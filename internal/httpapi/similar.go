@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -45,6 +46,12 @@ type SimilarAssetsInput struct {
 	// distance, the default) or semantic (CLIP frame vectors,
 	// docs/smart-search.md). maxDistance applies to perceptual only.
 	Mode string `query:"mode" enum:"perceptual,semantic" default:"perceptual"`
+	// The filters narrow the candidates before ranking and limit, with the
+	// asset list's meaning (similar_fields.go).
+	MediaType    []string `query:"mediaType,explode" enum:"photo,video"`
+	CapturedFrom string   `query:"capturedFrom" maxLength:"64"`
+	CapturedTo   string   `query:"capturedTo" maxLength:"64"`
+	Location     []string `query:"location,explode" maxLength:"128"`
 }
 
 type similarAssetDTO struct {
@@ -61,6 +68,15 @@ type similarAssetDTO struct {
 	// SmartMatch is set in semantic mode: the best frame-to-frame cosine
 	// similarity to the source, and this asset's frame of that pair.
 	SmartMatch *smartMatchDTO `json:"smartMatch,omitempty"`
+	// The rest is read from the asset (fillSimilarFields); omitted when
+	// unknown. Width and Height are the size as shown.
+	MediaType           string              `json:"mediaType,omitempty"`
+	CapturedAtUnix      *int64              `json:"capturedAtUnix,omitempty"`
+	CaptureUtcOffsetMin *int64              `json:"captureUtcOffsetMin,omitempty"`
+	DurationSeconds     *float64            `json:"durationSeconds,omitempty"`
+	Width               int                 `json:"width,omitempty"`
+	Height              int                 `json:"height,omitempty"`
+	Location            *similarLocationDTO `json:"location,omitempty"`
 }
 
 type SimilarAssetsOutput struct {
@@ -83,10 +99,14 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 	if node.LifecycleState == "ARCHIVED" {
 		return nil, huma.Error404NotFound("asset not found")
 	}
+	filters, err := similarFilters(in)
+	if err != nil {
+		return nil, err
+	}
 	switch in.Mode {
 	case "", similarModePerceptual:
 	case similarModeSemantic:
-		return s.listSimilarSemantic(ctx, node.ID, int(in.Limit))
+		return s.listSimilarSemantic(ctx, node.ID, int(in.Limit), filters)
 	default:
 		return nil, huma.Error422UnprocessableEntity("mode must be perceptual or semantic")
 	}
@@ -100,10 +120,14 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list frame set parents", err)
 	}
+	allowed, err := s.similarCandidates(ctx, filters)
+	if err != nil {
+		return nil, err
+	}
 	best := &similarHeap{}
 	heap.Init(best)
 	err = s.db.ForEachLivePhash(ctx, func(row db.LivePhash) error {
-		if exclude[row.ID] {
+		if exclude[row.ID] || (allowed != nil && !allowed[row.ID]) {
 			return nil
 		}
 		dist := hashing.HammingDistance(node.Phash.Int64, row.Phash)
@@ -126,6 +150,9 @@ func (s *Server) handleListSimilar(ctx context.Context, in *SimilarAssetsInput) 
 		return nil, huma.Error500InternalServerError("list similar", err)
 	}
 	out.Body.Assets = best.sorted()
+	if err := fillSimilarFields(ctx, s.db.Reader, out.Body.Assets); err != nil {
+		return nil, huma.Error500InternalServerError("list similar fields", err)
+	}
 	return out, nil
 }
 
@@ -202,7 +229,7 @@ func (s *Server) similarExcludedIDs(ctx context.Context, sourceID int64) (map[in
 // masters, and every proxy of either) and its own set's first frame (when
 // the source is a folded frame) are excluded. All reads finish before
 // scoring, and scoring runs on the in-memory index with no transaction open.
-func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit int) (*SimilarAssetsOutput, error) {
+func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit int, filters assetFilters) (*SimilarAssetsOutput, error) {
 	if s.smartSearch == nil {
 		return nil, huma.Error503ServiceUnavailable("smart search is not available on this server")
 	}
@@ -234,6 +261,13 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 	ids, err := s.db.LiveNodeIDs(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list live assets", err)
+	}
+	allowed, err := s.similarCandidates(ctx, filters)
+	if err != nil {
+		return nil, err
+	}
+	if allowed != nil {
+		ids = slices.DeleteFunc(ids, func(id int64) bool { return !allowed[id] })
 	}
 
 	out := &SimilarAssetsOutput{}
@@ -268,6 +302,9 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 			ThumbUpdatedAt: thumbUpdated,
 			SmartMatch:     &smartMatchDTO{Score: m.Score, FrameMs: m.FrameMs},
 		})
+	}
+	if err := fillSimilarFields(ctx, s.db.Reader, out.Body.Assets); err != nil {
+		return nil, huma.Error500InternalServerError("list similar fields", err)
 	}
 	return out, nil
 }

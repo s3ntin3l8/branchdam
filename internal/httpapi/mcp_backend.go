@@ -438,6 +438,11 @@ func (b mcpBackend) FindSimilar(ctx context.Context, in mcp.FindSimilarInput) (a
 		Limit:       limit,
 		MaxDistance: dist,
 		Mode:        mode,
+
+		MediaType:    singleStringSlice(in.MediaType),
+		CapturedFrom: in.CapturedFrom,
+		CapturedTo:   in.CapturedTo,
+		Location:     singleStringSlice(in.Location),
 	})
 	if err != nil {
 		return nil, err
