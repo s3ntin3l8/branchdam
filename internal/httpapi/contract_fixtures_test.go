@@ -354,9 +354,18 @@ func contractFixtures(t *testing.T) map[string]any {
 	rsIn.Body.LegacyTimelineNodeUUIDs = []string{fxNodeUUID}
 	rsIn.Body.RetireScopeID = fxOldScope
 	rsIn.Body.DryRun = true
+	rsIn.Body.Renders = []ResolveSnapshotRender{{
+		JobID:           "7b0f3c2e-5a11-4d8e-9c47-1f2a6b9d0e35",
+		TimelineID:      "tl-0001",
+		FastHash:        "fedcba9876543210",
+		SizeBytes:       1468006400,
+		RenderedAtUnix:  1760616000,
+		DurationSeconds: 93.4,
+		MediaFilePaths:  []string{"/data/archive/2025/2025-10-16/A001_C002.MOV"},
+	}}
 	fx["resolve_snapshot_request"] = rsIn.Body
 	fx["resolve_snapshot_response"] = ResolveSnapshotResult{
-		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6, MatchedByFastHash: 7, MatchedByPath: 8, MatchedByName: 9,
+		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6, MatchedByFastHash: 7, MatchedByPath: 8, MatchedByName: 9, FilmsLinked: 10, UsedInCreated: 11,
 	}
 
 	fx["catalog_snapshot_request"] = CatalogSnapshotRequest{

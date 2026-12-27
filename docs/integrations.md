@@ -76,7 +76,8 @@ A manifest beside a video that arrives in the inbox also files that video as a *
 The [workstation agent](https://github.com/s3ntin3l8/branchdam-agent) reads Resolve's project databases and
 links each timeline to the clips it uses, through
 [`POST /api/v1/agent/resolve-snapshot`](agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot).
-It does **not** link a rendered film to its clips.
+An agent that also sends Resolve's finished render jobs (`resolveRenders`) lets branchDAM record a rendered film
+and link it to its clips ([agent API §2.1](agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot)).
 
 ### Finals: render into the inbox
 
@@ -99,8 +100,9 @@ held as `render_missing`.
    [matches exactly one original](curation.md#53-edits).)
 2. An admin presses **This is a final** (`POST /api/v1/inbox/{id}/file` with `{"as": "final"}`). The film is
    filed under `finals/`, dated by its file time (UTC).
-3. Its clips are **not** linked automatically. To link them by hand, use **Manual Link Edge** on the
-   **Audit Queue** page: the clip is the source, the film is the target and the type is `USED_IN`.
+3. If the agent sent the render job, its clips are linked at the next snapshot. Else link them by hand with
+   **Manual Link Edge** on the **Audit Queue** page: the clip is the source, the film is the target and the type
+   is `USED_IN`.
 
 A film is not a version of its clips, so trashing one leaves the others, and a publishing
 collection with `final=true` publishes films only.

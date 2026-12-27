@@ -43,6 +43,7 @@ func TestAgentCapabilitiesMatchRoutes(t *testing.T) {
 		"imports":         "PUT /api/v1/agent/imports/{runId}",
 		// A field-level capability of the resolve-snapshot route.
 		"resolveClipMatching": "POST /api/v1/agent/resolve-snapshot",
+		"resolveRenders":      "POST /api/v1/agent/resolve-snapshot",
 	}
 	caps := srv.agentCapabilities()
 	assert.Len(t, caps, len(routes))

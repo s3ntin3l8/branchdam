@@ -319,6 +319,12 @@ edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md
   server does not read them yet; they stay in the archived manifest.
 - **Links to clips:** each clip in the manifest gets an edge clip → final of a **new relationship
   type, `USED_IN`**, `AUTO_ACCEPTED` at confidence 1.00. A person can add more by hand.
+- **Resolve render jobs:** the desktop agent sends the finished jobs of Resolve's render queue with its timeline
+  snapshot. When a video in branchDAM has a job's fast hash, size and length, it is recorded as a film where it
+  is (it is not moved into `finals/`), and the clips of the rendered range are linked with `USED_IN`, resolver
+  `resolve_render`. Only clips whose timeline link is accepted or confirmed are linked; rejecting that link
+  removes the unreviewed film link at the next snapshot. A clip exported on its own is shorter than the job and
+  is not a film. See [the agent API](agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot).
 - **Unknown clips:** the final is filed anyway. Unresolved references stay in `node_references` and
   link when the clip arrives. Workstation paths are translated by `pathRewrites`.
 
@@ -327,10 +333,10 @@ edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md
 trashing a RAW source could take the film with it. `USED_IN` never stacks, never cascades a trash
 and never authorises pruning.
 
-**A film rendered in Resolve** has no manifest unless another tool writes one, and the agent's project
-database sync does not link renders to clips. Render into the inbox or the agent's folder: the film is
-held (unless it matches exactly one original, §5.3), a person files it with **This is a final**, and adds
-its clips by hand as "Used in" links
+**A film rendered in Resolve** has no manifest unless another tool writes one. Its clips come from the render job
+(above), with no script or Resolve Studio. Render into the inbox or the agent's folder: without a manifest the film
+is held (unless it matches exactly one original, §5.3) and a person files it with **This is a final**; its clips are
+linked at the next snapshot. Without a job, a person adds them by hand as "Used in" links
 ([integrations](integrations.md#finals-render-into-the-inbox)).
 
 **Renders already in exports** stay untouched until an admin chooses "Move to archive" on the asset
@@ -512,6 +518,7 @@ Every foreign key is `RESTRICT`. No triggers, no `CASCADE`.
 | `edit_versions` | `node_id` PK, `original_node_id`, `export_name`, `sequence`; UNIQUE (`original_node_id`, `export_name`, `sequence`) |
 | `archive_moves` | `id`, `source_node_id`, `archive_node_id`, `path`, size, mtime and hash of the exports file and its manifest, `state` (`PENDING`, `REMOVED`, `KEPT`) |
 | `finals` | `node_id` PK, `rendered_at`, `manifest_node_id` |
+| `resolve_renders` | `id`, `agent_id`, `scope_id`, `job_id` (unique together), `timeline_id`, `timeline_node_id`, `fast_hash`, `size_bytes`, `rendered_at`, `duration_seconds`, `media_file_paths` |
 | `retire_candidates` | `id`, `node_id`, `trigger` (`REJECTED`, `USED_IN_FINAL`, `DEVICE_DELETE`), `evidence_json`, `state` (`OPEN`, `KEPT`, `UNPUBLISHED`, `TRASHED`, `WITHDRAWN`), `resolved_by`, timestamps; one `OPEN` row per node and trigger |
 
 Changed existing tables:

@@ -191,8 +191,8 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "ok": true,
   "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
-  "apiVersion": 4,
-  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry", "imports", "resolveClipMatching"],
+  "apiVersion": 6,
+  "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry", "imports", "resolveClipMatching", "resolveRenders"],
   "minClientVersion": "",
   "serverTimeUnix": 1723985000,
   "acknowledgedEventUuid": "018f2345-6789-7abc-def0-123456789abc",
@@ -240,6 +240,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
 | `telemetry` | `POST /api/v1/agent/telemetry` |
 | `imports` | `PUT /api/v1/agent/imports/{runId}` |
 | `resolveClipMatching` | `fastHash`, `sizeBytes` and `dryRun` on `POST /api/v1/agent/resolve-snapshot` (§2.1) |
+| `resolveRenders` | `renders` on `POST /api/v1/agent/resolve-snapshot` (§2.1) |
 
 `clientVersion` is stored per device (at most 64 bytes). When it is a semantic version below
 `minClientVersion`, the handshake still answers `200` with `ok: true`; the server logs a warning and
@@ -532,6 +533,47 @@ or fast-hash match for the same pair raises an unreviewed edge to its confidence
 the queue. A removed edge that only a file name finds again returns as a new proposal (`0.70`,
 `NEEDS_REVIEW`). A `REJECTED` pair is not proposed again, a `CONFIRMED` one is left alone, and an edge
 stays when its name later becomes ambiguous.
+
+#### Render jobs (`resolveRenders`)
+
+Send `renders` only to a server that lists the capability: one entry per finished job of Resolve's render queue
+whose output is a finished film.
+
+```json
+"renders": [{
+  "jobId": "<UUID of the render job>",
+  "timelineId": "<a timelineId of this request>",
+  "fastHash": "<xxHash64 of the output file, 16 hex characters>",
+  "sizeBytes": 1468006400,
+  "renderedAtUnix": 1760616000,
+  "durationSeconds": 93.4,
+  "mediaFilePaths": ["D:\\Videos\\clip.mov"]
+}]
+```
+
+`durationSeconds` is the length of the job's frame range and `mediaFilePaths` are the clips inside that range,
+spelled as in `memberships`. An entry with a missing or invalid field, an unknown `timelineId`, an empty path or
+a repeated `jobId` is `400 VALIDATION_FAILED`. More than 10,000 entries, or paths in all entries together, is
+`413`.
+
+The server stores each job per agent, `scopeId` and `jobId`. The first version received is kept, so a later
+change of the timeline does not change what a film was made from, and the job stays after Resolve drops it. Every
+snapshot looks at all stored jobs of its agent and scope again, so a film or a clip that arrives later is linked
+too, whether or not the request still lists the job. Jobs stay under the `scopeId` they were sent with: after a
+database switch (`retireScopeId`) the old scope's jobs are no longer looked at.
+
+The film is found like a clip matched by fast hash (exact hash and size, `ACTIVE` or `HIDDEN`, originals before
+published copies, exactly one). It must also be a video whose probed duration is known and within 0.2 seconds of
+`durationSeconds`; a file exported from a single clip is shorter and is left alone. The match is marked as a
+film, without being moved, and gets a `USED_IN` edge (resolver `resolve_render`, confidence `1`, tier `1`,
+`AUTO_ACCEPTED`) from each clip whose active `PROJECT_SIDECAR` edge of that timeline names one of the stored
+paths and is `AUTO_ACCEPTED` or `CONFIRMED`. A `NEEDS_REVIEW` edge links nothing until it is confirmed. When a
+clip is rejected on the timeline of any job that wrote the film, the next snapshot deactivates the unreviewed
+`resolve_render` edge and none is made. `CONFIRMED` and `REJECTED` `USED_IN` edges and those of other resolvers
+are never changed, and a clip and film that a `FINAL_EXPORT` edge already joins get no second relationship.
+
+The response adds `filmsLinked` (stored jobs whose film was found) and `usedInCreated` (links added or restored
+by this request). Neither the film nor the clips are named. `dryRun` covers renders as well.
 
 
 ---

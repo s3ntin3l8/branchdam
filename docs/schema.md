@@ -320,6 +320,7 @@ Every migration after `00001_init.sql`, in order:
 | `00140_archive_moves.sql` | table `archive_moves` | The pending removal of a file moved from exports to the archive; see "Archive moves" below. Down drops the table |
 | `00141_delete_default_hide_and_review.sql` | `device_pairings.delete_default` also allows `hide_and_review` (column replaced, values kept) | A device can hide deleted files and put them up for review instead of trashing them (`docs/curation.md` 6.3). Down maps `hide_and_review` to `ask` |
 | `00142_publish_handover.sql` | `published_copies.handover_note` and `handover_done` (`TEXT NOT NULL DEFAULT ''`) | Where the hand-over of albums from a replaced file to its edit stands, and the node ids already copied to (`docs/curation.md` 4.5). Down drops both columns |
+| `00143_resolve_renders.sql` | `resolve_renders` (`agent_id`, `scope_id`, `job_id` UNIQUE together, `timeline_id`, `timeline_node_id` FK RESTRICT, `fast_hash`, `size_bytes`, `rendered_at`, `duration_seconds`, `media_file_paths` JSON) | The Resolve render jobs a snapshot reported; see "Finals and `USED_IN`" below. Down drops the table; films and edges stay |
 
 ### Camera names
 
@@ -1881,6 +1882,10 @@ so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (ta
 - **Links:** the manifest's references are stored in `node_references` on the film. Each one that resolves
   (with `pathRewrites`) becomes a `USED_IN` edge, resolver `render_manifest`, `AUTO_ACCEPTED` at 1.00. The others
   stay and link when the clip arrives. A person can add `USED_IN` edges through the edge routes.
+- **Render jobs:** `resolve_renders` keeps the jobs of `POST /api/v1/agent/resolve-snapshot`, the first version
+  of each. A job whose film is found by fast hash, size and duration adds the `finals` row (`manifest_node_id`
+  NULL) and `USED_IN` edges with resolver `resolve_render`, `AUTO_ACCEPTED` at 1.00
+  (`docs/agent-api.md` 2.1).
   A published copy is never a candidate for these references (`docs/integrations.md`, previous-path and basename matching).
 - **Not a version:** no view, publish group, trash or restore cascade, prune query, tag, people or metadata
   inheritance, or export master path follows `USED_IN`. A resolver never proposes `DERIVED_FROM`,

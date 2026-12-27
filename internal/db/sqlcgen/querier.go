@@ -587,6 +587,7 @@ type Querier interface {
 	// Retires a resolver-written frame-set result edge when the set has a better
 	// result or a new first frame. A human decision is never touched.
 	DeactivateFrameSetResultEdge(ctx context.Context, id int64) error
+	DeactivateResolveRenderEdge(ctx context.Context, id int64) error
 	// Backs M6: after seeding every location config.yaml currently lists,
 	// deactivate any PREVIOUSLY active location whose root_path is no longer
 	// among them -- an operator removing a location from config, rather than
@@ -1071,6 +1072,7 @@ type Querier interface {
 	// recorded trash time matches; anything else is sql.ErrNoRows and the
 	// purge falls back to the file's mtime.
 	GetTrashedNodeTrashTime(ctx context.Context, nodeUuid string) (GetTrashedNodeTrashTimeRow, error)
+	GetUsedInEdge(ctx context.Context, arg GetUsedInEdgeParams) (GetUsedInEdgeRow, error)
 	// Live authority check for PAT minting (issue #453 PR E): the PAT
 	// lookup requires the OWNER to be is_admin=1 with disabled_at
 	// NULL, so minting for anyone else would hand back a well-formed
@@ -1248,6 +1250,10 @@ type Querier interface {
 	InsertRecoveryCodes(ctx context.Context, arg InsertRecoveryCodesParams) error
 	InsertRepathMove(ctx context.Context, arg InsertRepathMoveParams) (int64, error)
 	InsertRepathRun(ctx context.Context, storageLocationID int64) error
+	// Resolve render jobs and the USED_IN edges made from them
+	// (docs/curation.md 5.4).
+	// The first version of a job is kept.
+	InsertResolveRender(ctx context.Context, arg InsertResolveRenderParams) error
 	InsertRetireCandidate(ctx context.Context, arg InsertRetireCandidateParams) error
 	InsertTagRule(ctx context.Context, arg InsertTagRuleParams) (TagRule, error)
 	InsertTagRuleSuggestion(ctx context.Context, arg InsertTagRuleSuggestionParams) error
@@ -1291,6 +1297,9 @@ type Querier interface {
 	IsNodePersonHidden(ctx context.Context, arg IsNodePersonHiddenParams) (bool, error)
 	IsNodePurged(ctx context.Context, nodeID int64) (bool, error)
 	IsPublishedCopyNode(ctx context.Context, nodeID sql.NullInt64) (int64, error)
+	// Whether a person rejected the clip on the timeline of any stored job that
+	// wrote the film's bytes. Any job counts, whichever agent sent it.
+	IsResolveRenderLinkRejected(ctx context.Context, arg IsResolveRenderLinkRejectedParams) (bool, error)
 	// The latest corrected capture time among node_ids (a JSON array), 0 if none
 	// has one.
 	LastCaptureUnix(ctx context.Context, nodeIds string) (int64, error)
@@ -2504,6 +2513,9 @@ type Querier interface {
 	ListRehashCandidates(ctx context.Context, arg ListRehashCandidatesParams) ([]ListRehashCandidatesRow, error)
 	// The review list (docs/curation.md 6). Id lists are JSON arrays.
 	ListRejectedNodeIDs(ctx context.Context) ([]int64, error)
+	// The unreviewed resolve_render edges a rejection on one of this scope's job
+	// timelines now rules out (see IsResolveRenderLinkRejected).
+	ListRejectedResolveRenderEdges(ctx context.Context, arg ListRejectedResolveRenderEdgesParams) ([]ListRejectedResolveRenderEdgesRow, error)
 	// Backs GET /api/v1/assets/{id}/sync-status: every remote_sync_state row for
 	// a node (both remotes), ordered by remote for a stable DTO.
 	ListRemoteSyncStateByNode(ctx context.Context, nodeID int64) ([]RemoteSyncState, error)
@@ -2529,6 +2541,7 @@ type Querier interface {
 	// 64-bit fast hash is not proof of content.
 	ListResolveClipCandidates(ctx context.Context, arg ListResolveClipCandidatesParams) ([]ListResolveClipCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
+	ListResolveRenders(ctx context.Context, arg ListResolveRendersParams) ([]ResolveRender, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListRetireCandidates(ctx context.Context, arg ListRetireCandidatesParams) ([]ListRetireCandidatesRow, error)
 	// Each node with the signals the review list and its guards look at.
@@ -2973,6 +2986,7 @@ type Querier interface {
 	// Dated nodes with no offset yet: the startup pass. A node whose offset stays
 	// NULL is queued once per boot, not per tick.
 	QueueUnresolvedCaptureOffsets(ctx context.Context) error
+	ReactivateResolveRenderEdge(ctx context.Context, arg ReactivateResolveRenderEdgeParams) error
 	// Pillar 5 move detection, applied: the id and node_uuid never change, so
 	// every edge referencing this node (as parent or child) survives the move
 	// untouched -- no CASCADE, no rewrite needed.

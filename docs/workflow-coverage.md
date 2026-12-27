@@ -205,8 +205,9 @@ properly (needs publishing on). For edits saved straight into the archive, see
 1. Set the render target to the inbox, or to the agent's folder.
 2. Resolve writes no `.dam.json`, so the film is held on the **Inbox** page (unless it matches exactly
    one original, and is then filed as its edit). Press **This is a final**: it is filed under
-   `finals/yyyy/yyyy-mm-dd/` in the archive. Its clips are not linked automatically; add them by hand
-   as "Used in" links ([`integrations.md`](integrations.md#finals-render-into-the-inbox)). If another
+   `finals/yyyy/yyyy-mm-dd/` in the archive. If the agent sent the render job, its clips are linked at the
+   next snapshot; else add them by hand as "Used in" links
+   ([`integrations.md`](integrations.md#finals-render-into-the-inbox)). If another
    tool writes a manifest beside the render, the film is filed and its clips are linked with `USED_IN`
    without these steps. Both work before and after activation.
 3. **Before activation** the film does not reach Immich by itself.
@@ -216,8 +217,9 @@ properly (needs publishing on). For edits saved straight into the archive, see
    unpublishes it. Its archive file is always kept. The film needs a server-verified `full_hash` first,
    and RAW stills and camera-raw video are never listed.
 
-A film rendered into Tier 2 instead is not a final and its clips are not listed, even where a
-manifest (§5) gives it lineage. **Move to archive** on its page files it as a final (needs publishing on).
+A film rendered into Tier 2 instead is a final only if the agent sent its render job, and its clips are not
+listed while it is outside the archive. **Move to archive** on its page files it there as a final (needs
+publishing on).
 
 ### 8.4 Clearing out bad shots
 

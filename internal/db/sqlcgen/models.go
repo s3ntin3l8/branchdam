@@ -756,6 +756,21 @@ type ReprobeAttempt struct {
 	CheckedAt   int64
 }
 
+type ResolveRender struct {
+	ID              int64
+	AgentID         string
+	ScopeID         string
+	JobID           string
+	TimelineID      string
+	TimelineNodeID  int64
+	FastHash        string
+	SizeBytes       int64
+	RenderedAt      int64
+	DurationSeconds float64
+	MediaFilePaths  string
+	CreatedAt       int64
+}
+
 type ResolveTimelineScope struct {
 	AgentID        string
 	ScopeID        string
