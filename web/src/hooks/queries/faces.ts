@@ -39,18 +39,19 @@ export function useFaceStatus(options: { enabled?: boolean; refetchInterval?: nu
   });
 }
 
-export function useFaceClusters(params: import("../../api/types").FaceClusterQuery = {}, options: { enabled?: boolean } = {}) {
+export function useFaceClusters(params: import("../../api/types").FaceClusterQuery = {}, options: { enabled?: boolean; keepPrevious?: boolean } = {}) {
   return useQuery({
     queryKey: ["face-clusters", params],
     queryFn: () => api.listFaceClusters(params),
     enabled: options.enabled ?? true,
+    placeholderData: options.keepPrevious ? keepPreviousData : undefined,
   });
 }
 
 // usePeopleNavVisible: the People nav entry shows when face recognition is
 // on, or when any face data exists (it was switched off after a scan).
-// Hidden people count too: the list endpoint returns either hidden or
-// visible clusters, so both are asked for, or a library whose only people
+// Hidden people count too, so visible and hidden clusters are both asked
+// for, or a library whose only people
 // are hidden would lose the only way back to them.
 export function usePeopleNavVisible(enabled: boolean): boolean {
   const status = useFaceStatus({ enabled });

@@ -114,6 +114,8 @@ func (s *Server) registerRoutes(api huma.API) {
 	huma.Post(api, "/api/v1/faces/clusters/{id}/merge", s.handleMergeFaceCluster)
 	huma.Post(api, "/api/v1/faces/clusters/{id}/hide", s.handleHideFaceCluster)
 	huma.Post(api, "/api/v1/faces/clusters/{id}/unhide", s.handleUnhideFaceCluster)
+	huma.Get(api, "/api/v1/faces/same-person", s.handleListSamePerson)
+	huma.Post(api, "/api/v1/faces/same-person/dismiss", s.handleDismissSamePerson)
 	huma.Get(api, "/api/v1/faces/review", s.handleFaceReview)
 	huma.Get(api, "/api/v1/faces/name-suggestions", s.handleListFaceNameSuggestions)
 	huma.Post(api, "/api/v1/faces/name-suggestions/{id}/accept", s.handleAcceptFaceNameSuggestion)

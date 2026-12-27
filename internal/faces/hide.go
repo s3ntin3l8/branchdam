@@ -99,6 +99,9 @@ func collectSinglesTx(ctx context.Context, q *sqlcgen.Queries, group sqlcgen.Fac
 		if err := q.DeleteFaceRejectionsForCluster(ctx, f.cluster); err != nil {
 			return 0, err
 		}
+		if err := moveDismissalsTx(ctx, q, f.cluster, group.ID); err != nil {
+			return 0, err
+		}
 		if _, err := q.DeleteFaceCluster(ctx, f.cluster); err != nil {
 			return 0, err
 		}
@@ -167,11 +170,24 @@ func dropSeparate(ctx context.Context, q *sqlcgen.Queries, groupID int64, found 
 	// apart holds the faces a "not this person" keeps out.
 	apart := map[int64]bool{}
 	matching := make(map[int64]bool, len(found))
+	clusters := make(map[int64]bool, len(found)) // the matching faces' own
 	for _, f := range found {
-		matching[f.id] = true
+		matching[f.id], clusters[f.cluster] = true, true
 	}
 	for i := range found {
 		f := &found[i]
+		// "Not the same person" keeps apart too; it has no direction, so
+		// two matching faces both stay.
+		dismissals, err := q.ListFaceSamePersonDismissalsForCluster(ctx, f.cluster)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range dismissals {
+			other := d.ClusterA + d.ClusterB - f.cluster
+			if other == groupID || clusters[other] {
+				apart[f.id] = true
+			}
+		}
 		if f.rejectedBy, err = q.ListFaceAppearancesRejectingCluster(ctx, f.cluster); err != nil {
 			return nil, err
 		}

@@ -125,7 +125,8 @@ A person then works with the results:
   as "new". Hiding a visible cluster also collects the faces of them already seen once: an
   unnamed face that is the only face of a visible, unnamed cluster joins it when its
   similarity is at least 0.5. It stays where it is if it was rejected for this person or
-  for another collected face, one of this person's faces was rejected for it, it shares
+  for another collected face, one of this person's faces was rejected for it, it was marked
+  **Not the same** as this cluster or as another matching face's, it shares
   a frame with one of their faces, its asset is archived, trashed or superseded, or is more similar to a named, visible person or to
   another cluster with two or more faces. Each face is compared with the cluster as it was
   when you hid it, so a collected face pulls in no other. The page says how many were
@@ -139,6 +140,28 @@ A person then works with the results:
 - **Confirm** or **reject** a proposal, or **reject** an assigned face ("not this person"). A
   rejected face becomes its own unnamed cluster and is never proposed for that person again.
 - **Move** a face to another person.
+
+### Probably the same person
+
+Matching compares new faces with groups, never two existing groups, so one person can end up
+in several unnamed ones (with and without sunglasses, say). `GET /api/v1/faces/same-person`
+lists such pairs (`limit`, `offset`, `total`), most similar first. Nothing is merged
+automatically, because two people can look alike.
+
+- A pair is two **unnamed** groups with at least two faces on live assets each, whose average
+  fingerprints have a cosine of at least 0.5.
+- One of the two may be hidden, so a stray group can be merged into a person who is already
+  hidden. Two hidden groups are not listed.
+- Groups with faces in the same frame of one asset are two people and are left out.
+- **Not the same** (`POST /api/v1/faces/same-person/dismiss` with `clusterId` and
+  `otherClusterId`) remembers that they are different people. It stays when either group is
+  merged into another, or collected by **Hide**, and goes when the group does. The matcher does
+  not use it.
+
+Merging a visible unnamed group with a hidden unnamed one keeps the hidden group, whichever
+way round it is asked for.
+
+Both routes need a person; assistants are refused.
 
 Naming, merging, moving a face into a person, or confirming a proposal also re-checks
 existing unnamed faces (excluding hidden clusters) against the affected person, assigning
@@ -168,7 +191,10 @@ The people page lists every named person, but an unnamed person only once they h
 seen at least twice (`minAppearances`, default 2), so one-off strangers in the background
 don't crowd it. The page says how many people it left out that way
 (`belowMinAppearances` on `GET /api/v1/faces/clusters`) and "Show people seen once" lists
-them too. Hidden people seen once are counted, and listed, once "Show hidden" is on. A face is one appearance per clip, so in a small library most people start out
+them too. "Show hidden" adds the hidden people after all the visible ones
+(`includeHidden=true`), and hidden people seen once are counted, and listed, once it is on.
+The page shows 100 people at a time (`limit` and `offset`; the response's `total` counts
+everyone matching), and keeps the page and both checkboxes in the URL. A face is one appearance per clip, so in a small library most people start out
 seen once.
 
 Counts and covers on the people page include live assets only (not archived, trashed or
@@ -208,10 +234,10 @@ forgetting the face, or wiping face data removes its suggestions.
 - **Forget and wipe.**
   - Forgetting a person deletes their data.
   - `DELETE /api/v1/faces` (admin) wipes all face data: appearances, clusters, rejections,
-    scan state, face tags and crops. Turn `faces.enabled` off first, or scanning starts over.
+    "not the same" decisions, scan state, face tags and crops. Turn `faces.enabled` off first, or scanning starts over.
 - **Writes need a person.** Assistants (MCP tokens, OAuth sessions) can read names and times
-  and queue name suggestions. Naming, merging, hiding, forgetting, confirming, rejecting
-  and deciding suggestions require a person. Those decisions are in the activity log
+  and queue name suggestions. Naming, merging, hiding, forgetting, confirming, rejecting,
+  deciding suggestions, and listing or dismissing probably-same-person pairs require a person. Those decisions are in the activity log
   (`face.*` events).
 - **What assistants see.** They don't get face crops or the names of hidden people.
 - **Crop cleanup.** A crop is served only while its face exists, and crop files without a

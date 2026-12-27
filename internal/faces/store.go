@@ -633,7 +633,11 @@ func reapEmptyClusters(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 	if err := q.DeleteRejectionsOfEmptyFaceClusters(ctx); err != nil {
 		return 0, err
 	}
-	return q.DeleteEmptyFaceClusters(ctx)
+	n, err := q.DeleteEmptyFaceClusters(ctx)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, q.DeleteOrphanFaceSamePersonDismissals(ctx)
 }
 
 // RematchResult summarizes how many existing unnamed faces a rematch
@@ -881,7 +885,8 @@ func NameClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64, raw string
 // MergeClustersTx says two clusters are one person: every appearance of
 // one moves into the other, which survives and is returned. Normally from
 // merges into into; merging a named person into an unnamed one goes the
-// other way, so the name is never lost.
+// other way, so the name is never lost, and so does merging a hidden unnamed
+// cluster into a visible unnamed one, so the person stays hidden.
 func MergeClustersTx(ctx context.Context, q *sqlcgen.Queries, from, into int64) (int64, error) {
 	return mergeTx(ctx, q, from, into, false)
 }
@@ -904,7 +909,8 @@ func mergeTx(ctx context.Context, q *sqlcgen.Queries, from, into int64, renaming
 	if !renaming && src.PersonName.Valid && dst.PersonName.Valid && !strings.EqualFold(src.PersonName.String, dst.PersonName.String) {
 		return 0, ErrNamesDiffer
 	}
-	if src.PersonName.Valid && !dst.PersonName.Valid {
+	hiddenSource := !src.PersonName.Valid && !dst.PersonName.Valid && src.Hidden == 1 && dst.Hidden == 0
+	if (src.PersonName.Valid && !dst.PersonName.Valid) || hiddenSource {
 		src, dst, from, into = dst, src, into, from
 	}
 	srcSum, err := Decode(src.EmbeddingSum)
@@ -927,6 +933,9 @@ func mergeTx(ctx context.Context, q *sqlcgen.Queries, from, into int64, renaming
 	}
 	// A rejection of the merged-away cluster no longer names anyone.
 	if err := q.DeleteFaceRejectionsForCluster(ctx, from); err != nil {
+		return 0, err
+	}
+	if err := moveDismissalsTx(ctx, q, from, into); err != nil {
 		return 0, err
 	}
 	if _, err := q.DeleteFaceCluster(ctx, from); err != nil {
@@ -977,6 +986,9 @@ func ForgetClusterTx(ctx context.Context, q *sqlcgen.Queries, id int64) ([]int64
 	}
 	ids, err := q.DeleteFaceAppearancesForCluster(ctx, cid)
 	if err != nil {
+		return nil, err
+	}
+	if err := q.DeleteFaceSamePersonDismissalsForCluster(ctx, id); err != nil {
 		return nil, err
 	}
 	if _, err := q.DeleteFaceCluster(ctx, id); err != nil {
@@ -1115,6 +1127,9 @@ func moveTx(ctx context.Context, q *sqlcgen.Queries, a sqlcgen.FaceAppearance, t
 	if err != nil {
 		return Removed{}, err
 	}
+	if err := q.DeleteFaceSamePersonDismissalsForCluster(ctx, from); err != nil {
+		return Removed{}, err
+	}
 	return Removed{ID: row.ID, Name: row.PersonName.String}, nil
 }
 
@@ -1134,6 +1149,9 @@ func WipeTx(ctx context.Context, q *sqlcgen.Queries) ([]int64, error) {
 	}
 	ids, err := q.DeleteAllFaceAppearances(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := q.DeleteAllFaceSamePersonDismissals(ctx); err != nil {
 		return nil, err
 	}
 	if _, err := q.DeleteAllFaceClusters(ctx); err != nil {

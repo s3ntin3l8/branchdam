@@ -213,6 +213,45 @@ func TestHideKeepsNotThisPersonBetweenFaces(t *testing.T) {
 	}
 }
 
+// A group that shrank to one face keeps its "not the same person" answers.
+func TestHideHonoursNotTheSamePerson(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	group, _ := e.seedCluster("", axis(0), axis(0))
+	dismiss := func(a, b int64) {
+		e.tx(func(q *sqlcgen.Queries) error { return DismissSamePersonTx(ctx, q, a, b) })
+	}
+	fromGroup, fromGroupFaces := e.seedCluster("", leaning(0.8, 1))
+	dismiss(group, fromGroup)
+	first, firstFaces := e.seedCluster("", leaning(0.8, 2))
+	second, secondFaces := e.seedCluster("", leaning(0.8, 3))
+	dismiss(first, second)
+	other, _ := e.seedCluster("", axis(4), axis(4))
+	collected, collectedFaces := e.seedCluster("", leaning(0.8, 5))
+	dismiss(collected, other)
+
+	if n := e.setHidden(group, true); n != 1 {
+		t.Fatalf("collected = %d, want 1", n)
+	}
+	e.wantIn("not the group", fromGroupFaces[0], fromGroup)
+	e.wantIn("not the second", firstFaces[0], first)
+	e.wantIn("not the first", secondFaces[0], second)
+	e.wantIn("not somebody else", collectedFaces[0], group)
+	got, err := e.db.Reader.ListFaceSamePersonDismissalsForCluster(ctx, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(got, func(d sqlcgen.ListFaceSamePersonDismissalsForClusterRow) bool {
+		return d.ClusterA+d.ClusterB == group+other
+	}) {
+		t.Errorf("dismissals of the group = %v, want the one with %d carried over", got, other)
+	}
+	left, err := e.db.Reader.ListFaceSamePersonDismissalsForCluster(ctx, collected)
+	if err != nil || len(left) != 0 {
+		t.Errorf("dismissals of the removed cluster = %v (%v)", left, err)
+	}
+}
+
 func TestHideSkipsFacesOnTrashedAssets(t *testing.T) {
 	e := newEnv(t)
 	group, _ := e.seedCluster("", axis(0), axis(0))
