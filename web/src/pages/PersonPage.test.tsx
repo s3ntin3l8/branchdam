@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import PersonPage, { APPEARANCES_PAGE_SIZE } from "./PersonPage";
 import { api } from "../api/client";
 import type { FaceAppearance, FaceCluster } from "../api/types";
@@ -324,5 +325,140 @@ describe("PersonPage", () => {
     const lastItem = await screen.findByTestId("appearance-5000");
     expect(lastItem.closest("ul")).not.toHaveClass("opacity-70");
     expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+  });
+});
+
+// Two pages of faces for Anna, told apart by their ids.
+function twoPages(cluster: FaceCluster = ANNA) {
+  return (id: number, _limit?: number, offset = 0) =>
+    Promise.resolve({
+      cluster: { ...(id === BEN.id ? BEN : cluster), count: APPEARANCES_PAGE_SIZE + 1, review: 0 },
+      appearances: [appearance({ id: id * 1000 + offset, assetId: id * 1000 + offset, fileName: `P${id}-${offset}.MP4` })],
+    });
+}
+
+function renderApp(url = "/people/1") {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        // Like Layout, <main> is what scrolls and it outlives the routes.
+        element: (
+          <main>
+            <Outlet />
+          </main>
+        ),
+        children: [
+          { path: "people/:id", element: <PersonPage /> },
+          { path: "assets/:id", element: <p>asset page</p> },
+        ],
+      },
+    ],
+    { initialEntries: [url] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { router, queryClient };
+}
+
+const FIRST = "appearance-1000";
+const SECOND = `appearance-${1000 + APPEARANCES_PAGE_SIZE}`;
+const main = () => screen.getByRole("main");
+function scrollTo(top: number) {
+  main().scrollTop = top;
+  fireEvent.scroll(main());
+}
+
+describe("PersonPage paging and history", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [ANNA, BEN], belowMinAppearances: 0 });
+    vi.mocked(api.getFaceCluster).mockImplementation(twoPages());
+  });
+
+  it("returns to the second page on Back from an asset", async () => {
+    const { router } = renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    const face = await screen.findByTestId(SECOND);
+    expect(router.state.location.search).toBe("?page=2");
+    await userEvent.click(within(face).getByRole("link", { name: `P1-${APPEARANCES_PAGE_SIZE}.MP4` }));
+    expect(screen.getByText("asset page")).toBeInTheDocument();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByTestId(SECOND)).toBeInTheDocument();
+    expect(screen.queryByTestId(FIRST)).not.toBeInTheDocument();
+  });
+
+  it("requests the second page's offset when opened with ?page=2", async () => {
+    renderApp("/people/1?page=2");
+    expect(await screen.findByTestId(SECOND)).toBeInTheDocument();
+    expect(api.getFaceCluster).toHaveBeenCalledWith(1, APPEARANCES_PAGE_SIZE, APPEARANCES_PAGE_SIZE);
+    expect(api.getFaceCluster).not.toHaveBeenCalledWith(1, APPEARANCES_PAGE_SIZE, 0);
+  });
+
+  it("offers Previous from a page past the end", async () => {
+    vi.mocked(api.getFaceCluster).mockImplementation((_id, _limit, offset = 0) =>
+      Promise.resolve({ cluster: ANNA, appearances: offset === 0 ? [appearance()] : [] }),
+    );
+    renderApp("/people/1?page=2");
+    expect(await screen.findByText(/No faces on this page/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(await screen.findByTestId("appearance-11")).toBeInTheDocument();
+  });
+
+  it("lands on the first page of the surviving person after a merge", async () => {
+    vi.mocked(api.nameFaceCluster).mockResolvedValue({ ...BEN });
+    const { router } = renderApp("/people/1?page=2");
+    await screen.findByTestId(SECOND);
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "Name for Anna" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Ben{Enter}");
+    expect(await screen.findByTestId("appearance-2000")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/people/2");
+    expect(router.state.location.search).toBe("");
+    expect(api.getFaceCluster).not.toHaveBeenCalledWith(2, APPEARANCES_PAGE_SIZE, APPEARANCES_PAGE_SIZE);
+  });
+
+  it("starts Next and Previous at the top, and restores the place on Back and Forward", async () => {
+    const { router, queryClient } = renderApp();
+    await screen.findByTestId(FIRST);
+    scrollTo(640);
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByTestId(SECOND);
+    expect(main().scrollTop).toBe(0);
+    scrollTo(300);
+    await userEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await screen.findByTestId(FIRST);
+    expect(main().scrollTop).toBe(0);
+
+    await act(() => router.navigate(-1));
+    await screen.findByTestId(SECOND);
+    expect(main().scrollTop).toBe(300);
+    await act(() => router.navigate(-1));
+    await screen.findByTestId(FIRST);
+    expect(main().scrollTop).toBe(640);
+    await act(() => router.navigate(1));
+    await screen.findByTestId(SECOND);
+    expect(main().scrollTop).toBe(300);
+
+    // Back from an asset, with the faces no longer cached.
+    await act(() => router.navigate("/assets/9"));
+    main().scrollTop = 0;
+    queryClient.removeQueries({ queryKey: ["face-cluster"] });
+    let arrive = () => {};
+    vi.mocked(api.getFaceCluster).mockImplementation(
+      (id, limit, offset) => new Promise((resolve) => (arrive = () => resolve(twoPages()(id, limit, offset)))),
+    );
+    await act(() => router.navigate(-1));
+    expect(screen.getByText("Loading person…")).toBeInTheDocument();
+    expect(main().scrollTop).toBe(0);
+    await act(async () => arrive());
+    await screen.findByTestId(SECOND);
+    await waitFor(() => expect(main().scrollTop).toBe(300));
   });
 });
