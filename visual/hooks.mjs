@@ -49,6 +49,9 @@ const FLAT_DEM_TILE_PNG = Buffer.from(
   "base64",
 );
 
+// Playwright's own words for a closed page or context, so a dropped connection to the demo is not taken for one.
+const CLOSED_ERROR = /(Target (page, context or browser has been )?|Page has been )closed|Request context disposed|[Rr]esponse has been disposed/;
+
 /**
  * Guards every route handler added to the context from here on. A request can still be in flight when the scene's shot
  * is done and its context closes; the handler then rejects, and an unhandled rejection kills the whole capture. Any
@@ -63,7 +66,9 @@ function guardRoutes(context) {
         try {
           await handler(route, request);
         } catch (err) {
-          if (!/closed|disposed/i.test(String(err?.message))) throw err;
+          if (!CLOSED_ERROR.test(String(err?.message))) throw err;
+          // Ends the request should the context still be there: one that is never answered would hang.
+          await route.abort().catch(() => {});
         }
       },
       options,
