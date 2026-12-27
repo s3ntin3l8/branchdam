@@ -458,6 +458,14 @@ WHERE (CAST(sqlc.arg('include_hidden') AS INTEGER) = 1 OR c.hidden = sqlc.arg('h
            JOIN media_nodes ln ON ln.id = a.node_id
             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
            WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER))
+  -- hide_small leaves out an unnamed person whose only live face is lower
+  -- than small_height (a fraction of the frame height).
+  AND NOT (CAST(sqlc.arg('hide_small') AS INTEGER) = 1 AND c.person_name IS NULL
+           AND (SELECT COUNT(*) = 1 AND MAX(a.y2 - a.y1) < CAST(sqlc.arg('small_height') AS REAL)
+                FROM face_appearances a
+                JOIN media_nodes ln ON ln.id = a.node_id
+                 AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+                WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')))
 ORDER BY c.hidden, (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
 LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
 
@@ -472,7 +480,27 @@ WHERE (CAST(sqlc.arg('include_hidden') AS INTEGER) = 1 OR c.hidden = sqlc.arg('h
        OR (SELECT COUNT(*) FROM face_appearances a
            JOIN media_nodes ln ON ln.id = a.node_id
             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
-           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER));
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(sqlc.arg('min_count') AS INTEGER))
+  -- hide_small leaves out an unnamed person whose only live face is lower
+  -- than small_height (a fraction of the frame height).
+  AND NOT (CAST(sqlc.arg('hide_small') AS INTEGER) = 1 AND c.person_name IS NULL
+           AND (SELECT COUNT(*) = 1 AND MAX(a.y2 - a.y1) < CAST(sqlc.arg('small_height') AS REAL)
+                FROM face_appearances a
+                JOIN media_nodes ln ON ln.id = a.node_id
+                 AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+                WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')));
+
+-- name: CountSmallSeenOnceFaceClusters :one
+-- Unnamed clusters whose only live face is lower than small_height: the
+-- ones hide_small leaves out of ListFaceClusterSummaries.
+SELECT COUNT(*) FROM face_clusters c
+WHERE (CAST(sqlc.arg('include_hidden') AS INTEGER) = 1 OR c.hidden = sqlc.arg('hidden'))
+  AND c.person_name IS NULL
+  AND (SELECT COUNT(*) = 1 AND MAX(a.y2 - a.y1) < CAST(sqlc.arg('small_height') AS REAL)
+       FROM face_appearances a
+       JOIN media_nodes ln ON ln.id = a.node_id
+        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED'));
 
 -- name: CountUnnamedFaceClustersBelowMin :one
 -- Unnamed clusters ListFaceClusterSummaries leaves out for having fewer

@@ -21,16 +21,19 @@ import { errorMessage } from "../lib/errorMessage";
 // with a single face are left out server-side (minAppearances, default 2)
 // unless "Show people seen once" is on; the server counts the ones it left
 // out (belowMinAppearances) so the page never looks empty while faces exist.
-// "Show hidden" adds the hidden people after the visible ones. The list is
-// paged; the page and both checkboxes live in the URL.
+// Among those seen once, small background faces stay left out (hideSmall)
+// unless "Include small background faces" is on. "Show hidden" adds the hidden
+// people after the visible ones. The list is paged; the page and the
+// checkboxes live in the URL.
 const PAGE_SIZE = 100;
 
 export default function PeoplePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const showHidden = searchParams.get("hidden") === "1";
   const showSeenOnce = searchParams.get("seenOnce") === "1";
+  const includeSmall = searchParams.get("small") === "1";
   // A changed filter is a different list, so it starts at page 1.
-  const setFilter = (key: "hidden" | "seenOnce", on: boolean) =>
+  const setFilter = (key: "hidden" | "seenOnce" | "small", on: boolean) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -46,6 +49,7 @@ export default function PeoplePage() {
   const list = useFaceClusters(
     {
       ...(showSeenOnce && { minAppearances: 1 }),
+      ...(showSeenOnce && !includeSmall && { hideSmall: true }),
       ...(showHidden && { includeHidden: true }),
       limit: PAGE_SIZE,
       offset: (page - 1) * PAGE_SIZE,
@@ -70,6 +74,7 @@ export default function PeoplePage() {
   // People seen once that the list leaves out; hidden ones count once "Show
   // hidden" is on, so a hidden person seen once can always be reached.
   const seenOnce = list.data?.belowMinAppearances ?? 0;
+  const smallSeenOnce = showSeenOnce ? (list.data?.smallSeenOnce ?? 0) : 0;
   const pageCount = Math.ceil((list.data?.total ?? 0) / PAGE_SIZE);
   // A merge, hide or forget can empty the last page: go to the new one.
   const pastEnd = !list.isFetching && !!list.data && clusters.length === 0 && page > 1 && page > pageCount;
@@ -98,6 +103,17 @@ export default function PeoplePage() {
                 className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
               />
               Show people seen once{!showSeenOnce && ` (${seenOnce})`}
+            </label>
+          )}
+          {smallSeenOnce > 0 && (
+            <label className="flex items-center gap-2 text-sm text-neutral-300">
+              <input
+                type="checkbox"
+                checked={includeSmall}
+                onChange={(e) => setFilter("small", e.target.checked)}
+                className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+              />
+              Include small background faces ({smallSeenOnce})
             </label>
           )}
           <label className="flex items-center gap-2 text-sm text-neutral-300">
@@ -130,6 +146,16 @@ export default function PeoplePage() {
       ) : list.isError ? (
         <p role="alert" className="text-red-400">
           Could not load people.
+        </p>
+      ) : clusters.length === 0 && !includeSmall && smallSeenOnce > 0 ? (
+        <p className="text-neutral-400">
+          No people to show.{" "}
+          {smallSeenOnce === 1
+            ? "1 person seen once is only a small background face and isn't listed."
+            : `${smallSeenOnce} people seen once are only small background faces and aren't listed.`}{" "}
+          <button type="button" onClick={() => setFilter("small", true)} className="text-indigo-400 hover:underline">
+            Include them
+          </button>
         </p>
       ) : clusters.length === 0 && seenOnce > 0 ? (
         <p className="text-neutral-400">

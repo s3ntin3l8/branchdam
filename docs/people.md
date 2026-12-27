@@ -212,10 +212,13 @@ The people page lists every named person, but an unnamed person only once they h
 seen at least twice (`minAppearances`, default 2), so one-off strangers in the background
 don't crowd it. The page says how many people it left out that way
 (`belowMinAppearances` on `GET /api/v1/faces/clusters`) and "Show people seen once" lists
-them too. "Show hidden" adds the hidden people after all the visible ones
+them too. Of those, an unnamed person whose only face is less than 5% of the picture height
+(a stranger far in the background) stays off the list: the page sends `hideSmall=true`, and
+"Include small background faces" lists them as well (`smallSeenOnce` in the response counts
+them). They are still stored and matched. "Show hidden" adds the hidden people after all the visible ones
 (`includeHidden=true`), and hidden people seen once are counted, and listed, once it is on.
 The page shows 100 people at a time (`limit` and `offset`; the response's `total` counts
-everyone matching), and keeps the page and both checkboxes in the URL. A face is one appearance per clip, so in a small library most people start out
+everyone listed), and keeps the page and the checkboxes in the URL. A face is one appearance per clip, so in a small library most people start out
 seen once.
 
 Counts and covers on the people page include live assets only (not archived, trashed or

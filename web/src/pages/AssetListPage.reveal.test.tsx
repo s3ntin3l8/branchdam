@@ -18,7 +18,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn(),
     listAssetGroups: vi.fn(),
     getFaceStatus: vi.fn().mockResolvedValue({ enabled: false }),
-    listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0, total: 0 }),
+    listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 }),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: false, configured: false }),
     getAssetFacets: vi.fn(),
