@@ -334,7 +334,8 @@ WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
 -- name: LocationSuggestionOffsetsCurrent :one
 -- Whether a proposal was computed with the clock offsets now stored on its
 -- nodes. While a camera clock change is being applied the stored offsets may be
--- the old ones, so the wanted ones (v_node_clock_offsets) must match as well.
+-- the old ones, so the wanted ones (v_node_clock_offsets) must match as well,
+-- except on a node with a hand-set time, which keeps its offset.
 SELECT EXISTS (
     SELECT 1 FROM node_location_suggestions s
     JOIN media_nodes c ON c.id = s.node_id
@@ -350,7 +351,9 @@ SELECT EXISTS (
                SELECT 1 FROM v_node_clock_offsets v
                JOIN media_nodes m ON m.id = v.id
                WHERE v.id IN (s.node_id, s.basis_node_id, s.basis_after_node_id)
-                 AND v.offset_seconds <> m.capture_clock_offset_seconds))
+                 AND v.offset_seconds <> m.capture_clock_offset_seconds
+                 AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = m.id AND hs.source = 'internal'
+                                 AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')))
 );
 
 -- name: GetPendingLocationSuggestionForNode :one

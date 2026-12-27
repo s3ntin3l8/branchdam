@@ -2751,7 +2751,8 @@ type Querier interface {
 	ListVisibleSavedSearches(ctx context.Context, userID int64) ([]ListVisibleSavedSearchesRow, error)
 	// Whether a proposal was computed with the clock offsets now stored on its
 	// nodes. While a camera clock change is being applied the stored offsets may be
-	// the old ones, so the wanted ones (v_node_clock_offsets) must match as well.
+	// the old ones, so the wanted ones (v_node_clock_offsets) must match as well,
+	// except on a node with a hand-set time, which keeps its offset.
 	LocationSuggestionOffsetsCurrent(ctx context.Context, id int64) (bool, error)
 	// Backs POST /api/v1/assets/{id}/sync/retry (handleSyncRetry, #156): an
 	// explicit operator "try again" action on a PUSH_FAILED row, bypassing

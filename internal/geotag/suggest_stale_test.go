@@ -149,6 +149,11 @@ func TestSuggestionForHandSetTimeOnCameraWithClockOffset(t *testing.T) {
 	if current, err := e.db.Reader.LocationSuggestionOffsetsCurrent(ctx, sug.ID); err != nil || !current {
 		t.Fatalf("current = %v, %v; want true", current, err)
 	}
+	// A camera change that is still being applied does not block the review.
+	e.setCameraClockOffsets([]config.CameraClockOffset{{Camera: "SER1", OffsetSeconds: 900}})
+	if current, err := e.db.Reader.LocationSuggestionOffsetsCurrent(ctx, sug.ID); err != nil || !current {
+		t.Fatalf("while pending: current = %v, %v; want true", current, err)
+	}
 	if s := e.run(); s.Expired != 0 {
 		t.Fatalf("idle run = %+v, want nothing expired", s)
 	}
