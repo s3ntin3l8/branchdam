@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { FaceAppearance } from "../api/types";
 import { FaceCrop, NameEditor, PersonPickerDialog, Toast } from "../components/faces";
 import { faceTimeRange, personLabel } from "../lib/faceFormat";
 import { useConfirmFace, useFaceCluster, useFaceClusters, useMoveFace, useNameFaceCluster, useRejectFace, useReviewFacesBulk } from "../hooks/queries";
+import { useListScroll } from "../hooks/useListScroll";
+import { usePageParam } from "../hooks/usePageParam";
 import { errorMessage } from "../lib/errorMessage";
 
 // One person's faces (/people/:id): each clip they appear in, with what to
@@ -15,10 +17,10 @@ export default function PersonPage() {
   const id = Number(useParams().id);
   const location = useLocation();
   const navigate = useNavigate();
-  // The page offset belongs to one person: a merge that navigates to the
-  // surviving id starts again from its first page.
-  const [page, setPage] = useState({ id, offset: 0 });
-  const offset = page.id === id ? page.offset : 0;
+  // The page is in the URL, so Back from an asset returns to it. A merge
+  // navigates to the surviving id without it: that starts on the first page.
+  const [page, setPage] = usePageParam();
+  const offset = (page - 1) * APPEARANCES_PAGE_SIZE;
   const { data: fetched, isLoading, isError, error, isFetching, isPlaceholderData } = useFaceCluster(id, APPEARANCES_PAGE_SIZE, offset);
   // keepPreviousData holds the last page while the next loads; never show
   // another person's faces under this one's id.
@@ -29,6 +31,9 @@ export default function PersonPage() {
   const [editing, setEditing] = useState(false);
   // A merge from the People page lands here with its toast in the router state.
   const [toast, setToast] = useState<string>(() => (location.state as { toast?: string } | null)?.toast ?? "");
+  const pageRef = useRef<HTMLDivElement>(null);
+  // Not while the previous page's faces stand in for the ones being loaded.
+  useListScroll(pageRef, { grid: false, ready: !!data?.appearances.length && !isPlaceholderData });
 
   if (isLoading || (!data && !isError && isFetching)) return <div className="p-6 text-neutral-400">Loading person…</div>;
   if (isError || !data) {
@@ -92,7 +97,7 @@ export default function PersonPage() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div ref={pageRef} className="p-6 space-y-6">
       <Link to="/people" className="text-sm text-indigo-400 hover:underline">
         ← People
       </Link>
@@ -180,7 +185,7 @@ export default function PersonPage() {
               type="button"
               aria-label="Previous page"
               disabled={offset === 0 || (isFetching && isPlaceholderData)}
-              onClick={() => setPage({ id, offset: Math.max(0, offset - APPEARANCES_PAGE_SIZE) })}
+              onClick={() => setPage(page - 1)}
               className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
             >
               Previous
@@ -189,7 +194,7 @@ export default function PersonPage() {
               type="button"
               aria-label="Next page"
               disabled={!hasMore || (isFetching && isPlaceholderData)}
-              onClick={() => setPage({ id, offset: offset + APPEARANCES_PAGE_SIZE })}
+              onClick={() => setPage(page + 1)}
               className="rounded border border-neutral-700 bg-neutral-800 px-3 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-800"
             >
               Next

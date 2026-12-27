@@ -47,7 +47,7 @@ function store(key: string, value: string) {
   }
 }
 
-// useListScroll keeps the asset list's place across history entries. The app
+// useListScroll keeps a list page's place across history entries. The app
 // scrolls inside <main>, not the window, so React Router's ScrollRestoration
 // can't do this. A new navigation starts at the top; Back and Forward return to
 // where that entry was left.
