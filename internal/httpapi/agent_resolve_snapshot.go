@@ -76,6 +76,8 @@ type ResolveSnapshotResult struct {
 	// FilmsLinked counts the stored render jobs whose film was found.
 	FilmsLinked   int `json:"filmsLinked"`
 	UsedInCreated int `json:"usedInCreated"`
+	// FilmsSuggested counts the films proposed by a timeline's name.
+	FilmsSuggested int `json:"filmsSuggested"`
 }
 
 const maxResolveSnapshotMemberships = 10_000
@@ -349,6 +351,11 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 		if err != nil {
 			return err
 		}
+		namesChanged, err := applyResolveNames(ctx, q, targets, &out.Body)
+		if err != nil {
+			return err
+		}
+		rendersChanged = rendersChanged || namesChanged
 		if b.DryRun {
 			return errResolveDryRun
 		}
@@ -493,7 +500,15 @@ func reconcileResolveTimeline(ctx context.Context, q *sqlcgen.Queries, targetID 
 			}
 			if descendantsOfTarget[src.ID] {
 				if !byServer {
-					return resolveSnapshotConflict{message: "Resolve edge would create a lineage cycle"}
+					// A film is linked from its own timeline, so a timeline
+					// that now holds it must not fail the whole snapshot.
+					throughFilm, err := reachedThroughTimelineFilm(ctx, q, targetID, src.ID)
+					if err != nil {
+						return err
+					}
+					if !throughFilm {
+						return resolveSnapshotConflict{message: "Resolve edge would create a lineage cycle"}
+					}
 				}
 				for _, path := range m.paths() {
 					skipped[path] = true

@@ -1893,12 +1893,17 @@ so `relationship_type` also allows `USED_IN`, from a clip (source) to a film (ta
   of each. A job whose film is found by fast hash, size and duration adds the `finals` row (`manifest_node_id`
   NULL) and `USED_IN` edges with resolver `resolve_render`, `AUTO_ACCEPTED` at 1.00
   (`docs/agent-api.md` 2.1).
+- **Timeline names:** a snapshot may suggest a `USED_IN` edge from a timeline node to a film, resolver
+  `resolve_timeline_name`, `NEEDS_REVIEW` at 0.60. Once confirmed, the film's `finals` row and clip edges (same
+  resolver, `AUTO_ACCEPTED` at 1.00) are made once; `clipsLinkedAtUnix` in the timeline edge's evidence records it.
+  A timeline is not a clip: the review list leaves its edge out.
   A published copy is never a candidate for these references (`docs/integrations.md`, previous-path and basename matching).
 - **Not a version:** no view, publish group, trash or restore cascade, prune query, tag, people or metadata
   inheritance, or export master path follows `USED_IN`. A resolver never proposes `DERIVED_FROM`,
   `FINAL_EXPORT`, `PROXY_OF`, `DUPLICATE_OF`, `FRAME_OF` or `CAMERA_PAIR` into a film; a person still can.
 - A successor node copies its predecessor's `finals` row and clip references. `CONFIRMED` and `REJECTED`
-  `USED_IN` edges are copied too.
+  `USED_IN` edges are copied too, and so are the accepted `resolve_timeline_name` clip edges, which are never
+  made again.
 - The list and collection filter `final=true` keeps films.
 
 ### Archive moves (migration 00140)

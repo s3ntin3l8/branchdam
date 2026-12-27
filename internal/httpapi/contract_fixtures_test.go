@@ -365,7 +365,7 @@ func contractFixtures(t *testing.T) map[string]any {
 	}}
 	fx["resolve_snapshot_request"] = rsIn.Body
 	fx["resolve_snapshot_response"] = ResolveSnapshotResult{
-		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6, MatchedByFastHash: 7, MatchedByPath: 8, MatchedByName: 9, FilmsLinked: 10, UsedInCreated: 11,
+		Created: 1, Refreshed: 2, Removed: 3, Unchanged: 4, Unresolved: 5, ReviewedConflicts: 6, MatchedByFastHash: 7, MatchedByPath: 8, MatchedByName: 9, FilmsLinked: 10, UsedInCreated: 11, FilmsSuggested: 12,
 	}
 
 	fx["catalog_snapshot_request"] = CatalogSnapshotRequest{

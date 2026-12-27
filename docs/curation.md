@@ -325,6 +325,12 @@ edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md
   `resolve_render`. Only clips whose timeline link is accepted or confirmed are linked; rejecting that link
   removes the unreviewed film link at the next snapshot. A clip exported on its own is shorter than the job and
   is not a film. See [the agent API](agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot).
+- **Film found by name:** a film without a render job, rendered earlier or no longer in Resolve's queue, usually
+  has the name of its timeline. When exactly one timeline and one video share a name, the server suggests one
+  `USED_IN` edge from the timeline to the video (`NEEDS_REVIEW`, shown in the audit queue). Nothing else happens
+  until a person confirms it. The next snapshot then marks the video as a film and links the clips of the
+  timeline, once. A rejected suggestion is not made again. The rules are in
+  [the agent API](agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot).
 - **Unknown clips:** the final is filed anyway. Unresolved references stay in `node_references` and
   link when the clip arrives. Workstation paths are translated by `pathRewrites`.
 

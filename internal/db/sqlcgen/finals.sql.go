@@ -57,7 +57,9 @@ SELECT e.source_node_id, CAST(?1 AS INTEGER), e.relationship_type, e.confidence,
 FROM media_edges e
 WHERE e.target_node_id = ?2
   AND e.relationship_type = 'USED_IN'
-  AND e.review_state IN ('CONFIRMED', 'REJECTED')
+  AND (e.review_state IN ('CONFIRMED', 'REJECTED')
+       -- Linked once after a confirmation, so never made again.
+       OR (e.resolver = 'resolve_timeline_name' AND e.review_state = 'AUTO_ACCEPTED'))
 `
 
 type CopyReviewedUsedInEdgesParams struct {

@@ -35,4 +35,17 @@ describe("AssetFinalsPanel", () => {
     expect(screen.getByRole("heading", { name: "Made from" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "A001.mp4" })).toBeTruthy();
   });
+
+  it("does not list a timeline linked by name as a clip", () => {
+    const timeline = {
+      ...lineage,
+      edges: [{ ...lineage.edges[0], resolver: "resolve_timeline_name", confidence: 0.6 }],
+    };
+    render(
+      <MemoryRouter>
+        <AssetFinalsPanel assetId={2} lineage={timeline} />
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole("heading", { name: "Made from" })).toBeNull();
+  });
 });

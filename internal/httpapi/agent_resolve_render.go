@@ -148,7 +148,7 @@ func linkResolveRenders(ctx context.Context, q *sqlcgen.Queries, agentID, scopeI
 		linked := false
 		for _, path := range paths {
 			for _, clip := range clips[path] {
-				added, err := linkResolveClip(ctx, q, clip, film, map[string]any{
+				added, err := linkResolveClip(ctx, q, resolveRenderResolver, clip, film, map[string]any{
 					"jobId": r.JobID, "timelineId": r.TimelineID, "mediaFilePath": path,
 				})
 				if err != nil {
@@ -257,7 +257,7 @@ func resolveTimelineClips(ctx context.Context, q *sqlcgen.Queries, timelineNode 
 // whether it added or restored one. A person's decision and another resolver's
 // edge stay as they are, and a pair that a FINAL_EXPORT already joins gets no
 // second relationship.
-func linkResolveClip(ctx context.Context, q *sqlcgen.Queries, clip, film int64, evidence map[string]any) (bool, error) {
+func linkResolveClip(ctx context.Context, q *sqlcgen.Queries, resolver string, clip, film int64, evidence map[string]any) (bool, error) {
 	if clip == film {
 		return false, nil
 	}
@@ -266,7 +266,8 @@ func linkResolveClip(ctx context.Context, q *sqlcgen.Queries, clip, film int64, 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	if found && (edge.IsActive != 0 || edge.Resolver != resolveRenderResolver ||
+	// Only an inactive render job link is ever restored.
+	if found && (resolver != resolveRenderResolver || edge.IsActive != 0 || edge.Resolver != resolver ||
 		edge.ReviewState == "CONFIRMED" || edge.ReviewState == "REJECTED") {
 		return false, nil
 	}
@@ -291,7 +292,7 @@ func linkResolveClip(ctx context.Context, q *sqlcgen.Queries, clip, film int64, 
 	} else {
 		_, err = q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
 			SourceNodeID: clip, TargetNodeID: film, RelationshipType: "USED_IN",
-			Confidence: 1, Tier: 1, Resolver: resolveRenderResolver, EvidenceJson: string(encoded),
+			Confidence: 1, Tier: 1, Resolver: resolver, EvidenceJson: string(encoded),
 			ReviewState: "AUTO_ACCEPTED",
 		})
 	}
