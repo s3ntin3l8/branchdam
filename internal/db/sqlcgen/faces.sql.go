@@ -1082,6 +1082,62 @@ func (q *Queries) ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID
 	return items, nil
 }
 
+const listFaceAppearanceTimesForNodes = `-- name: ListFaceAppearanceTimesForNodes :many
+SELECT a.id, a.node_id, a.cluster_id, a.state, a.assigned_by, a.similarity,
+       CAST(coalesce(f.frame_ms, a.best_frame_ms) AS INTEGER) AS frame_ms
+FROM face_appearances a
+LEFT JOIN face_appearance_frames f ON f.appearance_id = a.id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND +a.state IN ('ASSIGNED', 'UNNAMED')
+ORDER BY a.id, f.frame_ms
+`
+
+type ListFaceAppearanceTimesForNodesRow struct {
+	ID         int64
+	NodeID     int64
+	ClusterID  sql.NullInt64
+	State      string
+	AssignedBy sql.NullString
+	Similarity float64
+	FrameMs    int64
+}
+
+// The sampled times of every counted face (ASSIGNED, UNNAMED) on the listed
+// nodes, one row per time; a face without frame rows is seen at its best
+// frame only. Backs the one-person-per-frame rule; node_ids is a JSON array.
+// The + keeps SQLite on the node_id index: the state index would read every
+// counted face of the library.
+func (q *Queries) ListFaceAppearanceTimesForNodes(ctx context.Context, nodeIds string) ([]ListFaceAppearanceTimesForNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceAppearanceTimesForNodes, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceAppearanceTimesForNodesRow{}
+	for rows.Next() {
+		var i ListFaceAppearanceTimesForNodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.ClusterID,
+			&i.State,
+			&i.AssignedBy,
+			&i.Similarity,
+			&i.FrameMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceAppearancesForNode = `-- name: ListFaceAppearancesForNode :many
 SELECT id, node_id, cluster_id, embedding, state FROM face_appearances WHERE node_id = ?1 ORDER BY id
 `
@@ -1538,6 +1594,46 @@ func (q *Queries) ListFaceRejectionsForNode(ctx context.Context, nodeID int64) (
 	return items, nil
 }
 
+const listFaceRepeatedAssignments = `-- name: ListFaceRepeatedAssignments :many
+SELECT a.node_id, a.cluster_id
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.state = 'ASSIGNED' AND c.person_name IS NOT NULL AND c.hidden = 0
+GROUP BY a.node_id, a.cluster_id
+HAVING COUNT(*) > 1
+ORDER BY a.node_id, a.cluster_id
+`
+
+type ListFaceRepeatedAssignmentsRow struct {
+	NodeID    int64
+	ClusterID sql.NullInt64
+}
+
+// Node and named, visible person with more than one assigned face there: the
+// only places two of that person's faces can share a frame.
+func (q *Queries) ListFaceRepeatedAssignments(ctx context.Context) ([]ListFaceRepeatedAssignmentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceRepeatedAssignments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceRepeatedAssignmentsRow{}
+	for rows.Next() {
+		var i ListFaceRepeatedAssignmentsRow
+		if err := rows.Scan(&i.NodeID, &i.ClusterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceReviewQueue = `-- name: ListFaceReviewQueue :many
 SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.cluster_id, c.person_name,
        a.similarity, a.best_frame_ms, c.hidden
@@ -1956,7 +2052,7 @@ func (q *Queries) ListPersonAppearancesForNodes(ctx context.Context, arg ListPer
 }
 
 const listUnnamedUnhiddenFaceAppearances = `-- name: ListUnnamedUnhiddenFaceAppearances :many
-SELECT a.id, a.cluster_id, a.embedding
+SELECT a.id, a.node_id, a.cluster_id, a.embedding
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
 JOIN media_nodes n ON n.id = a.node_id
@@ -1970,6 +2066,7 @@ ORDER BY a.id
 
 type ListUnnamedUnhiddenFaceAppearancesRow struct {
 	ID        int64
+	NodeID    int64
 	ClusterID sql.NullInt64
 	Embedding []byte
 }
@@ -1983,7 +2080,12 @@ func (q *Queries) ListUnnamedUnhiddenFaceAppearances(ctx context.Context) ([]Lis
 	items := []ListUnnamedUnhiddenFaceAppearancesRow{}
 	for rows.Next() {
 		var i ListUnnamedUnhiddenFaceAppearancesRow
-		if err := rows.Scan(&i.ID, &i.ClusterID, &i.Embedding); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.ClusterID,
+			&i.Embedding,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

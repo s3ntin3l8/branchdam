@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -511,46 +510,6 @@ func carriedRejections(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tr
 	return out, nil
 }
 
-// carriedAssignments maps each track index to the cluster of the old face of
-// the same node a person assigned (assigned_by user) that the track matches
-// best at or above TrackSimilarity, or 0 for none. A track is the same
-// person as that old face, so it stays with them.
-func carriedAssignments(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track) ([]int64, error) {
-	out := make([]int64, len(tracks))
-	old, err := q.ListFaceAppearanceOwnershipForNode(ctx, nodeID)
-	if err != nil {
-		return nil, err
-	}
-	type assigned struct {
-		cluster int64
-		emb     Vec
-	}
-	var mine []assigned
-	for _, a := range old {
-		if a.AssignedBy != (sql.NullString{String: "user", Valid: true}) || a.State != StateAssigned || !a.ClusterID.Valid {
-			continue
-		}
-		v, err := Decode(a.Embedding)
-		if err != nil {
-			continue
-		}
-		mine = append(mine, assigned{cluster: a.ClusterID.Int64, emb: v})
-	}
-	if len(mine) == 0 {
-		return out, nil
-	}
-	for i := range tracks {
-		t := tracks[i].Embedding()
-		best := TrackSimilarity
-		for _, m := range mine {
-			if sim := m.emb.Dot(t); sim >= best {
-				best, out[i] = sim, m.cluster
-			}
-		}
-	}
-	return out, nil
-}
-
 type addedMember struct {
 	clusterID  int64
 	newCluster bool
@@ -563,74 +522,30 @@ type addedMember struct {
 // nodeID, in track order. assigned (index-aligned with tracks, or nil) names a
 // cluster a person already put that track's face into: the track goes there
 // as ASSIGNED by user and skips the matcher, as long as the cluster exists.
+//
+// Of the faces of the node visible in the same frame, only one is assigned to
+// a named person automatically (see decideTracks); the others are proposals.
 func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64) ([]int64, []addedMember, error) {
-	var err error
+	decisions, err := decideTracks(ctx, q, nodeID, tracks, autoAssign, clusters, rejected, assigned)
+	if err != nil {
+		return nil, nil, err
+	}
 	ids := make([]int64, len(tracks))
 	var additions []addedMember
 	for i := range tracks {
 		t := &tracks[i]
 		emb := t.Embedding()
+		d := decisions[i]
 		var rej map[int64]bool
 		if i < len(rejected) {
 			rej = rejected[i]
 		}
-		var clusterID int64
-		var isNewCluster bool
-		state, by := StateUnnamed, sql.NullString{}
-		keep := int64(0)
-		if i < len(assigned) && assigned[i] > 0 {
-			if _, err := q.GetFaceCluster(ctx, assigned[i]); err == nil {
-				keep = assigned[i]
-			} else if !errors.Is(err, sql.ErrNoRows) {
-				return nil, nil, err
-			}
-		}
-		var d Decision
-		if keep > 0 {
-			// A person's own decision outranks the matcher.
-			d = Decision{Outcome: Assign, ClusterID: keep}
-			for _, c := range clusters {
-				if c.ID == keep {
-					d.Similarity = ClusterSimilarity(c, emb)
-				}
-			}
-			clusterID, state, by = keep, StateAssigned, sql.NullString{String: "user", Valid: true}
-			delete(rej, keep)
-		} else {
-			d = Match(emb, clusters, rej, autoAssign)
-		}
-		if keep == 0 {
-			switch d.Outcome {
-			case Assign:
-				clusterID, state, by = d.ClusterID, StateAssigned, sql.NullString{String: "auto", Valid: true}
-			case Review:
-				clusterID, state = d.ClusterID, StateNeedsReview
-			case Join:
-				clusterID = d.ClusterID
-				// A hidden named person absorbs their face as theirs, so it
-				// tags their asset again once they are unhidden.
-				for _, c := range clusters {
-					if c.ID == clusterID && c.Named {
-						state, by = StateAssigned, sql.NullString{String: "auto", Valid: true}
-					}
-				}
-			case NewCluster:
-				clusterID, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
-					EmbeddingSum: Zero().Encode(), N: 0,
-				})
-				if err != nil {
-					return nil, nil, err
-				}
-				isNewCluster = true
-				clusters = append(clusters, Cluster{ID: clusterID, Sum: Zero()})
-			}
-		}
 		id, err := q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
-			NodeID: nodeID, ClusterID: sql.NullInt64{Int64: clusterID, Valid: true},
+			NodeID: nodeID, ClusterID: sql.NullInt64{Int64: d.clusterID, Valid: true},
 			Embedding: emb.Encode(), BestScore: t.BestScore, BestFrameMs: t.BestMs,
 			X1: t.BestBox.X1, Y1: t.BestBox.Y1, X2: t.BestBox.X2, Y2: t.BestBox.Y2,
 			FirstMs: t.FirstMs, LastMs: t.LastMs, Frames: int64(t.Frames),
-			State: state, AssignedBy: by, Similarity: d.Similarity, Model: model,
+			State: d.state, AssignedBy: d.by, Similarity: d.similarity, Model: model,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -652,21 +567,14 @@ func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, t
 				}
 			}
 		}
-		if counted(state) {
-			if err := adjustCluster(ctx, q, clusterID, emb, +1); err != nil {
+		if counted(d.state) {
+			if err := adjustCluster(ctx, q, d.clusterID, emb, +1); err != nil {
 				return nil, nil, err
 			}
-			for j := range clusters {
-				if clusters[j].ID == clusterID {
-					clusters[j].Sum = clusters[j].Sum.Add(emb)
-					clusters[j].N++
-					clusters[j].Members = append(clusters[j].Members, emb)
-				}
-			}
 			additions = append(additions, addedMember{
-				clusterID:  clusterID,
-				newCluster: isNewCluster,
-				user:       by.Valid && by.String == "user",
+				clusterID:  d.clusterID,
+				newCluster: d.newCluster,
+				user:       d.by.Valid && d.by.String == "user",
 				emb:        emb,
 			})
 		}
@@ -771,18 +679,30 @@ func scoreMembers(embs []Vec, targets []Cluster) (scored []int, tops []topSims) 
 
 // RematchTx re-runs matching for existing UNNAMED appearances in unnamed,
 // unhidden clusters against the named, visible clusters in personIDs (or
-// every named, visible person when personIDs is nil).
+// every named, visible person when personIDs is nil). A face that would be
+// assigned to a person who already has an assigned face in the same frame is
+// proposed instead. With personIDs nil, existing automatic assignments that
+// break that rule are turned into proposals first.
 func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoAssign float64) (RematchResult, error) {
 	bumpClusterGen()
 	var res RematchResult
 	if personIDs != nil && len(personIDs) == 0 {
 		return res, nil
 	}
+	if personIDs == nil {
+		// Before the targets are loaded: a proposal is not an example.
+		n, err := proposeRepeatedAssignments(ctx, q)
+		if err != nil {
+			return res, err
+		}
+		res.Proposed += n
+	}
 	targets, targetIdx, err := loadTargetClusters(ctx, q, personIDs)
 	if err != nil {
 		return res, err
 	}
 	if len(targets) == 0 {
+		// No named, visible person, so there was no pair to propose either.
 		return res, nil
 	}
 	candidates, err := q.ListUnnamedUnhiddenFaceAppearances(ctx)
@@ -793,8 +713,15 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 	for i := range targets {
 		centroids[i] = targets[i].Sum.Normalize()
 	}
+	// The faces of one node are handled together, in one block.
+	groupByNode(candidates)
 	blockSize := max(1, min(rematchBlock, rematchScores/len(targets)))
-	for block := range slices.Chunk(candidates, blockSize) {
+	for start, end := 0, 0; start < len(candidates); start = end {
+		end = min(start+blockSize, len(candidates))
+		for end < len(candidates) && candidates[end].NodeID == candidates[end-1].NodeID {
+			end++
+		}
+		block := candidates[start:end]
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
@@ -805,29 +732,67 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 			}
 		}
 		scored, tops := scoreMembers(embs, targets)
-		for i, cand := range block {
-			emb := embs[i]
+		rejected := make(map[int]map[int64]bool)
+		// decide matches block[i] against the targets as they are now.
+		decide := func(i int) (Decision, error) {
 			// Members assigned earlier in this block are not in tops yet.
 			sim := func(t int) float64 {
-				top := closest(tops[i*len(targets)+t], targets[t].Members[scored[t]:], emb)
-				return max(centroids[t].Dot(emb), top.mean())
+				top := closest(tops[i*len(targets)+t], targets[t].Members[scored[t]:], embs[i])
+				return max(centroids[t].Dot(embs[i]), top.mean())
 			}
 			// A rejection can only rule a target out, so a face that matches
 			// nobody needs no lookup. That is nearly every face.
-			if matchBy(targets, nil, autoAssign, sim).Outcome == NewCluster {
-				continue
+			d := matchBy(targets, nil, autoAssign, sim)
+			if d.Outcome == NewCluster {
+				return d, nil
 			}
-			rejRows, err := q.ListFaceRejectionsForAppearance(ctx, cand.ID)
+			rej, ok := rejected[i]
+			if !ok {
+				rows, err := q.ListFaceRejectionsForAppearance(ctx, block[i].ID)
+				if err != nil {
+					return d, err
+				}
+				rej = make(map[int64]bool, len(rows))
+				for _, cid := range rows {
+					rej[cid] = true
+				}
+				rejected[i] = rej
+			}
+			return matchBy(targets, rej, autoAssign, sim), nil
+		}
+		for from, to := 0, 0; from < len(block); from = to {
+			for to = from + 1; to < len(block) && block[to].NodeID == block[from].NodeID; to++ {
+			}
+			order, err := bestFirst(from, to, decide)
 			if err != nil {
 				return res, err
 			}
-			rejected := make(map[int64]bool, len(rejRows))
-			for _, cid := range rejRows {
-				rejected[cid] = true
-			}
-			d := matchBy(targets, rejected, autoAssign, sim)
-			switch d.Outcome {
-			case Assign:
+			// Loaded only once a face of this node would be assigned.
+			var claims frameClaims
+			var times map[int64][]int64
+			for _, i := range order {
+				cand, emb := block[i], embs[i]
+				d, err := decide(i)
+				if err != nil {
+					return res, err
+				}
+				if d.Outcome == NewCluster {
+					continue
+				}
+				if d.Outcome == Assign {
+					if claims == nil {
+						if claims, times, err = loadNodeFrames(ctx, q, cand.NodeID); err != nil {
+							return res, err
+						}
+					}
+					if !claims.claim(cand.NodeID, d.ClusterID, times[cand.ID]) {
+						d.Outcome = Review
+					}
+				}
+				state, by := StateNeedsReview, sql.NullString{}
+				if d.Outcome == Assign {
+					state, by = StateAssigned, sql.NullString{String: "auto", Valid: true}
+				}
 				if cand.ClusterID.Valid {
 					if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
 						return res, err
@@ -836,11 +801,15 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 				if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
 					ID:         cand.ID,
 					ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
-					State:      StateAssigned,
-					AssignedBy: sql.NullString{String: "auto", Valid: true},
+					State:      state,
+					AssignedBy: by,
 					Similarity: d.Similarity,
 				}); err != nil {
 					return res, err
+				}
+				if d.Outcome != Assign {
+					res.Proposed++
+					continue
 				}
 				if err := adjustCluster(ctx, q, d.ClusterID, emb, +1); err != nil {
 					return res, err
@@ -851,22 +820,6 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 				targets[j].Members = append(targets[j].Members, emb)
 				centroids[j] = targets[j].Sum.Normalize()
 				res.Assigned++
-			case Review:
-				if cand.ClusterID.Valid {
-					if err := adjustCluster(ctx, q, cand.ClusterID.Int64, emb, -1); err != nil {
-						return res, err
-					}
-				}
-				if err := q.UpdateFaceAppearanceAssignment(ctx, sqlcgen.UpdateFaceAppearanceAssignmentParams{
-					ID:         cand.ID,
-					ClusterID:  sql.NullInt64{Int64: d.ClusterID, Valid: true},
-					State:      StateNeedsReview,
-					AssignedBy: sql.NullString{},
-					Similarity: d.Similarity,
-				}); err != nil {
-					return res, err
-				}
-				res.Proposed++
 			}
 		}
 	}

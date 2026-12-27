@@ -1748,6 +1748,12 @@ type Querier interface {
 	ListFaceAppearanceFrameMs(ctx context.Context, appearanceIds string) ([]ListFaceAppearanceFrameMsRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error)
+	// The sampled times of every counted face (ASSIGNED, UNNAMED) on the listed
+	// nodes, one row per time; a face without frame rows is seen at its best
+	// frame only. Backs the one-person-per-frame rule; node_ids is a JSON array.
+	// The + keeps SQLite on the node_id index: the state index would read every
+	// counted face of the library.
+	ListFaceAppearanceTimesForNodes(ctx context.Context, nodeIds string) ([]ListFaceAppearanceTimesForNodesRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
 	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
@@ -1773,6 +1779,9 @@ type Querier interface {
 	// The "not this person" decisions on a node's current faces, carried over
 	// to the matching new faces when the node is rescanned.
 	ListFaceRejectionsForNode(ctx context.Context, nodeID int64) ([]FaceRejection, error)
+	// Node and named, visible person with more than one assigned face there: the
+	// only places two of that person's faces can share a frame.
+	ListFaceRepeatedAssignments(ctx context.Context) ([]ListFaceRepeatedAssignmentsRow, error)
 	// Open proposals, highest similarity first, for live nodes only.
 	ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQueueParams) ([]ListFaceReviewQueueRow, error)
 	// The spacing (ms) between sampled frames of the scan that stored each node's

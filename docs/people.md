@@ -97,6 +97,18 @@ builds, and can be the one an existing Immich already runs.
    - **Unnamed or hidden, ≥ 0.5:** joins that cluster (`UNNAMED`).
    - **Named, 0.45 up to the auto-assign threshold:** a proposal (`NEEDS_REVIEW`).
    - **Otherwise:** a new unnamed cluster.
+
+   **One person per frame.** Two faces visible in the same frame are two people, so only one of
+   them is assigned to a named person automatically. The more similar one keeps the name (a tie
+   goes to the earlier appearance); the others become proposals (`NEEDS_REVIEW`) for that
+   person, since they may really be there twice (a mirror, a photo on a wall, a collage).
+   "Visible in the same frame" means that two appearances share a sampled time
+   (`face_appearance_frames`; an appearance without rows counts as seen at its best frame only,
+   and a still has one time, so all its faces are visible together). A face a person assigned is
+   never changed and always keeps the name. On a rescan, one old user-assigned face is carried
+   to at most one of several appearances of the same frame, the most similar one. Hidden people
+   and unnamed clusters are not affected, and naming, merging, moving or confirming by a person
+   may still put two faces of one frame into the same person.
 5. **Tags.** Each named, visible person with an assigned appearance gets a `faces` row on that
    asset, and its accepted `PROXY_OF` children get a `faces_proxy` row. A name the asset
    already has from Immich keeps its Immich row.
@@ -123,6 +135,12 @@ or proposing matches without waiting for a rescan. Admins can also trigger
 `POST /api/v1/faces/rematch` (Settings → Faces → **Re-match faces**) to re-match all
 existing unnamed faces against every named, visible person using the current
 `faces.autoAssignPercent` threshold.
+
+Every re-match keeps to one person per frame: a face that would be assigned to a person who
+already has an assigned face in the same frame is proposed instead. The admin's **Re-match faces**
+also turns existing automatic assignments that break the rule into proposals (counted in
+`proposed`); the re-check after naming, merging, moving or confirming leaves existing
+assignments as they are.
 
 A person whose last face you reject or move away is removed, name included. With no
 fingerprint left they could never be matched again, and the removal is logged as

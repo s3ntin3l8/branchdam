@@ -1195,15 +1195,16 @@ func TestWorkerRescanDropsOwnAutoMember(t *testing.T) {
 
 				// A stranger's face (similarity 0.2 to Anna) is wrongly auto-assigned
 				// when AutoAssign is permissive (0.1) and never rejected.
-				stranger := near(0, 1, 0.2)
-				frame := make([]int, ownFaces)
-				frameVecs := make([]Vec, ownFaces)
+				// The own faces are in different frames of a clip: two in one
+				// frame cannot both be assigned.
+				frames := make([][]int, ownFaces)
+				frameVecs := make([][]Vec, ownFaces)
 				for i := range ownFaces {
-					frame[i] = 1
-					frameVecs[i] = stranger
+					frames[i] = []int{1}
+					frameVecs[i] = []Vec{near(0, i+1, 0.2)}
 				}
-				strangerNode, strangerPath := e.node(".jpg", e.locID, frame)
-				vecs[strangerPath] = [][]Vec{frameVecs}
+				strangerNode, strangerPath := e.node(".mp4", e.locID, frames...)
+				vecs[strangerPath] = frameVecs
 				e.cfg.AutoAssign = 0.1
 				if stats, err := w.Run(ctx); err != nil || stats.Done != 1 {
 					t.Fatalf("auto-assign Run = (%+v, %v), want Done=1", stats, err)
