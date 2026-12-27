@@ -1,0 +1,272 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
+import type { LocationSuggestion } from "../../api/types";
+import ConfirmDialog from "../../components/ConfirmDialog";
+import Pagination from "../../components/Pagination";
+import Thumbnail from "../../components/Thumbnail";
+import { useAllPendingLocationSuggestions, useConfig, useDecideLocationSuggestions } from "../../hooks/queries";
+import { usePageParam } from "../../hooks/usePageParam";
+import { useEffectiveTheme } from "../../hooks/useEffectiveTheme";
+import { captureTimeTitle, formatCaptureTime, hasCaptureOffset } from "../../lib/captureTime";
+import { errorMessage } from "../../lib/errorMessage";
+import { tileUrlForTheme } from "../../lib/mapTilePresets";
+import { groupPoints, groupSuggestions, type SuggestionGroup } from "../../lib/suggestionGroups";
+import { thumbnailVersion } from "../../lib/thumbnailVersion";
+import { formatCaptureDelta, formatPlace, formatTimestamp } from "./formatters";
+
+// Leaflet is a separate chunk, loaded with the first map.
+const LocationMap = lazy(() => import("../../components/LocationMap"));
+
+const GROUPS_PER_PAGE = 10;
+const PREVIEW_COUNT = 6;
+// A file shot this long from any GPS clip is worth a look before confirming.
+const WIDE_GAP_SECONDS = 15 * 60;
+
+const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+
+function formatDay(day: string): string {
+  if (!day) return "Unknown date";
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric",
+  });
+}
+
+function formatTimeRange(suggestions: LocationSuggestion[]): string {
+  const dated = suggestions.filter((s) => s.node.capturedAtUnix);
+  if (dated.length === 0) return "";
+  const time = (s: LocationSuggestion) => {
+    const { capturedAtUnix, captureUtcOffsetMin } = s.node;
+    const text = formatCaptureTime(capturedAtUnix as number, captureUtcOffsetMin, { hour: "2-digit", minute: "2-digit" });
+    return hasCaptureOffset(captureUtcOffsetMin) ? text.replace(/ \([^)]*\)$/, "") : text;
+  };
+  const from = time(dated[0]);
+  const to = time(dated[dated.length - 1]);
+  return from === to ? from : `${from} – ${to}`;
+}
+
+// ShootCard is one shoot: what was shot where, and one decision for all of
+// its files. Opening it lists the files, to leave some out of the decision.
+function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; tileUrl: string; attribution?: string }) {
+  const decide = useDecideLocationSuggestions();
+  const [open, setOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  // What a person left out, not what they picked: every file starts selected.
+  const [excluded, setExcluded] = useState<ReadonlySet<number>>(() => new Set());
+  const { suggestions, largestGapSeconds } = group;
+  const place = formatPlace(suggestions[0]);
+  const name = `${formatDay(group.day)}, ${place}`;
+  const ids = suggestions.filter((s) => !excluded.has(s.id)).map((s) => s.id);
+  const partial = ids.length < suggestions.length;
+  const points = useMemo(() => groupPoints(suggestions), [suggestions]);
+  const timeRange = formatTimeRange(suggestions);
+  const wide = largestGapSeconds === undefined || largestGapSeconds > WIDE_GAP_SECONDS;
+  const count = partial ? `${ids.length} of ${suggestions.length}` : `${suggestions.length}`;
+  const listId = `shoot-files-${suggestions[0].id}`;
+
+  const run = (action: "confirm" | "reject") =>
+    decide.mutate({ ids, action }, { onSuccess: () => setRejectOpen(false) });
+  const toggle = (id: number) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  return (
+    <article aria-label={name} className="rounded border border-neutral-800 bg-neutral-900/50 p-4" data-testid="location-shoot">
+      <div className="flex flex-col gap-4 md:flex-row">
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold text-neutral-200">{place}</h2>
+            <p className="text-xs text-neutral-400">
+              {[formatDay(group.day), timeRange, files(suggestions.length)].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {suggestions.slice(0, PREVIEW_COUNT).map((s) => (
+              <Link key={s.id} to={`/assets/${s.nodeId}`} title={s.node.fileName}>
+                <Thumbnail
+                  assetId={s.nodeId}
+                  thumbState={s.node.thumbState}
+                  version={thumbnailVersion(s.node)}
+                  alt={s.node.fileName}
+                  className="h-16 w-16 rounded object-cover"
+                />
+              </Link>
+            ))}
+            {suggestions.length > PREVIEW_COUNT && (
+              <span className="flex h-16 items-center px-1 text-xs text-neutral-400">
+                +{suggestions.length - PREVIEW_COUNT}
+              </span>
+            )}
+          </div>
+          <p className={`text-xs ${wide ? "text-amber-300" : "text-neutral-400"}`}>
+            {largestGapSeconds === undefined
+              ? "Time to the closest GPS clip unknown for some files"
+              : `Closest GPS clip: at most ${formatCaptureDelta(largestGapSeconds)}`}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={decide.isPending || ids.length === 0}
+              onClick={() => run("confirm")}
+              aria-label={`Confirm ${count} for ${name}`}
+              className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+            >
+              Confirm {count}
+            </button>
+            <button
+              type="button"
+              disabled={decide.isPending || ids.length === 0}
+              onClick={() => {
+                decide.reset();
+                setRejectOpen(true);
+              }}
+              aria-label={`Reject ${count} for ${name}`}
+              className="rounded bg-neutral-800 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+            >
+              Reject {count}
+            </button>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={open ? listId : undefined}
+              aria-label={`${open ? "Hide" : "Choose"} files for ${name}`}
+              onClick={() => setOpen(!open)}
+              className="rounded px-2 py-1.5 text-sm text-sky-400 hover:underline"
+            >
+              {open ? "Hide files" : "Choose files"}
+            </button>
+          </div>
+          {decide.data && decide.data.failed > 0 && (
+            <p role="status" className="text-xs text-amber-300">
+              {files(decide.data.failed)} could not be decided: already reviewed or changed meanwhile.
+            </p>
+          )}
+          {decide.isError && !rejectOpen && (
+            <p role="alert" className="text-xs text-red-400">Failed to save the decision: {errorMessage(decide.error)}</p>
+          )}
+        </div>
+        {tileUrl && (
+          <Suspense fallback={<div className="h-44 w-full shrink-0 md:w-72" />}>
+            <LocationMap
+              tileUrl={tileUrl}
+              attribution={attribution}
+              lat={points[0].lat}
+              lon={points[0].lon}
+              contextPoints={points.slice(1)}
+              variant="suggested"
+              label={`Suggested locations for ${name}`}
+              className="h-44 w-full shrink-0 rounded border border-neutral-800 md:w-72"
+            />
+          </Suspense>
+        )}
+      </div>
+
+      {open && (
+        <ul id={listId} className="mt-4 divide-y divide-neutral-800 border-t border-neutral-800 text-xs">
+          {suggestions.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 py-2">
+              <input
+                type="checkbox"
+                aria-label={`Include ${s.node.fileName}`}
+                checked={!excluded.has(s.id)}
+                onChange={() => toggle(s.id)}
+                className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
+              />
+              <Thumbnail
+                assetId={s.nodeId}
+                thumbState={s.node.thumbState}
+                version={thumbnailVersion(s.node)}
+                alt=""
+                className="h-10 w-10 shrink-0 rounded object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <Link to={`/assets/${s.nodeId}`} className="block truncate font-medium text-sky-400 hover:underline">
+                  {s.node.fileName}
+                </Link>
+                <span className="text-neutral-400" title={captureTimeTitle(s.node.captureUtcOffsetMin)}>
+                  {formatTimestamp(s.node.capturedAtUnix, s.node.captureUtcOffsetMin)}
+                </span>
+              </div>
+              <span className="shrink-0 text-right text-neutral-400">{formatCaptureDelta(s.captureDeltaSeconds)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {rejectOpen && (
+        <ConfirmDialog
+          titleId={`reject-shoot-${suggestions[0].id}-title`}
+          title={`Reject ${ids.length} Location Suggestion${ids.length === 1 ? "" : "s"}`}
+          body={
+            <>
+              Reject <strong className="text-neutral-100">{place}</strong> for {files(ids.length)} from{" "}
+              {formatDay(group.day)}? They keep no location.
+            </>
+          }
+          confirmLabel="Reject Suggestions"
+          pendingLabel="Rejecting…"
+          isPending={decide.isPending}
+          error={decide.isError ? decide.error : undefined}
+          errorLabel="Failed to reject location suggestions"
+          onConfirm={() => run("reject")}
+          onCancel={() => setRejectOpen(false)}
+        />
+      )}
+    </article>
+  );
+}
+
+// LocationShoots reviews the pending location suggestions a shoot at a time:
+// the files of one day at one place share a card and a decision.
+export function LocationShoots() {
+  const { data, isLoading, isError } = useAllPendingLocationSuggestions();
+  const [page, setPage] = usePageParam();
+  const effectiveTheme = useEffectiveTheme();
+  const { data: config } = useConfig();
+  const map = config?.map;
+  const tileUrl = (map?.enabled && tileUrlForTheme(map, effectiveTheme)) || "";
+
+  // A file that was located since can only be rejected, so no shoot decides it.
+  const open = useMemo(() => data?.suggestions.filter((s) => !s.located) ?? [], [data]);
+  const groups = useMemo(() => groupSuggestions(open), [open]);
+  const located = (data?.suggestions.length ?? 0) - open.length;
+  const pageCount = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
+  const pastEnd = data !== undefined && page > pageCount;
+  useEffect(() => {
+    if (pastEnd) setPage(pageCount, { replace: true });
+  }, [pastEnd, pageCount, setPage]);
+
+  if (isLoading) return <div className="text-neutral-400">Loading…</div>;
+  if (isError || !data) return <div className="text-red-400">Failed to load location suggestions.</div>;
+  return (
+    <div className="space-y-4">
+      {groups.length === 0 ? (
+        <p className="text-neutral-500">No location suggestions awaiting review.</p>
+      ) : (
+        groups
+          .slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE)
+          .map((g) => <ShootCard key={g.key} group={g} tileUrl={tileUrl} attribution={map?.attribution} />)
+      )}
+      {located > 0 && (
+        <p className="text-xs text-neutral-400">
+          {files(located)} already {located === 1 ? "has" : "have"} a location; see One by one.
+        </p>
+      )}
+      {data.total > data.suggestions.length && (
+        <p className="text-xs text-neutral-400">
+          Showing the first {data.suggestions.length} of {data.total} suggestions. More appear as you decide these.
+        </p>
+      )}
+      {groups.length > 0 && (
+        <div className="mt-4 flex items-center justify-between border-t border-neutral-800 pt-4 text-xs text-neutral-400">
+          <div>
+            {groups.length} shoot{groups.length === 1 ? "" : "s"} · {files(open.length)}
+          </div>
+          <Pagination page={page} pageCount={pageCount} onPage={setPage} />
+        </div>
+      )}
+    </div>
+  );
+}

@@ -97,6 +97,45 @@ export function useLocationSuggestions(
   });
 }
 
+const SUGGESTION_BATCH = 500;
+const ALL_SUGGESTIONS_CAP = 5000;
+
+// useAllPendingLocationSuggestions loads the whole review queue, up to a cap,
+// so that a shoot is never split by a page.
+export function useAllPendingLocationSuggestions() {
+  return useQuery({
+    queryKey: ["location-suggestions", "all-pending"] as const,
+    queryFn: async () => {
+      const byId = new Map<number, import("../../api/types").LocationSuggestion>();
+      let total = 0;
+      for (let offset = 0; offset < ALL_SUGGESTIONS_CAP; offset += SUGGESTION_BATCH) {
+        const res = await api.listLocationSuggestions({ limit: SUGGESTION_BATCH, offset });
+        res.suggestions.forEach((s) => byId.set(s.id, s));
+        total = res.total;
+        if (res.suggestions.length < SUGGESTION_BATCH) break;
+      }
+      return { suggestions: [...byId.values()], total };
+    },
+  });
+}
+
+// useDecideLocationSuggestions decides any number of suggestions, in batches
+// the bulk endpoint accepts.
+export function useDecideLocationSuggestions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, action }: import("../../api/types").LocationSuggestionBulkRequest) => {
+      let failed = 0;
+      for (let i = 0; i < ids.length; i += SUGGESTION_BATCH) {
+        failed += (await api.bulkLocationSuggestions({ ids: ids.slice(i, i + SUGGESTION_BATCH), action })).failed;
+      }
+      return { failed };
+    },
+    // Also after an error: an earlier batch may have been decided.
+    onSettled: () => invalidateLocationSuggestionQueries(queryClient),
+  });
+}
+
 // invalidateLocationSuggestionQueries is shared by the confirm, reject and
 // bulk mutations: a confirmed suggestion writes a location onto the
 // GPS-less node, so the asset list, the asset's own location and the

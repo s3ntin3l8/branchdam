@@ -91,7 +91,7 @@ describe("review queue sort select", () => {
 
   it("sorts the Locations tab by the closest clip by default and keeps the choice in the URL", async () => {
     const user = userEvent.setup();
-    const router = renderPage("/audit?tab=locations");
+    const router = renderPage("/audit?tab=locations&view=list");
     const select = await screen.findByLabelText("Sort");
     expect(select).toHaveValue("delta");
     expect(vi.mocked(api.listLocationSuggestions).mock.calls[0][0]).toMatchObject({
