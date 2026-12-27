@@ -306,8 +306,11 @@ edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md
 trashing a RAW source could take the film with it. `USED_IN` never stacks, never cascades a trash
 and never authorises pruning.
 
-**Resolve setup** ([integrations](integrations.md#finals-render-into-the-inbox)): set the render target to the inbox, or to the agent's folder. The existing render
-hook already writes the manifest beside the render. The agent folder must upload both files.
+**A film rendered in Resolve** has no manifest unless another tool writes one, and the agent's project
+database sync does not link renders to clips. Render into the inbox or the agent's folder: the film is
+held (unless it matches exactly one original, §5.3), a person files it with **This is a final**, and adds
+its clips by hand as "Used in" links
+([integrations](integrations.md#finals-render-into-the-inbox)).
 
 **Renders already in exports** stay untouched until an admin chooses "Move to archive" on the asset
 page (`POST /assets/{id}/move-to-archive`), which files one as a final or as an edit of a chosen
