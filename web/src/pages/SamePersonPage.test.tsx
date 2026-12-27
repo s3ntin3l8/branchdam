@@ -72,8 +72,8 @@ describe("SamePersonPage", () => {
     expect(row).toHaveTextContent("72% similar");
     expect(row).toHaveTextContent("2 faces");
     expect(row).toHaveTextContent("5 faces · Hidden");
-    expect(within(row).getByRole("link", { name: "Open Unnamed group 3" })).toHaveAttribute("href", "/people/3");
-    expect(within(row).getByRole("link", { name: "Open Unnamed group 4" })).toHaveAttribute("href", "/people/4");
+    expect(within(row).getByRole("link", { name: /^Unnamed group 3/ })).toHaveAttribute("href", "/people/3");
+    expect(within(row).getByRole("link", { name: /^Unnamed group 4/ })).toHaveAttribute("href", "/people/4");
     expect(row.querySelector("img")).toHaveAttribute("src", "/api/v1/faces/appearances/30/crop");
   });
 

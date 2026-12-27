@@ -176,9 +176,12 @@ function PairRow({
 
 function Group({ cluster }: { cluster: FaceCluster }) {
   return (
-    <Link to={`/people/${cluster.id}`} aria-label={`Open ${groupLabel(cluster)}`} className="flex w-28 flex-col gap-1 hover:underline">
+    <Link to={`/people/${cluster.id}`} className="flex w-28 flex-col gap-1 hover:underline">
       <FaceCrop appearanceId={cluster.coverAppearanceId} className="aspect-square h-auto w-full" />
-      <span className="truncate text-sm italic text-neutral-400">{personLabel(cluster.name)}</span>
+      {/* No aria-label: the link's name has to keep its visible text (axe). */}
+      <span className="truncate text-sm italic text-neutral-400">
+        {personLabel(cluster.name)} <span className="sr-only">group {cluster.id}</span>
+      </span>
       <span className="text-xs text-neutral-400">
         {cluster.count} face{cluster.count === 1 ? "" : "s"}
         {cluster.hidden && " · Hidden"}
