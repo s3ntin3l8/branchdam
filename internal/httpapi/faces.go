@@ -31,8 +31,8 @@ func isFacesReadAPI(method, path string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
 	}
-	// Face crops and name suggestions are person-only.
-	if strings.HasSuffix(path, "/crop") || path == "/api/v1/faces/name-suggestions" {
+	// Face crops, name suggestions and the same-person list are person-only.
+	if strings.HasSuffix(path, "/crop") || path == "/api/v1/faces/name-suggestions" || path == "/api/v1/faces/same-person" {
 		return false
 	}
 	if strings.HasPrefix(path, "/api/v1/faces/") && path != "/api/v1/faces/" {
@@ -52,6 +52,8 @@ func isFacesWriteAPI(path string) bool {
 	}
 	parts := strings.Split(rest, "/")
 	switch {
+	case len(parts) == 2 && parts[0] == "same-person" && parts[1] == "dismiss":
+		return true
 	case len(parts) == 2 && parts[0] == "review" && parts[1] == "bulk":
 		return true
 	case len(parts) == 2 && parts[0] == "clusters" && parts[1] != "":
@@ -609,7 +611,8 @@ type MergeFaceClusterInput struct {
 
 // handleMergeFaceCluster returns the surviving cluster: into, except that
 // a named person is never merged into an unnamed one (that goes the other
-// way, keeping the name).
+// way, keeping the name), nor a hidden unnamed cluster into a visible
+// unnamed one (keeping the person hidden).
 func (s *Server) handleMergeFaceCluster(ctx context.Context, in *MergeFaceClusterInput) (*FaceClusterIDOutput, error) {
 	var kept int64
 	var rematch faces.RematchResult

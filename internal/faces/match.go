@@ -12,6 +12,9 @@ const (
 	// ReviewSimilarity is the floor for proposing a named person for review;
 	// at or above the auto-assign setting the person is tagged directly.
 	ReviewSimilarity = 0.45
+	// SamePersonSimilarity is the floor between the average fingerprints of
+	// two unnamed clusters to list them as probably one person.
+	SamePersonSimilarity = 0.5
 	// ExemplarK is how many of a cluster's closest members are averaged
 	// when comparing a face with a person's individual faces.
 	ExemplarK = 3
