@@ -55,6 +55,7 @@ type ResolveSnapshotInput struct {
 		LegacyTimelineNodeUUIDs []string                    `json:"legacyTimelineNodeUuids,omitempty"`
 		RetireScopeID           string                      `json:"retireScopeId,omitempty"`
 		DryRun                  bool                        `json:"dryRun,omitempty"`
+		Renders                 []ResolveSnapshotRender     `json:"renders,omitempty"`
 	}
 }
 
@@ -72,6 +73,9 @@ type ResolveSnapshotResult struct {
 	MatchedByFastHash int `json:"matchedByFastHash"`
 	MatchedByPath     int `json:"matchedByPath"`
 	MatchedByName     int `json:"matchedByName"`
+	// FilmsLinked counts the stored render jobs whose film was found.
+	FilmsLinked   int `json:"filmsLinked"`
+	UsedInCreated int `json:"usedInCreated"`
 }
 
 const maxResolveSnapshotMemberships = 10_000
@@ -141,6 +145,9 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 		b.Timelines[i] = tl
 		timelines[tl.TimelineID] = tl
 	}
+	if err := validateResolveRenders(b.Renders, timelines); err != nil {
+		return nil, err
+	}
 	protected := make(map[string]map[string]bool, len(timelines))
 	desired := make(map[string]map[string]resolveMember, len(timelines))
 	var unidentified []ResolveSnapshotMembership // no sourceNodeUuid
@@ -206,6 +213,7 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 	}
 	addResolveMatches(desired, matched)
 	var indexedTimelines []sqlcgen.MediaNode
+	var rendersChanged bool
 	err = s.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		sourcesByUUID, err := batchResolveSourceNodes(ctx, q, desired)
 		if err != nil {
@@ -334,6 +342,13 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 				}
 			}
 		}
+		if err := storeResolveRenders(ctx, q, b.AgentID, b.ScopeID, b.Renders, targets); err != nil {
+			return err
+		}
+		rendersChanged, err = linkResolveRenders(ctx, q, b.AgentID, b.ScopeID, &out.Body)
+		if err != nil {
+			return err
+		}
 		if b.DryRun {
 			return errResolveDryRun
 		}
@@ -348,6 +363,9 @@ func (s *Server) handleResolveSnapshot(ctx context.Context, in *ResolveSnapshotI
 			return nil, apierr.New(http.StatusConflict, apierr.CodeSnapshotConflict, conflict.message)
 		}
 		return nil, apierr.New(http.StatusInternalServerError, apierr.CodeInternal, "Resolve snapshot rolled back", err)
+	}
+	if rendersChanged && s.hub != nil {
+		s.hub.Broadcast()
 	}
 	if s.engine != nil && len(indexedTimelines) > 0 {
 		revisited := make(map[int64]struct{})
