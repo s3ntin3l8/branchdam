@@ -49,34 +49,43 @@ const FLAT_DEM_TILE_PNG = Buffer.from(
   "base64",
 );
 
+/**
+ * Guards every route handler added to the context from here on. A request can still be in flight when the scene's shot
+ * is done and its context closes; the handler then rejects, and an unhandled rejection kills the whole capture. Any
+ * other error still does, as it is a real one.
+ */
+function guardRoutes(context) {
+  const addRoute = context.route.bind(context);
+  context.route = (url, handler, options) =>
+    addRoute(
+      url,
+      async (route, request) => {
+        try {
+          await handler(route, request);
+        } catch (err) {
+          if (!/closed|disposed/i.test(String(err?.message))) throw err;
+        }
+      },
+      options,
+    );
+}
+
 export async function beforeScene({ context, page, scene }) {
+  guardRoutes(context);
   if (scene.name === "asset-duplicate-copies") await hideAltitude(context);
   if (scene.name === "settings-publishing-active") {
     // Publishing stays off in the demo (activation would change every other scene), so only the status says it
     // is on. Its counts and problems are the demo's seeded copies.
     await context.route("**/api/v1/publish/status", async (route) => {
-      try {
-        const response = await route.fetch();
-        if (!response.ok()) return await route.fulfill({ response });
-        await route.fulfill({ response, json: { ...(await response.json()), enabled: true } });
-      } catch {
-        // A refetch still in flight when the scene's context closes loses its response; an unhandled rejection here
-        // would kill the whole capture.
-        await route.abort().catch(() => {});
-      }
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      await route.fulfill({ response, json: { ...(await response.json()), enabled: true } });
     });
   }
   if (scene.name.startsWith("review-")) {
     // The demo keeps publishing off, so only these scenes see it on, with a canned review list over the demo's own
     // assets (scripts/demo/retire.mjs). Only the dry run is ever posted, so nothing is written to the demo.
-    const answer = async (route, body) => {
-      try {
-        await route.fulfill({ json: await body() });
-      } catch (err) {
-        // A read still in flight when the scene's context closes; an unhandled rejection would kill the capture.
-        if (!/closed|disposed/i.test(String(err?.message))) throw err;
-      }
-    };
+    const answer = async (route, body) => route.fulfill({ json: await body() });
     await context.route("**/api/v1/publish/status", (route) =>
       answer(route, async () => ({ ...(await (await route.fetch()).json()), enabled: true })),
     );
@@ -324,19 +333,13 @@ export async function beforeScene({ context, page, scene }) {
   // values, and a saved rule's match count on the Settings page) with canned scores over the demo's own assets
   // (scripts/demo/tagrules.mjs). Every scene, not only `tag-rules`: any shot of /settings lists the seeded rule.
   await context.route(/\/api\/v1\/tag-rules\/(\d+\/)?preview$/, async (route) => {
-    // A scene that settles fast can close its context while this lookup is in flight; that is not a failure,
-    // and an unhandled rejection here would kill the whole capture run.
-    try {
-      const request = route.request();
-      const origin = new URL(request.url()).origin;
-      const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
-      const body = await res.json();
-      const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
-      const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
-      await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
-    } catch (err) {
-      if (!/closed|disposed/i.test(String(err?.message))) throw err;
-    }
+    const request = route.request();
+    const origin = new URL(request.url()).origin;
+    const res = await context.request.get(`${origin}/api/v1/assets?limit=500&stack=false`, { headers: DEMO_HEADERS });
+    const body = await res.json();
+    const assets = Array.isArray(body) ? body : (body?.assets ?? body?.items ?? []);
+    const threshold = request.postDataJSON()?.threshold ?? DEMO_TAG_RULE.threshold;
+    await route.fulfill({ json: cannedTagRulePreview(assets, threshold) });
   });
   // The vector maps are opt-in (map.renderer), and the demo shares one config across every scene, so only these
   // scenes see it switched on: /api/v1/config says `vector` with a style served from the demo's own origin, and the
