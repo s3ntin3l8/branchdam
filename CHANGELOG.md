@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.48.0](https://github.com/s3ntin3l8/branchdam/compare/v0.47.0...v0.48.0) (2026-12-27)
+
+
+### Features
+
+* **agent:** link finished films to their clips from Resolve render jobs ([32edb04](https://github.com/s3ntin3l8/branchdam/commit/32edb0485fbc72f31d0e22f62efab79080bb468d)), refs [#1806](https://github.com/s3ntin3l8/branchdam/issues/1806)
+* **agent:** suggest a Resolve timeline's film by name ([eade0b7](https://github.com/s3ntin3l8/branchdam/commit/eade0b7d7cf263c07e12008a66447226e4800778)), refs [#1807](https://github.com/s3ntin3l8/branchdam/issues/1807)
+* **sync:** keep albums and favourites when an edit replaces an original ([d3cf52b](https://github.com/s3ntin3l8/branchdam/commit/d3cf52bea51fa290f9deed4a9b744fecc2700088)), refs [#881](https://github.com/s3ntin3l8/branchdam/issues/881)
+
+
+### Bug Fixes
+
+* **ci:** keep the visual capture alive when a page closes mid-request ([#1810](https://github.com/s3ntin3l8/branchdam/issues/1810)) ([643a618](https://github.com/s3ntin3l8/branchdam/commit/643a618832804b61f618082a10d6b76c1d42e38c))
+* **geotag:** drop a location suggestion once its file is linked to its original ([#1814](https://github.com/s3ntin3l8/branchdam/issues/1814)) ([dfc7f1b](https://github.com/s3ntin3l8/branchdam/commit/dfc7f1bcfdaeb5a6a7bc5097e8584c42776a6573))
+* **web:** going back to a person's faces returns to the first page ([10af7d4](https://github.com/s3ntin3l8/branchdam/commit/10af7d4ddc28b84d0e96d519df539fecb328c6fe))
+
 ## [0.47.0](https://github.com/s3ntin3l8/branchdam/compare/v0.46.0...v0.47.0) (2026-12-27)
 
 
