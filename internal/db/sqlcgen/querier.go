@@ -804,11 +804,21 @@ type Querier interface {
 	// Wait until both endpoints reflect their desired offsets. A later batch
 	// will visit the other endpoint if it has yet to be projected.
 	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]ExpireMisalignedCaptureEdgesRow, error)
+	// Expire pending proposals the capture times no longer support: a clip they
+	// are based on is not within window seconds of the asset any more, an
+	// interpolated one no longer lies between its two clips, a time is gone, or a
+	// clock offset differs from the one it was computed with.
+	// Skipped while a camera clock change is only partly applied, when the asset
+	// and its clips may briefly disagree.
+	ExpireOutdatedPendingSuggestions(ctx context.Context, windowSeconds int64) (int64, error)
 	// A node's capture instant moved (e.g. its capture zone changed), so any open
 	// proposal for it or using it as a basis was computed from the old instant and
 	// should be re-proposed.
 	ExpirePendingSuggestionForNode(ctx context.Context, nodeID int64) error
 	ExpirePendingSuggestionsForClockOffset(ctx context.Context, arg ExpirePendingSuggestionsForClockOffsetParams) error
+	// ExpirePendingSuggestionForNode, but only when the node's corrected capture
+	// time or clock offset differs from what it was before the caller's write.
+	ExpirePendingSuggestionsIfCaptureMoved(ctx context.Context, arg ExpirePendingSuggestionsIfCaptureMovedParams) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	// Marks an item filed as an edit, only while it is still in the state and
 	// describes the bytes that were filed.
@@ -1197,7 +1207,9 @@ type Querier interface {
 	// One proposal per asset while it awaits review: the partial unique index
 	// on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
 	// the conflict makes this statement return no row. The offset comparison
-	// also drops suggestions computed against an older clock setting.
+	// also drops suggestions computed against an older clock setting. It reads the
+	// offset stored on the node, not v_node_clock_offsets: a hand-set time keeps
+	// offset 0 whatever its camera's setting is.
 	// A point a person rejected is never proposed again. The guard sits in
 	// the statement rather than in the caller, so it is evaluated on the
 	// writer inside the transaction: a rejection that lands between the
@@ -2737,6 +2749,10 @@ type Querier interface {
 	ListVersionParentIDs(ctx context.Context, ids interface{}) ([]int64, error)
 	// The caller's own collections plus every shared one, by name then id.
 	ListVisibleSavedSearches(ctx context.Context, userID int64) ([]ListVisibleSavedSearchesRow, error)
+	// Whether a proposal was computed with the clock offsets now stored on its
+	// nodes. While a camera clock change is being applied the stored offsets may be
+	// the old ones, so the wanted ones (v_node_clock_offsets) must match as well,
+	// except on a node with a hand-set time, which keeps its offset.
 	LocationSuggestionOffsetsCurrent(ctx context.Context, id int64) (bool, error)
 	// Backs POST /api/v1/assets/{id}/sync/retry (handleSyncRetry, #156): an
 	// explicit operator "try again" action on a PUSH_FAILED row, bypassing

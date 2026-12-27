@@ -47,8 +47,9 @@ package geotag
 //
 // Before scanning candidates, any pending (NEEDS_REVIEW, non-expired)
 // proposal whose node now has a node_locations row is expired
-// (expired_at set). CONFIRMED and REJECTED rows are never expired by
-// this.
+// (expired_at set), and so is one whose clips are no longer within the
+// window of its node because a capture time changed since; that node is a
+// candidate again. CONFIRMED and REJECTED rows are never expired by this.
 //
 // The catalogue projects per-camera clock offsets onto both sides of the
 // comparison before the suggestion pass uses the indexed corrected values.
@@ -151,7 +152,7 @@ type SuggestionStats struct {
 	// Suggested is the number of proposals written.
 	Suggested int
 	// Expired is the number of pending proposals expired because their
-	// asset now has a location.
+	// asset now has a location, or their clips no longer match its time.
 	Expired int
 	// Candidates is the number of assets examined.
 	Candidates int
@@ -180,17 +181,22 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 	if w.db == nil {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
-	var expired int64
+	window := int64(SuggestionWindow / time.Second)
+	var located, outdated int64
 	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
-		expired, err = q.ExpireLocatedPendingSuggestions(ctx)
-		return err
+		if located, err = q.ExpireLocatedPendingSuggestions(ctx); err != nil {
+			return fmt.Errorf("expire located location suggestions: %w", err)
+		}
+		if outdated, err = q.ExpireOutdatedPendingSuggestions(ctx, window); err != nil {
+			return fmt.Errorf("expire outdated location suggestions: %w", err)
+		}
+		return nil
 	}); err != nil {
-		return stats, fmt.Errorf("expire located location suggestions: %w", err)
+		return stats, err
 	}
-	stats.Expired = int(expired)
+	stats.Expired = int(located + outdated)
 	extsJSON := locatableExtensionsJSON()
-	window := int64(SuggestionWindow / time.Second)
 	if w.rewindSuggest.Swap(false) {
 		w.setSuggestResumePoint(0)
 	}

@@ -136,7 +136,9 @@ ORDER BY c.id, n.id;
 -- One proposal per asset while it awaits review: the partial unique index
 -- on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
 -- the conflict makes this statement return no row. The offset comparison
--- also drops suggestions computed against an older clock setting.
+-- also drops suggestions computed against an older clock setting. It reads the
+-- offset stored on the node, not v_node_clock_offsets: a hand-set time keeps
+-- offset 0 whatever its camera's setting is.
 -- A point a person rejected is never proposed again. The guard sits in
 -- the statement rather than in the caller, so it is evaluated on the
 -- writer inside the transaction: a rejection that lands between the
@@ -145,16 +147,16 @@ INSERT INTO node_location_suggestions (node_id, lat, lon, basis_node_id, state, 
 SELECT ?1, ?2, ?3, ?4, 'NEEDS_REVIEW', ?5, ?6
 WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
 AND EXISTS (
-    SELECT 1 FROM v_node_clock_offsets c
-    JOIN v_node_clock_offsets b ON b.id = ?4
+    SELECT 1 FROM media_nodes c
+    JOIN media_nodes b ON b.id = ?4
     WHERE c.id = ?1
-      AND c.offset_seconds = COALESCE(json_extract(?5, '$.offsetSeconds'), 0)
-      AND b.offset_seconds = COALESCE(json_extract(?5, '$.basisOffsetSeconds'), 0)
+      AND c.capture_clock_offset_seconds = COALESCE(json_extract(?5, '$.offsetSeconds'), 0)
+      AND b.capture_clock_offset_seconds = COALESCE(json_extract(?5, '$.basisOffsetSeconds'), 0)
 )
 AND (?6 IS NULL OR EXISTS (
-    SELECT 1 FROM v_node_clock_offsets a
+    SELECT 1 FROM media_nodes a
     WHERE a.id = ?6
-      AND a.offset_seconds = COALESCE(json_extract(?5, '$.basisAfterOffsetSeconds'), 0)
+      AND a.capture_clock_offset_seconds = COALESCE(json_extract(?5, '$.basisAfterOffsetSeconds'), 0)
 ))
 AND NOT EXISTS (
     SELECT 1 FROM node_location_suggestions r
@@ -292,6 +294,32 @@ WHERE state = 'NEEDS_REVIEW'
                     AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
                     AND e.tier IN (1, 2)));
 
+-- name: ExpireOutdatedPendingSuggestions :execrows
+-- Expire pending proposals the capture times no longer support: a clip they
+-- are based on is not within window seconds of the asset any more, an
+-- interpolated one no longer lies between its two clips, a time is gone, or a
+-- clock offset differs from the one it was computed with.
+-- Skipped while a camera clock change is only partly applied, when the asset
+-- and its clips may briefly disagree.
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
+  AND NOT EXISTS (
+      SELECT 1 FROM media_nodes n
+      JOIN media_nodes b ON b.id = node_location_suggestions.basis_node_id
+      LEFT JOIN media_nodes a ON a.id = node_location_suggestions.basis_after_node_id
+      WHERE n.id = node_location_suggestions.node_id
+        AND n.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.offsetSeconds'), 0)
+        AND b.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.basisOffsetSeconds'), 0)
+        AND abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix) <= CAST(sqlc.arg(window_seconds) AS INTEGER)
+        AND (node_location_suggestions.basis_after_node_id IS NULL
+             OR (a.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.basisAfterOffsetSeconds'), 0)
+                 AND b.captured_at_corrected_unix <= n.captured_at_corrected_unix
+                 AND a.captured_at_corrected_unix >= n.captured_at_corrected_unix
+                 AND a.captured_at_corrected_unix - n.captured_at_corrected_unix <= CAST(sqlc.arg(window_seconds) AS INTEGER))));
+
 -- name: ExpirePendingSuggestionsForClockOffset :exec
 UPDATE node_location_suggestions
 SET expired_at = unixepoch()
@@ -304,17 +332,28 @@ WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
         AND COALESCE(json_extract(evidence_json, '$.basisAfterOffsetSeconds'), 0) <> CAST(sqlc.arg(applied_offset) AS INTEGER)));
 
 -- name: LocationSuggestionOffsetsCurrent :one
+-- Whether a proposal was computed with the clock offsets now stored on its
+-- nodes. While a camera clock change is being applied the stored offsets may be
+-- the old ones, so the wanted ones (v_node_clock_offsets) must match as well,
+-- except on a node with a hand-set time, which keeps its offset.
 SELECT EXISTS (
     SELECT 1 FROM node_location_suggestions s
-    JOIN v_node_clock_offsets c ON c.id = s.node_id
-    JOIN v_node_clock_offsets b ON b.id = s.basis_node_id
+    JOIN media_nodes c ON c.id = s.node_id
+    JOIN media_nodes b ON b.id = s.basis_node_id
+    LEFT JOIN media_nodes a ON a.id = s.basis_after_node_id
     WHERE s.id = ?
-      AND c.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.offsetSeconds'), 0)
-      AND b.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisOffsetSeconds'), 0)
-      AND (s.basis_after_node_id IS NULL OR EXISTS (
-          SELECT 1 FROM v_node_clock_offsets a
-          WHERE a.id = s.basis_after_node_id
-            AND a.offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisAfterOffsetSeconds'), 0)))
+      AND c.capture_clock_offset_seconds = COALESCE(json_extract(s.evidence_json, '$.offsetSeconds'), 0)
+      AND b.capture_clock_offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisOffsetSeconds'), 0)
+      AND (s.basis_after_node_id IS NULL
+           OR a.capture_clock_offset_seconds = COALESCE(json_extract(s.evidence_json, '$.basisAfterOffsetSeconds'), 0))
+      AND (NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
+           OR NOT EXISTS (
+               SELECT 1 FROM v_node_clock_offsets v
+               JOIN media_nodes m ON m.id = v.id
+               WHERE v.id IN (s.node_id, s.basis_node_id, s.basis_after_node_id)
+                 AND v.offset_seconds <> m.capture_clock_offset_seconds
+                 AND NOT EXISTS (SELECT 1 FROM node_metadata hs WHERE hs.node_id = m.id AND hs.source = 'internal'
+                                 AND hs.key = 'internal:capture_time_source' AND hs.value = 'user')))
 );
 
 -- name: GetPendingLocationSuggestionForNode :one
@@ -379,6 +418,21 @@ UPDATE node_location_suggestions
 SET expired_at = unixepoch()
 WHERE state = 'NEEDS_REVIEW'
   AND expired_at IS NULL
+  AND (node_id = sqlc.arg(node_id)
+    OR basis_node_id = sqlc.arg(node_id)
+    OR basis_after_node_id = sqlc.arg(node_id));
+
+-- name: ExpirePendingSuggestionsIfCaptureMoved :exec
+-- ExpirePendingSuggestionForNode, but only when the node's corrected capture
+-- time or clock offset differs from what it was before the caller's write.
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW'
+  AND expired_at IS NULL
+  AND EXISTS (SELECT 1 FROM media_nodes n
+              WHERE n.id = sqlc.arg(node_id)
+                AND (n.captured_at_corrected_unix IS NOT sqlc.narg(previous_corrected_unix)
+                     OR n.capture_clock_offset_seconds <> sqlc.arg(previous_offset_seconds)))
   AND (node_id = sqlc.arg(node_id)
     OR basis_node_id = sqlc.arg(node_id)
     OR basis_after_node_id = sqlc.arg(node_id));

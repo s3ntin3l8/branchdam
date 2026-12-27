@@ -579,6 +579,10 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 
 	err := r.DB.InTx(ctx, func(q *sqlcgen.Queries) error {
 		if it.Redate {
+			before, err := q.GetMediaNodeByID(ctx, it.NodeID)
+			if err != nil {
+				return err
+			}
 			n, err := q.RedateUploadedNode(ctx, sqlcgen.RedateUploadedNodeParams{
 				ID:                it.NodeID,
 				OldCapturedAtUnix: sql.NullInt64{Int64: it.OldCapturedAt, Valid: it.oldCapturedValid},
@@ -600,6 +604,11 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{NodeID: it.NodeID, Source: "internal", Key: k, Value: v}); err != nil {
 					return err
 				}
+			}
+			if err := q.ExpirePendingSuggestionsIfCaptureMoved(ctx, sqlcgen.ExpirePendingSuggestionsIfCaptureMovedParams{
+				NodeID: it.NodeID, PreviousCorrectedUnix: before.CapturedAtCorrectedUnix, PreviousOffsetSeconds: before.CaptureClockOffsetSeconds,
+			}); err != nil {
+				return err
 			}
 			if err := captureoffset.Enqueue(ctx, q, it.NodeID); err != nil {
 				return err
