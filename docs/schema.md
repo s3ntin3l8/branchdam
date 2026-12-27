@@ -1452,8 +1452,9 @@ targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
    another location (or none), or the time between it and the asset changed.
    The rejected row is that memory; the reject adds `rejectedGapSeconds` (and
    `rejectedAfterGapSeconds`) to its evidence, how long after each clip the
-   asset was shot. Rows rejected before that was recorded cannot show a
-   corrected time, only a corrected location.
+   asset was shot. Migration 00145 recorded them for the rows rejected before
+   that, as of the upgrade. When a file gets a new version, the rejections of
+   the asset, and those based on the clip, move to the new node.
 
 `state` is `NEEDS_REVIEW` until a person decides, then `CONFIRMED` or
 `REJECTED`; a partial unique index on `(node_id)` keeps one pending

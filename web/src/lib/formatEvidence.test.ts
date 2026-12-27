@@ -283,3 +283,9 @@ describe("humanizeKey", () => {
     expect(humanizeKey("___")).toBe("___");
   });
 });
+
+describe("location rejection bookkeeping", () => {
+  it("is not shown as a signal", () => {
+    expect(formatEvidence('{"rejectedGapSeconds":600,"rejectedAfterGapSeconds":-300}')).toEqual({ kind: "empty" });
+  });
+});

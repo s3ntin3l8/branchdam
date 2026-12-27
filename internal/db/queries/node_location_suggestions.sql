@@ -149,6 +149,22 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = n.id)
 ORDER BY c.id, n.id;
 
+-- name: MoveRejectedSuggestionsNode :exec
+-- The rejections of a superseded asset now answer for its successor. Moving
+-- its file's bytes along corrects nothing.
+UPDATE node_location_suggestions SET node_id = sqlc.arg('successor_id')
+WHERE node_id = sqlc.arg('superseded_id') AND state = 'REJECTED';
+
+-- name: MoveRejectedSuggestionsBasis :exec
+-- A rejection follows the clip it was based on to its new version, so that a
+-- location or time corrected in the file shows.
+UPDATE node_location_suggestions SET basis_node_id = sqlc.arg('successor_id')
+WHERE basis_node_id = sqlc.arg('superseded_id') AND state = 'REJECTED';
+
+-- name: MoveRejectedSuggestionsBasisAfter :exec
+UPDATE node_location_suggestions SET basis_after_node_id = sqlc.arg('successor_id')
+WHERE basis_after_node_id = sqlc.arg('superseded_id') AND state = 'REJECTED';
+
 -- name: ListRejectedLocationSuggestions :many
 -- The rejected proposals of one batch's nodes, with where their clips are now
 -- and how many seconds after each clip the asset was shot, for the pass to

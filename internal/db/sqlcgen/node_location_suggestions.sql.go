@@ -1071,6 +1071,55 @@ func (q *Queries) MarkLocationSuggestionStamped(ctx context.Context, nodeID int6
 	return err
 }
 
+const moveRejectedSuggestionsBasis = `-- name: MoveRejectedSuggestionsBasis :exec
+UPDATE node_location_suggestions SET basis_node_id = ?1
+WHERE basis_node_id = ?2 AND state = 'REJECTED'
+`
+
+type MoveRejectedSuggestionsBasisParams struct {
+	SuccessorID  int64
+	SupersededID int64
+}
+
+// A rejection follows the clip it was based on to its new version, so that a
+// location or time corrected in the file shows.
+func (q *Queries) MoveRejectedSuggestionsBasis(ctx context.Context, arg MoveRejectedSuggestionsBasisParams) error {
+	_, err := q.db.ExecContext(ctx, moveRejectedSuggestionsBasis, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
+const moveRejectedSuggestionsBasisAfter = `-- name: MoveRejectedSuggestionsBasisAfter :exec
+UPDATE node_location_suggestions SET basis_after_node_id = ?1
+WHERE basis_after_node_id = ?2 AND state = 'REJECTED'
+`
+
+type MoveRejectedSuggestionsBasisAfterParams struct {
+	SuccessorID  sql.NullInt64
+	SupersededID sql.NullInt64
+}
+
+func (q *Queries) MoveRejectedSuggestionsBasisAfter(ctx context.Context, arg MoveRejectedSuggestionsBasisAfterParams) error {
+	_, err := q.db.ExecContext(ctx, moveRejectedSuggestionsBasisAfter, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
+const moveRejectedSuggestionsNode = `-- name: MoveRejectedSuggestionsNode :exec
+UPDATE node_location_suggestions SET node_id = ?1
+WHERE node_id = ?2 AND state = 'REJECTED'
+`
+
+type MoveRejectedSuggestionsNodeParams struct {
+	SuccessorID  int64
+	SupersededID int64
+}
+
+// The rejections of a superseded asset now answer for its successor. Moving
+// its file's bytes along corrects nothing.
+func (q *Queries) MoveRejectedSuggestionsNode(ctx context.Context, arg MoveRejectedSuggestionsNodeParams) error {
+	_, err := q.db.ExecContext(ctx, moveRejectedSuggestionsNode, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
 const rejectLocationSuggestion = `-- name: RejectLocationSuggestion :execrows
 UPDATE node_location_suggestions
 SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch(),

@@ -2940,6 +2940,13 @@ type Querier interface {
 	// Carries a superseded node's open device delete to its successor, so the new
 	// version stays hidden. One the successor already has is kept.
 	MoveOpenDeviceDelete(ctx context.Context, arg MoveOpenDeviceDeleteParams) error
+	// A rejection follows the clip it was based on to its new version, so that a
+	// location or time corrected in the file shows.
+	MoveRejectedSuggestionsBasis(ctx context.Context, arg MoveRejectedSuggestionsBasisParams) error
+	MoveRejectedSuggestionsBasisAfter(ctx context.Context, arg MoveRejectedSuggestionsBasisAfterParams) error
+	// The rejections of a superseded asset now answer for its successor. Moving
+	// its file's bytes along corrects nothing.
+	MoveRejectedSuggestionsNode(ctx context.Context, arg MoveRejectedSuggestionsNodeParams) error
 	// Used by /agent/handshake to find the device's newest unexpired key that
 	// the caller hasn't been told about yet. ?2 is the caller's current
 	// key_id; we filter strictly newer (created_at, id) so the caller is

@@ -12,6 +12,10 @@ import (
 // not a correction.
 const samePointKm = 0.001
 
+// sameGapSeconds is how far apart two readings of one capture gap may be: a
+// re-read that rounds a fraction of a second the other way.
+const sameGapSeconds = 2
+
 // dropRejected leaves out the proposals a person's earlier rejection of the
 // same asset still answers.
 func dropRejected(proposals []suggestionProposal, rejections []sqlcgen.ListRejectedLocationSuggestionsRow) []suggestionProposal {
@@ -72,7 +76,7 @@ func rejectedGap(atRejection *int64, node, clip sql.NullInt64) (int64, bool) {
 		return 0, false
 	}
 	now := node.Int64 - clip.Int64
-	if atRejection != nil && *atRejection != now {
+	if atRejection != nil && deltaSeconds(*atRejection, now) > sameGapSeconds {
 		return 0, false
 	}
 	return deltaSeconds(now, 0), true
