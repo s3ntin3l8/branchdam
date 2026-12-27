@@ -135,6 +135,28 @@ assets").
   vectors after a model change. Once the worker resets it, requests see a partial index (a
   partial ranking, or `no_smart_vectors`) until the reload finishes.
 
+### Narrowing and result fields
+
+Both modes (`perceptual` too) take optional filters that narrow the candidates **before**
+ranking and `limit`. They run through the asset list's own filter query, so they mean what
+they mean there:
+
+- `mediaType`: `photo` or `video` (repeatable on the route, any-of). As on the asset list,
+  `photo` leaves out both ends of an accepted `FRAME_OF` edge.
+- `capturedFrom`, `capturedTo`: RFC 3339, from inclusive, to exclusive, on the corrected
+  capture time. An asset with no capture time matches no range.
+- `location`: city, region, country (name or ISO code) or named place, case-insensitive
+  (repeatable on the route, any-of).
+
+With any filter set, a superseded asset is not a candidate, as it is not on the list. An
+invalid media type or range is a `422` (a tool error over MCP).
+
+Each result also carries `mediaType`, `capturedAtUnix`, `captureUtcOffsetMin`,
+`durationSeconds`, `width`, `height` (the size as shown) and `location`, omitted when
+unknown, read for the whole page in one query. `location` has `get_asset`'s `lat`, `lon`,
+`source`, `countryCode`, `country`, `admin1`, `city`, `estimated` and `places`; the
+altitudes, source and basis node ids, author and update time need `get_asset`.
+
 ## Lineage proposals
 
 With `graph.clipLineage.enabled` (off by default) the frame vectors also propose lineage

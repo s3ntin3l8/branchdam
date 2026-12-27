@@ -281,7 +281,7 @@ func TestListSimilarPerceptualWireUnchanged(t *testing.T) {
 	node, err := database.Reader.GetMediaNodeByID(context.Background(), ids.exact)
 	require.NoError(t, err)
 	want := `{"$schema":"https://example.com/schemas/SimilarAssetsOutputBody.json","assets":[{"id":` + strconv.FormatInt(ids.exact, 10) + `,"nodeUuid":"` + node.NodeUuid +
-		`","filePath":"/exact.jpg","fileName":"exact.jpg","thumbState":"` + node.ThumbState + `","distance":0}]}`
+		`","filePath":"/exact.jpg","fileName":"exact.jpg","thumbState":"` + node.ThumbState + `","distance":0,"mediaType":"photo"}]}`
 	assert.Equal(t, want, strings.TrimSpace(omitted))
 	assert.Contains(t, omitted, `"distance":0`)
 	assert.NotContains(t, omitted, "smartMatch")

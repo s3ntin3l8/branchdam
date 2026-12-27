@@ -2657,6 +2657,12 @@ type Querier interface {
 	// lineage and auto tags are derived from files and edges and stay out of the
 	// sidecar. node_ids is a JSON array.
 	ListSidecarOwnedTags(ctx context.Context, nodeIds string) ([]ListSidecarOwnedTagsRow, error)
+	// The capture, size, duration and place fields of one page of similar
+	// assets, in one statement whatever the page size. display_metadata is the
+	// same JSON object the asset list reads. estimated follows GetLocationEstimate:
+	// the location, or one it was copied from down the lineage, is a confirmed
+	// suggestion's point.
+	ListSimilarAssetFields(ctx context.Context, nodeIds string) ([]ListSimilarAssetFieldsRow, error)
 	// The rows of GET /api/v1/assets/{id}/stack, in capture order. The columns
 	// beside the node are ListMediaNodes' display_metadata and preview_node_id.
 	ListStackNodes(ctx context.Context, arg ListStackNodesParams) ([]ListStackNodesRow, error)

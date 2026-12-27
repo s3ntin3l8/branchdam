@@ -120,6 +120,11 @@ type FindSimilarInput struct {
 	Limit       int64  `json:"limit,omitempty" jsonschema:"page size from 1 to 100; omitted means 20"`
 	MaxDistance *int64 `json:"maxDistance,omitempty" jsonschema:"maximum Hamming distance from 0 to 64, perceptual mode only; omitted means 12"`
 	Mode        string `json:"mode,omitempty" jsonschema:"perceptual (perceptual-hash distance) or semantic (smart-search frame vectors); omitted means perceptual"`
+
+	MediaType    string `json:"mediaType,omitempty" jsonschema:"only candidates of this type: photo or video, as for search_assets"`
+	CapturedFrom string `json:"capturedFrom,omitempty" jsonschema:"RFC 3339 date-time; only candidates captured at or after it"`
+	CapturedTo   string `json:"capturedTo,omitempty" jsonschema:"RFC 3339 date-time; only candidates captured before it"`
+	Location     string `json:"location,omitempty" jsonschema:"city, region, country (name or ISO code) or named place where the candidate was shot, case-insensitive; see list_locations"`
 }
 
 // FindMomentsInput is the find_moments tool.

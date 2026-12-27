@@ -155,7 +155,7 @@ describe("AssetDetailPage quality", () => {
       enabled: true, configured: true, reachable: true, model: "", reindexing: false,
       indexed: 2, backlog: 0, failed: 0, skipped: 0,
     });
-    vi.mocked(api.getSimilarAssets).mockResolvedValueOnce({ assets: [{ ...otherAsset, distance: 4 }] });
+    vi.mocked(api.getSimilarAssets).mockResolvedValueOnce({ assets: [{ ...otherAsset, durationSeconds: undefined, distance: 4 }] });
     const storedQuality = (nodeId: number, values: Record<string, string>) =>
       Object.entries(values).map(([key, value]) => ({ nodeId, source: "internal", key: `quality:${key}`, value }));
     vi.mocked(api.getAssetMetadata)
