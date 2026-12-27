@@ -3,6 +3,7 @@ package geotag
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"math/rand/v2"
 	"testing"
@@ -203,7 +204,7 @@ func TestLocationEstimateFollowsLineage(t *testing.T) {
 	e.setUserLocation(original, sug.Lat, sug.Lon)
 	e.run()
 	for _, id := range []int64{phone, original, export, copied} {
-		if est, err := e.db.Reader.GetLocationEstimate(context.Background(), id); err != sql.ErrNoRows {
+		if est, err := e.db.Reader.GetLocationEstimate(context.Background(), id); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("estimate of %d = %+v, %v; want none", id, est, err)
 		}
 	}
