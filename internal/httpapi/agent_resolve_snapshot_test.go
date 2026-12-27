@@ -150,7 +150,7 @@ func TestResolveSnapshotCreateRefreshAndSoftDetach(t *testing.T) {
 func TestResolveSnapshotUnresolvedAndReviewedSafety(t *testing.T) {
 	t.Parallel()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
-	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\a.mov", "original")
+	body := resolveSnapshotBody(targetUUID, sourceUUID, "D:\\gone.mov", "original")
 	if rr := postResolveSnapshot(t, srv, body); rr.Code != http.StatusOK {
 		t.Fatalf("initial snapshot: %d %s", rr.Code, rr.Body.String())
 	}

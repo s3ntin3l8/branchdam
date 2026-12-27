@@ -13,10 +13,15 @@ FROM media_edges
 WHERE target_node_id = ?1 AND relationship_type = 'PROJECT_SIDECAR';
 
 -- name: RefreshResolveEdge :exec
--- confidence only goes up: a fast-hash match never lowers a stronger edge.
+-- confidence only goes up and AUTO_ACCEPTED is never taken back: a weaker
+-- match never lowers a stronger edge. Only a confidence raise accepts an edge,
+-- so one a person reset to NEEDS_REVIEW is not re-accepted by the same match.
 UPDATE media_edges
 SET evidence_json = sqlc.arg(evidence_json),
     confidence = MAX(confidence, CAST(sqlc.arg(confidence) AS REAL)),
+    review_state = CASE WHEN CAST(sqlc.arg(review_state) AS TEXT) = 'AUTO_ACCEPTED'
+                             AND CAST(sqlc.arg(confidence) AS REAL) > confidence
+                        THEN 'AUTO_ACCEPTED' ELSE review_state END,
     is_active = 1, updated_at = unixepoch()
 WHERE id = sqlc.arg(id) AND resolver = 'resolve_project_db'
   AND review_state NOT IN ('CONFIRMED', 'REJECTED');
@@ -25,8 +30,22 @@ WHERE id = sqlc.arg(id) AND resolver = 'resolve_project_db'
 UPDATE media_edges
 SET resolver = 'resolve_project_db', evidence_json = sqlc.arg(evidence_json),
     confidence = MAX(confidence, CAST(sqlc.arg(confidence) AS REAL)),
+    review_state = CASE WHEN CAST(sqlc.arg(review_state) AS TEXT) = 'AUTO_ACCEPTED'
+                             AND CAST(sqlc.arg(confidence) AS REAL) > confidence
+                        THEN 'AUTO_ACCEPTED' ELSE review_state END,
     is_active = 1, updated_at = unixepoch()
 WHERE id = sqlc.arg(id) AND resolver = 'evidence_reference'
+  AND review_state NOT IN ('CONFIRMED', 'REJECTED');
+
+-- name: ReproposeResolveEdge :exec
+-- A removed edge that only a file name finds again is a new proposal, not the
+-- accepted edge it was: the one place a Resolve edge loses confidence.
+UPDATE media_edges
+SET resolver = 'resolve_project_db', evidence_json = sqlc.arg(evidence_json),
+    confidence = sqlc.arg(confidence), review_state = 'NEEDS_REVIEW',
+    is_active = 1, updated_at = unixepoch()
+WHERE id = sqlc.arg(id) AND is_active = 0
+  AND resolver IN ('resolve_project_db', 'evidence_reference')
   AND review_state NOT IN ('CONFIRMED', 'REJECTED');
 
 -- name: InactivateResolveEdge :exec

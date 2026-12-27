@@ -1043,6 +1043,23 @@ func (r *ProjectSidecarResolver) resolveReference(ctx context.Context, rawPath, 
 // A project file or evidence payload may really use a copy: an exact path
 // reaches it, and a name does when only copies match.
 func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, childID int64, rewrites []config.PathRewrite, lookup Lookup, logName string) *Node {
+	node, _ := resolveReference(ctx, rawPath, childPath, childID, rewrites, lookup, logName, referenceOptions{})
+	return node
+}
+
+// referenceOptions narrows resolveReference for ResolveMediaPath. The zero
+// value is resolveReferenceTarget's behaviour.
+type referenceOptions struct {
+	noName   bool
+	eligible func(Node) bool
+}
+
+// resolveReference is resolveReferenceTarget that also reports whether only
+// the file name matched.
+func resolveReference(ctx context.Context, rawPath, childPath string, childID int64, rewrites []config.PathRewrite, lookup Lookup, logName string, opts referenceOptions) (*Node, bool) {
+	// rawPath may be device input; keep it on one log line.
+	oneLine := strings.NewReplacer("\n", "", "\r", "").Replace
+	eligible := func(n Node) bool { return opts.eligible == nil || opts.eligible(n) }
 	isCopy := func(id int64) bool {
 		copied, err := lookup.IsPublishedCopy(ctx, id)
 		if err != nil {
@@ -1052,7 +1069,7 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 		return copied
 	}
 	named := func(node *Node) bool {
-		return node != nil && node.ID != childID && (logName != renderManifestResolver || !isCopy(node.ID))
+		return node != nil && node.ID != childID && eligible(*node) && (logName != renderManifestResolver || !isCopy(node.ID))
 	}
 
 	// candidates drops the referring node, and copies as described above.
@@ -1060,7 +1077,7 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 		var originals, copies []Node
 		for _, n := range nodes {
 			switch {
-			case n.ID == childID:
+			case n.ID == childID || !eligible(n):
 			case isCopy(n.ID):
 				copies = append(copies, n)
 			default:
@@ -1075,14 +1092,14 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 
 	// 1. Try exact container path match
 	if node, err := lookup.ByPath(ctx, rawPath); err == nil && named(node) {
-		return node
+		return node, false
 	}
 
 	// 2. Try operator prefix rewrites
 	rewritten := applyPathRewrite(rawPath, rewrites)
 	if rewritten != rawPath {
 		if node, err := lookup.ByPath(ctx, rewritten); err == nil && named(node) {
-			return node
+			return node, false
 		}
 	}
 
@@ -1102,21 +1119,21 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 		// A lookup cut off at its cap may hide another match.
 		truncated := len(nodes) >= previousPathCandidateCap
 		if len(matches) == 1 && !truncated {
-			return &matches[0]
+			return &matches[0], false
 		}
 		if len(matches) > 1 || truncated {
 			slog.Warn(logName+" ambiguous previous-path reference match skipped",
 				"project_file", childPath,
-				"raw_reference", rawPath,
-				"previous_path", p,
+				"raw_reference", oneLine(rawPath),
+				"previous_path", oneLine(p),
 				"candidate_count", len(matches),
 			)
 			sawAmbiguous = true
 			continue
 		}
 	}
-	if sawAmbiguous {
-		return nil
+	if sawAmbiguous || opts.noName {
+		return nil, false
 	}
 
 	// 4. Fallback matching by filename (basename)
@@ -1127,19 +1144,19 @@ func resolveReferenceTarget(ctx context.Context, rawPath, childPath string, chil
 			matches := candidates(nodes)
 			// As above: a truncated group is not a single match.
 			if len(matches) == 1 && len(nodes) < FileNameCandidateCap {
-				return &matches[0]
+				return &matches[0], true
 			}
 			if len(matches) > 1 {
 				slog.Warn(logName+" ambiguous reference match skipped",
 					"project_file", childPath,
-					"raw_reference", rawPath,
+					"raw_reference", oneLine(rawPath),
 					"candidate_count", len(matches),
 				)
 			}
 		}
 	}
 
-	return nil
+	return nil, false
 }
 
 func applyPathRewrite(rawPath string, rewrites []config.PathRewrite) string {

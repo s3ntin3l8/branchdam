@@ -3150,7 +3150,9 @@ type Querier interface {
 	// may match a clock offset keyed by the raw model; the insert and update queries
 	// see only the stored model, so the pipeline calls this once the raw row is written.
 	RefreshNodeClockOffset(ctx context.Context, id int64) error
-	// confidence only goes up: a fast-hash match never lowers a stronger edge.
+	// confidence only goes up and AUTO_ACCEPTED is never taken back: a weaker
+	// match never lowers a stronger edge. Only a confidence raise accepts an edge,
+	// so one a person reset to NEEDS_REVIEW is not re-accepted by the same match.
 	RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error
 	// Refreshes the names of a person's location after a geocoder data bump,
 	// keeping their coordinates and attribution.
@@ -3163,6 +3165,9 @@ type Querier interface {
 	// on. Like any file the server writes into exports, this one keeps none.
 	ReleaseExportFullHash(ctx context.Context, id int64) error
 	RenameSavedAssetFilter(ctx context.Context, arg RenameSavedAssetFilterParams) (SavedAssetFilter, error)
+	// A removed edge that only a file name finds again is a new proposal, not the
+	// accepted edge it was: the one place a Resolve edge loses confidence.
+	ReproposeResolveEdge(ctx context.Context, arg ReproposeResolveEdgeParams) error
 	// Hands a retired folder-rule frame edge to the loose-frame fallback, when its
 	// frames left their set folder. This LOWERS confidence, on purpose: the one
 	// exception to "confidence only ever goes up" (docs/schema.md). UpsertMediaEdge

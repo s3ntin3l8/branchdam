@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,17 +12,34 @@ import (
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/apierr"
+	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/graph"
 )
 
-// Server-side matching of the Resolve clips a device could not identify, by
-// fast hash and size. A fast hash is not proof of content, so the matched
-// node is never named in a response: the device only gets counts.
+// Server-side matching of the Resolve clips a device could not identify: by
+// fast hash and size, else by the clip's path or file name. Neither is proof
+// of content, so the matched node is never named in a response: the device
+// only gets counts.
 
 const (
-	resolveFastHashConfidence = 0.95
-	resolveMatchedByFastHash  = "fast_hash"
+	resolveMatchedByFastHash = "fast_hash"
+	resolveMatchedByPath     = "path"
+	resolveMatchedByName     = "file_name"
 )
+
+// resolveMatchStrength is the confidence and review state of an edge for a
+// match; "" is a source the device identified. A name alone needs review.
+func resolveMatchStrength(match string) (float64, string) {
+	switch match {
+	case "":
+		return 1, "AUTO_ACCEPTED"
+	case resolveMatchedByName:
+		return 0.70, "NEEDS_REVIEW"
+	default:
+		return 0.95, "AUTO_ACCEPTED"
+	}
+}
 
 // errResolveDryRun rolls a dry run's transaction back after all of its work.
 var errResolveDryRun = errors.New("resolve snapshot dry run")
@@ -30,19 +48,27 @@ var errResolveDryRun = errors.New("resolve snapshot dry run")
 // plus the other paths matched to that same source.
 type resolveMember struct {
 	ResolveSnapshotMembership
-	byFastHash bool     // the source was matched by the server
-	aliases    []string // further fast-hash-matched paths with this source
+	match        string   // how the server matched the source; "" if the device did
+	aliases      []string // further server-matched paths with this source
+	aliasMatches []string // how each of aliases was matched
 }
 
 func (m resolveMember) paths() []string {
 	return append([]string{m.MediaFilePath}, m.aliases...)
 }
 
-func (m resolveMember) matchedCount() int {
-	if m.byFastHash {
-		return 1 + len(m.aliases)
+// countMatches adds the member's server-matched paths to the response counts.
+func (m resolveMember) countMatches(stats *ResolveSnapshotResult) {
+	for _, match := range append([]string{m.match}, m.aliasMatches...) {
+		switch match {
+		case resolveMatchedByFastHash:
+			stats.MatchedByFastHash++
+		case resolveMatchedByPath:
+			stats.MatchedByPath++
+		case resolveMatchedByName:
+			stats.MatchedByName++
+		}
 	}
-	return len(m.aliases)
 }
 
 func validateResolveEvidence(m ResolveSnapshotMembership) error {
@@ -57,68 +83,136 @@ func validateResolveEvidence(m ResolveSnapshotMembership) error {
 }
 
 // validateResolveClipMatch checks the fast-hash fields of a membership without
-// a sourceNodeUuid, normalizing the hash, and reports whether it has both.
-func validateResolveClipMatch(m *ResolveSnapshotMembership) (bool, error) {
+// a sourceNodeUuid, normalizing the hash, and the evidence of one that has both.
+func validateResolveClipMatch(m *ResolveSnapshotMembership) error {
 	m.FastHash = strings.ToLower(strings.TrimSpace(m.FastHash))
 	if m.FastHash != "" && !isHexChars(m.FastHash, 16) {
-		return false, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "fastHash must be 16 hexadecimal characters")
+		return apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "fastHash must be 16 hexadecimal characters")
 	}
 	if m.SizeBytes < 0 {
-		return false, apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "sizeBytes must not be negative")
+		return apierr.New(http.StatusBadRequest, apierr.CodeValidationFailed, "sizeBytes must not be negative")
 	}
 	if m.FastHash == "" || m.SizeBytes == 0 {
-		return false, nil
+		return nil
 	}
 	if len(m.EvidenceJSON) > 0 && string(m.EvidenceJSON) != "null" {
 		if err := validateResolveEvidence(*m); err != nil {
-			return false, err
+			return err
 		}
 	}
-	return true, nil
+	return nil
 }
 
-// matchResolveClips returns the members that match exactly one live node, with
-// SourceNodeUUID set to it. Originals outrank published copies, which hold the
-// same bytes (the rule of graph's reference candidates).
-func (s *Server) matchResolveClips(ctx context.Context, members []ResolveSnapshotMembership) ([]ResolveSnapshotMembership, error) {
+// matchResolveClips returns the members the server can give a source, with
+// SourceNodeUUID set to it: by fast hash and size, else by path or name.
+func (s *Server) matchResolveClips(ctx context.Context, members []ResolveSnapshotMembership) ([]resolveMember, error) {
 	if len(members) == 0 {
 		return nil, nil
 	}
-	var matched []ResolveSnapshotMembership
+	var rewrites []config.PathRewrite
+	if cfg := s.cfg(); cfg != nil {
+		rewrites = cfg.PathRewrites
+	}
+	var matched []resolveMember
 	err := s.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+		locations, err := q.ListStorageLocations(ctx)
+		if err != nil {
+			return fmt.Errorf("list storage locations: %w", err)
+		}
+		virtual := make(map[int64]bool, len(locations))
+		for _, loc := range locations {
+			virtual[loc.ID] = loc.IsVirtual != 0
+		}
+		lookup := graph.NewLookup(q)
 		for _, m := range members {
-			rows, err := q.ListResolveClipCandidates(ctx, sqlcgen.ListResolveClipCandidatesParams{FastHash: m.FastHash, SizeBytes: m.SizeBytes})
-			if err != nil {
-				return fmt.Errorf("list clip candidates: %w", err)
-			}
-			var originals, copies []string
-			for _, row := range rows {
-				if row.IsCopy != 0 {
-					copies = append(copies, row.NodeUuid)
-				} else {
-					originals = append(originals, row.NodeUuid)
+			hasBytes := m.FastHash != "" && m.SizeBytes > 0
+			if hasBytes {
+				source, err := matchResolveFastHash(ctx, q, m)
+				if err != nil {
+					return err
+				}
+				if source != "" {
+					m.SourceNodeUUID = source
+					matched = append(matched, resolveMember{ResolveSnapshotMembership: m, match: resolveMatchedByFastHash})
+					continue
 				}
 			}
-			if len(originals) == 0 {
-				originals = copies
+
+			// A failed check must not just drop a candidate: that could make
+			// an ambiguous name look unique.
+			var checkErr error
+			node, byName := graph.ResolveMediaPath(ctx, graph.MediaPathQuery{
+				Path: m.MediaFilePath, Rewrites: rewrites, NoName: hasBytes,
+				Eligible: func(n graph.Node) bool {
+					row, err := q.GetMediaNodeByID(ctx, n.ID)
+					if err != nil {
+						checkErr = err
+						return false
+					}
+					return !virtual[row.StorageLocationID] && (row.LifecycleState == "ACTIVE" || row.LifecycleState == "HIDDEN")
+				},
+			}, lookup)
+			if checkErr != nil {
+				return fmt.Errorf("check path candidate: %w", checkErr)
 			}
-			if len(originals) != 1 {
+			if node == nil {
 				continue
 			}
-			m.SourceNodeUUID = originals[0]
-			matched = append(matched, m)
+			row, err := q.GetMediaNodeByID(ctx, node.ID)
+			if err != nil {
+				return fmt.Errorf("read matched node: %w", err)
+			}
+			// Only a hashed member's evidence was validated with the request;
+			// for the others, evidence that names something else is dropped.
+			if !hasBytes && validateResolveEvidence(m) != nil {
+				m.EvidenceJSON = nil
+			}
+			m.SourceNodeUUID = row.NodeUuid
+			match := resolveMatchedByPath
+			if byName {
+				match = resolveMatchedByName
+			}
+			matched = append(matched, resolveMember{ResolveSnapshotMembership: m, match: match})
 		}
 		return nil
 	})
 	return matched, err
 }
 
+// matchResolveFastHash returns the UUID of the one live node with the member's
+// bytes, or "". Originals outrank published copies, which hold the same bytes
+// (the rule of graph's reference candidates).
+func matchResolveFastHash(ctx context.Context, q *sqlcgen.Queries, m ResolveSnapshotMembership) (string, error) {
+	rows, err := q.ListResolveClipCandidates(ctx, sqlcgen.ListResolveClipCandidatesParams{FastHash: m.FastHash, SizeBytes: m.SizeBytes})
+	if err != nil {
+		return "", fmt.Errorf("list clip candidates: %w", err)
+	}
+	var originals, copies []string
+	for _, row := range rows {
+		if row.IsCopy != 0 {
+			copies = append(copies, row.NodeUuid)
+		} else {
+			originals = append(originals, row.NodeUuid)
+		}
+	}
+	if len(originals) == 0 {
+		originals = copies
+	}
+	if len(originals) != 1 {
+		return "", nil
+	}
+	return originals[0], nil
+}
+
 // addResolveMatches folds the matched members into desired, one entry per
 // source and timeline. An entry the device identified itself wins; among
-// matches, the smallest path does, so the same input gives the same evidence.
-func addResolveMatches(desired map[string]map[string]resolveMember, matched []ResolveSnapshotMembership) {
-	slices.SortFunc(matched, func(a, b ResolveSnapshotMembership) int {
-		return strings.Compare(a.MediaFilePath, b.MediaFilePath)
+// matches the strongest does, then the smallest path, so the same input gives
+// the same evidence.
+func addResolveMatches(desired map[string]map[string]resolveMember, matched []resolveMember) {
+	slices.SortFunc(matched, func(a, b resolveMember) int {
+		confidenceA, _ := resolveMatchStrength(a.match)
+		confidenceB, _ := resolveMatchStrength(b.match)
+		return cmp.Or(cmp.Compare(confidenceB, confidenceA), strings.Compare(a.MediaFilePath, b.MediaFilePath))
 	})
 	primary := make(map[string]string) // timeline + source -> desired path
 	for tl, members := range desired {
@@ -131,18 +225,19 @@ func addResolveMatches(desired map[string]map[string]resolveMember, matched []Re
 		if path, ok := primary[key]; ok {
 			entry := desired[m.TimelineID][path]
 			entry.aliases = append(entry.aliases, m.MediaFilePath)
+			entry.aliasMatches = append(entry.aliasMatches, m.match)
 			desired[m.TimelineID][path] = entry
 			continue
 		}
 		if desired[m.TimelineID] == nil {
 			desired[m.TimelineID] = make(map[string]resolveMember)
 		}
-		desired[m.TimelineID][m.MediaFilePath] = resolveMember{ResolveSnapshotMembership: m, byFastHash: true}
+		desired[m.TimelineID][m.MediaFilePath] = m
 		primary[key] = m.MediaFilePath
 	}
 }
 
-// resolveEvidence is the evidence_json to store for m. A member no fast-hash
+// resolveEvidence is the evidence_json to store for m. A member no server
 // match touches keeps the device's bytes. Otherwise every matched path is
 // recorded in mediaFilePaths, as are paths the stored edge already names that
 // this snapshot lists without identifying them: those paths protect the edge,
@@ -157,8 +252,9 @@ func resolveEvidence(m resolveMember, stored string, unidentified map[string]boo
 	if stored != "" && json.Unmarshal([]byte(stored), &old) != nil {
 		old.MatchedBy, old.FastHashPaths = "", nil
 	}
-	touched := m.byFastHash || len(m.aliases) > 0
-	if !touched && old.MatchedBy != resolveMatchedByFastHash && len(old.FastHashPaths) == 0 {
+	touched := m.match != "" || len(m.aliases) > 0
+	serverMatched := slices.Contains([]string{resolveMatchedByFastHash, resolveMatchedByPath, resolveMatchedByName}, old.MatchedBy)
+	if !touched && !serverMatched && len(old.FastHashPaths) == 0 {
 		return string(m.EvidenceJSON), nil
 	}
 	var carried []string
@@ -180,8 +276,8 @@ func resolveEvidence(m resolveMember, stored string, unidentified map[string]boo
 	} else {
 		ev["mediaFilePath"], ev["timelineId"] = m.MediaFilePath, m.TimelineID
 	}
-	if m.byFastHash {
-		ev["matchedBy"] = resolveMatchedByFastHash
+	if m.match != "" {
+		ev["matchedBy"] = m.match
 	} else {
 		// Marks an edge the device identified that also covers matched paths.
 		ev["fastHashPaths"] = sortedUnique(append(slices.Clone(m.aliases), carried...))
