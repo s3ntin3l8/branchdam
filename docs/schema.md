@@ -323,6 +323,7 @@ Every migration after `00001_init.sql`, in order:
 | `00143_resolve_renders.sql` | `resolve_renders` (`agent_id`, `scope_id`, `job_id` UNIQUE together, `timeline_id`, `timeline_node_id` FK RESTRICT, `fast_hash`, `size_bytes`, `rendered_at`, `duration_seconds`, `media_file_paths` JSON) | The Resolve render jobs a snapshot reported; see "Finals and `USED_IN`" below. Down drops the table; films and edges stay |
 | `00144_node_locations_suggestion.sql` | `node_locations.suggestion_id` (nullable FK -> `node_location_suggestions`, RESTRICT) | The confirmed suggestion a location was taken from unmoved, so it can be told from a real position; see "Location suggestions". Up fills it for confirmed suggestions whose location is still exactly the proposed point. Down drops the column |
 | `00145_rejected_suggestion_gaps.sql` | `node_location_suggestions` data, two partial indexes on its `basis_node_id` and `basis_after_node_id` for `REJECTED` rows | Backfills `rejectedGapSeconds` and `rejectedAfterGapSeconds` into the evidence of rejected suggestions, and points them at the last version of files replaced since (rule 5 of the location suggestions below). Down drops the indexes and the two keys; the rows stay on the last versions. |
+| `00146_face_same_person_dismissals.sql` | Auxiliary `face_same_person_dismissals` (`cluster_a`, `cluster_b`, `created_at`; PK `(cluster_a, cluster_b)`, `cluster_a < cluster_b`, `WITHOUT ROWID`, no FK) and an index on `cluster_b` | Remembers "not the same person" for the same-person list (see "Faces"). Down drops the table |
 
 ### Camera names
 
@@ -1602,7 +1603,7 @@ the same person on a source use the smallest export id as deterministic provenan
 
 ### Faces
 
-Face recognition is described in [people.md](people.md). Its tables (00054 and 00072) are auxiliary;
+Face recognition is described in [people.md](people.md). Its tables (00054, 00072 and 00146) are auxiliary;
 all FKs are `RESTRICT`.
 
 - **`face_clusters`**: one row per person, named (`person_name`, unique case-insensitively)
@@ -1630,6 +1631,10 @@ all FKs are `RESTRICT`.
   - `ListFaceScanCandidates` rescans a node when its stamp or model differs, and a video
     when its `sampling` differs from the current one (a still image never).
   - It retries `FAILED` until 3 attempts.
+- **`face_same_person_dismissals`**: `(cluster_a, cluster_b)` pairs, ascending, that a person
+  said are different people. The ids are snapshots without a FK (cluster ids are never
+  reused). A merge moves them to the surviving cluster; every path that deletes a cluster
+  (merge, forget, emptied by a reject, move or refresh, wipe) deletes its rows.
 - **`face_name_suggestions`** stores the proposed name, rationale (up to 500 characters),
   source user and optional PAT, and review state. The appearance FK is `RESTRICT`.
   The `cluster_id` snapshot has no FK because the original cluster can be deleted while

@@ -324,6 +324,12 @@ type FaceRejection struct {
 	ClusterID    int64
 }
 
+type FaceSamePersonDismissal struct {
+	ClusterA  int64
+	ClusterB  int64
+	CreatedAt int64
+}
+
 type FaceScanState struct {
 	NodeID       int64
 	State        string

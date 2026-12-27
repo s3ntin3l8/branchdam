@@ -168,6 +168,9 @@ const (
 	EventFaceWiped     = "face.wiped"
 
 	EventFaceNameSuggestionDismissed = "face.name_suggestion_dismissed"
+	// EventFaceNotSamePerson is a person saying two face groups listed as
+	// probably one person are not.
+	EventFaceNotSamePerson = "face.not_same_person"
 	// Tag rule lifecycle (docs/smart-search.md "Tag rules"): a person
 	// creating, changing or deleting a rule that auto-tags footage
 	// (/api/v1/tag-rules).

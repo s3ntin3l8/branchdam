@@ -626,6 +626,7 @@ type Querier interface {
 	DeleteAllFaceNameSuggestions(ctx context.Context) error
 	DeleteAllFacePeople(ctx context.Context) (int64, error)
 	DeleteAllFaceRejections(ctx context.Context) error
+	DeleteAllFaceSamePersonDismissals(ctx context.Context) error
 	DeleteAllFaceScanStates(ctx context.Context) (int64, error)
 	DeleteAllRepathRuns(ctx context.Context) error
 	DeleteAllTagRuleSuggestions(ctx context.Context) error
@@ -666,6 +667,7 @@ type Querier interface {
 	DeleteFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) error
 	DeleteFaceRejectionsForCluster(ctx context.Context, clusterID int64) error
 	DeleteFaceRejectionsForClusterMembers(ctx context.Context, clusterID sql.NullInt64) error
+	DeleteFaceSamePersonDismissalsForCluster(ctx context.Context, cluster int64) error
 	DeleteFaceScanState(ctx context.Context, nodeID int64) (int64, error)
 	// Removes the provenance row of node ?1 when it names the hash ?2 the
 	// server has just disproved.
@@ -692,6 +694,8 @@ type Querier interface {
 	DeleteNodeTrack(ctx context.Context, nodeID int64) (int64, error)
 	DeleteOcrLines(ctx context.Context, nodeID int64) error
 	DeleteOcrScan(ctx context.Context, nodeID int64) error
+	// After DeleteEmptyFaceClusters, which does not say which clusters it removed.
+	DeleteOrphanFaceSamePersonDismissals(ctx context.Context) error
 	DeletePairingAuditForPairing(ctx context.Context, pairingID int64) error
 	DeletePairingKeysForPairing(ctx context.Context, pairingID int64) error
 	DeletePlace(ctx context.Context, id int64) (int64, error)
@@ -1221,6 +1225,7 @@ type Querier interface {
 	InsertFaceCluster(ctx context.Context, arg InsertFaceClusterParams) (int64, error)
 	InsertFaceNameSuggestion(ctx context.Context, arg InsertFaceNameSuggestionParams) error
 	InsertFaceRejection(ctx context.Context, arg InsertFaceRejectionParams) error
+	InsertFaceSamePersonDismissal(ctx context.Context, arg InsertFaceSamePersonDismissalParams) error
 	// Finished films and the clips they are made from (docs/curation.md 5.4).
 	InsertFinal(ctx context.Context, arg InsertFinalParams) error
 	// A device upload may have recorded the file since the poller listed its
@@ -1775,6 +1780,11 @@ type Querier interface {
 	ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error)
 	// Every cluster, id order, for the matcher.
 	ListFaceClusters(ctx context.Context) ([]ListFaceClustersRow, error)
+	// Of the given pairs (a JSON array of [a, b] cluster ids), the positions of
+	// those whose clusters have a face in the same frame of one asset. A best
+	// frame counts too: a still scanned before frames were recorded has no
+	// face_appearance_frames rows.
+	ListFaceClustersSharingFrame(ctx context.Context, pairs string) ([]int64, error)
 	// Set members (same test as ListFaceScanCandidates leaves out) that still
 	// have something an earlier scan made: its scan state, or a face no person
 	// decided on. A node left with only kept faces is not listed again.
@@ -1789,6 +1799,13 @@ type Querier interface {
 	ListFaceRepeatedAssignments(ctx context.Context) ([]ListFaceRepeatedAssignmentsRow, error)
 	// Open proposals, highest similarity first, for live nodes only.
 	ListFaceReviewQueue(ctx context.Context, arg ListFaceReviewQueueParams) ([]ListFaceReviewQueueRow, error)
+	// The "probably the same person" list (internal/faces/sameperson.go) and its
+	// dismissals.
+	// Unnamed clusters with at least two counted faces on live assets, counted
+	// like ListFaceClusterSummaries.
+	ListFaceSamePersonCandidates(ctx context.Context) ([]ListFaceSamePersonCandidatesRow, error)
+	ListFaceSamePersonDismissals(ctx context.Context) ([]ListFaceSamePersonDismissalsRow, error)
+	ListFaceSamePersonDismissalsForCluster(ctx context.Context, cluster int64) ([]ListFaceSamePersonDismissalsForClusterRow, error)
 	// The spacing (ms) between sampled frames of the scan that stored each node's
 	// faces; node_ids is a JSON array.
 	ListFaceSampleSteps(ctx context.Context, nodeIds string) ([]ListFaceSampleStepsRow, error)

@@ -38,6 +38,7 @@ import type {
   FaceReviewItem,
   FaceNameSuggestion,
   FaceRematchResult,
+  FaceSamePersonList,
   FaceStatus,
   ImmichPeopleStatus,
   SmartSearchStatus,
@@ -501,6 +502,13 @@ export const api = {
   hideFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/hide`, { method: "POST" }),
   unhideFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/unhide`, { method: "POST" }),
   forgetFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}`, { method: "DELETE" }),
+  listFaceSamePerson: (limit = 50, offset = 0) =>
+    request<FaceSamePersonList>(`/api/v1/faces/same-person?limit=${limit}&offset=${offset}`),
+  dismissFaceSamePerson: (clusterId: number, otherClusterId: number) =>
+    request<{ ok: boolean }>("/api/v1/faces/same-person/dismiss", {
+      method: "POST",
+      body: JSON.stringify({ clusterId, otherClusterId }),
+    }),
   listFaceReview: (limit = 50, offset = 0) =>
     request<{ items: FaceReviewItem[]; total: number }>(`/api/v1/faces/review?limit=${limit}&offset=${offset}`),
   listFaceNameSuggestions: (limit = 50, offset = 0) =>

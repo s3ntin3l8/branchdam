@@ -127,3 +127,16 @@ export interface FaceClusterQuery {
   limit?: number;
   offset?: number;
 }
+
+// GET /api/v1/faces/same-person (internal/httpapi/faces_same_person.go): two
+// unnamed groups that are probably one person.
+export interface FaceSamePersonPair {
+  first: FaceCluster;
+  second: FaceCluster;
+  similarity: number;
+}
+
+export interface FaceSamePersonList {
+  pairs: FaceSamePersonPair[];
+  total: number;
+}
