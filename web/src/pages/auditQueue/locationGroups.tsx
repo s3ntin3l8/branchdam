@@ -1,16 +1,21 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { LocationSuggestion } from "../../api/types";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import Pagination from "../../components/Pagination";
 import Thumbnail from "../../components/Thumbnail";
-import { useAllPendingLocationSuggestions, useConfig, useDecideLocationSuggestions } from "../../hooks/queries";
+import {
+  useConfig,
+  useDecideLocationSuggestions,
+  useLocationSuggestions,
+  useLocationSuggestionSnapshot,
+} from "../../hooks/queries";
 import { usePageParam } from "../../hooks/usePageParam";
 import { useEffectiveTheme } from "../../hooks/useEffectiveTheme";
 import { captureTimeTitle, formatCaptureTime, hasCaptureOffset } from "../../lib/captureTime";
 import { errorMessage } from "../../lib/errorMessage";
 import { tileUrlForTheme } from "../../lib/mapTilePresets";
-import { groupPoints, groupSuggestions, type SuggestionGroup } from "../../lib/suggestionGroups";
+import { captureOffset, groupPoints, groupSuggestions, type SuggestionGroup } from "../../lib/suggestionGroups";
 import { thumbnailVersion } from "../../lib/thumbnailVersion";
 import { formatCaptureDelta, formatPlace, formatTimestamp } from "./formatters";
 
@@ -19,6 +24,7 @@ const LocationMap = lazy(() => import("../../components/LocationMap"));
 
 const GROUPS_PER_PAGE = 10;
 const PREVIEW_COUNT = 6;
+const FILES_STEP = 100;
 // A file shot this long from any GPS clip is worth a look before confirming.
 const WIDE_GAP_SECONDS = 15 * 60;
 
@@ -35,42 +41,52 @@ function formatTimeRange(suggestions: LocationSuggestion[]): string {
   const dated = suggestions.filter((s) => s.node.capturedAtUnix);
   if (dated.length === 0) return "";
   const time = (s: LocationSuggestion) => {
-    const { capturedAtUnix, captureUtcOffsetMin } = s.node;
-    const text = formatCaptureTime(capturedAtUnix as number, captureUtcOffsetMin, { hour: "2-digit", minute: "2-digit" });
-    return hasCaptureOffset(captureUtcOffsetMin) ? text.replace(/ \([^)]*\)$/, "") : text;
+    const offset = captureOffset(s);
+    const text = formatCaptureTime(s.node.capturedAtUnix as number, offset, { hour: "2-digit", minute: "2-digit" });
+    return hasCaptureOffset(offset) ? text.replace(/ \([^)]*\)$/, "") : text;
   };
   const from = time(dated[0]);
   const to = time(dated[dated.length - 1]);
   return from === to ? from : `${from} – ${to}`;
 }
 
+type Action = "confirm" | "reject";
+
 // ShootCard is one shoot: what was shot where, and one decision for all of
 // its files. Opening it lists the files, to leave some out of the decision.
-function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; tileUrl: string; attribution?: string }) {
-  const decide = useDecideLocationSuggestions();
+function ShootCard({
+  group,
+  excluded,
+  onToggle,
+  onDecide,
+  busy,
+  tileUrl,
+  attribution,
+}: {
+  group: SuggestionGroup;
+  // The assets a person left out, not the ones picked: every file starts selected.
+  excluded: ReadonlySet<number>;
+  onToggle: (nodeId: number) => void;
+  onDecide: (action: Action, ids: number[], name: string) => void;
+  busy: boolean;
+  tileUrl: string;
+  attribution?: string;
+}) {
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(FILES_STEP);
   const [rejectOpen, setRejectOpen] = useState(false);
-  // What a person left out, not what they picked: every file starts selected.
-  const [excluded, setExcluded] = useState<ReadonlySet<number>>(() => new Set());
   const { suggestions, largestGapSeconds } = group;
-  const place = formatPlace(suggestions[0]);
+  const first = suggestions[0];
+  // Without a city, the point tells two shoots of one day apart.
+  const place = first.city ? formatPlace(first) : `${formatPlace(first)} near ${first.lat.toFixed(1)}, ${first.lon.toFixed(1)}`;
   const name = `${formatDay(group.day)}, ${place}`;
-  const ids = suggestions.filter((s) => !excluded.has(s.id)).map((s) => s.id);
-  const partial = ids.length < suggestions.length;
+  const ids = suggestions.filter((s) => !excluded.has(s.nodeId)).map((s) => s.id);
   const points = useMemo(() => groupPoints(suggestions), [suggestions]);
   const timeRange = formatTimeRange(suggestions);
   const wide = largestGapSeconds === undefined || largestGapSeconds > WIDE_GAP_SECONDS;
-  const count = partial ? `${ids.length} of ${suggestions.length}` : `${suggestions.length}`;
-  const listId = `shoot-files-${suggestions[0].id}`;
-
-  const run = (action: "confirm" | "reject") =>
-    decide.mutate({ ids, action }, { onSuccess: () => setRejectOpen(false) });
-  const toggle = (id: number) =>
-    setExcluded((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const count = ids.length < suggestions.length ? `${ids.length} of ${suggestions.length}` : `${suggestions.length}`;
+  const listId = `shoot-files-${first.id}`;
+  const sets = suggestions.filter((s) => s.frameSet);
 
   return (
     <article aria-label={name} className="rounded border border-neutral-800 bg-neutral-900/50 p-4" data-testid="location-shoot">
@@ -105,11 +121,17 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
               ? "Time to the closest GPS clip unknown for some files"
               : `Closest GPS clip: at most ${formatCaptureDelta(largestGapSeconds)}`}
           </p>
+          {sets.length > 0 && (
+            <p className="text-xs text-neutral-300">
+              Includes {sets.map((s) => `${s.frameSet?.kind} · ${s.frameSet?.frameCount} frames`).slice(0, 3).join(", ")}
+              {sets.length > 3 && ` and ${sets.length - 3} more sets`}. Confirming also locates every frame.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={decide.isPending || ids.length === 0}
-              onClick={() => run("confirm")}
+              disabled={busy || ids.length === 0}
+              onClick={() => onDecide("confirm", ids, name)}
               aria-label={`Confirm ${count} for ${name}`}
               className="rounded bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
             >
@@ -117,11 +139,8 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
             </button>
             <button
               type="button"
-              disabled={decide.isPending || ids.length === 0}
-              onClick={() => {
-                decide.reset();
-                setRejectOpen(true);
-              }}
+              disabled={busy || ids.length === 0}
+              onClick={() => setRejectOpen(true)}
               aria-label={`Reject ${count} for ${name}`}
               className="rounded bg-neutral-800 px-3 py-1.5 text-sm font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
             >
@@ -138,14 +157,6 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
               {open ? "Hide files" : "Choose files"}
             </button>
           </div>
-          {decide.data && decide.data.failed > 0 && (
-            <p role="status" className="text-xs text-amber-300">
-              {files(decide.data.failed)} could not be decided: already reviewed or changed meanwhile.
-            </p>
-          )}
-          {decide.isError && !rejectOpen && (
-            <p role="alert" className="text-xs text-red-400">Failed to save the decision: {errorMessage(decide.error)}</p>
-          )}
         </div>
         {tileUrl && (
           <Suspense fallback={<div className="h-44 w-full shrink-0 md:w-72" />}>
@@ -165,13 +176,13 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
 
       {open && (
         <ul id={listId} className="mt-4 divide-y divide-neutral-800 border-t border-neutral-800 text-xs">
-          {suggestions.map((s) => (
+          {suggestions.slice(0, shown).map((s) => (
             <li key={s.id} className="flex items-center gap-3 py-2">
               <input
                 type="checkbox"
                 aria-label={`Include ${s.node.fileName}`}
-                checked={!excluded.has(s.id)}
-                onChange={() => toggle(s.id)}
+                checked={!excluded.has(s.nodeId)}
+                onChange={() => onToggle(s.nodeId)}
                 className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
               />
               <Thumbnail
@@ -185,19 +196,26 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
                 <Link to={`/assets/${s.nodeId}`} className="block truncate font-medium text-sky-400 hover:underline">
                   {s.node.fileName}
                 </Link>
-                <span className="text-neutral-400" title={captureTimeTitle(s.node.captureUtcOffsetMin)}>
-                  {formatTimestamp(s.node.capturedAtUnix, s.node.captureUtcOffsetMin)}
+                <span className="text-neutral-400" title={captureTimeTitle(captureOffset(s))}>
+                  {formatTimestamp(s.node.capturedAtUnix, captureOffset(s))}
                 </span>
               </div>
               <span className="shrink-0 text-right text-neutral-400">{formatCaptureDelta(s.captureDeltaSeconds)}</span>
             </li>
           ))}
+          {suggestions.length > shown && (
+            <li className="py-2">
+              <button type="button" onClick={() => setShown(shown + FILES_STEP)} className="text-sky-400 hover:underline">
+                Show {Math.min(FILES_STEP, suggestions.length - shown)} more of {suggestions.length}
+              </button>
+            </li>
+          )}
         </ul>
       )}
 
       {rejectOpen && (
         <ConfirmDialog
-          titleId={`reject-shoot-${suggestions[0].id}-title`}
+          titleId={`reject-shoot-${first.id}-title`}
           title={`Reject ${ids.length} Location Suggestion${ids.length === 1 ? "" : "s"}`}
           body={
             <>
@@ -207,10 +225,12 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
           }
           confirmLabel="Reject Suggestions"
           pendingLabel="Rejecting…"
-          isPending={decide.isPending}
-          error={decide.isError ? decide.error : undefined}
+          isPending={busy}
           errorLabel="Failed to reject location suggestions"
-          onConfirm={() => run("reject")}
+          onConfirm={() => {
+            setRejectOpen(false);
+            onDecide("reject", ids, name);
+          }}
           onCancel={() => setRejectOpen(false)}
         />
       )}
@@ -219,9 +239,15 @@ function ShootCard({ group, tileUrl, attribution }: { group: SuggestionGroup; ti
 }
 
 // LocationShoots reviews the pending location suggestions a shoot at a time:
-// the files of one day at one place share a card and a decision.
+// the files of one day at one place share a card and a decision. It works on
+// a snapshot, so that a decision covers exactly what was on screen.
 export function LocationShoots() {
-  const { data, isLoading, isError } = useAllPendingLocationSuggestions();
+  const { data, isLoading, isError, isFetching, refetch, toggleExcluded } = useLocationSuggestionSnapshot();
+  // The live size of the queue, to tell when the snapshot is out of date.
+  const live = useLocationSuggestions({ limit: 1 });
+  const decide = useDecideLocationSuggestions();
+  const [decidedName, setDecidedName] = useState("");
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const [page, setPage] = usePageParam();
   const effectiveTheme = useEffectiveTheme();
   const { data: config } = useConfig();
@@ -229,8 +255,9 @@ export function LocationShoots() {
   const tileUrl = (map?.enabled && tileUrlForTheme(map, effectiveTheme)) || "";
 
   // A file that was located since can only be rejected, so no shoot decides it.
-  const open = useMemo(() => data?.suggestions.filter((s) => !s.located) ?? [], [data]);
+  const open = useMemo(() => data?.suggestions.filter((s) => !s.located) ?? [], [data?.suggestions]);
   const groups = useMemo(() => groupSuggestions(open), [open]);
+  const excluded = useMemo(() => new Set(data?.excluded), [data?.excluded]);
   const located = (data?.suggestions.length ?? 0) - open.length;
   const pageCount = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
   const pastEnd = data !== undefined && page > pageCount;
@@ -238,16 +265,63 @@ export function LocationShoots() {
     if (pastEnd) setPage(pageCount, { replace: true });
   }, [pastEnd, pageCount, setPage]);
 
+  const onDecide = (action: Action, ids: number[], name: string) => {
+    setDecidedName(name);
+    // The card and its focused button may be gone: go on from the result.
+    decide.mutate({ ids, action }, { onSettled: () => statusRef.current?.focus() });
+  };
+  const refresh = () => {
+    decide.reset();
+    void refetch();
+  };
+
   if (isLoading) return <div className="text-neutral-400">Loading…</div>;
-  if (isError || !data) return <div className="text-red-400">Failed to load location suggestions.</div>;
+  if (!data) return <div className="text-red-400">Failed to load location suggestions.</div>;
+  const result = decide.data;
+  const changed = !decide.isPending && !live.isFetching && live.data !== undefined && live.data.total !== data.total;
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400">
+        <p ref={statusRef} role="status" tabIndex={-1} className="focus:outline-none">
+          {decide.isPending
+            ? "Saving…"
+            : result &&
+              `${files(result.decided)} ${decide.variables?.action === "confirm" ? "confirmed" : "rejected"} for ${decidedName}.` +
+                (result.failed ? ` ${files(result.failed)} could not be decided: already reviewed or changed meanwhile.` : "")}
+        </p>
+        {changed && <span className="text-amber-300">The queue has changed.</span>}
+        <button
+          type="button"
+          disabled={isFetching || decide.isPending}
+          onClick={refresh}
+          className="ml-auto rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+        >
+          Refresh
+        </button>
+      </div>
+      {decide.isError && (
+        <p role="alert" className="text-xs text-red-400">
+          Failed to save the decision for {decidedName}: {errorMessage(decide.error)}
+        </p>
+      )}
+      {isError && <p role="alert" className="text-xs text-red-400">Failed to refresh the location suggestions.</p>}
       {groups.length === 0 ? (
-        <p className="text-neutral-500">No location suggestions awaiting review.</p>
+        <p className="text-neutral-500">
+          {changed ? "Every suggestion loaded here is reviewed." : "No location suggestions awaiting review."}
+        </p>
       ) : (
-        groups
-          .slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE)
-          .map((g) => <ShootCard key={g.key} group={g} tileUrl={tileUrl} attribution={map?.attribution} />)
+        groups.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE).map((g) => (
+          <ShootCard
+            key={g.key}
+            group={g}
+            excluded={excluded}
+            onToggle={toggleExcluded}
+            onDecide={onDecide}
+            busy={decide.isPending || isFetching}
+            tileUrl={tileUrl}
+            attribution={map?.attribution}
+          />
+        ))
       )}
       {located > 0 && (
         <p className="text-xs text-neutral-400">
@@ -256,7 +330,7 @@ export function LocationShoots() {
       )}
       {data.total > data.suggestions.length && (
         <p className="text-xs text-neutral-400">
-          Showing the first {data.suggestions.length} of {data.total} suggestions. More appear as you decide these.
+          Showing {data.suggestions.length} of {data.total} suggestions. Refresh after deciding these for the rest.
         </p>
       )}
       {groups.length > 0 && (

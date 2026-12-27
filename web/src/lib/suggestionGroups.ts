@@ -17,10 +17,17 @@ export interface SuggestionGroup {
 
 const pad = (v: number) => String(v).padStart(2, "0");
 
+// captureOffset is the UTC offset a suggestion's capture time is read with:
+// the file's own, else that of the GPS clip shot around the same time.
+export function captureOffset(s: LocationSuggestion): number | undefined {
+  return s.node.captureUtcOffsetMin ?? s.basisNode.captureUtcOffsetMin;
+}
+
 // captureDay is the calendar day of a capture on the clock at the place of
 // capture, or the browser's when that offset is unknown.
 function captureDay(s: LocationSuggestion): string {
-  const { capturedAtUnix, captureUtcOffsetMin } = s.node;
+  const { capturedAtUnix } = s.node;
+  const captureUtcOffsetMin = captureOffset(s);
   if (!capturedAtUnix) return "";
   if (hasCaptureOffset(captureUtcOffsetMin)) {
     return new Date((capturedAtUnix + captureUtcOffsetMin * 60) * 1000).toISOString().slice(0, 10);
@@ -59,8 +66,9 @@ export function groupSuggestions(suggestions: LocationSuggestion[]): SuggestionG
   );
 }
 
-// groupPoints are the distinct suggested points of a group, the most common
-// one first, at about 10 m and at most `limit` of them.
+// groupPoints are the distinct suggested points of a group at about 10 m, the
+// most common one first. Beyond `limit` it keeps the outermost points and an
+// even sample of the others, so the map still shows the whole extent.
 export function groupPoints(suggestions: LocationSuggestion[], limit = 60): ContextPoint[] {
   const counts = new Map<string, { point: ContextPoint; n: number }>();
   for (const { lat, lon } of suggestions) {
@@ -69,5 +77,14 @@ export function groupPoints(suggestions: LocationSuggestion[], limit = 60): Cont
     if (seen) seen.n++;
     else counts.set(key, { point: { lat, lon }, n: 1 });
   }
-  return [...counts.values()].sort((a, b) => b.n - a.n).slice(0, limit).map((c) => c.point);
+  const points = [...counts.values()].sort((a, b) => b.n - a.n).map((c) => c.point);
+  if (points.length <= limit) return points;
+  const outermost = (["lat", "lon"] as const).flatMap((axis) => {
+    const sorted = [...points].sort((a, b) => a[axis] - b[axis]);
+    return [sorted[0], sorted[sorted.length - 1]];
+  });
+  const picked = new Set([points[0], ...outermost]);
+  const step = points.length / (limit - picked.size);
+  for (let i = 0; i < points.length && picked.size < limit; i += step) picked.add(points[Math.floor(i)]);
+  return [...picked];
 }

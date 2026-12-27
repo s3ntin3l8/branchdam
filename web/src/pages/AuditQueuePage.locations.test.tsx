@@ -202,9 +202,7 @@ describe("AuditQueuePage location suggestions", () => {
 
   it("keeps an existing ?sort=confidence link on newest first", async () => {
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
-    const user = userEvent.setup();
-    renderPage(undefined, "/audit?sort=confidence");
-    await user.click(await screen.findByRole("tab", { name: "Locations" }));
+    renderPage(undefined, "/audit?tab=locations&sort=confidence");
 
     expect(await screen.findByLabelText("Sort")).toHaveValue("confidence");
     expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });

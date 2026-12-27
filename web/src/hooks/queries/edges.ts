@@ -97,41 +97,78 @@ export function useLocationSuggestions(
   });
 }
 
-const SUGGESTION_BATCH = 500;
-const ALL_SUGGESTIONS_CAP = 5000;
+const SNAPSHOT_PAGE_SIZE = 500;
+const SNAPSHOT_CAP = 5000;
+// Every decision is a transaction of its own, so a batch stays small enough
+// for the server's write timeout while a scan keeps its writer busy.
+const DECIDE_BATCH_SIZE = 50;
+const SNAPSHOT_KEY = ["location-suggestion-snapshot"] as const;
 
-// useAllPendingLocationSuggestions loads the whole review queue, up to a cap,
-// so that a shoot is never split by a page.
-export function useAllPendingLocationSuggestions() {
-  return useQuery({
-    queryKey: ["location-suggestions", "all-pending"] as const,
-    queryFn: async () => {
-      const byId = new Map<number, import("../../api/types").LocationSuggestion>();
-      let total = 0;
-      for (let offset = 0; offset < ALL_SUGGESTIONS_CAP; offset += SUGGESTION_BATCH) {
-        const res = await api.listLocationSuggestions({ limit: SUGGESTION_BATCH, offset });
-        res.suggestions.forEach((s) => byId.set(s.id, s));
-        total = res.total;
-        if (res.suggestions.length < SUGGESTION_BATCH) break;
-      }
-      return { suggestions: [...byId.values()], total };
-    },
-  });
+// The pending suggestions as they were loaded, less the decided ones.
+// `excluded` holds the ids of the assets a person left out.
+export interface LocationSuggestionSnapshot {
+  suggestions: import("../../api/types").LocationSuggestion[];
+  total: number;
+  excluded: number[];
 }
 
-// useDecideLocationSuggestions decides any number of suggestions, in batches
-// the bulk endpoint accepts.
+// useLocationSuggestionSnapshot loads the whole review queue (up to a cap)
+// once, so that a shoot is never split by a page and never changes under the
+// person deciding it: no nudge or refocus refetches it, only refetch() does.
+// The snapshot lives in the query cache, so it outlasts a look at an asset.
+export function useLocationSuggestionSnapshot() {
+  const queryClient = useQueryClient();
+  const query = useQuery<LocationSuggestionSnapshot>({
+    queryKey: SNAPSHOT_KEY,
+    enabled: (q) => q.state.data === undefined,
+    queryFn: async ({ signal }) => {
+      const byId = new Map<number, import("../../api/types").LocationSuggestion>();
+      let total = 0;
+      for (let offset = 0; offset < SNAPSHOT_CAP; offset += SNAPSHOT_PAGE_SIZE) {
+        const res = await api.listLocationSuggestions({ limit: SNAPSHOT_PAGE_SIZE, offset });
+        signal.throwIfAborted();
+        res.suggestions.forEach((s) => byId.set(s.id, s));
+        total = res.total;
+        if (res.suggestions.length < SNAPSHOT_PAGE_SIZE) break;
+      }
+      const previous = queryClient.getQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY);
+      return { suggestions: [...byId.values()], total, excluded: previous?.excluded ?? [] };
+    },
+  });
+  const toggleExcluded = (nodeId: number) =>
+    queryClient.setQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY, (old) => old && {
+      ...old,
+      excluded: old.excluded.includes(nodeId)
+        ? old.excluded.filter((id) => id !== nodeId)
+        : [...old.excluded, nodeId],
+    });
+  return { ...query, toggleExcluded };
+}
+
+// useDecideLocationSuggestions decides any number of suggestions of the
+// snapshot, in batches. Each decided batch leaves the snapshot at once, so
+// none is sent again when a later one fails.
 export function useDecideLocationSuggestions() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ ids, action }: import("../../api/types").LocationSuggestionBulkRequest) => {
+      let decided = 0;
       let failed = 0;
-      for (let i = 0; i < ids.length; i += SUGGESTION_BATCH) {
-        failed += (await api.bulkLocationSuggestions({ ids: ids.slice(i, i + SUGGESTION_BATCH), action })).failed;
+      for (let i = 0; i < ids.length; i += DECIDE_BATCH_SIZE) {
+        const batch = ids.slice(i, i + DECIDE_BATCH_SIZE);
+        const res = await api.bulkLocationSuggestions({ ids: batch, action });
+        decided += res.confirmed + res.rejected;
+        failed += res.failed;
+        const gone = new Set(batch);
+        queryClient.setQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY, (old) => old && {
+          ...old,
+          suggestions: old.suggestions.filter((s) => !gone.has(s.id)),
+          total: old.total - batch.length,
+        });
       }
-      return { failed };
+      return { decided, failed };
     },
-    // Also after an error: an earlier batch may have been decided.
+    // Also after an error: an earlier batch was decided.
     onSettled: () => invalidateLocationSuggestionQueries(queryClient),
   });
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -36,17 +36,19 @@ function suggestion(id: number, over: Partial<LocationSuggestion> = {}): Locatio
   };
 }
 
-function open(path = "/audit?tab=locations") {
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+
+function open(path = "/audit?tab=locations", queryClient = client()) {
   const router = createMemoryRouter(
     [{ path: "/audit", element: <AuditQueuePage /> }, { path: "/assets/:id", element: <div>asset page</div> }],
     { initialEntries: [path] },
   );
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+    <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), router };
+  return { user: userEvent.setup(), router, queryClient };
 }
 
 const queue = (suggestions: LocationSuggestion[]) =>
@@ -54,7 +56,9 @@ const queue = (suggestions: LocationSuggestion[]) =>
 
 beforeEach(() => {
   vi.mocked(api.listLocationSuggestions).mockReset();
-  vi.mocked(api.bulkLocationSuggestions).mockReset().mockResolvedValue({ ok: true, confirmed: 0, rejected: 0, failed: 0 });
+  vi.mocked(api.bulkLocationSuggestions).mockReset().mockImplementation(async ({ ids, action }) => ({
+    ok: true, failed: 0, confirmed: action === "confirm" ? ids.length : 0, rejected: action === "reject" ? ids.length : 0,
+  }));
 });
 
 describe("AuditQueuePage locations by shoot", () => {
@@ -69,6 +73,10 @@ describe("AuditQueuePage locations by shoot", () => {
 
     await user.click(within(cards[0]).getByRole("button", { name: /^Confirm 2 for/ }));
     expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [1, 2], action: "confirm" });
+    // The card leaves, and the result is announced and takes the focus.
+    const status = await screen.findByText(/2 files confirmed for .*Hong Kong, China/);
+    expect(status).toHaveFocus();
+    expect(screen.getAllByTestId("location-shoot")).toHaveLength(1);
   });
 
   it("leaves out files a person deselected, and rejects only after asking", async () => {
@@ -94,12 +102,12 @@ describe("AuditQueuePage locations by shoot", () => {
   it("loads every page of the queue and decides a large shoot in batches", async () => {
     const all = Array.from({ length: 501 }, (_, i) => suggestion(i + 1));
     vi.mocked(api.listLocationSuggestions).mockImplementation(async (p) => ({
-      suggestions: all.slice(p?.offset ?? 0, (p?.offset ?? 0) + 500), total: 501,
+      suggestions: all.slice(p?.offset ?? 0, (p?.offset ?? 0) + (p?.limit ?? 50)), total: 501,
     }));
     const { user } = open();
     await user.click(await screen.findByRole("button", { name: /^Confirm 501 for/ }));
-    await waitFor(() => expect(api.bulkLocationSuggestions).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(api.bulkLocationSuggestions).mock.calls.map(([b]) => b.ids.length)).toEqual([500, 1]);
+    await waitFor(() => expect(api.bulkLocationSuggestions).toHaveBeenCalledTimes(11));
+    expect(vi.mocked(api.bulkLocationSuggestions).mock.calls.map(([b]) => b.ids.length)).toEqual([...Array(10).fill(50), 1]);
   });
 
   it("says when files could not be decided, and flags a wide gap", async () => {
@@ -136,5 +144,73 @@ describe("AuditQueuePage locations by shoot", () => {
     vi.mocked(api.listLocationSuggestions).mockRejectedValue(new Error("down"));
     open();
     expect(await screen.findByText("Failed to load location suggestions.")).toBeInTheDocument();
+  });
+
+  it("keeps the shoot as it was opened when the queue changes, until refreshed", async () => {
+    queue([suggestion(1), suggestion(2)]);
+    const { user, queryClient } = open();
+    await user.click(await screen.findByRole("button", { name: /^Choose files/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Include IMG_2.jpg" }));
+    await user.click(screen.getByRole("button", { name: /^Reject 1 of 2 for/ }));
+
+    // File 2 gets another proposal (77) and a third file joins the day.
+    const replaced = { ...suggestion(77), nodeId: 2, node: suggestion(2).node };
+    queue([suggestion(1), replaced, suggestion(3)]);
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText("The queue has changed.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reject Suggestions" }));
+    expect(api.bulkLocationSuggestions).toHaveBeenCalledWith({ ids: [1], action: "reject" });
+    await screen.findByText(/1 file rejected/);
+
+    // The refresh brings the new files in; the one left out stays left out.
+    queue([replaced, suggestion(3)]);
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await user.click(await screen.findByRole("button", { name: /^Confirm 1 of 2 for/ }));
+    expect(api.bulkLocationSuggestions).toHaveBeenLastCalledWith({ ids: [3], action: "confirm" });
+  });
+
+  it("remembers left-out files after a look at an asset", async () => {
+    queue([suggestion(1), suggestion(2)]);
+    const { user, router } = open();
+    await user.click(await screen.findByRole("button", { name: /^Choose files/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Include IMG_2.jpg" }));
+    await user.click(screen.getAllByRole("link", { name: "IMG_1.jpg" })[0]);
+    expect(await screen.findByText("asset page")).toBeInTheDocument();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole("button", { name: /^Confirm 1 of 2 for/ })).toBeInTheDocument();
+  });
+
+  it("keeps the shoots when a refresh fails", async () => {
+    queue([suggestion(1)]);
+    const { user } = open();
+    await screen.findByTestId("location-shoot");
+    vi.mocked(api.listLocationSuggestions).mockRejectedValue(new Error("down"));
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Failed to refresh the location suggestions.")).toBeInTheDocument();
+    expect(screen.getByTestId("location-shoot")).toBeInTheDocument();
+  });
+
+  it("drops the batches decided before an error", async () => {
+    queue(Array.from({ length: 60 }, (_, i) => suggestion(i + 1)));
+    vi.mocked(api.bulkLocationSuggestions)
+      .mockResolvedValueOnce({ ok: true, confirmed: 50, rejected: 0, failed: 0 })
+      .mockRejectedValueOnce(new Error("timeout"));
+    const { user } = open();
+    await user.click(await screen.findByRole("button", { name: /^Confirm 60 for/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("timeout");
+    expect(screen.getByRole("button", { name: /^Confirm 10 for/ })).toBeEnabled();
+  });
+
+  it("says that confirming a frame set locates every frame", async () => {
+    queue([suggestion(1, { frameSet: { kind: "timelapse", frameCount: 800, foldedCount: 799 } })]);
+    open();
+    expect(await screen.findByText(/timelapse · 800 frames.*locates every frame/)).toBeInTheDocument();
+  });
+
+  it("opens by shoot after sorting the edges", async () => {
+    queue([suggestion(1)]);
+    const { user } = open("/audit?sort=delta");
+    await user.click(await screen.findByRole("tab", { name: "Locations" }));
+    expect(await screen.findByTestId("location-shoot")).toBeInTheDocument();
   });
 });
