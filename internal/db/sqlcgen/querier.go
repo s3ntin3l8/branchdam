@@ -798,10 +798,13 @@ type Querier interface {
 	// (see CreateAttributionUser) keeps RETURNING returning a row on conflict.
 	EnsureSystemUser(ctx context.Context) (int64, error)
 	// Expire pending proposals whose asset now has a node_locations row, or
-	// whose asset is a frame of a set (an accepted FRAME_OF parent): the set's
-	// first frame is reviewed once for all of them. CONFIRMED and REJECTED rows are untouched so human decisions persist
-	// and a rejected point continues to block re-proposing.
-	ExpireLocatedPendingSuggestions(ctx context.Context) (int64, error)
+	// takes its location from a lineage parent: the parent is reviewed once for
+	// all of them. A proposal can predate the edge (a proxy indexed before its
+	// original). The parent rule is the one ListLocationSuggestionCandidates
+	// excludes by; keep them the same, or a proposal is expired and written again
+	// on every pass. CONFIRMED and REJECTED rows are untouched so human decisions
+	// persist and a rejected point continues to block re-proposing.
+	ExpireLocatedPendingSuggestions(ctx context.Context, exts string) (int64, error)
 	// Wait until both endpoints reflect their desired offsets. A later batch
 	// will visit the other endpoint if it has yet to be projected.
 	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]ExpireMisalignedCaptureEdgesRow, error)
@@ -1971,7 +1974,9 @@ type Querier interface {
 	// targeting the node from a locatable photo or video source -- its location
 	// comes from that parent; an export of a project file stays a candidate
 	// because project files are not located automatically, so the export has
-	// nothing to inherit unless a person locates the project by hand). A node whose own
+	// nothing to inherit unless a person locates the project by hand). A trashed,
+	// archived or superseded parent without a location does not count: nobody is
+	// asked to review it, so it would never pass one on. A node whose own
 	// GPS never locked ((0, 0)) counts as having no fix: the camera wrote a GPS
 	// tag, but there is no point in it.
 	// A frame of a timelapse or panorama set (FRAME_OF from the set's first

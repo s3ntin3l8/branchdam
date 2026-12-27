@@ -14,13 +14,15 @@ package geotag
 //
 //  1. A live photo or video node N (mediatype.LocatableExtensions -- never
 //     sidecars, audio or project files) with no node_locations row, no
-//     lineage parent edge from a locatable photo or video (active,
-//     AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF
-//     targeting N), a captured_at_unix
-//     and no own GPS fix is a candidate -- but only while some clip shot
-//     alongside it carries a point of its own. An asset whose neighbours
-//     never arrive leaves the candidate set instead of being examined on
-//     every pass forever.
+//     lineage parent, a captured_at_unix and no own GPS fix is a candidate
+//     -- but only while some clip shot alongside it carries a point of its
+//     own. An asset whose neighbours never arrive leaves the candidate set
+//     instead of being examined on every pass forever.
+//     A lineage parent is the source of an edge targeting N (active,
+//     AUTO_ACCEPTED/CONFIRMED, tier 1-2,
+//     DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF) that is
+//     itself a locatable photo or video. One that is trashed, archived or
+//     superseded counts only if it has a location.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
 //     point belongs to a parent) and whose capture time (plus any
@@ -46,10 +48,10 @@ package geotag
 //     point.
 //
 // Before scanning candidates, any pending (NEEDS_REVIEW, non-expired)
-// proposal whose node now has a node_locations row is expired
-// (expired_at set), and so is one whose clips are no longer within the
-// window of its node because a capture time changed since; that node is a
-// candidate again. CONFIRMED and REJECTED rows are never expired by this.
+// proposal whose node now has a node_locations row, or a lineage parent as
+// in rule 1, is expired (expired_at set). So is one whose clips are no
+// longer within the window of its node because a capture time changed
+// since; that node is a candidate again. CONFIRMED and REJECTED rows are never expired by this.
 //
 // The catalogue projects per-camera clock offsets onto both sides of the
 // comparison before the suggestion pass uses the indexed corrected values.
@@ -152,7 +154,8 @@ type SuggestionStats struct {
 	// Suggested is the number of proposals written.
 	Suggested int
 	// Expired is the number of pending proposals expired because their
-	// asset now has a location, or their clips no longer match its time.
+	// asset now has a location or a parent to take it from, or their clips
+	// no longer match its time.
 	Expired int
 	// Candidates is the number of assets examined.
 	Candidates int
@@ -182,10 +185,11 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
 	window := int64(SuggestionWindow / time.Second)
+	extsJSON := locatableExtensionsJSON()
 	var located, outdated int64
 	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error
-		if located, err = q.ExpireLocatedPendingSuggestions(ctx); err != nil {
+		if located, err = q.ExpireLocatedPendingSuggestions(ctx, extsJSON); err != nil {
 			return fmt.Errorf("expire located location suggestions: %w", err)
 		}
 		if outdated, err = q.ExpireOutdatedPendingSuggestions(ctx, window); err != nil {
@@ -196,7 +200,6 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		return stats, err
 	}
 	stats.Expired = int(located + outdated)
-	extsJSON := locatableExtensionsJSON()
 	if w.rewindSuggest.Swap(false) {
 		w.setSuggestResumePoint(0)
 	}

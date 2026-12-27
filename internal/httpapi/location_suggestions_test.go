@@ -845,7 +845,7 @@ func TestExpiredLocatedSuggestionReportsAlreadyLocated(t *testing.T) {
 		if err := geotag.SetUserLocationTx(ctx, q, nodeID, 48.8566, 2.3522, 1); err != nil {
 			return err
 		}
-		n, err := q.ExpireLocatedPendingSuggestions(ctx)
+		n, err := q.ExpireLocatedPendingSuggestions(ctx, "[]")
 		require.Equal(t, int64(1), n)
 		return err
 	}))
