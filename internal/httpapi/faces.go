@@ -229,6 +229,11 @@ func (s *Server) handleFaceStatus(ctx context.Context, _ *struct{}) (*FaceStatus
 	return out, nil
 }
 
+// smallFaceHeight is the face height, as a fraction of the frame height,
+// below which hideSmall leaves out an unnamed person seen once: a stranger
+// far in the background, too small to recognise.
+const smallFaceHeight = 0.05
+
 type ListFaceClustersInput struct {
 	// Named filters by whether the person has a name: all, yes or no.
 	Named  string `query:"named" enum:"all,yes,no" default:"all"`
@@ -237,8 +242,11 @@ type ListFaceClustersInput struct {
 	// same paged list. It cannot be combined with hidden.
 	IncludeHidden  bool  `query:"includeHidden"`
 	MinAppearances int64 `query:"minAppearances" minimum:"0" default:"2"`
-	Limit          int64 `query:"limit" minimum:"1" maximum:"200" default:"100"`
-	Offset         int64 `query:"offset" minimum:"0" default:"0"`
+	// HideSmall leaves out unnamed people whose only face is lower than
+	// smallFaceHeight.
+	HideSmall bool  `query:"hideSmall"`
+	Limit     int64 `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	Offset    int64 `query:"offset" minimum:"0" default:"0"`
 }
 
 type ListFaceClustersOutput struct {
@@ -248,6 +256,9 @@ type ListFaceClustersOutput struct {
 		// fewer than minAppearances faces (but at least one), so the people
 		// page can say they exist. 0 when named=yes.
 		BelowMinAppearances int64 `json:"belowMinAppearances"`
+		// SmallSeenOnce counts the people hideSmall leaves out under the
+		// other filters, or would leave out when it is not set.
+		SmallSeenOnce int64 `json:"smallSeenOnce"`
 		// Total counts the people matching the filters, ignoring limit and
 		// offset.
 		Total int64 `json:"total"`
@@ -273,8 +284,13 @@ func (s *Server) handleListFaceClusters(ctx context.Context, in *ListFaceCluster
 	if in.IncludeHidden {
 		includeHidden = 1
 	}
+	hideSmall := int64(0)
+	if in.HideSmall {
+		hideSmall = 1
+	}
 	rows, err := s.db.Reader.ListFaceClusterSummaries(ctx, sqlcgen.ListFaceClusterSummariesParams{
-		IncludeHidden: includeHidden, Hidden: hidden, Named: named, MinCount: in.MinAppearances, Lim: in.Limit, Off: in.Offset,
+		IncludeHidden: includeHidden, Hidden: hidden, Named: named, MinCount: in.MinAppearances,
+		HideSmall: hideSmall, SmallHeight: smallFaceHeight, Lim: in.Limit, Off: in.Offset,
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list people", err)
@@ -282,9 +298,19 @@ func (s *Server) handleListFaceClusters(ctx context.Context, in *ListFaceCluster
 	out := &ListFaceClustersOutput{}
 	out.Body.Total, err = s.db.Reader.CountFaceClusters(ctx, sqlcgen.CountFaceClustersParams{
 		IncludeHidden: includeHidden, Hidden: hidden, Named: named, MinCount: in.MinAppearances,
+		HideSmall: hideSmall, SmallHeight: smallFaceHeight,
 	})
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list people", err)
+	}
+	// Above one appearance, minAppearances already leaves out everyone seen once.
+	if named != 1 && in.MinAppearances <= 1 {
+		out.Body.SmallSeenOnce, err = s.db.Reader.CountSmallSeenOnceFaceClusters(ctx, sqlcgen.CountSmallSeenOnceFaceClustersParams{
+			IncludeHidden: includeHidden, Hidden: hidden, SmallHeight: smallFaceHeight,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list people", err)
+		}
 	}
 	if named != 1 && in.MinAppearances > 1 {
 		out.Body.BelowMinAppearances, err = s.db.Reader.CountUnnamedFaceClustersBelowMin(ctx, sqlcgen.CountUnnamedFaceClustersBelowMinParams{

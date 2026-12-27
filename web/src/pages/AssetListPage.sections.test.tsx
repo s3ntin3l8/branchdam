@@ -18,7 +18,7 @@ vi.mock("../api/client", () => ({
     purgeTrash: vi.fn(),
     listPeople: vi.fn().mockResolvedValue({ people: [] }),
     getFaceStatus: vi.fn().mockResolvedValue({ enabled: false }),
-    listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0, total: 0 }),
+    listFaceClusters: vi.fn().mockResolvedValue({ clusters: [], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 }),
     getSmartSearchStatus: vi.fn().mockResolvedValue({ enabled: true, configured: true }),
     getAssetFacets: vi.fn(),
     listStorageLocations: vi.fn().mockResolvedValue({ locations: [] }),
@@ -660,7 +660,7 @@ describe("AssetListPage person sections", () => {
     await tileLink("photo1.jpg");
     expect(await within(screen.getByRole("combobox", { name: "Sections" })).findByRole("option", { name: "Person" })).toBeInTheDocument();
     expect(api.listFaceClusters).toHaveBeenCalledWith(expect.objectContaining({ named: "yes" }));
-    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [], belowMinAppearances: 0, total: 0 });
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 });
   });
 
   it("offers Person only when people are enabled", async () => {

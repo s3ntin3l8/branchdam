@@ -486,6 +486,7 @@ export const api = {
     if (params.hidden) qs.set("hidden", "true");
     if (params.includeHidden) qs.set("includeHidden", "true");
     if (params.minAppearances !== undefined) qs.set("minAppearances", String(params.minAppearances));
+    if (params.hideSmall) qs.set("hideSmall", "true");
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
     return request<FaceClusterList>(`/api/v1/faces/clusters?${qs.toString()}`);

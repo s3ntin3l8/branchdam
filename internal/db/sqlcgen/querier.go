@@ -448,6 +448,9 @@ type Querier interface {
 	CountScanJobsFiltered(ctx context.Context, arg CountScanJobsFilteredParams) (int64, error)
 	// Live nodes whose current full_hash the server computed itself.
 	CountServerHashed(ctx context.Context) (int64, error)
+	// Unnamed clusters whose only live face is lower than small_height: the
+	// ones hide_small leaves out of ListFaceClusterSummaries.
+	CountSmallSeenOnceFaceClusters(ctx context.Context, arg CountSmallSeenOnceFaceClustersParams) (int64, error)
 	// How many nodes ListSummaryCandidates would still return (status).
 	CountSummaryBacklog(ctx context.Context, arg CountSummaryBacklogParams) (int64, error)
 	CountTagRulesWithPrompt(ctx context.Context, lower string) (int64, error)

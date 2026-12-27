@@ -54,7 +54,7 @@ function renderPerson() {
 describe("PersonPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [ANNA, BEN], belowMinAppearances: 0, total: 0 });
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [ANNA, BEN], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 });
     vi.mocked(api.getFaceCluster).mockResolvedValue({
       cluster: ANNA,
       appearances: [
@@ -97,14 +97,14 @@ describe("PersonPage", () => {
   });
 
   it("offers the named people once they load, even if the dialog opened first", async () => {
-    let resolveNamed: (v: { clusters: FaceCluster[]; belowMinAppearances: number; total: number }) => void = () => {};
+    let resolveNamed: (v: { clusters: FaceCluster[]; belowMinAppearances: number; smallSeenOnce: number; total: number }) => void = () => {};
     vi.mocked(api.listFaceClusters).mockReturnValue(new Promise((r) => (resolveNamed = r)));
     vi.mocked(api.moveFace).mockResolvedValue({ ok: true });
     renderPerson();
     const clip = await screen.findByTestId("appearance-12");
     await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
     const dialog = await screen.findByRole("dialog");
-    resolveNamed({ clusters: [ANNA, BEN], belowMinAppearances: 0, total: 0 });
+    resolveNamed({ clusters: [ANNA, BEN], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 });
     const move = await within(dialog).findByRole("button", { name: "Move" });
     await waitFor(() => expect(move).toBeEnabled());
     await userEvent.click(move);
@@ -171,7 +171,7 @@ describe("PersonPage", () => {
   it("does not move a face into someone else when the picked person drops out of the list", async () => {
     const CARL: FaceCluster = { id: 3, name: "Carl", hidden: false, count: 1, review: 0, coverAppearanceId: 31 };
     let people = [ANNA, BEN, CARL];
-    vi.mocked(api.listFaceClusters).mockImplementation(() => Promise.resolve({ clusters: people, belowMinAppearances: 0, total: 0 }));
+    vi.mocked(api.listFaceClusters).mockImplementation(() => Promise.resolve({ clusters: people, belowMinAppearances: 0, smallSeenOnce: 0, total: 0 }));
     const queryClient = renderPerson();
     const clip = await screen.findByTestId("appearance-12");
     await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
@@ -187,7 +187,7 @@ describe("PersonPage", () => {
 
   it("does not retarget the preselected person when they drop out of the list", async () => {
     let people = [ANNA, BEN, { id: 3, name: "Carl", hidden: false, count: 1, review: 0 } as FaceCluster];
-    vi.mocked(api.listFaceClusters).mockImplementation(() => Promise.resolve({ clusters: people, belowMinAppearances: 0, total: 0 }));
+    vi.mocked(api.listFaceClusters).mockImplementation(() => Promise.resolve({ clusters: people, belowMinAppearances: 0, smallSeenOnce: 0, total: 0 }));
     const queryClient = renderPerson();
     const clip = await screen.findByTestId("appearance-12");
     await userEvent.click(within(clip).getByRole("button", { name: "Move to… (DSC01401.RAF)" }));
@@ -377,7 +377,7 @@ describe("PersonPage paging and history", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
-    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [ANNA, BEN], belowMinAppearances: 0, total: 0 });
+    vi.mocked(api.listFaceClusters).mockResolvedValue({ clusters: [ANNA, BEN], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 });
     vi.mocked(api.getFaceCluster).mockImplementation(twoPages());
   });
 

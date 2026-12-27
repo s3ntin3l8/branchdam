@@ -44,6 +44,14 @@ WHERE (CAST(?1 AS INTEGER) = 1 OR c.hidden = ?2)
            JOIN media_nodes ln ON ln.id = a.node_id
             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
            WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?4 AS INTEGER))
+  -- hide_small leaves out an unnamed person whose only live face is lower
+  -- than small_height (a fraction of the frame height).
+  AND NOT (CAST(?5 AS INTEGER) = 1 AND c.person_name IS NULL
+           AND (SELECT COUNT(*) = 1 AND MAX(a.y2 - a.y1) < CAST(?6 AS REAL)
+                FROM face_appearances a
+                JOIN media_nodes ln ON ln.id = a.node_id
+                 AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+                WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')))
 `
 
 type CountFaceClustersParams struct {
@@ -51,6 +59,8 @@ type CountFaceClustersParams struct {
 	Hidden        int64
 	Named         int64
 	MinCount      int64
+	HideSmall     int64
+	SmallHeight   float64
 }
 
 // How many people ListFaceClusterSummaries lists over all its pages. The
@@ -61,6 +71,8 @@ func (q *Queries) CountFaceClusters(ctx context.Context, arg CountFaceClustersPa
 		arg.Hidden,
 		arg.Named,
 		arg.MinCount,
+		arg.HideSmall,
+		arg.SmallHeight,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -163,6 +175,32 @@ func (q *Queries) CountFaceScanStates(ctx context.Context) ([]CountFaceScanState
 		return nil, err
 	}
 	return items, nil
+}
+
+const countSmallSeenOnceFaceClusters = `-- name: CountSmallSeenOnceFaceClusters :one
+SELECT COUNT(*) FROM face_clusters c
+WHERE (CAST(?1 AS INTEGER) = 1 OR c.hidden = ?2)
+  AND c.person_name IS NULL
+  AND (SELECT COUNT(*) = 1 AND MAX(a.y2 - a.y1) < CAST(?3 AS REAL)
+       FROM face_appearances a
+       JOIN media_nodes ln ON ln.id = a.node_id
+        AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED'))
+`
+
+type CountSmallSeenOnceFaceClustersParams struct {
+	IncludeHidden int64
+	Hidden        int64
+	SmallHeight   float64
+}
+
+// Unnamed clusters whose only live face is lower than small_height: the
+// ones hide_small leaves out of ListFaceClusterSummaries.
+func (q *Queries) CountSmallSeenOnceFaceClusters(ctx context.Context, arg CountSmallSeenOnceFaceClustersParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSmallSeenOnceFaceClusters, arg.IncludeHidden, arg.Hidden, arg.SmallHeight)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countUnnamedFaceClustersBelowMin = `-- name: CountUnnamedFaceClustersBelowMin :one
@@ -1543,8 +1581,16 @@ WHERE (CAST(?1 AS INTEGER) = 1 OR c.hidden = ?2)
            JOIN media_nodes ln ON ln.id = a.node_id
             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
            WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?4 AS INTEGER))
+  -- hide_small leaves out an unnamed person whose only live face is lower
+  -- than small_height (a fraction of the frame height).
+  AND NOT (CAST(?5 AS INTEGER) = 1 AND c.person_name IS NULL
+           AND (SELECT COUNT(*) = 1 AND MAX(a.y2 - a.y1) < CAST(?6 AS REAL)
+                FROM face_appearances a
+                JOIN media_nodes ln ON ln.id = a.node_id
+                 AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+                WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')))
 ORDER BY c.hidden, (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
-LIMIT ?6 OFFSET ?5
+LIMIT ?8 OFFSET ?7
 `
 
 type ListFaceClusterSummariesParams struct {
@@ -1552,6 +1598,8 @@ type ListFaceClusterSummariesParams struct {
 	Hidden        int64
 	Named         int64
 	MinCount      int64
+	HideSmall     int64
+	SmallHeight   float64
 	Off           int64
 	Lim           int64
 }
@@ -1578,6 +1626,8 @@ func (q *Queries) ListFaceClusterSummaries(ctx context.Context, arg ListFaceClus
 		arg.Hidden,
 		arg.Named,
 		arg.MinCount,
+		arg.HideSmall,
+		arg.SmallHeight,
 		arg.Off,
 		arg.Lim,
 	)
