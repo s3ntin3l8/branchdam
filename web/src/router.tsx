@@ -11,6 +11,7 @@ const AuditQueuePage = lazy(() => import("./pages/AuditQueuePage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
 const PeoplePage = lazy(() => import("./pages/PeoplePage"));
 const CollectionsPage = lazy(() => import("./pages/CollectionsPage"));
+const SamePersonPage = lazy(() => import("./pages/SamePersonPage"));
 const PersonPage = lazy(() => import("./pages/PersonPage"));
 const IngestPage = lazy(() => import("./pages/IngestPage"));
 const IngestJobsPage = lazy(() => import("./pages/IngestJobsPage"));
@@ -138,6 +139,7 @@ export const routeConfig: RouteObject[] = [
       { path: "review", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading review list…</div>}><ReviewPage /></Suspense> },
       { path: "collections", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading collections…</div>}><CollectionsPage /></Suspense> },
       { path: "people", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading people…</div>}><PeoplePage /></Suspense> },
+      { path: "people/same", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading pairs…</div>}><SamePersonPage /></Suspense> },
       { path: "people/:id", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading person…</div>}><PersonPage /></Suspense> },
       { path: "map", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading map…</div>}><MapPage /></Suspense>, handle: { fullWidth: true } satisfies RouteHandle },
       { path: "ingest", element: <Suspense fallback={<div className="p-6 text-neutral-400">Loading ingest…</div>}><IngestPage /></Suspense> },

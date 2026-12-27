@@ -161,6 +161,14 @@ automatically, because two people can look alike.
 Merging a visible unnamed group with a hidden unnamed one keeps the hidden group, whichever
 way round it is asked for.
 
+In the web UI this is the page `/people/same`, linked from the People page as **Same person?
+(N)** while there is at least one pair. Each row shows the two groups side by side (cover
+face, number of faces, whether it is hidden, and a link to the group) and how similar they
+are. **Same person** merges the smaller group into the larger one and **Not the same**
+dismisses the pair, both without asking first; the list is then fetched again, since a merge
+changes other pairs too. The page shows 50 pairs at a time. It is also the way to join two
+groups of someone you don't want to name, as **Merge into…** only offers named people.
+
 Both routes need a person; assistants are refused.
 
 Naming, merging, moving a face into a person, or confirming a proposal also re-checks

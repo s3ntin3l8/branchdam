@@ -7,6 +7,7 @@ import { FaceCrop, NameEditor, PersonPickerDialog, Toast } from "../components/f
 import { personLabel } from "../lib/faceFormat";
 import {
   useFaceClusters,
+  useFaceSamePerson,
   useForgetFaceCluster,
   useMergeFaceCluster,
   useNameFaceCluster,
@@ -53,6 +54,8 @@ export default function PeoplePage() {
     { keepPrevious: true },
   );
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
+  // Only for the link to /people/same: without a count there is no link.
+  const samePairs = useFaceSamePerson(1, 0).data?.total ?? 0;
   const [toast, setToast] = useState<PeopleToast | null>(null);
   const unhide = useSetFaceClusterHidden();
   const showToast = (message: string) => setToast({ message });
@@ -89,6 +92,11 @@ export default function PeoplePage() {
           <p className="text-sm text-neutral-400">Faces recognised in your footage, grouped by person.</p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          {samePairs > 0 && (
+            <Link to="/people/same" className="text-sm text-indigo-400 hover:underline">
+              Same person? ({samePairs})
+            </Link>
+          )}
           {(showSeenOnce || seenOnce > 0) && (
             <label className="flex items-center gap-2 text-sm text-neutral-300">
               <input

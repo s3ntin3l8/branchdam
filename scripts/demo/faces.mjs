@@ -14,7 +14,8 @@ import path from "node:path";
  *   Anna    named, four faces (originals only: a proxy takes its master's
  *           people, as faces_proxy tags), one of them a proposal awaiting review
  *   Ben     named, three faces, one of them a proposal awaiting review
- *   two unnamed groups of strangers, and one hidden group
+ *   two unnamed groups of strangers, alike enough to be listed as probably
+ *           the same person (/people/same), and one hidden group
  *   one stranger seen only once, left off the people page until
  *           "Show people seen once" (minAppearances)
  */
@@ -51,6 +52,7 @@ export const DEMO_PEOPLE = [
   },
   {
     name: null,
+    axis: 2,
     colour: "0x8FB07A",
     faces: [
       { file: "DSC01202.RAF", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.4, 0.3, 0.52, 0.5] },
@@ -60,6 +62,10 @@ export const DEMO_PEOPLE = [
   },
   {
     name: null,
+    // Cosine 0.72 to the group above; every other person has an axis of their
+    // own, so this is the demo's only pair.
+    axis: 3,
+    alike: { axis: 2, cosine: 0.72 },
     colour: "0xB07AA8",
     faces: [
       { file: "DSC01302.ARW", state: "UNNAMED", sim: 0, best: 0, first: 0, last: 0, frames: 1, box: [0.45, 0.3, 0.57, 0.5] },
@@ -90,11 +96,14 @@ export function cropPath(thumbsDir, id) {
   return path.join(thumbsDir, "faces", (id % 256).toString(16).padStart(2, "0"), `${id}.jpg`);
 }
 
-// A unit vector along one axis per person: the stored fingerprints only have
-// to be well-formed (512 float32), the demo never compares them.
-function axis(index, scale = 1) {
+// A unit vector along one axis per person, times scale: well-formed
+// fingerprints (512 float32) that are unlike each other. A person with `alike`
+// leans towards that axis, which is what GET /api/v1/faces/same-person compares.
+export function fingerprint({ axis, alike }, index, scale = 1) {
   const buf = Buffer.alloc(EMBEDDING_DIM * 4);
-  buf.writeFloatLE(scale, (index % EMBEDDING_DIM) * 4);
+  const cosine = alike?.cosine ?? 0;
+  buf.writeFloatLE(scale * Math.sqrt(1 - cosine * cosine), ((axis ?? index) % EMBEDDING_DIM) * 4);
+  if (alike) buf.writeFloatLE(scale * cosine, alike.axis * 4);
   return buf;
 }
 
@@ -147,7 +156,7 @@ export async function seedFaces({ dbPath, thumbsDir }) {
       const cluster = insertCluster.run(
         person.name,
         person.hidden ? 1 : 0,
-        axis(index, members),
+        fingerprint(person, index, members),
         members,
         SEEDED_AT,
         SEEDED_AT,
@@ -157,7 +166,7 @@ export async function seedFaces({ dbPath, thumbsDir }) {
         const id = insertFace.run(
           node,
           cluster,
-          axis(index),
+          fingerprint(person, index),
           0.9 - n * 0.02,
           face.best,
           ...face.box,
