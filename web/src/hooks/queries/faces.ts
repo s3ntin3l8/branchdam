@@ -22,7 +22,7 @@ export function useDeleteAssetPerson(id: number) {
 // nudge in useEventStream) can change. A face write also moves the
 // face-derived people tags, so the people chips, the people facet and the
 // asset list's person filter refresh with it.
-export const FACE_QUERY_KEYS = ["face-status", "face-clusters", "face-cluster", "face-review", "face-name-suggestions", "asset-faces"] as const;
+export const FACE_QUERY_KEYS = ["face-status", "face-clusters", "face-cluster", "face-same-person", "face-review", "face-name-suggestions", "asset-faces"] as const;
 
 function invalidateFaceQueries(queryClient: QueryClient) {
   for (const key of [...FACE_QUERY_KEYS, "people", "asset-people", "assets"]) {
@@ -73,6 +73,14 @@ export function useFaceCluster(id: number, limit = 100, offset = 0) {
   });
 }
 
+export function useFaceSamePerson(limit: number, offset: number) {
+  return useQuery({
+    queryKey: ["face-same-person", { limit, offset }],
+    queryFn: () => api.listFaceSamePerson(limit, offset),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useFaceReview(limit: number, offset: number) {
   return useQuery({
     queryKey: ["face-review", { limit, offset }],
@@ -102,6 +110,9 @@ export const useNameFaceCluster = () =>
   useFaceMutation(({ id, name }: { id: number; name: string }) => api.nameFaceCluster(id, name));
 export const useMergeFaceCluster = () =>
   useFaceMutation(({ id, into }: { id: number; into: number }) => api.mergeFaceCluster(id, into));
+export const useDismissFaceSamePerson = () =>
+  useFaceMutation(({ clusterId, otherClusterId }: { clusterId: number; otherClusterId: number }) =>
+    api.dismissFaceSamePerson(clusterId, otherClusterId));
 export const useSetFaceClusterHidden = () =>
   useFaceMutation(({ id, hidden }: { id: number; hidden: boolean }): Promise<{ ok: boolean; collected?: number }> =>
     hidden ? api.hideFaceCluster(id) : api.unhideFaceCluster(id));

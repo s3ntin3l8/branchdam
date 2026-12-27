@@ -11,6 +11,7 @@ import type { FaceCluster, FaceClusterQuery } from "../api/types";
 vi.mock("../api/client", () => ({
   api: {
     listFaceClusters: vi.fn(),
+    listFaceSamePerson: vi.fn(),
     getFaceCluster: vi.fn(),
     nameFaceCluster: vi.fn(),
     mergeFaceCluster: vi.fn(),
@@ -46,6 +47,7 @@ function renderPeople(entry = "/people") {
 describe("PeoplePage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.listFaceSamePerson).mockResolvedValue({ pairs: [], total: 0 });
     vi.mocked(api.listFaceClusters).mockImplementation(async (q: FaceClusterQuery = {}) => {
       if (q.includeHidden) return { clusters: [ANNA, BEN, STRANGER, HIDDEN], belowMinAppearances: 0, smallSeenOnce: 0, total: 4 };
       if (q.named === "yes") return { clusters: [ANNA, BEN], belowMinAppearances: 0, smallSeenOnce: 0, total: 0 };
@@ -314,5 +316,27 @@ describe("PeoplePage", () => {
     await userEvent.click(within(last).getByRole("button", { name: "Hide Unnamed" }));
     await screen.findByTestId("person-1100");
     expect(router.state.location.search).toBe("?page=2");
+  });
+
+  it("links to the probably-same pairs when there is one", async () => {
+    vi.mocked(api.listFaceSamePerson).mockResolvedValue({ pairs: [], total: 1 });
+    renderPeople();
+    expect(await screen.findByRole("link", { name: "Same person? (1)" })).toHaveAttribute("href", "/people/same");
+  });
+
+  it("has no link without a pair", async () => {
+    renderPeople();
+    await screen.findByTestId("person-1");
+    await waitFor(() => expect(api.listFaceSamePerson).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: /Same person/ })).not.toBeInTheDocument();
+  });
+
+  it("still lists people, without a link, when the pair count fails", async () => {
+    vi.mocked(api.listFaceSamePerson).mockRejectedValue(new Error("boom"));
+    renderPeople();
+    await screen.findByTestId("person-1");
+    await waitFor(() => expect(api.listFaceSamePerson).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: /Same person/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

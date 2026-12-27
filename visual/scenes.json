@@ -829,6 +829,12 @@
       "settle": "[data-testid=\"person-6\"]"
     },
     {
+      "name": "people-same",
+      "path": "/people/same",
+      "tags": ["check", "audit"],
+      "settle": "[data-testid^=\"same-person-\"] img >> nth=1"
+    },
+    {
       "name": "asset-publish",
       "path": "/assets?q=DSC01101_edit",
       "tags": ["check", "audit"],
