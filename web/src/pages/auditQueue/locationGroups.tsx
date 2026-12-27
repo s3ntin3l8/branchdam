@@ -7,6 +7,7 @@ import Thumbnail from "../../components/Thumbnail";
 import {
   useConfig,
   useDecideLocationSuggestions,
+  useExcludedSuggestionNodes,
   useLocationSuggestions,
   useLocationSuggestionSnapshot,
 } from "../../hooks/queries";
@@ -168,7 +169,8 @@ function ShootCard({
               contextPoints={points.slice(1)}
               variant="suggested"
               label={`Suggested locations for ${name}`}
-              className="h-44 w-full shrink-0 rounded border border-neutral-800 md:w-72"
+              // isolate: Leaflet's layers stay below the status bar and dialogs.
+              className="isolate h-44 w-full shrink-0 rounded border border-neutral-800 md:w-72"
             />
           </Suspense>
         )}
@@ -182,6 +184,7 @@ function ShootCard({
                 type="checkbox"
                 aria-label={`Include ${s.node.fileName}`}
                 checked={!excluded.has(s.nodeId)}
+                disabled={busy}
                 onChange={() => onToggle(s.nodeId)}
                 className="rounded border-neutral-700 bg-neutral-800 text-indigo-500 focus:ring-0"
               />
@@ -242,11 +245,11 @@ function ShootCard({
 // the files of one day at one place share a card and a decision. It works on
 // a snapshot, so that a decision covers exactly what was on screen.
 export function LocationShoots() {
-  const { data, isLoading, isError, isFetching, refetch, toggleExcluded } = useLocationSuggestionSnapshot();
-  // The live size of the queue, to tell when the snapshot is out of date.
+  const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useLocationSuggestionSnapshot();
+  const { excluded: excludedIds, toggle } = useExcludedSuggestionNodes();
+  // The live size and newest entry of the queue, to tell when the snapshot is out of date.
   const live = useLocationSuggestions({ limit: 1 });
-  const decide = useDecideLocationSuggestions();
-  const [decidedName, setDecidedName] = useState("");
+  const { decide, last, clear } = useDecideLocationSuggestions();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const [page, setPage] = usePageParam();
   const effectiveTheme = useEffectiveTheme();
@@ -257,7 +260,7 @@ export function LocationShoots() {
   // A file that was located since can only be rejected, so no shoot decides it.
   const open = useMemo(() => data?.suggestions.filter((s) => !s.located) ?? [], [data?.suggestions]);
   const groups = useMemo(() => groupSuggestions(open), [open]);
-  const excluded = useMemo(() => new Set(data?.excluded), [data?.excluded]);
+  const excluded = useMemo(() => new Set(excludedIds), [excludedIds]);
   const located = (data?.suggestions.length ?? 0) - open.length;
   const pageCount = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
   const pastEnd = data !== undefined && page > pageCount;
@@ -265,49 +268,77 @@ export function LocationShoots() {
     if (pastEnd) setPage(pageCount, { replace: true });
   }, [pastEnd, pageCount, setPage]);
 
+  // A card that leaves with its decision takes the focus with it: go on from
+  // the result. Focus that is anywhere else stays there.
+  const saving = last?.status === "pending";
+  const settled = saving ? undefined : last?.submittedAt;
+  const seenResult = useRef(settled);
+  useEffect(() => {
+    if (settled === undefined || settled === seenResult.current) return;
+    seenResult.current = settled;
+    if (document.activeElement === document.body) statusRef.current?.focus({ preventScroll: true });
+  }, [settled]);
+
   const onDecide = (action: Action, ids: number[], name: string) => {
-    setDecidedName(name);
-    // The card and its focused button may be gone: go on from the result.
-    decide.mutate({ ids, action }, { onSettled: () => statusRef.current?.focus() });
+    decide({ ids, action, name });
   };
   const refresh = () => {
-    decide.reset();
+    clear();
     void refetch();
   };
 
   if (isLoading) return <div className="text-neutral-400">Loading…</div>;
-  if (!data) return <div className="text-red-400">Failed to load location suggestions.</div>;
-  const result = decide.data;
-  const changed = !decide.isPending && !live.isFetching && live.data !== undefined && live.data.total !== data.total;
+  if (!data) {
+    return (
+      <div className="flex items-center gap-3 text-red-400">
+        Failed to load location suggestions.
+        <button
+          type="button"
+          disabled={isFetching}
+          onClick={refresh}
+          className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  const result = last?.data;
+  // A live count from before the last decision says nothing yet.
+  const changed =
+    !saving &&
+    live.data !== undefined &&
+    live.dataUpdatedAt >= dataUpdatedAt &&
+    (live.data.total !== data.total || (live.data.suggestions[0]?.id ?? 0) > data.newestId);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400">
-        <p ref={statusRef} role="status" tabIndex={-1} className="focus:outline-none">
-          {decide.isPending
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 bg-neutral-950 py-2 text-xs text-neutral-400">
+        <p ref={statusRef} role="status" tabIndex={-1}>
+          {saving
             ? "Saving…"
             : result &&
-              `${files(result.decided)} ${decide.variables?.action === "confirm" ? "confirmed" : "rejected"} for ${decidedName}.` +
+              `${files(result.decided)} ${last.variables?.action === "confirm" ? "confirmed" : "rejected"} for ${last.variables?.name}.` +
                 (result.failed ? ` ${files(result.failed)} could not be decided: already reviewed or changed meanwhile.` : "")}
         </p>
         {changed && <span className="text-amber-300">The queue has changed.</span>}
         <button
           type="button"
-          disabled={isFetching || decide.isPending}
+          disabled={isFetching || saving}
           onClick={refresh}
           className="ml-auto rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
         >
           Refresh
         </button>
+        {last?.status === "error" && (
+          <p role="alert" className="w-full text-red-400">
+            Failed to save the decision for {last.variables?.name}: {errorMessage(last.error)}
+          </p>
+        )}
       </div>
-      {decide.isError && (
-        <p role="alert" className="text-xs text-red-400">
-          Failed to save the decision for {decidedName}: {errorMessage(decide.error)}
-        </p>
-      )}
       {isError && <p role="alert" className="text-xs text-red-400">Failed to refresh the location suggestions.</p>}
       {groups.length === 0 ? (
         <p className="text-neutral-500">
-          {changed ? "Every suggestion loaded here is reviewed." : "No location suggestions awaiting review."}
+          {changed || data.total > data.suggestions.length ? "Every suggestion loaded here is reviewed. Refresh to see the rest." : "No location suggestions awaiting review."}
         </p>
       ) : (
         groups.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE).map((g) => (
@@ -315,9 +346,9 @@ export function LocationShoots() {
             key={g.key}
             group={g}
             excluded={excluded}
-            onToggle={toggleExcluded}
+            onToggle={toggle}
             onDecide={onDecide}
-            busy={decide.isPending || isFetching}
+            busy={saving || isFetching}
             tileUrl={tileUrl}
             attribution={map?.attribution}
           />

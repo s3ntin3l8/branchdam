@@ -1,7 +1,9 @@
 import {
   keepPreviousData,
+  type MutationState,
   type QueryClient,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -103,13 +105,36 @@ const SNAPSHOT_CAP = 5000;
 // for the server's write timeout while a scan keeps its writer busy.
 const DECIDE_BATCH_SIZE = 50;
 const SNAPSHOT_KEY = ["location-suggestion-snapshot"] as const;
+const EXCLUDED_KEY = ["location-suggestion-excluded"] as const;
+const DECIDE_KEY = ["decide-location-shoot"] as const;
 
 // The pending suggestions as they were loaded, less the decided ones.
-// `excluded` holds the ids of the assets a person left out.
 export interface LocationSuggestionSnapshot {
   suggestions: import("../../api/types").LocationSuggestion[];
   total: number;
-  excluded: number[];
+  // The highest id at the time of loading: a higher one is a new proposal.
+  newestId: number;
+}
+
+async function loadSuggestionSnapshot(signal: AbortSignal): Promise<LocationSuggestionSnapshot> {
+  for (let attempt = 1; ; attempt++) {
+    const byId = new Map<number, import("../../api/types").LocationSuggestion>();
+    let total: number | undefined;
+    let shifted = false;
+    for (let offset = 0; offset < SNAPSHOT_CAP; offset += SNAPSHOT_PAGE_SIZE) {
+      const res = await api.listLocationSuggestions({ limit: SNAPSHOT_PAGE_SIZE, offset });
+      signal.throwIfAborted();
+      // The queue changed between two pages, so rows may have been skipped.
+      shifted ||= total !== undefined && total !== res.total;
+      total = res.total;
+      res.suggestions.forEach((s) => byId.set(s.id, s));
+      if (res.suggestions.length < SNAPSHOT_PAGE_SIZE) break;
+    }
+    if (!shifted || attempt === 3) {
+      const suggestions = [...byId.values()];
+      return { suggestions, total: total ?? 0, newestId: suggestions.reduce((max, s) => Math.max(max, s.id), 0) };
+    }
+  }
 }
 
 // useLocationSuggestionSnapshot loads the whole review queue (up to a cap)
@@ -117,41 +142,53 @@ export interface LocationSuggestionSnapshot {
 // person deciding it: no nudge or refocus refetches it, only refetch() does.
 // The snapshot lives in the query cache, so it outlasts a look at an asset.
 export function useLocationSuggestionSnapshot() {
-  const queryClient = useQueryClient();
-  const query = useQuery<LocationSuggestionSnapshot>({
+  return useQuery<LocationSuggestionSnapshot>({
     queryKey: SNAPSHOT_KEY,
     enabled: (q) => q.state.data === undefined,
-    queryFn: async ({ signal }) => {
-      const byId = new Map<number, import("../../api/types").LocationSuggestion>();
-      let total = 0;
-      for (let offset = 0; offset < SNAPSHOT_CAP; offset += SNAPSHOT_PAGE_SIZE) {
-        const res = await api.listLocationSuggestions({ limit: SNAPSHOT_PAGE_SIZE, offset });
-        signal.throwIfAborted();
-        res.suggestions.forEach((s) => byId.set(s.id, s));
-        total = res.total;
-        if (res.suggestions.length < SNAPSHOT_PAGE_SIZE) break;
-      }
-      const previous = queryClient.getQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY);
-      return { suggestions: [...byId.values()], total, excluded: previous?.excluded ?? [] };
-    },
+    queryFn: ({ signal }) => loadSuggestionSnapshot(signal),
   });
-  const toggleExcluded = (nodeId: number) =>
-    queryClient.setQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY, (old) => old && {
-      ...old,
-      excluded: old.excluded.includes(nodeId)
-        ? old.excluded.filter((id) => id !== nodeId)
-        : [...old.excluded, nodeId],
-    });
-  return { ...query, toggleExcluded };
 }
+
+// useExcludedSuggestionNodes holds the ids of the assets a person left out of
+// their shoots, until the page is reloaded.
+export function useExcludedSuggestionNodes() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery<number[]>({
+    queryKey: EXCLUDED_KEY,
+    queryFn: () => [],
+    initialData: [],
+    enabled: false,
+    gcTime: Infinity,
+  });
+  const toggle = (nodeId: number) =>
+    queryClient.setQueryData<number[]>(EXCLUDED_KEY, (old = []) =>
+      old.includes(nodeId) ? old.filter((id) => id !== nodeId) : [...old, nodeId]);
+  return { excluded: data, toggle };
+}
+
+// dropFromSnapshot takes suggestions that were decided, here or in the list,
+// out of the loaded shoots.
+function dropFromSnapshot(queryClient: QueryClient, ids: number[]) {
+  const gone = new Set(ids);
+  queryClient.setQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY, (old) => {
+    if (!old) return undefined;
+    const suggestions = old.suggestions.filter((s) => !gone.has(s.id));
+    return { ...old, suggestions, total: old.total - (old.suggestions.length - suggestions.length) };
+  });
+}
+
+type ShootDecision = import("../../api/types").LocationSuggestionBulkRequest & { name: string };
 
 // useDecideLocationSuggestions decides any number of suggestions of the
 // snapshot, in batches. Each decided batch leaves the snapshot at once, so
-// none is sent again when a later one fails.
+// none is sent again when a later one fails. The batches go on when the view
+// is left, so `last` is the shared state of the latest decision, not this
+// component's.
 export function useDecideLocationSuggestions() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ ids, action }: import("../../api/types").LocationSuggestionBulkRequest) => {
+  const { mutate } = useMutation({
+    mutationKey: DECIDE_KEY,
+    mutationFn: async ({ ids, action }: ShootDecision) => {
       let decided = 0;
       let failed = 0;
       for (let i = 0; i < ids.length; i += DECIDE_BATCH_SIZE) {
@@ -159,18 +196,22 @@ export function useDecideLocationSuggestions() {
         const res = await api.bulkLocationSuggestions({ ids: batch, action });
         decided += res.confirmed + res.rejected;
         failed += res.failed;
-        const gone = new Set(batch);
-        queryClient.setQueryData<LocationSuggestionSnapshot>(SNAPSHOT_KEY, (old) => old && {
-          ...old,
-          suggestions: old.suggestions.filter((s) => !gone.has(s.id)),
-          total: old.total - batch.length,
-        });
+        dropFromSnapshot(queryClient, batch);
       }
       return { decided, failed };
     },
     // Also after an error: an earlier batch was decided.
     onSettled: () => invalidateLocationSuggestionQueries(queryClient),
   });
+  const last = useMutationState({
+    filters: { mutationKey: DECIDE_KEY },
+    select: (m) => m.state as MutationState<{ decided: number; failed: number }, Error, ShootDecision>,
+  }).at(-1);
+  const clear = () => {
+    const cache = queryClient.getMutationCache();
+    cache.findAll({ mutationKey: DECIDE_KEY }).forEach((m) => cache.remove(m));
+  };
+  return { decide: mutate, last, clear };
 }
 
 // invalidateLocationSuggestionQueries is shared by the confirm, reject and
@@ -192,7 +233,10 @@ export function useConfirmLocationSuggestion() {
   return useMutation({
     mutationFn: ({ id, moved }: { id: number; moved?: import("../../api/types").LocationSuggestionConfirmRequest }) =>
       (moved ? api.confirmLocationSuggestion(id, moved) : api.confirmLocationSuggestion(id)),
-    onSuccess: () => invalidateLocationSuggestionQueries(queryClient),
+    onSuccess: (_, { id }) => {
+      dropFromSnapshot(queryClient, [id]);
+      invalidateLocationSuggestionQueries(queryClient);
+    },
   });
 }
 
@@ -200,7 +244,10 @@ export function useRejectLocationSuggestion() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api.rejectLocationSuggestion(id),
-    onSuccess: () => invalidateLocationSuggestionQueries(queryClient),
+    onSuccess: (_, id) => {
+      dropFromSnapshot(queryClient, [id]);
+      invalidateLocationSuggestionQueries(queryClient);
+    },
   });
 }
 
@@ -209,6 +256,9 @@ export function useBulkLocationSuggestions() {
   return useMutation({
     mutationFn: (body: import("../../api/types").LocationSuggestionBulkRequest) =>
       api.bulkLocationSuggestions(body),
-    onSuccess: () => invalidateLocationSuggestionQueries(queryClient),
+    onSuccess: (_, { ids }) => {
+      dropFromSnapshot(queryClient, ids);
+      invalidateLocationSuggestionQueries(queryClient);
+    },
   });
 }

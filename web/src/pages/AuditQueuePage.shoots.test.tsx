@@ -20,6 +20,7 @@ vi.mock("../api/client", () => ({
     listAssets: vi.fn().mockResolvedValue({ assets: [], total: 0 }),
     listLocationSuggestions: vi.fn(),
     bulkLocationSuggestions: vi.fn(),
+    confirmLocationSuggestion: vi.fn(),
     thumbnailUrl: vi.fn((id: number) => `/api/v1/assets/${id}/thumbnail`),
   },
 }));
@@ -212,5 +213,72 @@ describe("AuditQueuePage locations by shoot", () => {
     const { user } = open("/audit?sort=delta");
     await user.click(await screen.findByRole("tab", { name: "Locations" }));
     expect(await screen.findByTestId("location-shoot")).toBeInTheDocument();
+  });
+
+  it("stays locked while a save goes on, also after leaving and coming back", async () => {
+    queue([suggestion(1), suggestion(2)]);
+    let finish = () => {};
+    vi.mocked(api.bulkLocationSuggestions).mockImplementation(() => new Promise((resolve) => {
+      finish = () => resolve({ ok: true, confirmed: 1, rejected: 0, failed: 0 });
+    }));
+    const { user, router } = open();
+    await user.click(await screen.findByRole("button", { name: /^Choose files/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Include IMG_2.jpg" }));
+    await user.click(screen.getByRole("button", { name: /^Confirm 1 of 2 for/ }));
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Include IMG_1.jpg" })).toBeDisabled();
+
+    await act(() => router.navigate("/assets/1"));
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Reject 1 of 2 for/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    await act(async () => finish());
+    expect(await screen.findByText(/1 file confirmed for/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Confirm 0 of 1 for/ })).toBeDisabled();
+  });
+
+  it("offers a retry when the first load fails", async () => {
+    vi.mocked(api.listLocationSuggestions).mockRejectedValue(new Error("down"));
+    const { user } = open();
+    await screen.findByText("Failed to load location suggestions.");
+    queue([suggestion(1)]);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("location-shoot")).toBeInTheDocument();
+  });
+
+  it("drops a file that was decided in the list", async () => {
+    queue([suggestion(1), suggestion(2)]);
+    vi.mocked(api.confirmLocationSuggestion).mockResolvedValue({ ok: true });
+    const { user } = open();
+    await screen.findByRole("button", { name: /^Confirm 2 for/ });
+    await user.click(screen.getByRole("button", { name: "One by one" }));
+    await user.click(within(await screen.findByTestId("location-suggestion-row-1")).getByRole("button", { name: "Confirm" }));
+    await user.click(screen.getByRole("button", { name: "By shoot" }));
+    expect(await screen.findByRole("button", { name: /^Confirm 1 for/ })).toBeInTheDocument();
+  });
+
+  it("notices a replaced suggestion although the count is the same", async () => {
+    queue([suggestion(1)]);
+    const { queryClient } = open();
+    await screen.findByTestId("location-shoot");
+    expect(screen.queryByText("The queue has changed.")).not.toBeInTheDocument();
+    queue([suggestion(9)]);
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText("The queue has changed.")).toBeInTheDocument();
+  });
+
+  it("loads again when the queue shifts between two pages", async () => {
+    let all = Array.from({ length: 520 }, (_, i) => suggestion(i + 1));
+    let calls = 0;
+    vi.mocked(api.listLocationSuggestions).mockImplementation(async (p) => {
+      const { offset = 0, limit = 50 } = p ?? {};
+      const page = { suggestions: all.slice(offset, offset + limit), total: all.length };
+      // Twenty files are decided elsewhere after the first page.
+      if (limit === 500 && ++calls === 1) all = all.slice(20);
+      return page;
+    });
+    open();
+    expect(await screen.findByRole("button", { name: /^Confirm 500 for/ })).toBeInTheDocument();
   });
 });
