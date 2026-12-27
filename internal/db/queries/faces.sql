@@ -227,7 +227,7 @@ SELECT id, node_id, cluster_id, embedding, state FROM face_appearances WHERE nod
 SELECT id, embedding, state FROM face_appearances WHERE cluster_id = ?1 ORDER BY id;
 
 -- name: ListUnnamedUnhiddenFaceAppearances :many
-SELECT a.id, a.cluster_id, a.embedding
+SELECT a.id, a.node_id, a.cluster_id, a.embedding
 FROM face_appearances a
 JOIN face_clusters c ON c.id = a.cluster_id
 JOIN media_nodes n ON n.id = a.node_id
@@ -292,6 +292,31 @@ ORDER BY appearance_id, frame_ms;
 SELECT appearance_id, frame_ms, x1, y1, x2, y2, score FROM face_appearance_frames
 WHERE appearance_id IN (SELECT value FROM json_each(CAST(sqlc.arg('appearance_ids') AS TEXT)))
 ORDER BY appearance_id, frame_ms;
+
+-- name: ListFaceAppearanceTimesForNodes :many
+-- The sampled times of every counted face (ASSIGNED, UNNAMED) on the listed
+-- nodes, one row per time; a face without frame rows is seen at its best
+-- frame only. Backs the one-person-per-frame rule; node_ids is a JSON array.
+-- The + keeps SQLite on the node_id index: the state index would read every
+-- counted face of the library.
+SELECT a.id, a.node_id, a.cluster_id, a.state, a.assigned_by, a.similarity,
+       CAST(coalesce(f.frame_ms, a.best_frame_ms) AS INTEGER) AS frame_ms
+FROM face_appearances a
+LEFT JOIN face_appearance_frames f ON f.appearance_id = a.id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
+  AND +a.state IN ('ASSIGNED', 'UNNAMED')
+ORDER BY a.id, f.frame_ms;
+
+-- name: ListFaceRepeatedAssignments :many
+-- Node and named, visible person with more than one assigned face there: the
+-- only places two of that person's faces can share a frame.
+SELECT a.node_id, a.cluster_id
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.state = 'ASSIGNED' AND c.person_name IS NOT NULL AND c.hidden = 0
+GROUP BY a.node_id, a.cluster_id
+HAVING COUNT(*) > 1
+ORDER BY a.node_id, a.cluster_id;
 
 -- name: ListFaceSampleSteps :many
 -- The spacing (ms) between sampled frames of the scan that stored each node's
