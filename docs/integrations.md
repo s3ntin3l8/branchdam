@@ -203,6 +203,13 @@ published original with an edit currently loses that photo's albums and favourit
   `immich.libraryId` disables it entirely (logged once at startup). An empty library ID would
   otherwise call `POST /api/libraries//scan` and 404 forever.
 
+### Keeping albums when an edit replaces an original
+
+With publishing on, the albums, favourite, shared links and stack of a replaced original are copied
+to its edit ([curation](curation.md) 4.5). Besides the library scan, the API key needs
+**`asset.read` and `asset.copy`**. Without `asset.copy` the original stays beside the edit and the
+publishing problems list says why.
+
 ### Recognised people import
 
 This covers exports only. For camera originals, see branchDAM's own face recognition in

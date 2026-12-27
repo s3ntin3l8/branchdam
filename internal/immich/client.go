@@ -263,7 +263,7 @@ func (c *Client) triggerOnce(ctx context.Context) error {
 		return nil
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	httpErr := &ErrImmichHTTP{Status: resp.StatusCode, Body: string(body)}
+	httpErr := &ErrImmichHTTP{Status: resp.StatusCode, Body: c.redact(body)}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		httpErr.RetryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
 	}
@@ -399,8 +399,21 @@ func (c *Client) jsonOnce(ctx context.Context, method, path string, payload []by
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if out == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			return nil
+		}
 		return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	return &ErrImmichHTTP{Status: resp.StatusCode, Body: string(body), RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return &ErrImmichHTTP{Status: resp.StatusCode, Body: c.redact(raw), RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
+}
+
+// redact is an error body without the API key: errors are logged and stored,
+// and a server or proxy may echo the request.
+func (c *Client) redact(body []byte) string {
+	if c.apiKey == "" {
+		return string(body)
+	}
+	return strings.ReplaceAll(string(body), c.apiKey, "[redacted]")
 }
