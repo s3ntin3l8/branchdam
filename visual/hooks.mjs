@@ -163,6 +163,25 @@ export async function beforeScene({ context, page, scene }) {
       await route.fulfill({ response, json: { ...await response.json(), isAdmin: false } });
     });
   }
+  if (scene.name === "asset-location-estimated") {
+    // Confirming the demo's suggestion would take it away from the scenes that review it, so only this scene
+    // sees it as confirmed.
+    await context.route(/\/api\/v1\/assets\/\d+\/location$/, async (route) => {
+      const response = await route.fetch({ url: `${route.request().url()}-suggestion` });
+      const s = await response.json();
+      if (!s) return route.continue();
+      await route.fulfill({
+        response,
+        json: {
+          location: {
+            lat: s.lat, lon: s.lon, source: "user", setByUserId: 1, updatedAt: 1792058400, places: [],
+            countryCode: s.countryCode, country: s.country, admin1: "", city: s.city,
+            estimated: true, estimatedFromNodeIds: [s.basisNodeId, ...(s.basisAfterNode ? [s.basisAfterNode.id] : [])],
+          },
+        },
+      });
+    });
+  }
   if (scene.name === "asset-quality-disabled") {
     // Keep the seeded scores available while simulating a disabled worker in the SPA.
     await context.route("**/api/v1/smart-search/status", async (route) => {

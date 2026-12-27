@@ -514,6 +514,7 @@ type NodeLocation struct {
 	GeocoderVersion int64
 	SetByUserID     sql.NullInt64
 	UpdatedAt       int64
+	SuggestionID    sql.NullInt64
 }
 
 type NodeLocationSuggestion struct {

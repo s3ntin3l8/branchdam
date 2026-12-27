@@ -483,7 +483,8 @@ type Stats struct {
 	// so it is counted apart from Written.
 	Suggested int
 	// Expired is the number of pending location suggestions expired
-	// because their asset now has a location of its own.
+	// or replaced: their asset has a location now, or their clips no
+	// longer give that point.
 	Expired int
 	// Candidates is the number of assets the suggestion pass looked
 	// at. It is the pass's own measure of the work it did: a pass that
@@ -1327,6 +1328,17 @@ func syncNodePlaces(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, 
 // SetUserLocationTx records a person's location for a node, inside the
 // caller's transaction. It outranks every automatic source until cleared.
 func SetUserLocationTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, lon float64, userID int64) error {
+	return setUserLocationTx(ctx, q, nodeID, lat, lon, userID, sql.NullInt64{})
+}
+
+// SetSuggestedLocationTx is SetUserLocationTx for a suggestion confirmed at
+// its proposed point. The location is marked as an estimate, so it is shown as
+// one and never becomes the basis of another suggestion.
+func SetSuggestedLocationTx(ctx context.Context, q *sqlcgen.Queries, s sqlcgen.NodeLocationSuggestion, userID int64) error {
+	return setUserLocationTx(ctx, q, s.NodeID, s.Lat, s.Lon, userID, sql.NullInt64{Int64: s.ID, Valid: true})
+}
+
+func setUserLocationTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, lat, lon float64, userID int64, suggestionID sql.NullInt64) error {
 	if !geo.Valid(lat, lon) {
 		return ErrInvalidCoordinate
 	}
@@ -1339,6 +1351,7 @@ func SetUserLocationTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, la
 		CountryCode: p.CountryCode, Country: p.Country, Admin1: p.Admin1, City: p.City,
 		GeocoderVersion: geo.Version,
 		SetByUserID:     sql.NullInt64{Int64: userID, Valid: true},
+		SuggestionID:    suggestionID,
 	}); err != nil {
 		return err
 	}

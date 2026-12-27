@@ -28,6 +28,10 @@ export interface AssetLocation {
   city: string;
   setByUserId?: number;
   updatedAt: number;
+  // A confirmed suggestion's point, or a lineage copy of one: estimated from the
+  // clips shot nearby in time, not measured or placed by hand.
+  estimated: boolean;
+  estimatedFromNodeIds?: number[];
   // Metres above sea level and, for a DJI photo, above take-off (omitted when unknown).
   altitudeM?: number;
   relativeAltitudeM?: number;

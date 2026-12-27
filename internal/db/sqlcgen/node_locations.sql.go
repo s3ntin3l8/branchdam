@@ -64,9 +64,41 @@ func (q *Queries) DeleteUserNodeLocation(ctx context.Context, nodeID int64) (int
 	return result.RowsAffected()
 }
 
+const getLocationEstimate = `-- name: GetLocationEstimate :one
+WITH RECURSIVE chain(node_id, depth) AS (
+    SELECT CAST(?1 AS INTEGER) AS node_id, 0 AS depth
+    UNION ALL
+    SELECT l.source_node_id AS node_id, c.depth + 1 AS depth
+    FROM chain c
+    JOIN node_locations l ON l.node_id = c.node_id
+    WHERE l.source = 'lineage' AND c.depth < 32
+)
+SELECT s.basis_node_id, s.basis_after_node_id
+FROM chain c
+JOIN node_locations l ON l.node_id = c.node_id
+JOIN node_location_suggestions s ON s.id = l.suggestion_id
+ORDER BY c.depth
+LIMIT 1
+`
+
+type GetLocationEstimateRow struct {
+	BasisNodeID      int64
+	BasisAfterNodeID sql.NullInt64
+}
+
+// The clips a node's location was estimated from, when it is a confirmed
+// suggestion's point: its own, or the one it copied down the lineage. No row
+// when the location is a real position.
+func (q *Queries) GetLocationEstimate(ctx context.Context, nodeID int64) (GetLocationEstimateRow, error) {
+	row := q.db.QueryRowContext(ctx, getLocationEstimate, nodeID)
+	var i GetLocationEstimateRow
+	err := row.Scan(&i.BasisNodeID, &i.BasisAfterNodeID)
+	return i, err
+}
+
 const getNodeLocation = `-- name: GetNodeLocation :one
 SELECT node_id, lat, lon, source, source_node_id, country_code, country, admin1, city,
-       geocoder_version, set_by_user_id, updated_at
+       geocoder_version, set_by_user_id, updated_at, suggestion_id
 FROM node_locations
 WHERE node_id = ?1
 `
@@ -87,6 +119,7 @@ func (q *Queries) GetNodeLocation(ctx context.Context, nodeID int64) (NodeLocati
 		&i.GeocoderVersion,
 		&i.SetByUserID,
 		&i.UpdatedAt,
+		&i.SuggestionID,
 	)
 	return i, err
 }
@@ -846,8 +879,8 @@ func (q *Queries) RegeocodeUserNodeLocation(ctx context.Context, arg RegeocodeUs
 
 const setUserNodeLocation = `-- name: SetUserNodeLocation :exec
 INSERT INTO node_locations (node_id, lat, lon, source, source_node_id, country_code, country, admin1, city,
-                            geocoder_version, set_by_user_id, updated_at)
-VALUES (?1, ?2, ?3, 'user', NULL, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
+                            geocoder_version, set_by_user_id, suggestion_id, updated_at)
+VALUES (?1, ?2, ?3, 'user', NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     lat = excluded.lat,
     lon = excluded.lon,
@@ -859,6 +892,7 @@ ON CONFLICT (node_id) DO UPDATE SET
     city = excluded.city,
     geocoder_version = excluded.geocoder_version,
     set_by_user_id = excluded.set_by_user_id,
+    suggestion_id = excluded.suggestion_id,
     updated_at = unixepoch()
 `
 
@@ -872,8 +906,10 @@ type SetUserNodeLocationParams struct {
 	City            string
 	GeocoderVersion int64
 	SetByUserID     sql.NullInt64
+	SuggestionID    sql.NullInt64
 }
 
+// suggestion_id is set only when the point is a confirmed suggestion's, unmoved.
 func (q *Queries) SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error {
 	_, err := q.db.ExecContext(ctx, setUserNodeLocation,
 		arg.NodeID,
@@ -885,6 +921,7 @@ func (q *Queries) SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocati
 		arg.City,
 		arg.GeocoderVersion,
 		arg.SetByUserID,
+		arg.SuggestionID,
 	)
 	return err
 }

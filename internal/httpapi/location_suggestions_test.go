@@ -1033,6 +1033,7 @@ func TestLocationSuggestionConfirmAtAMovedPoint(t *testing.T) {
 	assert.Equal(t, "user", loc.Source)
 	assert.InDelta(t, 41.1579, loc.Lat, 1e-9)
 	assert.InDelta(t, -8.6291, loc.Lon, 1e-9)
+	assert.False(t, loc.SuggestionID.Valid, "a moved pin is not an estimate")
 
 	row, err = database.Reader.GetLocationSuggestion(ctx, suggestionID)
 	require.NoError(t, err)
@@ -1062,6 +1063,25 @@ func TestLocationSuggestionConfirmWithoutBodyOrAtTheProposedPointIsNotAdjusted(t
 		loc, err := database.Reader.GetNodeLocation(ctx, nodeID)
 		require.NoError(t, err)
 		assert.InDelta(t, 38.7223, loc.Lat, 1e-9)
+		type locationOut struct {
+			Location struct {
+				Estimated            bool    `json:"estimated"`
+				EstimatedFromNodeIDs []int64 `json:"estimatedFromNodeIds"`
+			} `json:"location"`
+		}
+		path := fmt.Sprintf("/api/v1/assets/%d/location", nodeID)
+		got := getJSON[locationOut](t, handler, withSessionCookie(http.MethodGet, path, adminCookie, nil))
+		assert.True(t, got.Location.Estimated)
+		assert.Equal(t, []int64{basisID}, got.Location.EstimatedFromNodeIDs)
+
+		// Saving the same point by hand vouches for it.
+		put := httptest.NewRecorder()
+		handler.ServeHTTP(put, withSessionCookie(http.MethodPut, path, adminCookie, []byte(`{"lat":38.7223,"lon":-9.1393}`)))
+		require.Equal(t, http.StatusOK, put.Code, put.Body.String())
+		got = getJSON[locationOut](t, handler, withSessionCookie(http.MethodGet, path, adminCookie, nil))
+		assert.False(t, got.Location.Estimated)
+		assert.Empty(t, got.Location.EstimatedFromNodeIDs)
+
 		row, err := database.Reader.GetLocationSuggestion(ctx, id)
 		require.NoError(t, err)
 		assert.Equal(t, "CONFIRMED", row.State)

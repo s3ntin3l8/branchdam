@@ -16,8 +16,9 @@
 -- frame) is not a candidate: it takes the anchor's location, so a person
 -- reviews the set once.
 -- Keyset-paged by node id, like the geotag pass.
--- A node with a pending suggestion is not a candidate: one proposal per
--- asset, until a person decides.
+-- A node with a pending suggestion is a candidate too, with that proposal's
+-- point and clips (pending_*, 0 when there is none), so the pass can replace
+-- it once other clips give a different answer.
 -- A node with no clip shot alongside it that has a point of its own is
 -- not a candidate either: no neighbour can be matched, so the proposal
 -- would never be written. That keeps the candidate set draining -- an
@@ -26,8 +27,15 @@
 SELECT n.id AS node_id,
        n.captured_at_corrected_unix,
        n.capture_clock_offset_seconds AS offset_seconds,
-       n.uploaded_by_user_id
+       n.uploaded_by_user_id,
+       CAST(coalesce(p.id, 0) AS INTEGER) AS pending_id,
+       CAST(coalesce(p.lat, 0) AS REAL) AS pending_lat,
+       CAST(coalesce(p.lon, 0) AS REAL) AS pending_lon,
+       CAST(coalesce(p.basis_node_id, 0) AS INTEGER) AS pending_basis_node_id,
+       CAST(coalesce(p.basis_after_node_id, 0) AS INTEGER) AS pending_basis_after_node_id
 FROM media_nodes n
+LEFT JOIN node_location_suggestions p
+  ON p.node_id = n.id AND p.state = 'NEEDS_REVIEW' AND p.expired_at IS NULL
 WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND n.id > sqlc.arg('after_id')
   AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
@@ -48,8 +56,6 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
             SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
         AND ((src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND src.superseded_by IS NULL)
              OR EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = src.id)))
-  AND NOT EXISTS (SELECT 1 FROM node_location_suggestions s
-                  WHERE s.node_id = n.id AND s.state = 'NEEDS_REVIEW' AND s.expired_at IS NULL)
   AND NOT EXISTS (
       SELECT 1 FROM node_metadata mlat
       JOIN node_metadata mlon ON mlon.node_id = mlat.node_id
@@ -68,7 +74,8 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND m.captured_at_corrected_unix <= n.captured_at_corrected_unix + sqlc.arg('window_seconds')
         AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
         AND m.superseded_by IS NULL
-        AND ml.source IN ('exif', 'dji_srt', 'user'))
+        AND ml.source IN ('exif', 'dji_srt', 'user')
+        AND ml.suggestion_id IS NULL)
 ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
@@ -77,10 +84,11 @@ LIMIT sqlc.arg('lim');
 -- a candidate's, with the point each one carries. Only first-hand points
 -- count (the node's own GPS, its own DJI telemetry, a point a person set
 -- on it): a point copied from a parent is the parent's location, not the
--- clip's, and is never used to suggest one.
+-- clip's, and is never used to suggest one. Neither is a confirmed
+-- suggestion's (suggestion_id): estimates must not build on estimates.
 -- The candidate set (c) is the same as ListLocationSuggestionCandidates'
 -- (photos and videos in mediatype.LocatableExtensions, no own location, no
--- lineage parent edge from a locatable source, no pending proposal, no own
+-- lineage parent edge from a locatable source, no own
 -- GPS), restricted to the id
 -- range of one batch.
 -- Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
@@ -122,8 +130,6 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
             SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
         AND ((src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND src.superseded_by IS NULL)
              OR EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = src.id)))
-  AND NOT EXISTS (SELECT 1 FROM node_location_suggestions cs
-                  WHERE cs.node_id = c.id AND cs.state = 'NEEDS_REVIEW' AND cs.expired_at IS NULL)
   AND NOT EXISTS (
       SELECT 1 FROM node_metadata mlat
       JOIN node_metadata mlon ON mlon.node_id = mlat.node_id
@@ -136,6 +142,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND CAST(mlon.value AS REAL) BETWEEN -180 AND 180
         AND NOT (CAST(mlat.value AS REAL) = 0 AND CAST(mlon.value AS REAL) = 0))
   AND l.source IN ('exif', 'dji_srt', 'user')
+  AND l.suggestion_id IS NULL
 ORDER BY c.id, n.id;
 
 -- name: InsertLocationSuggestion :one
@@ -311,8 +318,9 @@ WHERE state = 'NEEDS_REVIEW'
 -- name: ExpireOutdatedPendingSuggestions :execrows
 -- Expire pending proposals the capture times no longer support: a clip they
 -- are based on is not within window seconds of the asset any more, an
--- interpolated one no longer lies between its two clips, a time is gone, or a
--- clock offset differs from the one it was computed with.
+-- interpolated one no longer lies between its two clips, a time is gone, a
+-- clock offset differs from the one it was computed with, or a clip has no
+-- first-hand position any more (cleared, or itself only an estimate).
 -- Skipped while a camera clock change is only partly applied, when the asset
 -- and its clips may briefly disagree.
 UPDATE node_location_suggestions
@@ -323,16 +331,28 @@ WHERE state = 'NEEDS_REVIEW'
   AND NOT EXISTS (
       SELECT 1 FROM media_nodes n
       JOIN media_nodes b ON b.id = node_location_suggestions.basis_node_id
+      JOIN node_locations bl ON bl.node_id = b.id AND bl.suggestion_id IS NULL
+                            AND bl.source IN ('exif', 'dji_srt', 'user')
       LEFT JOIN media_nodes a ON a.id = node_location_suggestions.basis_after_node_id
+      LEFT JOIN node_locations al ON al.node_id = a.id AND al.suggestion_id IS NULL
+                                 AND al.source IN ('exif', 'dji_srt', 'user')
       WHERE n.id = node_location_suggestions.node_id
         AND n.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.offsetSeconds'), 0)
         AND b.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.basisOffsetSeconds'), 0)
         AND abs(n.captured_at_corrected_unix - b.captured_at_corrected_unix) <= CAST(sqlc.arg(window_seconds) AS INTEGER)
         AND (node_location_suggestions.basis_after_node_id IS NULL
-             OR (a.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.basisAfterOffsetSeconds'), 0)
+             OR (al.node_id IS NOT NULL
+                 AND a.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.basisAfterOffsetSeconds'), 0)
                  AND b.captured_at_corrected_unix <= n.captured_at_corrected_unix
                  AND a.captured_at_corrected_unix >= n.captured_at_corrected_unix
                  AND a.captured_at_corrected_unix - n.captured_at_corrected_unix <= CAST(sqlc.arg(window_seconds) AS INTEGER))));
+
+-- name: ExpirePendingSuggestion :execrows
+-- Retire one pending proposal the pass is replacing. 0 rows means it was
+-- decided or expired meanwhile, so the caller must not write another.
+UPDATE node_location_suggestions
+SET expired_at = unixepoch()
+WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL;
 
 -- name: ExpirePendingSuggestionsForClockOffset :exec
 UPDATE node_location_suggestions

@@ -90,6 +90,11 @@ type locationDTO struct {
 	City        string  `json:"city"`
 	SetByUserID *int64  `json:"setByUserId,omitempty"`
 	UpdatedAt   int64   `json:"updatedAt"`
+	// Estimated reports a point nobody measured or placed: a suggestion
+	// confirmed as proposed, or a lineage copy of one. EstimatedFrom are the
+	// clips shot nearby in time it was taken from (two when interpolated).
+	Estimated     bool    `json:"estimated"`
+	EstimatedFrom []int64 `json:"estimatedFromNodeIds,omitempty"`
 	// AltitudeM is the height above sea level the file's own GPS (or a DJI
 	// photo's absolute altitude) states; RelativeAltitudeM is a DJI photo's
 	// height above take-off. Both are omitted when not stored.
@@ -146,6 +151,17 @@ func (s *Server) loadLocation(ctx context.Context, q *sqlcgen.Queries, nodeID in
 	}
 	for i, p := range places {
 		dto.Places[i] = placeRefDTO{ID: p.ID, Name: p.Name}
+	}
+	switch est, err := q.GetLocationEstimate(ctx, nodeID); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, err
+	default:
+		dto.Estimated = true
+		dto.EstimatedFrom = []int64{est.BasisNodeID}
+		if est.BasisAfterNodeID.Valid {
+			dto.EstimatedFrom = append(dto.EstimatedFrom, est.BasisAfterNodeID.Int64)
+		}
 	}
 	// The stored heights belong to the file's own GPS fix: a person's manual
 	// location, or one copied down the lineage, may be somewhere else.
