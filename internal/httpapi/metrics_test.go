@@ -17,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
@@ -123,10 +124,14 @@ func TestMetricsGeotagCountsMatchWorkerQueries(t *testing.T) {
 	ctx := context.Background()
 	q := f.srv.db.Reader
 
-	places, err := q.ListGeotagCandidates(ctx, sqlcgen.ListGeotagCandidatesParams{Version: geo.Version, Lim: 100})
+	places, err := q.ListGeotagCandidates(ctx, sqlcgen.ListGeotagCandidatesParams{
+		Version: geo.Version, Lim: 100, Exts: geotag.LocatableExtensionsJSON(),
+	})
 	require.NoError(t, err)
 	require.Len(t, places, 1)
-	placeCount, err := q.CountGeotagCandidates(ctx, geo.Version)
+	placeCount, err := q.CountGeotagCandidates(ctx, sqlcgen.CountGeotagCandidatesParams{
+		Version: geo.Version, Exts: geotag.LocatableExtensionsJSON(),
+	})
 	require.NoError(t, err)
 	assert.EqualValues(t, len(places), placeCount)
 

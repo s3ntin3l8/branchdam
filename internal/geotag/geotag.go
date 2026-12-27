@@ -1063,6 +1063,7 @@ func (w *Worker) pass(ctx context.Context) (Stats, error) {
 			AfterID: after,
 			Version: geo.Version,
 			Lim:     int64(w.batchSize),
+			Exts:    LocatableExtensionsJSON(),
 		})
 		if err != nil {
 			return stats, fmt.Errorf("list geotag candidates: %w", err)
