@@ -45,9 +45,10 @@ package geotag
 //     must agree on a place, within 2 km of each other, pairwise. The
 //     proposed point is the closest one in time, ties going to the
 //     lowest id.
-//  5. A (node, point) a person rejected is never proposed again. The
-//     interpolation is deterministic, so the same inputs give the same
-//     point.
+//  5. A (node, point) a person rejected is never proposed again. Nor is any
+//     other point, unless a clip closer in time than the rejected ones gives
+//     it, or the rejected evidence was corrected since: the location of one
+//     of its clips, or a capture time (see rejectionHolds).
 //
 // Before scanning candidates, any pending (NEEDS_REVIEW, non-expired)
 // proposal whose node now has a node_locations row, or a lineage parent as
@@ -230,6 +231,7 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		}
 		var candidates []sqlcgen.ListLocationSuggestionCandidatesRow
 		var neighbours []sqlcgen.ListLocationSuggestionNeighboursRow
+		var rejections []sqlcgen.ListRejectedLocationSuggestionsRow
 		var maxID int64
 		err := w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
 			var err error
@@ -255,6 +257,12 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			if err != nil {
 				return fmt.Errorf("list location suggestion neighbours: %w", err)
 			}
+			rejections, err = q.ListRejectedLocationSuggestions(ctx, sqlcgen.ListRejectedLocationSuggestionsParams{
+				AfterID: after, MaxID: maxID,
+			})
+			if err != nil {
+				return fmt.Errorf("list rejected location suggestions: %w", err)
+			}
 			return nil
 		})
 		if err != nil {
@@ -271,7 +279,8 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 				stats.Candidates++
 			}
 		}
-		proposals, outdated := reconcileSuggestions(candidates, buildSuggestions(candidates, neighbours))
+		proposals, outdated := reconcileSuggestions(candidates,
+			dropRejected(buildSuggestions(candidates, neighbours), rejections))
 		if len(proposals)+len(outdated) > 0 {
 			// The count is only added once the transaction committed: a
 			// rolled-back batch wrote nothing.
@@ -368,6 +377,8 @@ type suggestionProposal struct {
 	evidenceJSON     string
 	// replacesID is the pending proposal this one replaces, 0 for none.
 	replacesID int64
+	// gapSeconds is the time to the closest clip the point comes from.
+	gapSeconds int64
 }
 
 // reconcileSuggestions compares what the rule gives now with the proposals
@@ -478,6 +489,7 @@ func buildSuggestions(
 			lon:          basis.lon,
 			basisNodeID:  basis.nodeID,
 			evidenceJSON: string(evidence),
+			gapSeconds:   bestDelta,
 		})
 	}
 	return proposals
@@ -605,5 +617,6 @@ func interpolateSuggestion(candidate sqlcgen.ListLocationSuggestionCandidatesRow
 		basisNodeID:      before.nodeID,
 		basisAfterNodeID: sql.NullInt64{Int64: after.nodeID, Valid: true},
 		evidenceJSON:     string(evidence),
+		gapSeconds:       min(t-before.capturedAt, after.capturedAt-t),
 	}, true
 }

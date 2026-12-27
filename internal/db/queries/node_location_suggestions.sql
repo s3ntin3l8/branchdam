@@ -149,6 +149,27 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
   AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = n.id)
 ORDER BY c.id, n.id;
 
+-- name: ListRejectedLocationSuggestions :many
+-- The rejected proposals of one batch's nodes, with where their clips are now
+-- and how many seconds after each clip the asset was shot, for the pass to
+-- tell whether the evidence a person turned down still stands.
+SELECT r.node_id, r.lat, r.lon, r.evidence_json, r.basis_after_node_id,
+       n.captured_at_corrected_unix AS node_captured_at,
+       b.captured_at_corrected_unix AS basis_captured_at,
+       a.captured_at_corrected_unix AS after_captured_at,
+       bl.lat AS basis_lat, bl.lon AS basis_lon,
+       al.lat AS after_lat, al.lon AS after_lon
+FROM node_location_suggestions r
+JOIN media_nodes n ON n.id = r.node_id
+JOIN media_nodes b ON b.id = r.basis_node_id
+LEFT JOIN media_nodes a ON a.id = r.basis_after_node_id
+LEFT JOIN node_locations bl ON bl.node_id = r.basis_node_id
+LEFT JOIN node_locations al ON al.node_id = r.basis_after_node_id
+WHERE r.state = 'REJECTED'
+  AND r.node_id > sqlc.arg('after_id')
+  AND r.node_id <= sqlc.arg('max_id')
+ORDER BY r.id;
+
 -- name: InsertLocationSuggestion :one
 -- One proposal per asset while it awaits review: the partial unique index
 -- on (node_id) WHERE state = 'NEEDS_REVIEW' refuses a second one, and
@@ -290,9 +311,24 @@ WHERE node_id = ?1
   AND stamped_at IS NULL;
 
 -- name: RejectLocationSuggestion :execrows
+-- The evidence keeps how many seconds after each clip the asset was shot when
+-- it was rejected, so a later pass can tell whether a capture time was
+-- corrected since. json_patch leaves out a NULL one.
 UPDATE node_location_suggestions
-SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
-WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL;
+SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch(),
+    evidence_json = json_patch(
+        CASE WHEN json_valid(evidence_json) THEN evidence_json ELSE '{}' END,
+        json_object(
+            'rejectedGapSeconds',
+            (SELECT n.captured_at_corrected_unix - b.captured_at_corrected_unix
+             FROM media_nodes n JOIN media_nodes b ON b.id = node_location_suggestions.basis_node_id
+             WHERE n.id = node_location_suggestions.node_id),
+            'rejectedAfterGapSeconds',
+            (SELECT n.captured_at_corrected_unix - a.captured_at_corrected_unix
+             FROM media_nodes n JOIN media_nodes a ON a.id = node_location_suggestions.basis_after_node_id
+             WHERE n.id = node_location_suggestions.node_id)))
+WHERE node_location_suggestions.id = ?1 AND node_location_suggestions.state = 'NEEDS_REVIEW'
+  AND node_location_suggestions.expired_at IS NULL;
 
 -- name: ExpireLocatedPendingSuggestions :execrows
 -- Expire pending proposals whose asset now has a node_locations row, or

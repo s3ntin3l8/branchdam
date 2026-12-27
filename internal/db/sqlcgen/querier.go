@@ -2535,6 +2535,10 @@ type Querier interface {
 	// (ix_full_hash_provenance_agent) so a fully verified archive costs an
 	// empty index range per pass, not a media_nodes scan.
 	ListRehashCandidates(ctx context.Context, arg ListRehashCandidatesParams) ([]ListRehashCandidatesRow, error)
+	// The rejected proposals of one batch's nodes, with where their clips are now
+	// and how many seconds after each clip the asset was shot, for the pass to
+	// tell whether the evidence a person turned down still stands.
+	ListRejectedLocationSuggestions(ctx context.Context, arg ListRejectedLocationSuggestionsParams) ([]ListRejectedLocationSuggestionsRow, error)
 	// The review list (docs/curation.md 6). Id lists are JSON arrays.
 	ListRejectedNodeIDs(ctx context.Context) ([]int64, error)
 	// The unreviewed resolve_render edges a rejection on one of this scope's job
@@ -3206,6 +3210,9 @@ type Querier interface {
 	// keeping their coordinates and attribution.
 	RegeocodeUserNodeLocation(ctx context.Context, arg RegeocodeUserNodeLocationParams) (int64, error)
 	RegisterResolveTimelineScope(ctx context.Context, arg RegisterResolveTimelineScopeParams) error
+	// The evidence keeps how many seconds after each clip the asset was shot when
+	// it was rejected, so a later pass can tell whether a capture time was
+	// corrected since. json_patch leaves out a NULL one.
 	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)

@@ -1446,9 +1446,14 @@ targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
    (`geo.DistanceKm`). The proposed point is the closest one in time, ties
    going to the lowest id (`mode: "nearest"`, `basis_after_node_id` NULL).
    If they disagree, or none remain, there is no suggestion.
-5. A `(node, point)` a person rejected is never proposed again. The
-   rejected row is that memory; interpolation is deterministic, so the same
-   inputs give the same point.
+5. A `(node, point)` a person rejected is never proposed again. Another point
+   is proposed only when a clip closer in time than the rejected ones gives
+   it, or when the rejected evidence was corrected since: one of its clips has
+   another location (or none), or the time between it and the asset changed.
+   The rejected row is that memory; the reject adds `rejectedGapSeconds` (and
+   `rejectedAfterGapSeconds`) to its evidence, how long after each clip the
+   asset was shot. Rows rejected before that was recorded cannot show a
+   corrected time, only a corrected location.
 
 `state` is `NEEDS_REVIEW` until a person decides, then `CONFIRMED` or
 `REJECTED`; a partial unique index on `(node_id)` keeps one pending
