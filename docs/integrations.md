@@ -6,7 +6,7 @@ Comprehensive guide to branchDAM's ecosystem integrations, project manifests, NL
 
 ## 1. DaVinci Resolve & Project Manifests (`.dam.json`)
 
-The `.dam.json` manifest is branchDAM's native project manifest format. It allows video editing workflows to explicitly document source media references, proxy relationships, and rendered deliverable exports.
+The `.dam.json` manifest is branchDAM's native project manifest format, and any tool may write it. It allows video editing workflows to explicitly document source media references, proxy relationships, and rendered deliverable exports.
 
 ### Manifest Properties & Invariants
 - **Filename convention:** The filename must end with `.dam.json` (e.g. `commercial_spot_final.dam.json`). Plain `.json` files are not ingested as manifests.
@@ -72,26 +72,37 @@ A manifest beside a video that arrives in the inbox also files that video as a *
 }
 ```
 
-### DaVinci Resolve Post-Render Hook
-The workstation agent includes a Python post-render hook for DaVinci Resolve Studio:
-[`hooks/resolve/branchdam_render_hook.py`](https://github.com/s3ntin3l8/branchdam-agent/tree/main/hooks/resolve)
-
-When a timeline render completes, the hook queries DaVinci Resolve's scripting API, extracts all media pool clips present in the rendered timeline, and generates `<output_file>.dam.json` alongside the export deliverable.
+### DaVinci Resolve Project Database Sync
+The [workstation agent](https://github.com/s3ntin3l8/branchdam-agent) reads Resolve's project databases and
+links each timeline to the clips it uses, through
+[`POST /api/v1/agent/resolve-snapshot`](agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot).
+It does **not** link a rendered film to its clips.
 
 ### Finals: render into the inbox
 
-Set the Resolve render target to the inbox folder (the storage location with `inbox: true`), or to the desktop
-agent's folder, which must upload both the render and its manifest. The render hook writes the manifest beside
-the render, and branchDAM then:
+Set the render target to the inbox folder (the storage location with `inbox: true`), or to the desktop
+agent's folder. What happens next depends on whether a `<name>.dam.json` manifest is beside the render.
+
+**With a manifest**, written by any tool, branchDAM:
 
 1. files the video under `finals/yyyy/yyyy-mm-dd/` in the archive, dated by the manifest's `film_date`, or
    without one by the render's file time (UTC), with the manifest beside it;
 2. links each clip the manifest names to the film with `USED_IN` ("Used in" on a clip, "Made from" on the film).
    Workstation paths go through `pathRewrites`; a clip that is not indexed yet links when it arrives.
 
-Either file may arrive first. A video without a manifest is held: file it with
-`POST /api/v1/inbox/{id}/file` and `{"as": "final"}`. A manifest whose video never arrives stays held as
-`render_missing`. A film is not a version of its clips, so trashing one leaves the others, and a publishing
+Either file may arrive first. The agent folder must upload both. A manifest whose video never arrives stays
+held as `render_missing`.
+
+**Without a manifest**, which is the case for a film rendered in Resolve alone:
+
+1. The video is held on the **Inbox** page. (Like any export, it is filed as an edit instead if it
+   [matches exactly one original](curation.md#53-edits).)
+2. An admin presses **This is a final** (`POST /api/v1/inbox/{id}/file` with `{"as": "final"}`). The film is
+   filed under `finals/`, dated by its file time (UTC).
+3. Its clips are **not** linked automatically. To link them by hand, use **Manual Link Edge** on the
+   **Audit Queue** page: the clip is the source, the film is the target and the type is `USED_IN`.
+
+A film is not a version of its clips, so trashing one leaves the others, and a publishing
 collection with `final=true` publishes films only.
 
 #### Film date and versions
