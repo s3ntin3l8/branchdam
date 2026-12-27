@@ -812,7 +812,8 @@ type Querier interface {
 	// are based on is not within window seconds of the asset any more, an
 	// interpolated one no longer lies between its two clips, a time is gone, a
 	// clock offset differs from the one it was computed with, or a clip has no
-	// first-hand position any more (cleared, or itself only an estimate).
+	// first-hand position any more (cleared, itself only an estimate, or a
+	// published copy).
 	// Skipped while a camera clock change is only partly applied, when the asset
 	// and its clips may briefly disagree.
 	ExpireOutdatedPendingSuggestions(ctx context.Context, windowSeconds int64) (int64, error)
@@ -958,8 +959,9 @@ type Querier interface {
 	// (docs/schema.md fix #3).
 	GetLiveNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
 	// The clips a node's location was estimated from, when it is a confirmed
-	// suggestion's point: its own, or the one it copied down the lineage. No row
-	// when the location is a real position.
+	// suggestion's point: its own, the one it copied down the lineage, or, for a
+	// published copy, the one written into its GPS tags. No row when the location
+	// is a real position.
 	GetLocationEstimate(ctx context.Context, nodeID int64) (GetLocationEstimateRow, error)
 	GetLocationSuggestion(ctx context.Context, id int64) (NodeLocationSuggestion, error)
 	// MFA queries. All positional params use bare ?1/?2 per AGENTS.md's
@@ -2010,7 +2012,9 @@ type Querier interface {
 	// count (the node's own GPS, its own DJI telemetry, a point a person set
 	// on it): a point copied from a parent is the parent's location, not the
 	// clip's, and is never used to suggest one. Neither is a confirmed
-	// suggestion's (suggestion_id): estimates must not build on estimates.
+	// suggestion's (suggestion_id): estimates must not build on estimates. A
+	// published copy never counts: its GPS tags were written from its source's
+	// location, which may be an estimate, and the source itself counts anyway.
 	// The candidate set (c) is the same as ListLocationSuggestionCandidates'
 	// (photos and videos in mediatype.LocatableExtensions, no own location, no
 	// lineage parent edge from a locatable source, no own

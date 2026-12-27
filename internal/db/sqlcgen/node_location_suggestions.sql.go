@@ -98,9 +98,11 @@ WHERE state = 'NEEDS_REVIEW'
       JOIN media_nodes b ON b.id = node_location_suggestions.basis_node_id
       JOIN node_locations bl ON bl.node_id = b.id AND bl.suggestion_id IS NULL
                             AND bl.source IN ('exif', 'dji_srt', 'user')
+                            AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = b.id)
       LEFT JOIN media_nodes a ON a.id = node_location_suggestions.basis_after_node_id
       LEFT JOIN node_locations al ON al.node_id = a.id AND al.suggestion_id IS NULL
                                  AND al.source IN ('exif', 'dji_srt', 'user')
+                                 AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = a.id)
       WHERE n.id = node_location_suggestions.node_id
         AND n.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.offsetSeconds'), 0)
         AND b.capture_clock_offset_seconds = COALESCE(json_extract(node_location_suggestions.evidence_json, '$.basisOffsetSeconds'), 0)
@@ -117,7 +119,8 @@ WHERE state = 'NEEDS_REVIEW'
 // are based on is not within window seconds of the asset any more, an
 // interpolated one no longer lies between its two clips, a time is gone, a
 // clock offset differs from the one it was computed with, or a clip has no
-// first-hand position any more (cleared, or itself only an estimate).
+// first-hand position any more (cleared, itself only an estimate, or a
+// published copy).
 // Skipped while a camera clock change is only partly applied, when the asset
 // and its clips may briefly disagree.
 func (q *Queries) ExpireOutdatedPendingSuggestions(ctx context.Context, windowSeconds int64) (int64, error) {
@@ -498,7 +501,8 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
         AND m.superseded_by IS NULL
         AND ml.source IN ('exif', 'dji_srt', 'user')
-        AND ml.suggestion_id IS NULL)
+        AND ml.suggestion_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = m.id))
 ORDER BY n.id
 LIMIT ?4
 `
@@ -636,6 +640,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pending_camera_clock_offsets)
         AND NOT (CAST(mlat.value AS REAL) = 0 AND CAST(mlon.value AS REAL) = 0))
   AND l.source IN ('exif', 'dji_srt', 'user')
   AND l.suggestion_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM published_copies pc WHERE pc.copy_node_id = n.id)
 ORDER BY c.id, n.id
 `
 
@@ -663,7 +668,9 @@ type ListLocationSuggestionNeighboursRow struct {
 // count (the node's own GPS, its own DJI telemetry, a point a person set
 // on it): a point copied from a parent is the parent's location, not the
 // clip's, and is never used to suggest one. Neither is a confirmed
-// suggestion's (suggestion_id): estimates must not build on estimates.
+// suggestion's (suggestion_id): estimates must not build on estimates. A
+// published copy never counts: its GPS tags were written from its source's
+// location, which may be an estimate, and the source itself counts anyway.
 // The candidate set (c) is the same as ListLocationSuggestionCandidates'
 // (photos and videos in mediatype.LocatableExtensions, no own location, no
 // lineage parent edge from a locatable source, no own

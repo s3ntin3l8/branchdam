@@ -402,6 +402,16 @@ describe("AssetLocationPanel", () => {
     expect(screen.getByRole("link", { name: "asset #99" })).toBeInTheDocument();
   });
 
+  it("does not call a published copy's written GPS a real position", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({ source: "exif", estimated: true, estimatedFromNodeIds: [11] }),
+    });
+    renderPanel();
+    expect(await screen.findByText("Estimated")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "asset #11" })).toBeInTheDocument();
+    expect(screen.queryByText("GPS from EXIF")).not.toBeInTheDocument();
+  });
+
   it("does not mark a real position as estimated", async () => {
     vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation({ source: "user" }) });
     renderPanel();

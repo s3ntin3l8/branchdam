@@ -1410,7 +1410,7 @@ A suggestion confirmed at its proposed point is recorded in
 `node_locations.suggestion_id` (migration 00144): `source` is `user`, but the
 point is an estimate nobody measured or placed. The location API reports
 `estimated` and `estimatedFromNodeIds` (the basis clips) for it and for every
-lineage copy of it (`GetLocationEstimate`), and asset details show it as
+lineage or published copy of it (`GetLocationEstimate`), and asset details show it as
 "Estimated". Confirming at a moved point, or setting a location by hand (even
 the same one), leaves `suggestion_id` NULL. Capture time zones may still be
 inferred from an estimated point.
@@ -1424,7 +1424,9 @@ targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
 1. The neighbours are the located live nodes whose own point is
    first-hand (`node_locations.source IN ('exif', 'dji_srt', 'user')`, and
    `suggestion_id` NULL: a confirmed suggestion's point is itself an
-   estimate, and estimates must not build on estimates) and whose corrected capture time is within **30 minutes** of N's.
+   estimate, and estimates must not build on estimates), that are not
+   published copies (their GPS tags are written from the source's location,
+   which may be an estimate) and whose corrected capture time is within **30 minutes** of N's.
 2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
    those neighbours count: two shoots on the same afternoon by different
    people must not cross-match.

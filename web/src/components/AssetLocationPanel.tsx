@@ -118,32 +118,35 @@ function AssetRef({ id }: { id: number }) {
 }
 
 function LocationSourceText({ location }: { location: AssetLocation }) {
-  const [before, after] = location.estimatedFromNodeIds ?? [];
+  if (location.source === "lineage") {
+    return location.sourceNodeId != null ? (
+      <span>
+        Inherited from <AssetRef id={location.sourceNodeId} />
+      </span>
+    ) : (
+      <span>Inherited</span>
+    );
+  }
+  if (location.estimated) {
+    const [before, after] = location.estimatedFromNodeIds ?? [];
+    if (before == null) return <span>From a clip shot nearby in time</span>;
+    return after != null ? (
+      <span>
+        Between <AssetRef id={before} /> and <AssetRef id={after} />
+      </span>
+    ) : (
+      <span>
+        Same place as <AssetRef id={before} />
+      </span>
+    );
+  }
   switch (location.source) {
     case "exif":
       return <span>GPS from EXIF</span>;
     case "dji_srt":
       return <span>GPS from DJI flight log</span>;
-    case "lineage":
-      return location.sourceNodeId != null ? (
-        <span>
-          Inherited from <AssetRef id={location.sourceNodeId} />
-        </span>
-      ) : (
-        <span>Inherited</span>
-      );
     case "user":
-      if (!location.estimated) return <span>Set manually</span>;
-      if (before == null) return <span>From a clip shot nearby in time</span>;
-      return after != null ? (
-        <span>
-          Between <AssetRef id={before} /> and <AssetRef id={after} />
-        </span>
-      ) : (
-        <span>
-          Same place as <AssetRef id={before} />
-        </span>
-      );
+      return <span>Set manually</span>;
   }
 }
 

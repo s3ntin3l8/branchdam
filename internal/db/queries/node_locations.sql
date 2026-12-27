@@ -175,15 +175,17 @@ ON CONFLICT (node_id) DO UPDATE SET
 
 -- name: GetLocationEstimate :one
 -- The clips a node's location was estimated from, when it is a confirmed
--- suggestion's point: its own, or the one it copied down the lineage. No row
--- when the location is a real position.
+-- suggestion's point: its own, the one it copied down the lineage, or, for a
+-- published copy, the one written into its GPS tags. No row when the location
+-- is a real position.
 WITH RECURSIVE chain(node_id, depth) AS (
     SELECT CAST(sqlc.arg('node_id') AS INTEGER) AS node_id, 0 AS depth
     UNION ALL
-    SELECT l.source_node_id AS node_id, c.depth + 1 AS depth
+    SELECT coalesce(l.source_node_id, p.source_node_id) AS node_id, c.depth + 1 AS depth
     FROM chain c
     JOIN node_locations l ON l.node_id = c.node_id
-    WHERE l.source = 'lineage' AND c.depth < 32
+    LEFT JOIN published_copies p ON p.copy_node_id = c.node_id
+    WHERE (l.source = 'lineage' OR (l.source = 'exif' AND p.id IS NOT NULL)) AND c.depth < 32
 )
 SELECT s.basis_node_id, s.basis_after_node_id
 FROM chain c

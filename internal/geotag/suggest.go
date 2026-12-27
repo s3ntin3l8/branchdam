@@ -25,8 +25,9 @@ package geotag
 //     superseded counts only if it has a location.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
-//     point belongs to a parent, and never a confirmed suggestion's point,
-//     which is itself an estimate) and whose capture time (plus any
+//     point belongs to a parent; never a confirmed suggestion's point,
+//     which is itself an estimate; never a published copy, whose GPS tags
+//     were written from its source's location) and whose capture time (plus any
 //     configured per-camera clock offset) is within 30 minutes of N's
 //     (plus N's own offset).
 //  3. If N was uploaded by a person and any neighbour was uploaded by the
@@ -67,12 +68,14 @@ package geotag
 // without changing anything about the asset.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -483,15 +486,41 @@ func buildSuggestions(
 // agreementKm reports the largest distance between two of the matched
 // clips, and whether they agree at all: every pair must be within
 // SuggestionSpreadKm.
+//
+// It runs on every pass for every asset awaiting review, so a burst of
+// hundreds of clips must not cost a comparison of every pair. Two clips are
+// never further apart than their distances to a common pivot added up, so
+// with the clips sorted by that distance, the pairs left once the sum is no
+// more than the spread found so far cannot raise it.
 func agreementKm(matched []suggestionNeighbour) (float64, bool) {
+	if len(matched) < 2 {
+		return 0, true
+	}
+	// Any pivot is correct; the middle of the clips prunes best.
+	var pivotLat, pivotLon float64
+	for _, n := range matched {
+		pivotLat += n.lat / float64(len(matched))
+		pivotLon += n.lon / float64(len(matched))
+	}
+	type point struct{ lat, lon, toPivot float64 }
+	points := make([]point, len(matched))
+	for i, n := range matched {
+		points[i] = point{n.lat, n.lon, geo.DistanceKm(pivotLat, pivotLon, n.lat, n.lon)}
+	}
+	slices.SortFunc(points, func(a, b point) int { return cmp.Compare(b.toPivot, a.toPivot) })
+	// A millimetre absorbs rounding, so clips at one point need no pairs.
+	const roundingKm = 1e-6
 	spread := 0.0
-	for i := 0; i < len(matched); i++ {
-		for j := i + 1; j < len(matched); j++ {
-			d := geo.DistanceKm(matched[i].lat, matched[i].lon, matched[j].lat, matched[j].lon)
-			if d > spread {
-				spread = d
+	for i, a := range points {
+		if 2*a.toPivot <= spread+roundingKm {
+			break
+		}
+		for _, b := range points[i+1:] {
+			if a.toPivot+b.toPivot <= spread+roundingKm {
+				break
 			}
-			if d > SuggestionSpreadKm {
+			spread = max(spread, geo.DistanceKm(a.lat, a.lon, b.lat, b.lon))
+			if spread > SuggestionSpreadKm {
 				return spread, false
 			}
 		}

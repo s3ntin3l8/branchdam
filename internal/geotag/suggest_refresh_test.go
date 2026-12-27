@@ -3,9 +3,12 @@ package geotag
 import (
 	"context"
 	"database/sql"
+	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/geo"
 )
 
 func (e *env) setUserLocation(nodeID int64, lat, lon float64) {
@@ -203,5 +206,73 @@ func TestLocationEstimateFollowsLineage(t *testing.T) {
 		if est, err := e.db.Reader.GetLocationEstimate(context.Background(), id); err != sql.ErrNoRows {
 			t.Fatalf("estimate of %d = %+v, %v; want none", id, est, err)
 		}
+	}
+}
+
+// The preview published for an estimated photo carries the estimate as GPS
+// tags. It is still an estimate, and no basis for others.
+func TestPublishedCopyOfAnEstimateIsNoBasis(t *testing.T) {
+	e := newEnv(t)
+	phone := e.capturedNode("phone", ".jpg", 0, 0)
+	e.gps(phone, lisbonLat, lisbonLon)
+	raw := e.capturedNode("camera", ".DNG", 25*60, 0)
+	later := e.capturedNode("camera", ".MP4", 50*60, 0) // only near raw
+	e.run()
+	sug, _ := e.onlySuggestion(raw)
+	e.confirm(sug)
+	preview := e.capturedNode("exports", ".jpg", 25*60, 0)
+	e.gps(preview, sug.Lat, sug.Lon)
+	if _, err := e.db.ExecInTx(context.Background(), `INSERT INTO published_copies
+		(source_node_id, copy_node_id, path, method, state) VALUES (?, ?, 'p.jpg', 'PREVIEW', 'PUBLISHED')`, raw, preview); err != nil {
+		t.Fatal(err)
+	}
+	e.run()
+	if got := e.suggestions(later); len(got) != 0 {
+		t.Fatalf("suggestions = %+v, want none from the copy of an estimate", got)
+	}
+	est, err := e.db.Reader.GetLocationEstimate(context.Background(), preview)
+	if err != nil || est.BasisNodeID != phone {
+		t.Fatalf("estimate of the copy = %+v, %v; want basis %d", est, err, phone)
+	}
+}
+
+func TestAgreementKmMatchesEveryPair(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for round := range 400 {
+		// About 0.2 to 4 km across, so both answers occur.
+		size := 0.002 + 0.03*rng.Float64()
+		ns := make([]suggestionNeighbour, 1+rng.IntN(40))
+		for i := range ns {
+			ns[i].lat = lisbonLat + size*rng.Float64()
+			ns[i].lon = lisbonLon + size*rng.Float64()
+			if i > 0 && rng.IntN(4) == 0 {
+				ns[i] = ns[i-1] // several clips at one point
+			}
+		}
+		want := 0.0
+		for i := range ns {
+			for _, b := range ns[i+1:] {
+				want = max(want, geo.DistanceKm(ns[i].lat, ns[i].lon, b.lat, b.lon))
+			}
+		}
+		got, ok := agreementKm(ns)
+		if ok != (want <= SuggestionSpreadKm) {
+			t.Fatalf("round %d: agree = %v for a spread of %v km", round, ok, want)
+		}
+		if ok && math.Abs(got-want) > 1e-5 {
+			t.Fatalf("round %d: spread = %v, want %v", round, got, want)
+		}
+	}
+}
+
+func BenchmarkAgreementKm(b *testing.B) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	ns := make([]suggestionNeighbour, 1000)
+	for i := range ns {
+		ns[i].lat = lisbonLat + 0.008*rng.Float64()
+		ns[i].lon = lisbonLon + 0.008*rng.Float64()
+	}
+	for b.Loop() {
+		agreementKm(ns)
 	}
 }

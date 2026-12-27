@@ -486,8 +486,8 @@ type Stats struct {
 	// or replaced: their asset has a location now, or their clips no
 	// longer give that point.
 	Expired int
-	// Candidates is the number of assets the suggestion pass looked
-	// at. It is the pass's own measure of the work it did: a pass that
+	// Candidates is the number of assets without a pending suggestion
+	// the suggestion pass looked at. It is the pass's own measure of the work it did: a pass that
 	// examined rows and proposed nothing is still a pass that ran.
 	Candidates int
 }
