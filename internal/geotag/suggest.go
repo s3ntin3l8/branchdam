@@ -14,13 +14,15 @@ package geotag
 //
 //  1. A live photo or video node N (mediatype.LocatableExtensions -- never
 //     sidecars, audio or project files) with no node_locations row, no
-//     lineage parent edge from a locatable photo or video (active,
-//     AUTO_ACCEPTED/CONFIRMED, tier 1-2, DERIVED_FROM/FINAL_EXPORT/PROXY_OF/FRAME_OF
-//     targeting N), a captured_at_unix
-//     and no own GPS fix is a candidate -- but only while some clip shot
-//     alongside it carries a point of its own. An asset whose neighbours
-//     never arrive leaves the candidate set instead of being examined on
-//     every pass forever.
+//     lineage parent, a captured_at_unix and no own GPS fix is a candidate
+//     -- but only while some clip shot alongside it carries a point of its
+//     own. An asset whose neighbours never arrive leaves the candidate set
+//     instead of being examined on every pass forever.
+//     A lineage parent is the source of an edge targeting N (active,
+//     AUTO_ACCEPTED/CONFIRMED, tier 1-2,
+//     DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF) that is
+//     itself a locatable photo or video. One that is trashed, archived or
+//     superseded counts only if it has a location.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
 //     point belongs to a parent) and whose capture time (plus any
