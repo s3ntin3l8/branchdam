@@ -133,6 +133,11 @@ func (s *Server) handlePutCaptureTime(ctx context.Context, in *PutCaptureTimeInp
 		}); err != nil {
 			return err
 		}
+		if err := q.ExpirePendingSuggestionsIfCaptureMoved(ctx, sqlcgen.ExpirePendingSuggestionsIfCaptureMovedParams{
+			NodeID: in.ID, PreviousCorrectedUnix: node.CapturedAtCorrectedUnix, PreviousOffsetSeconds: node.CaptureClockOffsetSeconds,
+		}); err != nil {
+			return err
+		}
 		return q.QueueCaptureTimeResolution(ctx, in.ID)
 	})
 	if errors.Is(err, errCaptureTimeNodeState) {
@@ -189,6 +194,10 @@ func (s *Server) handleDeleteCaptureTime(ctx context.Context, in *AssetPathInput
 			}
 			restored = sql.NullInt64{Int64: v, Valid: true}
 		}
+		node, err := q.GetMediaNodeByID(ctx, in.ID)
+		if err != nil {
+			return err
+		}
 		n, err := q.RestoreNodeCaptureTime(ctx, sqlcgen.RestoreNodeCaptureTimeParams{ID: in.ID, CapturedAtUnix: restored})
 		if err != nil {
 			return err
@@ -210,6 +219,11 @@ func (s *Server) handleDeleteCaptureTime(ctx context.Context, in *AssetPathInput
 			}
 		}
 		if err := captureoffset.Enqueue(ctx, q, in.ID); err != nil {
+			return err
+		}
+		if err := q.ExpirePendingSuggestionsIfCaptureMoved(ctx, sqlcgen.ExpirePendingSuggestionsIfCaptureMovedParams{
+			NodeID: in.ID, PreviousCorrectedUnix: node.CapturedAtCorrectedUnix, PreviousOffsetSeconds: node.CaptureClockOffsetSeconds,
+		}); err != nil {
 			return err
 		}
 		return q.QueueCaptureTimeResolution(ctx, in.ID)

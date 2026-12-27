@@ -601,6 +601,9 @@ func (r *Runner) applyItem(ctx context.Context, root string, it Item) error {
 					return err
 				}
 			}
+			if err := q.ExpirePendingSuggestionForNode(ctx, it.NodeID); err != nil {
+				return err
+			}
 			if err := captureoffset.Enqueue(ctx, q, it.NodeID); err != nil {
 				return err
 			}

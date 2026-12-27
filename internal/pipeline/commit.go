@@ -1002,6 +1002,19 @@ func refreshRawModelClockOffset(ctx context.Context, q *sqlcgen.Queries, nodeID 
 	return nil
 }
 
+// expireMovedSuggestions expires the pending location proposals computed from
+// before's capture time or clock offset if the node's stored ones differ now.
+func expireMovedSuggestions(ctx context.Context, q *sqlcgen.Queries, before sqlcgen.MediaNode) error {
+	if err := q.ExpirePendingSuggestionsIfCaptureMoved(ctx, sqlcgen.ExpirePendingSuggestionsIfCaptureMovedParams{
+		NodeID:                before.ID,
+		PreviousCorrectedUnix: before.CapturedAtCorrectedUnix,
+		PreviousOffsetSeconds: before.CaptureClockOffsetSeconds,
+	}); err != nil {
+		return fmt.Errorf("expire location suggestions of node %d: %w", before.ID, err)
+	}
+	return nil
+}
+
 // refreshEmbeddedTags re-derives nodeID's embedded tags (internal/tags) in
 // the caller's transaction when a keyword key (probe.KeywordKeys) in exif is
 // new or differs from prior (nil: every keyword key counts as new). A
@@ -1221,6 +1234,9 @@ func reconcileAllMetadata(ctx context.Context, q *sqlcgen.Queries, node sqlcgen.
 	// After the promoted columns: their update recomputes the offset from the
 	// stored camera_model alone.
 	if err := refreshRawModelClockOffset(ctx, q, node.ID); err != nil {
+		return err
+	}
+	if err := expireMovedSuggestions(ctx, q, node); err != nil {
 		return err
 	}
 	if r.ProbeFingerprint != "" && r.ProbeFingerprint != node.ProbeFingerprint {

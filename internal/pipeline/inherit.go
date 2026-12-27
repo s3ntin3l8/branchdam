@@ -803,6 +803,9 @@ func InheritMetadataResult(ctx context.Context, deps InheritDeps, childID int64)
 					return err
 				}
 			}
+			if err := expireMovedSuggestions(bctx, q, child); err != nil {
+				return err
+			}
 			// The inherited capture time and camera are what the local
 			// capture offset reads.
 			_, _, err := captureoffset.ApplyOwn(bctx, q, child.ID)
