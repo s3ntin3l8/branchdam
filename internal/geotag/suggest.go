@@ -171,7 +171,8 @@ type SuggestionStats struct {
 	Candidates int
 }
 
-func locatableExtensionsJSON() string {
+// LocatableExtensionsJSON is the exts argument of the location queries.
+func LocatableExtensionsJSON() string {
 	// json.Marshal cannot fail for a []string.
 	raw, _ := json.Marshal(mediatype.LocatableExtensions())
 	return string(raw)
@@ -195,7 +196,7 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 		return stats, fmt.Errorf("geotag: database not configured")
 	}
 	window := int64(SuggestionWindow / time.Second)
-	extsJSON := locatableExtensionsJSON()
+	extsJSON := LocatableExtensionsJSON()
 	var located, outdated int64
 	if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 		var err error

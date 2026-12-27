@@ -443,12 +443,19 @@ WITH base AS (
               AND e.is_active = 1
               AND e.tier IN (1, 2)
               AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
+              AND (EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = e.source_node_id)
+                   OR EXISTS (SELECT 1 FROM media_nodes src
+                              WHERE src.id = e.source_node_id
+                                AND src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+                                AND src.superseded_by IS NULL
+                                AND lower(ltrim(src.file_ext, '.')) IN (
+                                    SELECT value FROM json_each(CAST(?3 AS TEXT)))))
             ORDER BY e.confidence DESC,
                      (e.resolver = 'manual') DESC,
                      CASE WHEN e.resolver = 'manual' THEN -e.id ELSE e.id END ASC
             LIMIT 1) AS parent_id
     FROM media_nodes n
-    WHERE n.id > ?3
+    WHERE n.id > ?4
       AND n.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
       AND n.superseded_by IS NULL
 ),
@@ -528,6 +535,7 @@ LIMIT ?2
 type ListGeotagCandidatesParams struct {
 	Version int64
 	Lim     int64
+	Exts    string
 	AfterID int64
 }
 
@@ -555,11 +563,15 @@ type ListGeotagCandidatesRow struct {
 //     an mp4/mov to an .srt in the same directory with the same stem (the
 //     resolver's own rule), any review state but REJECTED: a location
 //     authorises nothing.
-//  3. lineage: the winning parent's location. The winner ranks exactly as
+//  3. lineage: the winning parent's location. Parents rank as in
 //     pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 //     DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF (a frame takes its set's
 //     first frame's location), confidence, then manual
-//     newest-first, then automatic oldest-first.
+//     newest-first, then automatic oldest-first. Unlike there, a parent
+//     that cannot pass a location on is skipped before ranking: one with
+//     no location row that is trashed, archived, superseded or not a photo
+//     or video (extension set from mediatype.LocatableExtensions as a JSON
+//     array).
 //
 // Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
 // for neither branch, as in ListEdgesByTarget.
@@ -567,7 +579,12 @@ type ListGeotagCandidatesRow struct {
 // NULLs come back as sentinels (empty source, 0) so sqlc types stay plain;
 // want_source ” means "no location".
 func (q *Queries) ListGeotagCandidates(ctx context.Context, arg ListGeotagCandidatesParams) ([]ListGeotagCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listGeotagCandidates, arg.Version, arg.Lim, arg.AfterID)
+	rows, err := q.db.QueryContext(ctx, listGeotagCandidates,
+		arg.Version,
+		arg.Lim,
+		arg.Exts,
+		arg.AfterID,
+	)
 	if err != nil {
 		return nil, err
 	}

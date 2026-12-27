@@ -1264,9 +1264,11 @@ first). MCP `get_asset` carries the same list as `fields`.
    `.srt` edge must be an active `PROXY_OF` from an mp4/mov to an `.srt` in
    the same directory with the same stem (the resolver's rule). Any review
    state but `REJECTED` counts: a location authorises nothing.
-3. `lineage`: the winning parent's location (`source_node_id`). The
-   winner ranks exactly as `pipeline.PickWinningParent` (the rule
-   metadata inheritance uses), except that a `FRAME_OF` edge is a location
+3. `lineage`: the winning parent's location (`source_node_id`). Parents
+   rank as in `pipeline.PickWinningParent` (the rule metadata inheritance
+   uses), except that a parent with no location that could not pass one on
+   (trashed, archived, superseded, or not a photo or video, such as a
+   project file) is skipped, and that a `FRAME_OF` edge is a location
    parent too: a frame of a timelapse or panorama set takes the location of
    the set's first frame. Metadata inheritance never writes a frame's file,
    so the worker does not queue frames for it. Inactive edges (`is_active = 0`) count for

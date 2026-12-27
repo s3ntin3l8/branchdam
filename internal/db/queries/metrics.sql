@@ -87,6 +87,13 @@ WITH base AS (
               AND e.is_active = 1
               AND e.tier IN (1, 2)
               AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
+              AND (EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = e.source_node_id)
+                   OR EXISTS (SELECT 1 FROM media_nodes src
+                              WHERE src.id = e.source_node_id
+                                AND src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+                                AND src.superseded_by IS NULL
+                                AND lower(ltrim(src.file_ext, '.')) IN (
+                                    SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))))
             ORDER BY e.confidence DESC,
                      (e.resolver = 'manual') DESC,
                      CASE WHEN e.resolver = 'manual' THEN -e.id ELSE e.id END ASC

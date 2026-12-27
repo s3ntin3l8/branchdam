@@ -14,6 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
+	"github.com/s3ntin3l8/branchdam/internal/geotag"
 	"github.com/s3ntin3l8/branchdam/internal/llm"
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -231,6 +232,7 @@ func (s *Server) thumbWorkerEnabled() bool {
 // capture offset, capture clock and camera name workers record no failed
 // state (they retry their queue), so their failed count is always 0.
 func (s *Server) otherWorkerFigures(ctx context.Context, q *sqlcgen.Queries) ([]workerFigures, error) {
+	locatable := geotag.LocatableExtensionsJSON() // before geotag is shadowed
 	geotag := workerFigures{worker: metricsWorkerGeotag}
 	offset := workerFigures{worker: metricsWorkerCaptureOffset}
 	clockWork := workerFigures{worker: metricsWorkerCaptureClock}
@@ -238,7 +240,9 @@ func (s *Server) otherWorkerFigures(ctx context.Context, q *sqlcgen.Queries) ([]
 	tzJob := workerFigures{worker: metricsWorkerTZBackfill}
 	var err error
 	if c := s.cfg(); c != nil && c.Metadata.AutoLocation {
-		places, err := q.CountGeotagCandidates(ctx, geo.Version)
+		places, err := q.CountGeotagCandidates(ctx, sqlcgen.CountGeotagCandidatesParams{
+			Version: geo.Version, Exts: locatable,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("geotag backlog: %w", err)
 		}

@@ -282,7 +282,7 @@ type Querier interface {
 	// The geotag location pass's backlog: ListGeotagCandidates without its
 	// cursor and limit. Keep it in step with that query
 	// (TestMetricsGeotagCountsMatchWorkerQueries).
-	CountGeotagCandidates(ctx context.Context, version int64) (int64, error)
+	CountGeotagCandidates(ctx context.Context, arg CountGeotagCandidatesParams) (int64, error)
 	// Storage health's backlog: every node ListHashBackfillCandidates would
 	// ever claim, including the ones waiting out a retry -- they block pruning
 	// just the same.
@@ -1940,11 +1940,15 @@ type Querier interface {
 	//      an mp4/mov to an .srt in the same directory with the same stem (the
 	//      resolver's own rule), any review state but REJECTED: a location
 	//      authorises nothing.
-	//   3. lineage: the winning parent's location. The winner ranks exactly as
+	//   3. lineage: the winning parent's location. Parents rank as in
 	//      pipeline.PickWinningParent: AUTO_ACCEPTED/CONFIRMED, tier 1-2,
 	//      DERIVED_FROM/FINAL_EXPORT/CAMERA_PAIR/PROXY_OF/FRAME_OF (a frame takes its set's
 	//      first frame's location), confidence, then manual
-	//      newest-first, then automatic oldest-first.
+	//      newest-first, then automatic oldest-first. Unlike there, a parent
+	//      that cannot pass a location on is skipped before ranking: one with
+	//      no location row that is trashed, archived, superseded or not a photo
+	//      or video (extension set from mediatype.LocatableExtensions as a JSON
+	//      array).
 	// Inactive edges (is_active = 0, kept for audit by Resolve snapshots) count
 	// for neither branch, as in ListEdgesByTarget.
 	// A 'user' row is only returned when its geocoder_version is stale.

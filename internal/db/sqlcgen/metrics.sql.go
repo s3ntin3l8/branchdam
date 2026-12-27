@@ -169,6 +169,13 @@ WITH base AS (
               AND e.is_active = 1
               AND e.tier IN (1, 2)
               AND e.relationship_type IN ('DERIVED_FROM', 'FINAL_EXPORT', 'CAMERA_PAIR', 'PROXY_OF', 'FRAME_OF')
+              AND (EXISTS (SELECT 1 FROM node_locations sl WHERE sl.node_id = e.source_node_id)
+                   OR EXISTS (SELECT 1 FROM media_nodes src
+                              WHERE src.id = e.source_node_id
+                                AND src.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+                                AND src.superseded_by IS NULL
+                                AND lower(ltrim(src.file_ext, '.')) IN (
+                                    SELECT value FROM json_each(CAST(?2 AS TEXT)))))
             ORDER BY e.confidence DESC,
                      (e.resolver = 'manual') DESC,
                      CASE WHEN e.resolver = 'manual' THEN -e.id ELSE e.id END ASC
@@ -241,11 +248,16 @@ WHERE (c.source = 'user' AND c.geocoder_version <> ?1)
           OR (r.source <> '' AND c.geocoder_version <> ?1)))
 `
 
+type CountGeotagCandidatesParams struct {
+	Version int64
+	Exts    string
+}
+
 // The geotag location pass's backlog: ListGeotagCandidates without its
 // cursor and limit. Keep it in step with that query
 // (TestMetricsGeotagCountsMatchWorkerQueries).
-func (q *Queries) CountGeotagCandidates(ctx context.Context, version int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countGeotagCandidates, version)
+func (q *Queries) CountGeotagCandidates(ctx context.Context, arg CountGeotagCandidatesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countGeotagCandidates, arg.Version, arg.Exts)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
