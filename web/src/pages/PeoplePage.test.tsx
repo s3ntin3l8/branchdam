@@ -158,12 +158,40 @@ describe("PeoplePage", () => {
     expect(api.getFaceCluster).toHaveBeenCalledWith(1, expect.any(Number), 0);
   });
 
-  it("hides a person", async () => {
-    vi.mocked(api.hideFaceCluster).mockResolvedValue({ ok: true });
+  it("says a hidden person's new faces are hidden too, with an Unhide button", async () => {
+    vi.mocked(api.hideFaceCluster).mockResolvedValue({ ok: true, collected: 0 });
+    vi.mocked(api.unhideFaceCluster).mockResolvedValue({ ok: true });
     renderPeople();
     const ben = await screen.findByTestId("person-2");
     await userEvent.click(within(ben).getByRole("button", { name: "Hide Ben" }));
     await waitFor(() => expect(api.hideFaceCluster).toHaveBeenCalledWith(2));
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("Hidden. New faces of this person will be hidden too.");
+    expect(status).not.toHaveTextContent("seen once");
+    await userEvent.click(within(status).getByRole("button", { name: "Unhide" }));
+    await waitFor(() => expect(api.unhideFaceCluster).toHaveBeenCalledWith(2));
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+  });
+
+  it.each([
+    [1, "1 similar face seen once was hidden as well."],
+    [3, "3 similar faces seen once were hidden as well."],
+  ])("says how many faces seen once were hidden as well (%i)", async (collected, text) => {
+    vi.mocked(api.hideFaceCluster).mockResolvedValue({ ok: true, collected });
+    // The card leaves the list before the response arrives.
+    let hidden = false;
+    vi.mocked(api.listFaceClusters).mockImplementation(async () => ({
+      clusters: hidden ? [ANNA] : [ANNA, BEN],
+      belowMinAppearances: 0,
+      total: hidden ? 1 : 2,
+    }));
+    renderPeople();
+    const ben = await screen.findByTestId("person-2");
+    hidden = true;
+    await userEvent.click(within(ben).getByRole("button", { name: "Hide Ben" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      `Hidden. New faces of this person will be hidden too. ${text}`,
+    );
   });
 
   it("merges into a named person picked from the list", async () => {
@@ -191,6 +219,9 @@ describe("PeoplePage", () => {
     expect(api.forgetFaceCluster).not.toHaveBeenCalled();
 
     await userEvent.click(within(anna).getByRole("button", { name: "Forget Anna" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "If they appear in new footage, they show up again as a new person. To stop seeing them, use Hide instead.",
+    );
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget" }));
     await waitFor(() => expect(api.forgetFaceCluster).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -237,7 +268,7 @@ describe("PeoplePage", () => {
     servePages(() => total);
     vi.mocked(api.hideFaceCluster).mockImplementation(async () => {
       total = 200;
-      return { ok: true };
+      return { ok: true, collected: 0 };
     });
     const router = renderPeople("/people?page=3");
     const last = await screen.findByTestId("person-1200");

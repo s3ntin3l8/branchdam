@@ -108,7 +108,10 @@ func (f *samePersonFixture) group(emb faces.Vec, count int) int64 {
 
 func (f *samePersonFixture) hide(id int64) {
 	f.t.Helper()
-	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error { return faces.SetHiddenTx(ctx, q, id, true) })
+	f.tx(func(ctx context.Context, q *sqlcgen.Queries) error {
+		_, err := faces.SetHiddenTx(ctx, q, id, true)
+		return err
+	})
 }
 
 func (f *samePersonFixture) do(method, path, body string) *httptest.ResponseRecorder {

@@ -1214,6 +1214,34 @@ func (q *Queries) ListFaceAppearancesForNode(ctx context.Context, nodeID int64) 
 	return items, nil
 }
 
+const listFaceAppearancesRejectingCluster = `-- name: ListFaceAppearancesRejectingCluster :many
+SELECT appearance_id FROM face_rejections WHERE cluster_id = ?1 ORDER BY appearance_id
+`
+
+// The faces a person said are not this cluster.
+func (q *Queries) ListFaceAppearancesRejectingCluster(ctx context.Context, clusterID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceAppearancesRejectingCluster, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var appearance_id int64
+		if err := rows.Scan(&appearance_id); err != nil {
+			return nil, err
+		}
+		items = append(items, appearance_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceClusterAppearances = `-- name: ListFaceClusterAppearances :many
 SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a.last_ms,
        a.frames, a.state, a.assigned_by, a.similarity
@@ -1872,6 +1900,58 @@ func (q *Queries) ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCa
 			&i.FileExt,
 			&i.Stamp,
 			&i.Attempts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFaceSingles = `-- name: ListFaceSingles :many
+SELECT a.id, a.node_id, a.cluster_id, a.embedding
+FROM face_clusters c
+JOIN face_appearances a ON a.cluster_id = c.id AND a.state = 'UNNAMED'
+JOIN media_nodes m ON m.id = a.node_id
+  AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND m.superseded_by IS NULL
+WHERE c.person_name IS NULL AND c.hidden = 0 AND c.n = 1
+  AND NOT EXISTS (SELECT 1 FROM face_appearances o
+                  WHERE o.cluster_id = c.id AND o.id <> a.id)
+ORDER BY a.id
+`
+
+type ListFaceSinglesRow struct {
+	ID        int64
+	NodeID    int64
+	ClusterID sql.NullInt64
+	Embedding []byte
+}
+
+// The faces that are the only one of a visible, unnamed cluster: what hiding
+// a person may collect. A cluster with a second appearance of any state is
+// left out, and so is a face on an asset the people page does not count
+// (archived, trashed or superseded).
+func (q *Queries) ListFaceSingles(ctx context.Context) ([]ListFaceSinglesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceSingles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceSinglesRow{}
+	for rows.Next() {
+		var i ListFaceSinglesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.ClusterID,
+			&i.Embedding,
 		); err != nil {
 			return nil, err
 		}

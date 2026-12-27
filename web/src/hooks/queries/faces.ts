@@ -103,7 +103,7 @@ export const useNameFaceCluster = () =>
 export const useMergeFaceCluster = () =>
   useFaceMutation(({ id, into }: { id: number; into: number }) => api.mergeFaceCluster(id, into));
 export const useSetFaceClusterHidden = () =>
-  useFaceMutation(({ id, hidden }: { id: number; hidden: boolean }) =>
+  useFaceMutation(({ id, hidden }: { id: number; hidden: boolean }): Promise<{ ok: boolean; collected?: number }> =>
     hidden ? api.hideFaceCluster(id) : api.unhideFaceCluster(id));
 export const useForgetFaceCluster = () => useFaceMutation((id: number) => api.forgetFaceCluster(id));
 export const useConfirmFace = () => useFaceMutation((id: number) => api.confirmFace(id));

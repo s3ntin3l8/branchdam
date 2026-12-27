@@ -508,7 +508,7 @@ func TestHideAndForget(t *testing.T) {
 	e.run()
 	c := e.clusterOf(a, 0)
 	e.tx(func(q *sqlcgen.Queries) error { _, err := NameClusterTx(ctx, q, c, "Anna"); return err })
-	e.tx(func(q *sqlcgen.Queries) error { return SetHiddenTx(ctx, q, c, true) })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := SetHiddenTx(ctx, q, c, true); return err })
 	if got := e.people(a); len(got) != 0 {
 		t.Fatalf("hidden person still tags: %v", got)
 	}
@@ -518,7 +518,7 @@ func TestHideAndForget(t *testing.T) {
 	if e.clusterOf(b, 0) != c || len(e.people(b)) != 0 {
 		t.Fatalf("hidden absorb: %+v %v", e.appearances(b), e.people(b))
 	}
-	e.tx(func(q *sqlcgen.Queries) error { return SetHiddenTx(ctx, q, c, false) })
+	e.tx(func(q *sqlcgen.Queries) error { _, err := SetHiddenTx(ctx, q, c, false); return err })
 	if got := e.people(a); got["Anna"] != "faces" {
 		t.Fatalf("unhidden: %v", got)
 	}

@@ -651,21 +651,37 @@ func (s *Server) handleMergeFaceCluster(ctx context.Context, in *MergeFaceCluste
 	return out, nil
 }
 
-func (s *Server) handleHideFaceCluster(ctx context.Context, in *FaceClusterPathInput) (*OKOutput, error) {
-	return s.setFaceHidden(ctx, in.ID, true)
+// HideFaceClusterOutput reports how many faces seen once the hide collected.
+type HideFaceClusterOutput struct {
+	Body struct {
+		OK        bool `json:"ok"`
+		Collected int  `json:"collected"`
+	}
+}
+
+func (s *Server) handleHideFaceCluster(ctx context.Context, in *FaceClusterPathInput) (*HideFaceClusterOutput, error) {
+	out := &HideFaceClusterOutput{}
+	err := s.faceWrite(ctx, "", "", nil, func(q *sqlcgen.Queries) (_ []int64, err error) {
+		out.Body.Collected, err = faces.SetHiddenTx(ctx, q, in.ID, true)
+		return nil, err
+	})
+	if err != nil {
+		return nil, faceError(err, "person")
+	}
+	if err := s.writeFaceAudit(ctx, audit.EventFaceHidden, strconv.FormatInt(in.ID, 10),
+		map[string]any{"collected": out.Body.Collected}); err != nil {
+		return nil, err
+	}
+	out.Body.OK = true
+	return out, nil
 }
 
 func (s *Server) handleUnhideFaceCluster(ctx context.Context, in *FaceClusterPathInput) (*OKOutput, error) {
-	return s.setFaceHidden(ctx, in.ID, false)
-}
-
-func (s *Server) setFaceHidden(ctx context.Context, id int64, hidden bool) (*OKOutput, error) {
-	event := audit.EventFaceUnhidden
-	if hidden {
-		event = audit.EventFaceHidden
-	}
-	err := s.faceWrite(ctx, event, strconv.FormatInt(id, 10), nil,
-		func(q *sqlcgen.Queries) ([]int64, error) { return nil, faces.SetHiddenTx(ctx, q, id, hidden) })
+	err := s.faceWrite(ctx, audit.EventFaceUnhidden, strconv.FormatInt(in.ID, 10), nil,
+		func(q *sqlcgen.Queries) ([]int64, error) {
+			_, err := faces.SetHiddenTx(ctx, q, in.ID, false)
+			return nil, err
+		})
 	if err != nil {
 		return nil, faceError(err, "person")
 	}

@@ -944,24 +944,6 @@ func mergeTx(ctx context.Context, q *sqlcgen.Queries, from, into int64, renaming
 	return into, refresh(ctx, q)
 }
 
-// SetHiddenTx hides or shows a cluster. A hidden person tags nothing but
-// keeps absorbing their faces, so they are not proposed again.
-func SetHiddenTx(ctx context.Context, q *sqlcgen.Queries, id int64, hidden bool) error {
-	bumpClusterGen()
-	v := int64(0)
-	if hidden {
-		v = 1
-	}
-	n, err := q.SetFaceClusterHidden(ctx, sqlcgen.SetFaceClusterHiddenParams{ID: id, Hidden: v})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return refresh(ctx, q)
-}
-
 // ForgetClusterTx deletes a cluster with its members, their embeddings and
 // its tags. It returns the deleted appearance ids, whose crops the caller
 // removes after commit. Open proposals for this person are faces that may

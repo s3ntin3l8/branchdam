@@ -1763,6 +1763,8 @@ type Querier interface {
 	// counted face of the library.
 	ListFaceAppearanceTimesForNodes(ctx context.Context, nodeIds string) ([]ListFaceAppearanceTimesForNodesRow, error)
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
+	// The faces a person said are not this cluster.
+	ListFaceAppearancesRejectingCluster(ctx context.Context, clusterID int64) ([]int64, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
 	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
 	// matcher, in a stable order.
@@ -1826,6 +1828,11 @@ type Querier interface {
 	// any active FRAME_OF edge that is not REJECTED): hundreds of near-identical
 	// stills would fill People with duplicate faces.
 	ListFaceScanCandidates(ctx context.Context, arg ListFaceScanCandidatesParams) ([]ListFaceScanCandidatesRow, error)
+	// The faces that are the only one of a visible, unnamed cluster: what hiding
+	// a person may collect. A cluster with a second appearance of any state is
+	// left out, and so is a face on an asset the people page does not count
+	// (archived, trashed or superseded).
+	ListFaceSingles(ctx context.Context) ([]ListFaceSinglesRow, error)
 	ListFailedAgentEventIDs(ctx context.Context) ([]int64, error)
 	ListFailedAgentEvents(ctx context.Context, arg ListFailedAgentEventsParams) ([]ListFailedAgentEventsRow, error)
 	ListFailedClip(ctx context.Context, arg ListFailedClipParams) ([]ListFailedClipRow, error)
