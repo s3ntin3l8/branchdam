@@ -190,6 +190,23 @@ func TestFaceSamePersonList(t *testing.T) {
 	assert.Equal(t, [][2]int64{{a, b}, {a, hidden}}, f.ids(f.list("")))
 }
 
+// The threshold is inclusive. These fingerprints have exact float32
+// components, so the cosine is exactly SamePersonSimilarity.
+func TestFaceSamePersonThreshold(t *testing.T) {
+	t.Parallel()
+	f := newSamePersonFixture(t)
+	base, half := faces.Zero(), faces.Zero()
+	base[0] = 1
+	for i := range 4 {
+		half[i] = 0.5
+	}
+	require.Equal(t, faces.SamePersonSimilarity, base.Dot(half))
+	a, b := f.group(base, 2), f.group(half, 2)
+	// Just below it, to base; unrelated to half.
+	f.group(faceVecWithSim(base, faceVec(1), faces.SamePersonSimilarity-0.001), 2)
+	assert.Equal(t, [][2]int64{{a, b}}, f.ids(f.list("")))
+}
+
 // Groups seen in the same frame of one asset are two people, whether the
 // frame is a shared sampled one or only the recorded best one.
 func TestFaceSamePersonSameFrame(t *testing.T) {
@@ -284,6 +301,15 @@ func TestFaceSamePersonDismissalsGoWithTheGroup(t *testing.T) {
 	rr = f.do(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/move", rows[0].ID), fmt.Sprintf(`{"clusterId":%d}`, a))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Zero(t, f.dismissals(), "move")
+
+	// "Not this person" on the only face of a group removes the group too.
+	rejected := f.group(emb, 1)
+	f.dismiss(a, rejected)
+	rows, err = f.database.Reader.ListFaceAppearanceIDsForCluster(ctx, nullInt(rejected))
+	require.NoError(t, err)
+	rr = f.do(http.MethodPost, fmt.Sprintf("/api/v1/faces/appearances/%d/reject", rows[0].ID), "")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Zero(t, f.dismissals(), "reject")
 
 	// A group a rescan left empty is reaped by the people refresh.
 	gone := f.group(emb, 1)
