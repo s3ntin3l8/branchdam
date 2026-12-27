@@ -1,7 +1,7 @@
 # Curate, publish and retire
 
-> **Status: implemented**, except what is marked **Not built**: keeping albums and favourites when an
-> edit replaces an original (§4.5, #881) and writing a pick or reject back to the sidecar (§2.1, #1553).
+> **Status: implemented**, except what is marked **Not built**: writing a pick or reject back to the
+> sidecar (§2.1, #1553).
 > Publishing takes effect only once an admin has turned it on; until then uploads are still exported
 > automatically (§9).
 
@@ -210,10 +210,31 @@ bytes. `published_copies.source_hash` detects this and the copy is replaced at t
 The edit has a new path, so Immich sees a new asset. The reconciler publishes the edit and removes
 the original's copy.
 
-**Not built** (#881): albums, favourites, shared links, stacks and the Immich sidecar are not copied to
-the edit, so **replacing an original loses its albums and favourite in Immich**. Pin the original to
-keep it beside its edits. The design is to wait until Immich has indexed the edit and copy them with
-`PUT /api/assets/copy` before removing the original; how much that keeps depends on the test in #872.
+Immich ties albums and favourites to its asset id, so they are copied to the edit before the
+original's copy is removed. The same applies when a newer version replaces an older edit, and the video
+of a Live Photo is removed after its photo.
+
+1. Publish the edit and trigger the library scan.
+2. Find the original and the edit in Immich by path (`POST /api/search/metadata`, mapped with
+   `immich.libraryPathPrefix`), polling with backoff until the edit is listed.
+3. `PUT /api/assets/copy` with `albums`, `favorite` and `sharedLinks`. Repeating these is safe.
+   Repeating `stack` deletes the whole stack, so the edit is read before every attempt and `stack` is
+   sent only while it has none. `sidecar` is never sent: Immich would write into the exports folder.
+4. Remove the original's copy.
+
+Until the copy succeeded, **both stay visible**. `published_copies.handover_note` says what the
+original's row waits for, so a restart continues; a failed call, or a wait of about half an hour, is
+also in `error`, which the publishing problems list shows. With two edits shown, both get the albums
+and favourite, and one of them the stack.
+
+The original is removed at once, with a note that albums were not carried over, only when no Immich
+API URL and key are configured, or when Immich has no copy route.
+It is also removed at once when the edit goes on the review list before the wait began, as then
+there is no published edit to copy to.
+
+**Not carried over:** people, and descriptions and ratings entered in Immich. The key needs the
+`asset.read` and `asset.copy` permissions ([integrations](integrations.md) 4). Pin the original to
+keep it beside its edits.
 
 ## 5. Inbox, edits and finals
 
@@ -312,10 +333,11 @@ edit. The opt-in `sweepEdits` sweep finds them ([configuration](configuration.md
 trashing a RAW source could take the film with it. `USED_IN` never stacks, never cascades a trash
 and never authorises pruning.
 
-**Resolve setup:** render to anywhere branchDAM gets the file from. No script or Resolve Studio is needed: the
-clips come from the render job (above). A render in the inbox without a manifest is held until a person files it
-as a final; its clips are linked at the next snapshot. One with a `.dam.json` manifest beside it is filed as
-before ([integrations](integrations.md#finals-render-into-the-inbox)).
+**A film rendered in Resolve** has no manifest unless another tool writes one. Its clips come from the render job
+(above), with no script or Resolve Studio. Render into the inbox or the agent's folder: without a manifest the film
+is held (unless it matches exactly one original, §5.3) and a person files it with **This is a final**; its clips are
+linked at the next snapshot. Without a job, a person adds them by hand as "Used in" links
+([integrations](integrations.md#finals-render-into-the-inbox)).
 
 **Renders already in exports** stay untouched until an admin chooses "Move to archive" on the asset
 page (`POST /assets/{id}/move-to-archive`), which files one as a final or as an edit of a chosen
@@ -565,7 +587,7 @@ commits the setting, the adopted rows and the photos rule in one transaction. It
 
 The design was approved in #871 and built in the sub-issues of epic #870, in migrations `00120` to
 `00141`: the pick field and node origins first, then publishing, the inbox, edits and finals, and last
-the review list and the `review` delete scope. #881 and #1553 are still open (see the status line).
+the review list and the `review` delete scope. #1553 is still open (see the status line).
 
 ## 11. Out of scope
 

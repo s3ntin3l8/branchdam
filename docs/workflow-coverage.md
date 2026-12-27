@@ -15,7 +15,7 @@ pruning engine, and the full `/api/v1/agent/*` contract with its `event_queue` d
 at boot (`cmd/branchdam/main.go`). **This repo's own `cmd/` still contains exactly one binary** —
 but the client that talks to that contract now exists, shipped as phase 10 in the separate
 `s3ntin3l8/branchdam-agent` repo (v1.0.1+): SD-card ingest, an offline queue, a DaVinci Resolve
-post-render hook, and a Luminar catalog reader are all landed there. What follows describes what
+project database sync, and a Luminar catalog reader are all landed there. What follows describes what
 this repo's own build does end-to-end when the agent isn't in the picture, and what the agent
 adds when it is.
 
@@ -29,10 +29,9 @@ Three things follow from that:
    other tiers, so only new or changed files are opened and hashed. This is a meaningful cost
    reduction for a multi-terabyte archive, but it's still a manual step unless the agent's
    `ingest` subcommand is doing the work instead (see §4).
-2. **A DaVinci Resolve post-render hook needed no tray app, database, or UI to build.** `.dam.json`
-   manifest ingestion already existed server-side and yields confidence-1.00 lineage edges; the
-   only missing piece was the small script that writes the manifest — that shipped as
-   `branchdam-agent`'s `hooks/resolve/` alongside the rest of phase 10.
+2. **DaVinci Resolve needs no plugin.** The agent reads Resolve's project databases and links
+   timelines to the clips they use. It does not link a rendered film to its clips; a `.dam.json`
+   manifest beside the render does, if a tool writes one — see §5.
 3. **Local editing does not break lineage, provided the local copy mirrors the archive's folder
    structure.** See §3.
 
@@ -45,7 +44,7 @@ Three things follow from that:
 | 3 | Server learns about the new master | Automatic for streaming ingest; manual/differential for external mounts | Streaming ingest registers nodes instantly; for manual mounts `POST /api/v1/scan` (full) or `{differential: true}` (touch-only fast path for unchanged files, Tier-3 only) |
 | 4 | Master indexed: fast/full hash, EXIF, pHash, promoted camera columns | Works | Requires `exiftool` and `ffprobe`; degrades gracefully (fast-hash only) if either is absent |
 | 5 | Luminar: edit local copy → export to Tier 2 | Works via heuristics by default; confidence-1.00 available via `branchdam-agent` | Without the agent, falls back to Tier 2 (filename stem, `XMP:OriginalDocumentID`) and Tier 3 (camera serial + lens + ±2s + pHash Hamming ≤ 10 for a RAW original; for a phone HEIC/JPEG original with no serial, camera model + same second ±1s + pHash Hamming ≤ 12, when the export's `EXIF:Software`/`XMP:CreatorTool` names a photo editor such as Luminar and the original's does not, capped at 0.84 so it stays in the audit queue). `branchdam-agent`'s `luminar-sync` reads Luminar's `catalog.db` directly, though its schema mapping is unverified against a real catalog — see that repo's `docs/luminar-catalog.md` |
-| 6 | DaVinci Resolve: edit local copy → render + `.dam.json` to Tier 2 | Built, both sides | The `.dam.json` parser is live server-side and yields confidence-1.00 edges; the post-render hook that writes the manifest ships as `branchdam-agent`'s `hooks/resolve/` — see §5 |
+| 6 | DaVinci Resolve: edit local copy → render to Tier 2 | Timeline links built; render links need a manifest | `branchdam-agent`'s project database sync links timelines to their clips, not the render. A `.dam.json` beside the render, from any tool that writes one, yields confidence-1.00 edges — see §5 |
 | 7 | Tier-2 export auto-detected | Works | `watch: true` (fsnotify, local disk) or `sweep: true` (differential mtime poll, for NFS/SMB) |
 | 8 | Export linked to its source master | Works | Tier 1 (`.dam.json`/`.drp`/`.fcpxml`/`.edl`), Tier 2 (filename stem, `XMP:OriginalDocumentID`), Tier 3 (heuristic spatial-temporal; `panorama_frames` proposes the other source frames of a stitched panorama for review) |
 | 9 | Low-confidence matches routed to the audit queue | Works | `GET /api/v1/edges/audit` (server-side `tier`/`resolver`/`relationshipType`/`minConfidence` filters); a human `CONFIRMED`/`REJECTED` decision is never overridden by a later resolver run -- only an admin can hand it back to the queue, via the audited `POST /api/v1/edges/{id}/reset-review`; confirm/reject decisions are themselves recorded in `actor_audit` (`edge.review_confirmed` / `edge.review_rejected`), as is a manual link's creation (`edge.review_confirmed`, `source: manual`) |
@@ -124,19 +123,16 @@ A node whose bytes another live node already holds can never store the hash
 (`ux_media_nodes_live_full_hash`), so it stays in that count while the other copy is live.
 A full (non-differential) scan is still what re-verifies the hashes that already exist.
 
-## 5. The DaVinci Resolve hook needs no dedicated `PROJECTS` tier
+## 5. Render manifests need no dedicated `PROJECTS` tier
 
 Because `ProjectSidecarResolver` selects its parser by file extension, not by the tier of the
 location the file lives in, and `indexer.Walk` applies no extension filter, a `.dam.json`
 manifest written into a Tier-2 exports location is parsed exactly the same as one written into a
 dedicated projects tier. Combined with local project files being otherwise unreachable (see §7),
 the practical consequence is that **no `PROJECTS` storage location is needed for this workflow at
-all** — a Resolve post-render hook that writes `render_name.dam.json` alongside its export into
-the already-scanned exports directory is sufficient on its own. This was originally filed as
-independently buildable in *this* repo (#233), on the strength of that same
-no-`PROJECTS`-tier argument; the hook itself still needs nothing beyond what's described above, but
-the issue tracking it has since moved to `s3ntin3l8/branchdam-agent#5`, alongside the rest of
-phase 10.
+all** — a tool that writes `render_name.dam.json` alongside its export into the already-scanned
+exports directory is sufficient on its own. Without a manifest, a render gets only what the
+resolvers can infer from the file itself (step 8).
 
 ## 6. Immich integration
 
@@ -206,10 +202,14 @@ properly (needs publishing on). For edits saved straight into the archive, see
 
 ### 8.3 A Resolve film
 
-1. Set the render target to the inbox, or to the agent's folder. The render hook writes the
-   `.dam.json` beside the render.
-2. The film is filed under `finals/yyyy/yyyy-mm-dd/` in the archive, and each clip the manifest names
-   is linked to it with `USED_IN`. This works before and after activation.
+1. Set the render target to the inbox, or to the agent's folder.
+2. Resolve writes no `.dam.json`, so the film is held on the **Inbox** page (unless it matches exactly
+   one original, and is then filed as its edit). Press **This is a final**: it is filed under
+   `finals/yyyy/yyyy-mm-dd/` in the archive. If the agent sent the render job, its clips are linked at the
+   next snapshot; else add them by hand as "Used in" links
+   ([`integrations.md`](integrations.md#finals-render-into-the-inbox)). If another
+   tool writes a manifest beside the render, the film is filed and its clips are linked with `USED_IN`
+   without these steps. Both work before and after activation.
 3. **Before activation** the film does not reach Immich by itself.
 4. **After activation**, publish it by hand, or with a publishing collection filtered to "Finals only".
 5. A published clip that is used in the film, and is not picked, rated, pinned or published by hand,
@@ -217,8 +217,9 @@ properly (needs publishing on). For edits saved straight into the archive, see
    unpublishes it. Its archive file is always kept. The film needs a server-verified `full_hash` first,
    and RAW stills and camera-raw video are never listed.
 
-Rendering into Tier 2 instead (§5) still gives the lineage, but through the manifest, so the film is
-not a final and its clips are not listed.
+A film rendered into Tier 2 instead is a final only if the agent sent its render job, and its clips are not
+listed while it is outside the archive. **Move to archive** on its page files it there as a final (needs
+publishing on).
 
 ### 8.4 Clearing out bad shots
 

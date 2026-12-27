@@ -3422,6 +3422,8 @@ type Querier interface {
 	// A file publishing did not write is at the path. Forgetting what was
 	// written keeps any later pass from taking it for the copy.
 	SetPublishedCopyForeign(ctx context.Context, arg SetPublishedCopyForeignParams) error
+	// published_copies: handing albums over to an edit (docs/curation.md 4.5).
+	SetPublishedCopyHandover(ctx context.Context, arg SetPublishedCopyHandoverParams) error
 	// What is about to be written, recorded before the file exists. For a
 	// preview the hash, size and mtime are those of the written file, and
 	// input_hash says what it was made from.

@@ -61,6 +61,13 @@ func (w *Worker) apply(ctx context.Context, nodeID int64, publish bool) error {
 	if !found && !publish {
 		return nil
 	}
+	// The file is no longer waiting to be replaced. After a removal the note
+	// stays until the file is published again.
+	if found && (publish || row.State == StatePublished) && (row.HandoverNote != "" || row.HandoverDone != "") {
+		if err := w.setHandover(ctx, &row, "", "", "", 0, 0); err != nil {
+			return err
+		}
+	}
 	if !found {
 		// A file that waits to be removed after a move to the archive is
 		// published from the archive, never from where it is.

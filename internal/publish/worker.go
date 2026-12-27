@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ type Worker struct {
 	prober     *probe.Prober
 	minEdge    func() int
 	afterPass  func(context.Context) (bool, error)
+	immich     func() (Immich, bool)
+	// handoverDelay replaces the backoff of a waiting hand-over (tests only).
+	handoverDelay func(retries int64) time.Duration
 
 	interval  time.Duration
 	fullEvery time.Duration
@@ -312,10 +316,16 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	// Removals first: an edit and its original swap places in one pass.
+	// Removals first, then publishes. A file another one replaces is removed
+	// last, once the other one is published and has taken over its albums.
+	var replaced []int64
 	for _, want := range []bool{false, true} {
 		for _, id := range ids {
 			if published[id] != want {
+				continue
+			}
+			if _, ok := outcome.replaced[id]; ok && !want {
+				replaced = append(replaced, id)
 				continue
 			}
 			if err := ctx.Err(); err != nil {
@@ -328,6 +338,22 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 				w.log.Warn("publish: apply decision", "nodeID", id, "publish", want, "err", err)
 				failed[id] = true
 			}
+		}
+	}
+	// A motion video follows its still, so the stills go first.
+	slices.SortStableFunc(replaced, func(a, b int64) int {
+		return cmp.Compare(min(outcome.replaced[a].after, 1), min(outcome.replaced[b].after, 1))
+	})
+	for _, id := range replaced {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := w.handOver(ctx, id, outcome.replaced[id]); err != nil {
+			if errors.Is(err, errInterrupted) {
+				return err
+			}
+			w.log.Warn("publish: hand over to the edit", "nodeID", id, "err", err)
+			failed[id] = true
 		}
 	}
 

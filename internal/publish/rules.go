@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -213,11 +214,14 @@ type Outcome struct {
 	Held map[int64]bool
 	// Errors holds the failed rules by id.
 	Errors map[int64]error
+	// replaced marks the files left out because another one takes their place.
+	replaced map[int64]replacement
 }
 
 // Decide runs the rules over the set's files and decides every group.
 func (s *Set) Decide(ctx context.Context, filter RuleFilter, rules []RuleDef) Outcome {
-	out := Outcome{Decisions: map[int64]Decision{}, Rules: map[int64][]Rule{}, Held: map[int64]bool{}, Errors: map[int64]error{}}
+	out := Outcome{Decisions: map[int64]Decision{}, Rules: map[int64][]Rule{}, Held: map[int64]bool{}, Errors: map[int64]error{},
+		replaced: map[int64]replacement{}}
 	matched := map[int64][]Match{}
 	var failed []RuleDef
 	for _, rule := range rules {
@@ -244,6 +248,7 @@ func (s *Set) Decide(ctx context.Context, filter RuleFilter, rules []RuleDef) Ou
 			out.Decisions[d.NodeID] = d
 			out.Rules[d.NodeID] = result.Rules
 		}
+		maps.Copy(out.replaced, replacements(group.Members, result.Files))
 		if len(failed) == 0 {
 			continue
 		}

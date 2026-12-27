@@ -76,7 +76,7 @@ branchDAM connects across cameras, workstations, mobile devices, editing suites,
 | Integration / Tool | Layer | Mechanism | Lineage Confidence | Reference & Guides |
 |---|---|---|---|---|
 | **Mobile Companion App** | Android / iOS | Background daemon, streaming upload, Safe Space reclaim | Tier 3 Direct / Export | [`s3ntin3l8/branchdam-mobile`](https://github.com/s3ntin3l8/branchdam-mobile), [`docs/mobile.md`](docs/mobile.md) |
-| **DaVinci Resolve** | Workstation Hook | Python render hook generating `<render>.dam.json` | Tier 1 (1.00) | [`hooks/resolve`](https://github.com/s3ntin3l8/branchdam-agent/tree/main/hooks/resolve), [`docs/integrations.md`](docs/integrations.md) |
+| **DaVinci Resolve** | Workstation Agent | Project database sync linking timelines to the clips they use | Tier 1 (0.70–1.00, by how a clip was matched) | [`docs/integrations.md` §1](docs/integrations.md#davinci-resolve-project-database-sync), [`docs/agent-api.md` §2.1](docs/agent-api.md#21-resolve-snapshot-post-apiv1agentresolve-snapshot) |
 | **Skylum Luminar Neo** | Workstation Agent | Read-only SQLite `catalog.db` inspection (`luminar-sync`) | Tier 2 (0.89) | [`docs/integrations.md` §3](docs/integrations.md#3-skylum-luminar-neo) |
 | **Immich** | Server Push | HTTP external-library scan trigger (`POST /api/libraries/{id}/scan`) | Sync State | [`docs/integrations.md` §4](docs/integrations.md#4-immich-external-library-push), [`docs/configuration.md`](docs/configuration.md#immich) |
 | **Workstation Agent** | Desktop (Win/macOS/Linux) | SD card ingest, streaming upload, offline queue (`queue.db`) | REST Events | [`s3ntin3l8/branchdam-agent`](https://github.com/s3ntin3l8/branchdam-agent), [`docs/integrations.md` §5](docs/integrations.md#5-workstation-companion-agent) |
