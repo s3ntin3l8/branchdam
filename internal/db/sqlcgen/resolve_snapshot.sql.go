@@ -13,19 +13,28 @@ const adoptResolveEdge = `-- name: AdoptResolveEdge :exec
 UPDATE media_edges
 SET resolver = 'resolve_project_db', evidence_json = ?1,
     confidence = MAX(confidence, CAST(?2 AS REAL)),
+    review_state = CASE WHEN CAST(?3 AS TEXT) = 'AUTO_ACCEPTED'
+                             AND CAST(?2 AS REAL) > confidence
+                        THEN 'AUTO_ACCEPTED' ELSE review_state END,
     is_active = 1, updated_at = unixepoch()
-WHERE id = ?3 AND resolver = 'evidence_reference'
+WHERE id = ?4 AND resolver = 'evidence_reference'
   AND review_state NOT IN ('CONFIRMED', 'REJECTED')
 `
 
 type AdoptResolveEdgeParams struct {
 	EvidenceJson string
 	Confidence   float64
+	ReviewState  string
 	ID           int64
 }
 
 func (q *Queries) AdoptResolveEdge(ctx context.Context, arg AdoptResolveEdgeParams) error {
-	_, err := q.db.ExecContext(ctx, adoptResolveEdge, arg.EvidenceJson, arg.Confidence, arg.ID)
+	_, err := q.db.ExecContext(ctx, adoptResolveEdge,
+		arg.EvidenceJson,
+		arg.Confidence,
+		arg.ReviewState,
+		arg.ID,
+	)
 	return err
 }
 
@@ -243,20 +252,31 @@ const refreshResolveEdge = `-- name: RefreshResolveEdge :exec
 UPDATE media_edges
 SET evidence_json = ?1,
     confidence = MAX(confidence, CAST(?2 AS REAL)),
+    review_state = CASE WHEN CAST(?3 AS TEXT) = 'AUTO_ACCEPTED'
+                             AND CAST(?2 AS REAL) > confidence
+                        THEN 'AUTO_ACCEPTED' ELSE review_state END,
     is_active = 1, updated_at = unixepoch()
-WHERE id = ?3 AND resolver = 'resolve_project_db'
+WHERE id = ?4 AND resolver = 'resolve_project_db'
   AND review_state NOT IN ('CONFIRMED', 'REJECTED')
 `
 
 type RefreshResolveEdgeParams struct {
 	EvidenceJson string
 	Confidence   float64
+	ReviewState  string
 	ID           int64
 }
 
-// confidence only goes up: a fast-hash match never lowers a stronger edge.
+// confidence only goes up and AUTO_ACCEPTED is never taken back: a weaker
+// match never lowers a stronger edge. Only a confidence raise accepts an edge,
+// so one a person reset to NEEDS_REVIEW is not re-accepted by the same match.
 func (q *Queries) RefreshResolveEdge(ctx context.Context, arg RefreshResolveEdgeParams) error {
-	_, err := q.db.ExecContext(ctx, refreshResolveEdge, arg.EvidenceJson, arg.Confidence, arg.ID)
+	_, err := q.db.ExecContext(ctx, refreshResolveEdge,
+		arg.EvidenceJson,
+		arg.Confidence,
+		arg.ReviewState,
+		arg.ID,
+	)
 	return err
 }
 
@@ -273,6 +293,29 @@ type RegisterResolveTimelineScopeParams struct {
 
 func (q *Queries) RegisterResolveTimelineScope(ctx context.Context, arg RegisterResolveTimelineScopeParams) error {
 	_, err := q.db.ExecContext(ctx, registerResolveTimelineScope, arg.AgentID, arg.ScopeID, arg.TimelineNodeID)
+	return err
+}
+
+const reproposeResolveEdge = `-- name: ReproposeResolveEdge :exec
+UPDATE media_edges
+SET resolver = 'resolve_project_db', evidence_json = ?1,
+    confidence = ?2, review_state = 'NEEDS_REVIEW',
+    is_active = 1, updated_at = unixepoch()
+WHERE id = ?3 AND is_active = 0
+  AND resolver IN ('resolve_project_db', 'evidence_reference')
+  AND review_state NOT IN ('CONFIRMED', 'REJECTED')
+`
+
+type ReproposeResolveEdgeParams struct {
+	EvidenceJson string
+	Confidence   float64
+	ID           int64
+}
+
+// A removed edge that only a file name finds again is a new proposal, not the
+// accepted edge it was: the one place a Resolve edge loses confidence.
+func (q *Queries) ReproposeResolveEdge(ctx context.Context, arg ReproposeResolveEdgeParams) error {
+	_, err := q.db.ExecContext(ctx, reproposeResolveEdge, arg.EvidenceJson, arg.Confidence, arg.ID)
 	return err
 }
 

@@ -474,7 +474,8 @@ are accepted; oversized snapshots fail closed rather than truncating and
 removing edges.
 
 The response fields are `created`, `refreshed`, `removed`, `unchanged`,
-`unresolved`, `reviewedConflicts`, and `matchedByFastHash` (member paths the server matched). The request's `agentId` must match the
+`unresolved`, `reviewedConflicts`, and `matchedByFastHash`, `matchedByPath` and `matchedByName`
+(member paths the server matched, by how). The request's `agentId` must match the
 machine principal attached to the paired device that authenticated the
 request -- issue #453 PR F removed the legacy env-bootstrap carve-out, so
 there is no remaining path where a single credential can drive an arbitrary
@@ -491,11 +492,11 @@ Send these fields only to a server that lists the capability. On a member it cou
 `sourceNodeUuid`), a device may send `fastHash` (xxHash64, 16 hex characters) and `sizeBytes`; both
 are ignored when `sourceNodeUuid` is set. The server matches them against `ACTIVE` and `HIDDEN`
 nodes with that fast hash and exact size (current, or from before an in-place rewrite). An unknown
-size on either side is no match. Originals outrank published copies, and only a single remaining
-node is a match; otherwise the member stays unresolved. A match is never disclosed: the response
-carries counts only.
+size on either side is no hash match. Originals outrank published copies, and only a single remaining
+node is a match; otherwise the path step below still applies. A match is never disclosed: the
+response carries counts only.
 
-A matched member creates a `resolve_project_db` edge with confidence `0.95`, `AUTO_ACCEPTED`, whose
+A member matched by fast hash creates a `resolve_project_db` edge with confidence `0.95`, `AUTO_ACCEPTED`, whose
 evidence has `"matchedBy": "fast_hash"`. It is the member's `evidenceJson` when sent (validated like
 a resolved member's), else `mediaFilePath` and `timelineId`. Several paths matching one node, or
 matching a node the device identified in the same timeline, make one edge; the paths are recorded in
@@ -507,6 +508,30 @@ path, fails the snapshot over another resolver's edge (it is left as is), or add
 close a lineage cycle (the member stays unresolved).
 
 `"dryRun": true` does the same work, rolls it back and returns the counts.
+
+#### Matching clips by path or file name
+
+A member that still has no source after `sourceNodeUuid` and the fast hash is matched by its
+`mediaFilePath`, whether or not it sends hash fields; the device sends nothing extra. The rules are
+those of project-file references: backslashes are accepted, then the exact path, the operator's
+`pathRewrites` and earlier paths are tried, and last the file name (case-sensitive). Only `ACTIVE`
+and `HIDDEN` files with the same extension are candidates, never a virtual node. Originals outrank
+published copies, and an ambiguous path or name is no match. A member with both `fastHash` and
+`sizeBytes` is never matched by name alone: the server does not have the bytes the device read.
+
+| Matched by | `matchedBy` | Confidence | Review state |
+|---|---|---|---|
+| exact, rewritten or earlier path | `path` | `0.95` | `AUTO_ACCEPTED` |
+| file name only | `file_name` | `0.70` | `NEEDS_REVIEW` |
+
+The fast-hash rules above on evidence, several paths, stronger edges, other resolvers and cycles
+apply to these matches too, except that a member without hash fields whose `evidenceJson` does not
+name its own path and timeline has that evidence ignored rather than refused. A later `sourceNodeUuid`
+or fast-hash match for the same pair raises an unreviewed edge to its confidence and to
+`AUTO_ACCEPTED`; a match that raises no confidence leaves the review state, so a reset review stays in
+the queue. A removed edge that only a file name finds again returns as a new proposal (`0.70`,
+`NEEDS_REVIEW`). A `REJECTED` pair is not proposed again, a `CONFIRMED` one is left alone, and an edge
+stays when its name later becomes ambiguous.
 
 
 ---
