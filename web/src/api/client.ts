@@ -497,7 +497,7 @@ export const api = {
   mergeFaceCluster: (id: number, into: number) =>
     // Returns the surviving cluster: a named person is never merged into an unnamed one.
     request<{ id: number }>(`/api/v1/faces/clusters/${id}/merge`, { method: "POST", body: JSON.stringify({ into }) }),
-  hideFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/hide`, { method: "POST" }),
+  hideFaceCluster: (id: number) => request<{ ok: boolean; collected: number }>(`/api/v1/faces/clusters/${id}/hide`, { method: "POST" }),
   unhideFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}/unhide`, { method: "POST" }),
   forgetFaceCluster: (id: number) => request<{ ok: boolean }>(`/api/v1/faces/clusters/${id}`, { method: "DELETE" }),
   listFaceReview: (limit = 50, offset = 0) =>

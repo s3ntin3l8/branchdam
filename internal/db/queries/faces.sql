@@ -238,6 +238,22 @@ WHERE a.state = 'UNNAMED'
   AND c.hidden = 0
 ORDER BY a.id;
 
+-- name: ListFaceSingles :many
+-- The faces that are the only one of a visible, unnamed cluster: what hiding
+-- a person may collect. A cluster with a second appearance of any state is
+-- left out, and so is a face on an asset the people page does not count
+-- (archived, trashed or superseded).
+SELECT a.id, a.node_id, a.cluster_id, a.embedding
+FROM face_clusters c
+JOIN face_appearances a ON a.cluster_id = c.id AND a.state = 'UNNAMED'
+JOIN media_nodes m ON m.id = a.node_id
+  AND m.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED')
+  AND m.superseded_by IS NULL
+WHERE c.person_name IS NULL AND c.hidden = 0 AND c.n = 1
+  AND NOT EXISTS (SELECT 1 FROM face_appearances o
+                  WHERE o.cluster_id = c.id AND o.id <> a.id)
+ORDER BY a.id;
+
 -- name: UpdateFaceAppearanceAssignment :exec
 UPDATE face_appearances SET cluster_id = ?2, state = ?3, assigned_by = ?4, similarity = ?5 WHERE id = ?1;
 
@@ -339,6 +355,10 @@ ON CONFLICT (appearance_id, cluster_id) DO NOTHING;
 
 -- name: ListFaceRejectionsForAppearance :many
 SELECT cluster_id FROM face_rejections WHERE appearance_id = ?1;
+
+-- name: ListFaceAppearancesRejectingCluster :many
+-- The faces a person said are not this cluster.
+SELECT appearance_id FROM face_rejections WHERE cluster_id = ?1 ORDER BY appearance_id;
 
 -- name: DeleteFaceRejectionsForAppearance :exec
 DELETE FROM face_rejections WHERE appearance_id = ?1;

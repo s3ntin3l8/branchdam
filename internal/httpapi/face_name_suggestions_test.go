@@ -64,7 +64,8 @@ func TestMCPSuggestFaceName(t *testing.T) {
 		if _, err := faces.NameClusterTx(ctx, q, hidden.ClusterID.Int64, "Private person"); err != nil {
 			return err
 		}
-		return faces.SetHiddenTx(ctx, q, hidden.ClusterID.Int64, true)
+		_, err := faces.SetHiddenTx(ctx, q, hidden.ClusterID.Int64, true)
+		return err
 	}))
 
 	args := map[string]any{"assetId": asset, "faceIndex": 0, "name": "  Mara  ", "rationale": "Named in the caption."}

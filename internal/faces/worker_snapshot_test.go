@@ -172,7 +172,7 @@ func TestSnapshotMatchesFreshLoadRandomized(t *testing.T) {
 			if _, err := NameClusterTx(ctx, q, e.clusterOf(s2, 0), "Bob"); err != nil {
 				return err
 			}
-			if err := SetHiddenTx(ctx, q, e.clusterOf(s2, 0), true); err != nil {
+			if _, err := SetHiddenTx(ctx, q, e.clusterOf(s2, 0), true); err != nil {
 				return err
 			}
 			// Mark s3's appearance as user-assigned on Alice to exercise the user-assigned own-face rule on rescan.

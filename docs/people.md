@@ -120,11 +120,22 @@ A person then works with the results:
 - **Merge** two clusters. Merging a named person into an unnamed one goes the other way, so
   the name is kept. A plain merge of two people with different names is refused, so a name
   never silently disappears; renaming one to the other's name merges them deliberately.
-- **Hide** a cluster. It tags nothing, but still absorbs that person's faces (as theirs) so
-  they don't show up again as "new". Unhiding tags all of them.
+- **Hide** a cluster: for someone who is often in the footage but should not be named. It
+  tags nothing, but still absorbs that person's faces (as theirs) so they don't show up again
+  as "new". Hiding a visible cluster also collects the faces of them already seen once: an
+  unnamed face that is the only face of a visible, unnamed cluster joins it when its
+  similarity is at least 0.5. It stays where it is if it was rejected for this person or
+  for another collected face, one of this person's faces was rejected for it, it shares
+  a frame with one of their faces, its asset is archived, trashed or superseded, or is more similar to a named, visible person or to
+  another cluster with two or more faces. Each face is compared with the cluster as it was
+  when you hid it, so a collected face pulls in no other. The page says how many were
+  collected, offers **Unhide**, and the activity log records the number. Clusters with two or
+  more faces are never collected, and hiding an already hidden cluster collects nothing.
+  Unhiding shows the cluster with the collected faces and tags all of them if it is named.
 - **Forget** a cluster. Its faces, fingerprints, crops and tags are deleted. Faces that were
   only proposed for that person may be someone else, so they are kept, each as a new
-  unnamed cluster. The forgotten person may be found again later as a new unnamed cluster.
+  unnamed cluster. If the forgotten person appears in new footage, they show up again as a
+  new unnamed cluster; to stop seeing them, use **Hide** instead.
 - **Confirm** or **reject** a proposal, or **reject** an assigned face ("not this person"). A
   rejected face becomes its own unnamed cluster and is never proposed for that person again.
 - **Move** a face to another person.

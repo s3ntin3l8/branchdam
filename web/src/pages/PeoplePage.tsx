@@ -30,7 +30,18 @@ export default function PeoplePage() {
     { enabled: showHidden },
   );
   const named = useFaceClusters({ named: "yes", minAppearances: 0, limit: 200 });
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<PeopleToast | null>(null);
+  const unhide = useSetFaceClusterHidden();
+  const showToast = (message: string) => setToast({ message });
+  // The status line's "Unhide" undoes the hide it reports.
+  const undoHide = (id: number) =>
+    unhide.mutate(
+      { id, hidden: false },
+      {
+        onSuccess: () => setToast(null),
+        onError: (err) => setToast({ message: `Could not unhide: ${errorMessage(err)}`, tone: "error" }),
+      },
+    );
 
   const clusters = [...(visible.data?.clusters ?? []), ...(showHidden ? (hidden.data?.clusters ?? []) : [])];
   // People seen once that the lists leave out; hidden ones count once "Show
@@ -71,7 +82,18 @@ export default function PeoplePage() {
         </div>
       </div>
 
-      {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
+      {toast && (
+        <Toast
+          message={toast.message}
+          tone={toast.tone}
+          onDismiss={() => setToast(null)}
+          action={
+            toast.hiddenId
+              ? { label: "Unhide", disabled: unhide.isPending, onClick: () => undoHide(toast.hiddenId!) }
+              : undefined
+          }
+        />
+      )}
 
       {hiddenFailed && (
         <p role="alert" className="text-red-400">
@@ -98,7 +120,14 @@ export default function PeoplePage() {
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4">
           {clusters.map((c) => (
-            <PersonCard key={c.id} cluster={c} named={named.data?.clusters ?? []} onToast={setToast} />
+            <PersonCard
+              key={c.id}
+              cluster={c}
+              named={named.data?.clusters ?? []}
+              onToast={showToast}
+              onHidden={(id, collected) => setToast({ message: hiddenMessage(collected), hiddenId: id })}
+              onUnhidden={(id) => setToast((t) => (t?.hiddenId === id ? null : t))}
+            />
           ))}
         </ul>
       )}
@@ -106,14 +135,30 @@ export default function PeoplePage() {
   );
 }
 
+interface PeopleToast {
+  message: string;
+  tone?: "error";
+  hiddenId?: number;
+}
+
+function hiddenMessage(collected: number): string {
+  const message = "Hidden. New faces of this person will be hidden too.";
+  if (collected === 0) return message;
+  return `${message} ${collected} similar face${collected === 1 ? "" : "s"} seen once ${collected === 1 ? "was" : "were"} hidden as well.`;
+}
+
 function PersonCard({
   cluster,
   named,
   onToast,
+  onHidden,
+  onUnhidden,
 }: {
   cluster: FaceCluster;
   named: FaceCluster[];
   onToast: (message: string) => void;
+  onHidden: (id: number, collected: number) => void;
+  onUnhidden: (id: number) => void;
 }) {
   const navigate = useNavigate();
   const rename = useNameFaceCluster();
@@ -124,6 +169,19 @@ function PersonCard({
   const [merging, setMerging] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const label = personLabel(cluster.name);
+
+  // mutateAsync: the card leaves the list when the refetch lands, which can be
+  // before the response, and mutate's callbacks are dropped on unmount.
+  const toggleHidden = () => {
+    const hide = !cluster.hidden;
+    setHidden.mutateAsync({ id: cluster.id, hidden: hide }).then(
+      (res) => {
+        if (hide) onHidden(cluster.id, res.collected ?? 0);
+        else onUnhidden(cluster.id);
+      },
+      () => {},
+    );
+  };
 
   const save = (name: string) => {
     rename.mutate(
@@ -193,7 +251,7 @@ function PersonCard({
         <button
           type="button"
           disabled={setHidden.isPending}
-          onClick={() => setHidden.mutate({ id: cluster.id, hidden: !cluster.hidden })}
+          onClick={toggleHidden}
           aria-label={`${cluster.hidden ? "Unhide" : "Hide"} ${label}`}
           className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
         >
@@ -239,7 +297,8 @@ function PersonCard({
             <>
               Delete all face data of <strong className="text-neutral-100">{label}</strong>: their{" "}
               {cluster.count} face{cluster.count === 1 ? "" : "s"}, crops and fingerprint, and the people tags face
-              recognition added. Their footage is not touched. This cannot be undone.
+              recognition added. Their footage is not touched. This cannot be undone. If they appear in new footage, they
+              show up again as a new person. To stop seeing them, use Hide instead.
             </>
           }
           confirmLabel="Forget"
