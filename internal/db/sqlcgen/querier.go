@@ -810,11 +810,16 @@ type Querier interface {
 	ExpireMisalignedCaptureEdges(ctx context.Context, affectedNodeID int64) ([]ExpireMisalignedCaptureEdgesRow, error)
 	// Expire pending proposals the capture times no longer support: a clip they
 	// are based on is not within window seconds of the asset any more, an
-	// interpolated one no longer lies between its two clips, a time is gone, or a
-	// clock offset differs from the one it was computed with.
+	// interpolated one no longer lies between its two clips, a time is gone, a
+	// clock offset differs from the one it was computed with, or a clip has no
+	// first-hand position any more (cleared, itself only an estimate, or a
+	// published copy).
 	// Skipped while a camera clock change is only partly applied, when the asset
 	// and its clips may briefly disagree.
 	ExpireOutdatedPendingSuggestions(ctx context.Context, windowSeconds int64) (int64, error)
+	// Retire one pending proposal the pass is replacing. 0 rows means it was
+	// decided or expired meanwhile, so the caller must not write another.
+	ExpirePendingSuggestion(ctx context.Context, id int64) (int64, error)
 	// A node's capture instant moved (e.g. its capture zone changed), so any open
 	// proposal for it or using it as a basis was computed from the old instant and
 	// should be re-proposed.
@@ -953,6 +958,11 @@ type Querier interface {
 	// non-archived node at this exact path? Backed by ux_media_nodes_live_path
 	// (docs/schema.md fix #3).
 	GetLiveNodeByPath(ctx context.Context, filePath string) (MediaNode, error)
+	// The clips a node's location was estimated from, when it is a confirmed
+	// suggestion's point: its own, the one it copied down the lineage, or, for a
+	// published copy, the one written into its GPS tags. No row when the location
+	// is a real position.
+	GetLocationEstimate(ctx context.Context, nodeID int64) (GetLocationEstimateRow, error)
 	GetLocationSuggestion(ctx context.Context, id int64) (NodeLocationSuggestion, error)
 	// MFA queries. All positional params use bare ?1/?2 per AGENTS.md's
 	// "SQL Syntax Traps" note.
@@ -1988,8 +1998,9 @@ type Querier interface {
 	// frame) is not a candidate: it takes the anchor's location, so a person
 	// reviews the set once.
 	// Keyset-paged by node id, like the geotag pass.
-	// A node with a pending suggestion is not a candidate: one proposal per
-	// asset, until a person decides.
+	// A node with a pending suggestion is a candidate too, with that proposal's
+	// point and clips (pending_*, 0 when there is none), so the pass can replace
+	// it once other clips give a different answer.
 	// A node with no clip shot alongside it that has a point of its own is
 	// not a candidate either: no neighbour can be matched, so the proposal
 	// would never be written. That keeps the candidate set draining -- an
@@ -2000,10 +2011,13 @@ type Querier interface {
 	// a candidate's, with the point each one carries. Only first-hand points
 	// count (the node's own GPS, its own DJI telemetry, a point a person set
 	// on it): a point copied from a parent is the parent's location, not the
-	// clip's, and is never used to suggest one.
+	// clip's, and is never used to suggest one. Neither is a confirmed
+	// suggestion's (suggestion_id): estimates must not build on estimates. A
+	// published copy never counts: its GPS tags were written from its source's
+	// location, which may be an estimate, and the source itself counts anyway.
 	// The candidate set (c) is the same as ListLocationSuggestionCandidates'
 	// (photos and videos in mediatype.LocatableExtensions, no own location, no
-	// lineage parent edge from a locatable source, no pending proposal, no own
+	// lineage parent edge from a locatable source, no own
 	// GPS), restricted to the id
 	// range of one batch.
 	// Plain comparisons, not BETWEEN: sqlc drops the parameters of a second
@@ -3470,6 +3484,7 @@ type Querier interface {
 	// A READY row backing off from a failed regeneration reuses thumb_capability
 	// for the target generation version; see DelayReadyThumbRegeneration.
 	SetThumbState(ctx context.Context, arg SetThumbStateParams) error
+	// suggestion_id is set only when the point is a confirmed suggestion's, unmoved.
 	SetUserNodeLocation(ctx context.Context, arg SetUserNodeLocationParams) error
 	// Records the outcome of processing a WAITING item. The size and mtime guard
 	// drops an outcome for bytes the row no longer describes, and the state guard

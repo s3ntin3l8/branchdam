@@ -109,26 +109,63 @@ function altitudeText(location: AssetLocation): string | null {
   return parts.length > 0 ? parts.join(" \u00b7 ") : null;
 }
 
-function LocationSourceLabel({ location }: { location: AssetLocation }) {
+function AssetRef({ id }: { id: number }) {
+  return (
+    <Link to={`/assets/${id}`} className="text-brand hover:underline">
+      asset #{id}
+    </Link>
+  );
+}
+
+function LocationSourceText({ location }: { location: AssetLocation }) {
+  if (location.source === "lineage") {
+    return location.sourceNodeId != null ? (
+      <span>
+        Inherited from <AssetRef id={location.sourceNodeId} />
+      </span>
+    ) : (
+      <span>Inherited</span>
+    );
+  }
+  if (location.estimated) {
+    const [before, after] = location.estimatedFromNodeIds ?? [];
+    if (before == null) return <span>From a clip shot nearby in time</span>;
+    return after != null ? (
+      <span>
+        Between <AssetRef id={before} /> and <AssetRef id={after} />
+      </span>
+    ) : (
+      <span>
+        Same place as <AssetRef id={before} />
+      </span>
+    );
+  }
   switch (location.source) {
     case "exif":
-      return <span>From EXIF</span>;
+      return <span>GPS from EXIF</span>;
     case "dji_srt":
-      return <span>From DJI flight log</span>;
-    case "lineage":
-      return location.sourceNodeId != null ? (
-        <span>
-          Inherited from{" "}
-          <Link to={`/assets/${location.sourceNodeId}`} className="text-brand hover:underline">
-            asset #{location.sourceNodeId}
-          </Link>
-        </span>
-      ) : (
-        <span>Inherited</span>
-      );
+      return <span>GPS from DJI flight log</span>;
     case "user":
       return <span>Set manually</span>;
   }
+}
+
+// LocationSourceLabel says where the point comes from, and marks one that is
+// only an estimate so it is not mistaken for a real position.
+function LocationSourceLabel({ location }: { location: AssetLocation }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {location.estimated && (
+        <span
+          className="rounded border border-amber-800/80 bg-amber-950/60 px-2 py-0.5 text-amber-300"
+          title="Estimated from clips shot nearby in time and confirmed, not measured by GPS or placed by hand. Use Set location to place it exactly."
+        >
+          Estimated
+        </span>
+      )}
+      <LocationSourceText location={location} />
+    </span>
+  );
 }
 
 function formatDelta(seconds: number): string {
@@ -410,7 +447,7 @@ export default function AssetLocationPanel({
               disabled={deleteLocation.isPending}
               className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
             >
-              {deleteLocation.isPending ? "Clearing…" : "Clear manual location"}
+              {deleteLocation.isPending ? "Clearing…" : loc.estimated ? "Clear estimated location" : "Clear manual location"}
             </button>
           )}
         </div>

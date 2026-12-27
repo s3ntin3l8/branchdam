@@ -363,17 +363,20 @@ func (s *Server) decideLocationSuggestion(ctx context.Context, id, userID int64,
 		if err := assertUnlocated(ctx, q, row.NodeID); err != nil {
 			return err
 		}
-		lat, lon := row.Lat, row.Lon
 		if moved != nil && (moved[0] != row.Lat || moved[1] != row.Lon) {
-			lat, lon = moved[0], moved[1]
+			lat, lon := moved[0], moved[1]
 			adjusted = true
 			if err := q.MarkLocationSuggestionAdjusted(ctx, sqlcgen.MarkLocationSuggestionAdjustedParams{
 				ID: id, AdjustedLat: lat, AdjustedLon: lon,
 			}); err != nil {
 				return err
 			}
+			// A moved pin is a point the person placed, not an estimate.
+			err = geotag.SetUserLocationTx(ctx, q, row.NodeID, lat, lon, userID)
+		} else {
+			err = geotag.SetSuggestedLocationTx(ctx, q, row, userID)
 		}
-		if err := geotag.SetUserLocationTx(ctx, q, row.NodeID, lat, lon, userID); err != nil {
+		if err != nil {
 			return err
 		}
 		_, err = q.ConfirmLocationSuggestion(ctx, sqlcgen.ConfirmLocationSuggestionParams{

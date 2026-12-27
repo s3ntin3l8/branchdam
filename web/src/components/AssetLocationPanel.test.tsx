@@ -106,6 +106,7 @@ function makeLocation(overrides: Partial<AssetLocation> = {}): AssetLocation {
     admin1: "Veneto",
     city: "Cortina d'Ampezzo",
     updatedAt: 1000,
+    estimated: false,
     places: [{ id: 1, name: "Dolomites Basecamp" }],
     ...overrides,
   };
@@ -151,7 +152,7 @@ describe("AssetLocationPanel", () => {
 
     expect(await screen.findByText("46.5405, 12.1357")).toBeInTheDocument();
     await waitFor(() => expect(queryClient.getQueryState(["asset-track", 7])?.status).toBe("success"));
-    expect(screen.getByText("From EXIF")).toBeInTheDocument();
+    expect(screen.getByText("GPS from EXIF")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Flight path map" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Flight distance/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -320,7 +321,7 @@ describe("AssetLocationPanel", () => {
   it("shows no altitude line when none is stored", async () => {
     vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation() });
     renderPanel();
-    await screen.findByText("From EXIF");
+    await screen.findByText("GPS from EXIF");
     expect(screen.queryByTestId("asset-altitude")).not.toBeInTheDocument();
     expect(screen.queryByText(/Altitude/)).not.toBeInTheDocument();
   });
@@ -336,13 +337,13 @@ describe("AssetLocationPanel", () => {
       }),
     });
     renderPanel();
-    await screen.findByText("From DJI flight log");
+    await screen.findByText("GPS from DJI flight log");
     expect(screen.getAllByRole("link", { name: /hong kong/i })).toHaveLength(1);
   });
 
   it.each([
-    { source: "exif" as const, expected: "From EXIF" },
-    { source: "dji_srt" as const, expected: "From DJI flight log" },
+    { source: "exif" as const, expected: "GPS from EXIF" },
+    { source: "dji_srt" as const, expected: "GPS from DJI flight log" },
     { source: "user" as const, expected: "Set manually" },
   ])("renders source label for $source", async ({ source, expected }) => {
     vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation({ source }) });
@@ -369,6 +370,53 @@ describe("AssetLocationPanel", () => {
     renderPanel();
     expect(await screen.findByText(/Inherited from/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "asset #99" })).toHaveAttribute("href", "/assets/99");
+  });
+
+  it("marks an estimated location and links the clips it lies between", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({ source: "user", estimated: true, estimatedFromNodeIds: [11, 12] }),
+    });
+    renderPanel();
+    expect(await screen.findByText("Estimated")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "asset #11" })).toHaveAttribute("href", "/assets/11");
+    expect(screen.getByRole("link", { name: "asset #12" })).toHaveAttribute("href", "/assets/12");
+    expect(screen.queryByText("Set manually")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear estimated location" })).toBeInTheDocument();
+  });
+
+  it("names the single clip an estimate was taken from", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({ source: "user", estimated: true, estimatedFromNodeIds: [11] }),
+    });
+    renderPanel();
+    expect(await screen.findByText(/Same place as/)).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^asset #/ })).toHaveLength(1);
+  });
+
+  it("marks a location inherited from an estimated one", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({ source: "lineage", sourceNodeId: 99, estimated: true, estimatedFromNodeIds: [11] }),
+    });
+    renderPanel();
+    expect(await screen.findByText("Estimated")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "asset #99" })).toBeInTheDocument();
+  });
+
+  it("does not call a published copy's written GPS a real position", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({
+      location: makeLocation({ source: "exif", estimated: true, estimatedFromNodeIds: [11] }),
+    });
+    renderPanel();
+    expect(await screen.findByText("Estimated")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "asset #11" })).toBeInTheDocument();
+    expect(screen.queryByText("GPS from EXIF")).not.toBeInTheDocument();
+  });
+
+  it("does not mark a real position as estimated", async () => {
+    vi.mocked(api.getAssetLocation).mockResolvedValue({ location: makeLocation({ source: "user" }) });
+    renderPanel();
+    expect(await screen.findByText("Set manually")).toBeInTheDocument();
+    expect(screen.queryByText("Estimated")).not.toBeInTheDocument();
   });
 
   it("validates out-of-range coordinates and submits valid coordinates", async () => {

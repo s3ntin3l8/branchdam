@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -92,7 +93,12 @@ func TestOutOfWindowExpiryOfInterpolatedSuggestion(t *testing.T) {
 			e.moveCapture(before, tc.before)
 			e.moveCapture(photo, tc.photo)
 			e.moveCapture(after, tc.after)
-			e.run()
+			// The rule on its own: a whole pass also replaces a proposal
+			// whose point merely moved.
+			e.tx(func(q *sqlcgen.Queries) error {
+				_, err := q.ExpireOutdatedPendingSuggestions(context.Background(), int64(SuggestionWindow/time.Second))
+				return err
+			})
 			if got := e.suggestionExpired(sug.ID); got != tc.want {
 				t.Fatalf("expired = %v, want %v", got, tc.want)
 			}

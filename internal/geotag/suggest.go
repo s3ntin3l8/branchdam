@@ -25,7 +25,9 @@ package geotag
 //     superseded counts only if it has a location.
 //  2. The neighbours are the located live nodes whose own point is
 //     first-hand (source exif, dji_srt or user -- never lineage, whose
-//     point belongs to a parent) and whose capture time (plus any
+//     point belongs to a parent; never a confirmed suggestion's point,
+//     which is itself an estimate; never a published copy, whose GPS tags
+//     were written from its source's location) and whose capture time (plus any
 //     configured per-camera clock offset) is within 30 minutes of N's
 //     (plus N's own offset).
 //  3. If N was uploaded by a person and any neighbour was uploaded by the
@@ -51,7 +53,12 @@ package geotag
 // proposal whose node now has a node_locations row, or a lineage parent as
 // in rule 1, is expired (expired_at set). So is one whose clips are no
 // longer within the window of its node because a capture time changed
-// since; that node is a candidate again. CONFIRMED and REJECTED rows are never expired by this.
+// since, or no longer have a first-hand point; that node is a candidate
+// again. A node with a pending proposal stays a candidate: when the rule now
+// gives another point or other clips (a closer clip arrived, a clip's
+// location was corrected), the proposal is replaced, and when it gives none
+// (the clips disagree now), it is expired. CONFIRMED and REJECTED rows are
+// never expired.
 //
 // The catalogue projects per-camera clock offsets onto both sides of the
 // comparison before the suggestion pass uses the indexed corrected values.
@@ -61,12 +68,14 @@ package geotag
 // without changing anything about the asset.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -155,9 +164,9 @@ type SuggestionStats struct {
 	Suggested int
 	// Expired is the number of pending proposals expired because their
 	// asset now has a location or a parent to take it from, or their clips
-	// no longer match its time.
+	// no longer support it.
 	Expired int
-	// Candidates is the number of assets examined.
+	// Candidates is the number of assets without a proposal examined.
 	Candidates int
 }
 
@@ -169,8 +178,8 @@ func locatableExtensionsJSON() string {
 
 // suggest proposes locations for the assets that have none, in node-id
 // order, one writer transaction per batch. It is deterministic (node-id
-// order, ties by lowest id) and idempotent: an asset with a pending
-// proposal is not a candidate, so a second pass writes nothing.
+// order, ties by lowest id) and idempotent: a pending proposal is only
+// replaced when its point or clips differ, so a second pass writes nothing.
 //
 // It never writes node_locations, and does no filesystem I/O.
 //
@@ -257,14 +266,35 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 			return stats, nil
 		}
 		examined += len(candidates)
-		stats.Candidates += len(candidates)
-		proposals := buildSuggestions(candidates, neighbours)
-		if len(proposals) > 0 {
+		for _, c := range candidates {
+			if c.PendingID == 0 {
+				stats.Candidates++
+			}
+		}
+		proposals, outdated := reconcileSuggestions(candidates, buildSuggestions(candidates, neighbours))
+		if len(proposals)+len(outdated) > 0 {
 			// The count is only added once the transaction committed: a
 			// rolled-back batch wrote nothing.
-			var written int
+			var written, expired int
 			err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+				for _, id := range outdated {
+					n, err := q.ExpirePendingSuggestion(ctx, id)
+					if err != nil {
+						return err
+					}
+					expired += int(n)
+				}
 				for _, p := range proposals {
+					if p.replacesID != 0 {
+						n, err := q.ExpirePendingSuggestion(ctx, p.replacesID)
+						if err != nil {
+							return err
+						}
+						if n == 0 {
+							continue // decided since it was read
+						}
+						expired++
+					}
 					_, err := q.InsertLocationSuggestion(ctx, sqlcgen.InsertLocationSuggestionParams{
 						NodeID: p.nodeID, Lat: p.lat, Lon: p.lon,
 						BasisNodeID: p.basisNodeID, EvidenceJson: p.evidenceJSON,
@@ -289,6 +319,7 @@ func (w *Worker) suggest(ctx context.Context) (SuggestionStats, error) {
 				return stats, fmt.Errorf("insert location suggestions: %w", err)
 			}
 			stats.Suggested += written
+			stats.Expired += expired
 		}
 		after = maxID
 		if len(candidates) < int(lim) {
@@ -335,6 +366,37 @@ type suggestionProposal struct {
 	// basisAfterNodeID is set for an interpolated proposal.
 	basisAfterNodeID sql.NullInt64
 	evidenceJSON     string
+	// replacesID is the pending proposal this one replaces, 0 for none.
+	replacesID int64
+}
+
+// reconcileSuggestions compares what the rule gives now with the proposals
+// already pending: it drops the unchanged ones, marks the others as
+// replacements, and lists the pending proposals the rule no longer gives.
+// Only the point and the clips count, so a changed neighbour count alone does
+// not swap a proposal out under its reviewer.
+func reconcileSuggestions(
+	candidates []sqlcgen.ListLocationSuggestionCandidatesRow,
+	proposals []suggestionProposal,
+) (write []suggestionProposal, outdated []int64) {
+	byNode := make(map[int64]suggestionProposal, len(proposals))
+	for _, p := range proposals {
+		byNode[p.nodeID] = p
+	}
+	for _, c := range candidates {
+		p, ok := byNode[c.NodeID]
+		switch {
+		case !ok && c.PendingID != 0:
+			outdated = append(outdated, c.PendingID)
+		case !ok:
+		case c.PendingID != 0 && p.lat == c.PendingLat && p.lon == c.PendingLon &&
+			p.basisNodeID == c.PendingBasisNodeID && p.basisAfterNodeID.Int64 == c.PendingBasisAfterNodeID:
+		default:
+			p.replacesID = c.PendingID
+			write = append(write, p)
+		}
+	}
+	return write, outdated
 }
 
 // buildSuggestions applies the rule to one batch. It is pure: the same
@@ -424,15 +486,41 @@ func buildSuggestions(
 // agreementKm reports the largest distance between two of the matched
 // clips, and whether they agree at all: every pair must be within
 // SuggestionSpreadKm.
+//
+// It runs on every pass for every asset awaiting review, so a burst of
+// hundreds of clips must not cost a comparison of every pair. Two clips are
+// never further apart than their distances to a common pivot added up, so
+// with the clips sorted by that distance, the pairs left once the sum is no
+// more than the spread found so far cannot raise it.
 func agreementKm(matched []suggestionNeighbour) (float64, bool) {
+	if len(matched) < 2 {
+		return 0, true
+	}
+	// Any pivot is correct; the middle of the clips prunes best.
+	var pivotLat, pivotLon float64
+	for _, n := range matched {
+		pivotLat += n.lat / float64(len(matched))
+		pivotLon += n.lon / float64(len(matched))
+	}
+	type point struct{ lat, lon, toPivot float64 }
+	points := make([]point, len(matched))
+	for i, n := range matched {
+		points[i] = point{n.lat, n.lon, geo.DistanceKm(pivotLat, pivotLon, n.lat, n.lon)}
+	}
+	slices.SortFunc(points, func(a, b point) int { return cmp.Compare(b.toPivot, a.toPivot) })
+	// A millimetre absorbs rounding, so clips at one point need no pairs.
+	const roundingKm = 1e-6
 	spread := 0.0
-	for i := 0; i < len(matched); i++ {
-		for j := i + 1; j < len(matched); j++ {
-			d := geo.DistanceKm(matched[i].lat, matched[i].lon, matched[j].lat, matched[j].lon)
-			if d > spread {
-				spread = d
+	for i, a := range points {
+		if 2*a.toPivot <= spread+roundingKm {
+			break
+		}
+		for _, b := range points[i+1:] {
+			if a.toPivot+b.toPivot <= spread+roundingKm {
+				break
 			}
-			if d > SuggestionSpreadKm {
+			spread = max(spread, geo.DistanceKm(a.lat, a.lon, b.lat, b.lon))
+			if spread > SuggestionSpreadKm {
 				return spread, false
 			}
 		}

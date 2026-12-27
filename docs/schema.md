@@ -321,6 +321,7 @@ Every migration after `00001_init.sql`, in order:
 | `00141_delete_default_hide_and_review.sql` | `device_pairings.delete_default` also allows `hide_and_review` (column replaced, values kept) | A device can hide deleted files and put them up for review instead of trashing them (`docs/curation.md` 6.3). Down maps `hide_and_review` to `ask` |
 | `00142_publish_handover.sql` | `published_copies.handover_note` and `handover_done` (`TEXT NOT NULL DEFAULT ''`) | Where the hand-over of albums from a replaced file to its edit stands, and the node ids already copied to (`docs/curation.md` 4.5). Down drops both columns |
 | `00143_resolve_renders.sql` | `resolve_renders` (`agent_id`, `scope_id`, `job_id` UNIQUE together, `timeline_id`, `timeline_node_id` FK RESTRICT, `fast_hash`, `size_bytes`, `rendered_at`, `duration_seconds`, `media_file_paths` JSON) | The Resolve render jobs a snapshot reported; see "Finals and `USED_IN`" below. Down drops the table; films and edges stay |
+| `00144_node_locations_suggestion.sql` | `node_locations.suggestion_id` (nullable FK -> `node_location_suggestions`, RESTRICT) | The confirmed suggestion a location was taken from unmoved, so it can be told from a real position; see "Location suggestions". Up fills it for confirmed suggestions whose location is still exactly the proposed point. Down drops the column |
 
 ### Camera names
 
@@ -1405,6 +1406,15 @@ a person's confirm writes the location (`geotag.SetUserLocationTx`, so the
 location carries the reviewer's name and outranks the automatic sources,
 like a manual location).
 
+A suggestion confirmed at its proposed point is recorded in
+`node_locations.suggestion_id` (migration 00144): `source` is `user`, but the
+point is an estimate nobody measured or placed. The location API reports
+`estimated` and `estimatedFromNodeIds` (the basis clips) for it and for every
+lineage or published copy of it (`GetLocationEstimate`), and asset details show it as
+"Estimated". Confirming at a moved point, or setting a location by hand (even
+the same one), leaves `suggestion_id` NULL. Capture time zones may still be
+inferred from an estimated point.
+
 The rule, for a live photo or video node N (`mediatype.LocatableExtensions` --
 never sidecars, audio or project files) with no `node_locations` row, no
 lineage parent edge from a locatable photo or video (active,
@@ -1412,8 +1422,11 @@ lineage parent edge from a locatable photo or video (active,
 targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
 
 1. The neighbours are the located live nodes whose own point is
-   first-hand (`node_locations.source IN ('exif', 'dji_srt', 'user')`)
-   and whose corrected capture time is within **30 minutes** of N's.
+   first-hand (`node_locations.source IN ('exif', 'dji_srt', 'user')`, and
+   `suggestion_id` NULL: a confirmed suggestion's point is itself an
+   estimate, and estimates must not build on estimates), that are not
+   published copies (their GPS tags are written from the source's location,
+   which may be an estimate) and whose corrected capture time is within **30 minutes** of N's.
 2. If N has an `uploaded_by_user_id` and any neighbour shares it, only
    those neighbours count: two shoots on the same afternoon by different
    people must not cross-match.
@@ -1445,8 +1458,11 @@ matched, how far apart they were).
 
 The pass is deterministic (node-id order), idempotent and keyset-paged
 like the location pass, one writer transaction per batch, with no
-filesystem I/O. An asset with a pending proposal is not a candidate, so a
-second pass writes nothing. An asset with no clip shot alongside it that
+filesystem I/O. An asset with a pending proposal stays a candidate: when the
+rule now gives another point or other clips (a closer clip was imported, a
+clip's location was corrected) the proposal is expired and a new one written,
+and when it gives none (the clips disagree now) it is only expired. An
+unchanged one is left alone, so a second pass writes nothing. An asset with no clip shot alongside it that
 carries a point is not a candidate either: no neighbour can be matched for
 it, so it leaves the candidate set instead of being examined on every pass.
 An asset whose only neighbours disagree -- they are more than 2 km apart --
@@ -1464,7 +1480,7 @@ proposal) when non-zero. A clock change expires affected pending
 proposals and allows new suggestions. At the start of each suggestion pass,
 pending (`NEEDS_REVIEW`, non-expired) proposals whose node now has a
 `node_locations` row are also expired (`expired_at` set), as are those whose
-clips are no longer within the window of the node, or no longer on both sides of
+clips no longer have a first-hand location, are no longer within the window of the node, or no longer on both sides of
 it for an interpolated proposal, or whose recorded clock offsets are not the
 stored ones, because a capture time or offset changed since. A rescan,
 re-read, re-date or hand-set time that moves a node's capture time expires its

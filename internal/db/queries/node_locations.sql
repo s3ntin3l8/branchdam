@@ -130,7 +130,7 @@ LIMIT sqlc.arg('lim');
 
 -- name: GetNodeLocation :one
 SELECT node_id, lat, lon, source, source_node_id, country_code, country, admin1, city,
-       geocoder_version, set_by_user_id, updated_at
+       geocoder_version, set_by_user_id, updated_at, suggestion_id
 FROM node_locations
 WHERE node_id = ?1;
 
@@ -155,9 +155,10 @@ ON CONFLICT (node_id) DO UPDATE SET
 WHERE node_locations.source <> 'user';
 
 -- name: SetUserNodeLocation :exec
+-- suggestion_id is set only when the point is a confirmed suggestion's, unmoved.
 INSERT INTO node_locations (node_id, lat, lon, source, source_node_id, country_code, country, admin1, city,
-                            geocoder_version, set_by_user_id, updated_at)
-VALUES (?1, ?2, ?3, 'user', NULL, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())
+                            geocoder_version, set_by_user_id, suggestion_id, updated_at)
+VALUES (?1, ?2, ?3, 'user', NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())
 ON CONFLICT (node_id) DO UPDATE SET
     lat = excluded.lat,
     lon = excluded.lon,
@@ -169,7 +170,29 @@ ON CONFLICT (node_id) DO UPDATE SET
     city = excluded.city,
     geocoder_version = excluded.geocoder_version,
     set_by_user_id = excluded.set_by_user_id,
+    suggestion_id = excluded.suggestion_id,
     updated_at = unixepoch();
+
+-- name: GetLocationEstimate :one
+-- The clips a node's location was estimated from, when it is a confirmed
+-- suggestion's point: its own, the one it copied down the lineage, or, for a
+-- published copy, the one written into its GPS tags. No row when the location
+-- is a real position.
+WITH RECURSIVE chain(node_id, depth) AS (
+    SELECT CAST(sqlc.arg('node_id') AS INTEGER) AS node_id, 0 AS depth
+    UNION ALL
+    SELECT coalesce(l.source_node_id, p.source_node_id) AS node_id, c.depth + 1 AS depth
+    FROM chain c
+    JOIN node_locations l ON l.node_id = c.node_id
+    LEFT JOIN published_copies p ON p.copy_node_id = c.node_id
+    WHERE (l.source = 'lineage' OR (l.source = 'exif' AND p.id IS NOT NULL)) AND c.depth < 32
+)
+SELECT s.basis_node_id, s.basis_after_node_id
+FROM chain c
+JOIN node_locations l ON l.node_id = c.node_id
+JOIN node_location_suggestions s ON s.id = l.suggestion_id
+ORDER BY c.depth
+LIMIT 1;
 
 -- name: RegeocodeUserNodeLocation :execrows
 -- Refreshes the names of a person's location after a geocoder data bump,
