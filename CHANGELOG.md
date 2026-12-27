@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.49.0](https://github.com/s3ntin3l8/branchdam/compare/v0.48.0...v0.49.0) (2026-12-27)
+
+
+### Features
+
+* **api:** hiding a person also hides their faces seen once ([c98059c](https://github.com/s3ntin3l8/branchdam/commit/c98059c3275824e51841d6b403c44ff6d8cb014b))
+* **api:** list groups of faces that are probably the same person ([df7a47d](https://github.com/s3ntin3l8/branchdam/commit/df7a47d7a4b408fa78b435a8523eb00450b2100e))
+* **faces:** propose a person already recognised in the same clip ([f9e1aae](https://github.com/s3ntin3l8/branchdam/commit/f9e1aae0f9628f77578a98defc5d106c33513210))
+* **geotag:** refresh location suggestions and mark estimated locations ([#1822](https://github.com/s3ntin3l8/branchdam/issues/1822)) ([e95a171](https://github.com/s3ntin3l8/branchdam/commit/e95a171b130a613b9022f306930c7306d59e16fa))
+* **mcp:** narrow similar assets by media type, capture time and place ([29a80b2](https://github.com/s3ntin3l8/branchdam/commit/29a80b2fc634bed4fb9667c7f329448b9177502a)), refs [#1841](https://github.com/s3ntin3l8/branchdam/issues/1841)
+* **web:** leave small background faces out of people seen once ([6c8a377](https://github.com/s3ntin3l8/branchdam/commit/6c8a377bbee3f3a585dc7dc7c7321fa359418654)), refs [#1824](https://github.com/s3ntin3l8/branchdam/issues/1824)
+* **web:** review groups of faces that are probably the same person ([0be9404](https://github.com/s3ntin3l8/branchdam/commit/0be94046e87c5186048ff7a29a567f5bdfd36121))
+* **web:** review location suggestions by shoot ([#1832](https://github.com/s3ntin3l8/branchdam/issues/1832)) ([3c49cfb](https://github.com/s3ntin3l8/branchdam/commit/3c49cfbdb58b4891843fff9d4e4142b55c7c533d))
+
+
+### Bug Fixes
+
+* **api:** curate the remaining foreign-polygon border places ([f1bd524](https://github.com/s3ntin3l8/branchdam/commit/f1bd524257c069a778f0571bd9acca591f494d8a))
+* **api:** curate the small foreign-polygon border place groups ([#1840](https://github.com/s3ntin3l8/branchdam/issues/1840)) ([0ac0d3e](https://github.com/s3ntin3l8/branchdam/commit/0ac0d3ec5346c59e0e0a69439ce19088d8b66dc4))
+* **faces:** two faces in one frame can both be assigned to the same person ([73c20e1](https://github.com/s3ntin3l8/branchdam/commit/73c20e1fd21e143def8db7132c7d345655145aad))
+* **geotag:** keep a rejected location suggestion away until its evidence changes ([#1830](https://github.com/s3ntin3l8/branchdam/issues/1830)) ([b999a0c](https://github.com/s3ntin3l8/branchdam/commit/b999a0cee46364c96c05bd0a91ee4553fb4c73f7))
+* **geotag:** take a location from a parent that can have one ([c16c82a](https://github.com/s3ntin3l8/branchdam/commit/c16c82a7e0b9b189b03b8b106ef4683f54561524)), refs [#1817](https://github.com/s3ntin3l8/branchdam/issues/1817)
+* **web:** the People page shows only the first 200 people ([ccccada](https://github.com/s3ntin3l8/branchdam/commit/ccccada8497f4e1a61ba435f8e54e582e6d424fe))
+
 ## [0.48.0](https://github.com/s3ntin3l8/branchdam/compare/v0.47.0...v0.48.0) (2026-12-27)
 
 
