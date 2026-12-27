@@ -322,6 +322,7 @@ Every migration after `00001_init.sql`, in order:
 | `00142_publish_handover.sql` | `published_copies.handover_note` and `handover_done` (`TEXT NOT NULL DEFAULT ''`) | Where the hand-over of albums from a replaced file to its edit stands, and the node ids already copied to (`docs/curation.md` 4.5). Down drops both columns |
 | `00143_resolve_renders.sql` | `resolve_renders` (`agent_id`, `scope_id`, `job_id` UNIQUE together, `timeline_id`, `timeline_node_id` FK RESTRICT, `fast_hash`, `size_bytes`, `rendered_at`, `duration_seconds`, `media_file_paths` JSON) | The Resolve render jobs a snapshot reported; see "Finals and `USED_IN`" below. Down drops the table; films and edges stay |
 | `00144_node_locations_suggestion.sql` | `node_locations.suggestion_id` (nullable FK -> `node_location_suggestions`, RESTRICT) | The confirmed suggestion a location was taken from unmoved, so it can be told from a real position; see "Location suggestions". Up fills it for confirmed suggestions whose location is still exactly the proposed point. Down drops the column |
+| `00145_rejected_suggestion_gaps.sql` | `node_location_suggestions` data, two partial indexes on its `basis_node_id` and `basis_after_node_id` for `REJECTED` rows | Backfills `rejectedGapSeconds` and `rejectedAfterGapSeconds` into the evidence of rejected suggestions, and points them at the last version of files replaced since (rule 5 of the location suggestions below). Down drops the indexes and the two keys; the rows stay on the last versions. |
 
 ### Camera names
 
@@ -1446,9 +1447,16 @@ targeting N), a non-null `captured_at_corrected_unix` and no own GPS fix:
    (`geo.DistanceKm`). The proposed point is the closest one in time, ties
    going to the lowest id (`mode: "nearest"`, `basis_after_node_id` NULL).
    If they disagree, or none remain, there is no suggestion.
-5. A `(node, point)` a person rejected is never proposed again. The
-   rejected row is that memory; interpolation is deterministic, so the same
-   inputs give the same point.
+5. A `(node, point)` a person rejected is never proposed again. Another point
+   is proposed only when a clip closer in time than the rejected ones gives
+   it, or when the rejected evidence was corrected since: one of its clips has
+   another location, or the time between it and the asset changed.
+   The rejected row is that memory; the reject adds `rejectedGapSeconds` (and
+   `rejectedAfterGapSeconds`) to its evidence, how long after each clip the
+   asset was shot. Migration 00145 recorded them for the rows rejected before
+   that, as of the upgrade. When a file gets a new version, the rejections of
+   the asset, and those based on the clip, move to the new node, and its open
+   proposals expire.
 
 `state` is `NEEDS_REVIEW` until a person decides, then `CONFIRMED` or
 `REJECTED`; a partial unique index on `(node_id)` keeps one pending

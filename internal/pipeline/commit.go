@@ -407,6 +407,9 @@ func commitVersionCollision(ctx context.Context, q *sqlcgen.Queries, locationID 
 	if err := carryOverFinal(ctx, q, existing.ID, newNode.ID); err != nil {
 		return err
 	}
+	if err := carryOverRejectedLocations(ctx, q, existing.ID, newNode.ID); err != nil {
+		return err
+	}
 	stats.VersionCollisions++
 	return nil
 }
@@ -687,7 +690,10 @@ func commitNoLiveNode(ctx context.Context, q *sqlcgen.Queries, locationID int64,
 	if err := carryOverEditVersions(ctx, q, predecessor, newNode.ID); err != nil {
 		return err
 	}
-	return carryOverFinal(ctx, q, predecessor, newNode.ID)
+	if err := carryOverFinal(ctx, q, predecessor, newNode.ID); err != nil {
+		return err
+	}
+	return carryOverRejectedLocations(ctx, q, predecessor, newNode.ID)
 }
 
 // movePlausible decides whether a vanished node (nodeLocID, nodeFull) is
@@ -1790,4 +1796,30 @@ func PersistExifMetadata(ctx context.Context, database *db.DB, nodeID int64, exi
 func nodePurged(ctx context.Context, q *sqlcgen.Queries, nodeID int64) bool {
 	purged, err := q.IsNodePurged(ctx, nodeID)
 	return err == nil && purged
+}
+
+// carryOverRejectedLocations keeps a person's rejected location suggestions
+// in force across versions, both those made for the superseded node and those
+// based on it, and withdraws the ones still open.
+func carryOverRejectedLocations(ctx context.Context, q *sqlcgen.Queries, supersededID, successorID int64) error {
+	if err := q.ExpireSupersededPendingSuggestions(ctx, supersededID); err != nil {
+		return fmt.Errorf("expire open locations of node %d: %w", supersededID, err)
+	}
+	if err := q.MoveRejectedSuggestionsNode(ctx, sqlcgen.MoveRejectedSuggestionsNodeParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over rejected locations of node %d: %w", supersededID, err)
+	}
+	if err := q.MoveRejectedSuggestionsBasis(ctx, sqlcgen.MoveRejectedSuggestionsBasisParams{
+		SupersededID: supersededID, SuccessorID: successorID,
+	}); err != nil {
+		return fmt.Errorf("carry over rejected locations based on node %d: %w", supersededID, err)
+	}
+	if err := q.MoveRejectedSuggestionsBasisAfter(ctx, sqlcgen.MoveRejectedSuggestionsBasisAfterParams{
+		SupersededID: sql.NullInt64{Int64: supersededID, Valid: true},
+		SuccessorID:  sql.NullInt64{Int64: successorID, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("carry over rejected locations based on node %d: %w", supersededID, err)
+	}
+	return nil
 }

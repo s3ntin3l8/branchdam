@@ -76,6 +76,9 @@ const SIGNAL_LABELS: Readonly<Record<string, string>> = {
   reason: "Reason",
 };
 
+// Bookkeeping of the location pass, not a signal behind the proposal.
+const HIDDEN_KEYS: ReadonlySet<string> = new Set(["rejectedGapSeconds", "rejectedAfterGapSeconds"]);
+
 const EMPTY_VALUE = "—";
 
 // lookup reads only own properties, so keys like "constructor" or
@@ -176,6 +179,7 @@ export function formatEvidence(evidenceJson?: string | null): FormattedEvidence 
   const flat: EvidenceRow[] = [];
   const groups: EvidenceGroup[] = [];
   for (const [key, value] of Object.entries(parsed)) {
+    if (HIDDEN_KEYS.has(key)) continue;
     if (isPlainObject(value)) {
       groups.push({
         key,

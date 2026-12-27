@@ -828,6 +828,10 @@ type Querier interface {
 	// ExpirePendingSuggestionForNode, but only when the node's corrected capture
 	// time or clock offset differs from what it was before the caller's write.
 	ExpirePendingSuggestionsIfCaptureMoved(ctx context.Context, arg ExpirePendingSuggestionsIfCaptureMovedParams) error
+	// A proposal for or based on a superseded node can no longer be decided: a
+	// rejection would stay behind on the old version. The next pass proposes
+	// again for the live nodes.
+	ExpireSupersededPendingSuggestions(ctx context.Context, supersededID int64) error
 	FailScanJob(ctx context.Context, arg FailScanJobParams) error
 	// Marks an item filed as an edit, only while it is still in the state and
 	// describes the bytes that were filed.
@@ -2535,6 +2539,10 @@ type Querier interface {
 	// (ix_full_hash_provenance_agent) so a fully verified archive costs an
 	// empty index range per pass, not a media_nodes scan.
 	ListRehashCandidates(ctx context.Context, arg ListRehashCandidatesParams) ([]ListRehashCandidatesRow, error)
+	// The rejected proposals of one batch's nodes, with where their clips are now
+	// and how many seconds after each clip the asset was shot, for the pass to
+	// tell whether the evidence a person turned down still stands.
+	ListRejectedLocationSuggestions(ctx context.Context, arg ListRejectedLocationSuggestionsParams) ([]ListRejectedLocationSuggestionsRow, error)
 	// The review list (docs/curation.md 6). Id lists are JSON arrays.
 	ListRejectedNodeIDs(ctx context.Context) ([]int64, error)
 	// The unreviewed resolve_render edges a rejection on one of this scope's job
@@ -2936,6 +2944,13 @@ type Querier interface {
 	// Carries a superseded node's open device delete to its successor, so the new
 	// version stays hidden. One the successor already has is kept.
 	MoveOpenDeviceDelete(ctx context.Context, arg MoveOpenDeviceDeleteParams) error
+	// A rejection follows the clip it was based on to its new version, so that a
+	// location or time corrected in the file shows.
+	MoveRejectedSuggestionsBasis(ctx context.Context, arg MoveRejectedSuggestionsBasisParams) error
+	MoveRejectedSuggestionsBasisAfter(ctx context.Context, arg MoveRejectedSuggestionsBasisAfterParams) error
+	// The rejections of a superseded asset now answer for its successor. Moving
+	// its file's bytes along corrects nothing.
+	MoveRejectedSuggestionsNode(ctx context.Context, arg MoveRejectedSuggestionsNodeParams) error
 	// Used by /agent/handshake to find the device's newest unexpired key that
 	// the caller hasn't been told about yet. ?2 is the caller's current
 	// key_id; we filter strictly newer (created_at, id) so the caller is
@@ -3206,6 +3221,9 @@ type Querier interface {
 	// keeping their coordinates and attribution.
 	RegeocodeUserNodeLocation(ctx context.Context, arg RegeocodeUserNodeLocationParams) (int64, error)
 	RegisterResolveTimelineScope(ctx context.Context, arg RegisterResolveTimelineScopeParams) error
+	// The evidence keeps how many seconds after each clip the asset was shot when
+	// it was rejected, so a later pass can tell whether a capture time was
+	// corrected since. json_patch leaves out a NULL one.
 	RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error)
 	// See ConfirmMediaEdge's comment -- same shape, same reasoning.
 	RejectMediaEdge(ctx context.Context, arg RejectMediaEdgeParams) (int64, error)

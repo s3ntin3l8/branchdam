@@ -214,6 +214,21 @@ func (q *Queries) ExpirePendingSuggestionsIfCaptureMoved(ctx context.Context, ar
 	return err
 }
 
+const expireSupersededPendingSuggestions = `-- name: ExpireSupersededPendingSuggestions :exec
+UPDATE node_location_suggestions SET expired_at = unixepoch()
+WHERE state = 'NEEDS_REVIEW' AND expired_at IS NULL
+  AND (node_id = ?1 OR basis_node_id = ?1
+       OR basis_after_node_id = ?1)
+`
+
+// A proposal for or based on a superseded node can no longer be decided: a
+// rejection would stay behind on the old version. The next pass proposes
+// again for the live nodes.
+func (q *Queries) ExpireSupersededPendingSuggestions(ctx context.Context, supersededID int64) error {
+	_, err := q.db.ExecContext(ctx, expireSupersededPendingSuggestions, supersededID)
+	return err
+}
+
 const getLocationSuggestion = `-- name: GetLocationSuggestion :one
 SELECT id, node_id, lat, lon, basis_node_id, state, evidence_json,
        reviewed_by_user_id, reviewed_at, created_at, stamped_at, expired_at, basis_after_node_id
@@ -882,6 +897,84 @@ func (q *Queries) ListLocationSuggestions(ctx context.Context, arg ListLocationS
 	return items, nil
 }
 
+const listRejectedLocationSuggestions = `-- name: ListRejectedLocationSuggestions :many
+SELECT r.node_id, r.lat, r.lon, r.evidence_json, r.basis_after_node_id,
+       n.captured_at_corrected_unix AS node_captured_at,
+       b.captured_at_corrected_unix AS basis_captured_at,
+       a.captured_at_corrected_unix AS after_captured_at,
+       bl.lat AS basis_lat, bl.lon AS basis_lon,
+       al.lat AS after_lat, al.lon AS after_lon
+FROM node_location_suggestions r
+JOIN media_nodes n ON n.id = r.node_id
+JOIN media_nodes b ON b.id = r.basis_node_id
+LEFT JOIN media_nodes a ON a.id = r.basis_after_node_id
+LEFT JOIN node_locations bl ON bl.node_id = r.basis_node_id
+LEFT JOIN node_locations al ON al.node_id = r.basis_after_node_id
+WHERE r.state = 'REJECTED'
+  AND r.node_id > ?1
+  AND r.node_id <= ?2
+ORDER BY r.id
+`
+
+type ListRejectedLocationSuggestionsParams struct {
+	AfterID int64
+	MaxID   int64
+}
+
+type ListRejectedLocationSuggestionsRow struct {
+	NodeID           int64
+	Lat              float64
+	Lon              float64
+	EvidenceJson     string
+	BasisAfterNodeID sql.NullInt64
+	NodeCapturedAt   sql.NullInt64
+	BasisCapturedAt  sql.NullInt64
+	AfterCapturedAt  sql.NullInt64
+	BasisLat         sql.NullFloat64
+	BasisLon         sql.NullFloat64
+	AfterLat         sql.NullFloat64
+	AfterLon         sql.NullFloat64
+}
+
+// The rejected proposals of one batch's nodes, with where their clips are now
+// and how many seconds after each clip the asset was shot, for the pass to
+// tell whether the evidence a person turned down still stands.
+func (q *Queries) ListRejectedLocationSuggestions(ctx context.Context, arg ListRejectedLocationSuggestionsParams) ([]ListRejectedLocationSuggestionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRejectedLocationSuggestions, arg.AfterID, arg.MaxID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRejectedLocationSuggestionsRow{}
+	for rows.Next() {
+		var i ListRejectedLocationSuggestionsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Lat,
+			&i.Lon,
+			&i.EvidenceJson,
+			&i.BasisAfterNodeID,
+			&i.NodeCapturedAt,
+			&i.BasisCapturedAt,
+			&i.AfterCapturedAt,
+			&i.BasisLat,
+			&i.BasisLon,
+			&i.AfterLat,
+			&i.AfterLon,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnstampedConfirmedSuggestions = `-- name: ListUnstampedConfirmedSuggestions :many
 SELECT node_id
 FROM node_location_suggestions
@@ -993,10 +1086,71 @@ func (q *Queries) MarkLocationSuggestionStamped(ctx context.Context, nodeID int6
 	return err
 }
 
+const moveRejectedSuggestionsBasis = `-- name: MoveRejectedSuggestionsBasis :exec
+UPDATE node_location_suggestions SET basis_node_id = ?1
+WHERE basis_node_id = ?2 AND state = 'REJECTED'
+`
+
+type MoveRejectedSuggestionsBasisParams struct {
+	SuccessorID  int64
+	SupersededID int64
+}
+
+// A rejection follows the clip it was based on to its new version, so that a
+// location or time corrected in the file shows.
+func (q *Queries) MoveRejectedSuggestionsBasis(ctx context.Context, arg MoveRejectedSuggestionsBasisParams) error {
+	_, err := q.db.ExecContext(ctx, moveRejectedSuggestionsBasis, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
+const moveRejectedSuggestionsBasisAfter = `-- name: MoveRejectedSuggestionsBasisAfter :exec
+UPDATE node_location_suggestions SET basis_after_node_id = ?1
+WHERE basis_after_node_id = ?2 AND state = 'REJECTED'
+`
+
+type MoveRejectedSuggestionsBasisAfterParams struct {
+	SuccessorID  sql.NullInt64
+	SupersededID sql.NullInt64
+}
+
+func (q *Queries) MoveRejectedSuggestionsBasisAfter(ctx context.Context, arg MoveRejectedSuggestionsBasisAfterParams) error {
+	_, err := q.db.ExecContext(ctx, moveRejectedSuggestionsBasisAfter, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
+const moveRejectedSuggestionsNode = `-- name: MoveRejectedSuggestionsNode :exec
+UPDATE node_location_suggestions SET node_id = ?1
+WHERE node_id = ?2 AND state = 'REJECTED'
+`
+
+type MoveRejectedSuggestionsNodeParams struct {
+	SuccessorID  int64
+	SupersededID int64
+}
+
+// The rejections of a superseded asset now answer for its successor. Moving
+// its file's bytes along corrects nothing.
+func (q *Queries) MoveRejectedSuggestionsNode(ctx context.Context, arg MoveRejectedSuggestionsNodeParams) error {
+	_, err := q.db.ExecContext(ctx, moveRejectedSuggestionsNode, arg.SuccessorID, arg.SupersededID)
+	return err
+}
+
 const rejectLocationSuggestion = `-- name: RejectLocationSuggestion :execrows
 UPDATE node_location_suggestions
-SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch()
-WHERE id = ?1 AND state = 'NEEDS_REVIEW' AND expired_at IS NULL
+SET state = 'REJECTED', reviewed_by_user_id = ?2, reviewed_at = unixepoch(),
+    evidence_json = json_patch(
+        CASE WHEN json_valid(evidence_json) THEN evidence_json ELSE '{}' END,
+        json_object(
+            'rejectedGapSeconds',
+            (SELECT n.captured_at_corrected_unix - b.captured_at_corrected_unix
+             FROM media_nodes n JOIN media_nodes b ON b.id = node_location_suggestions.basis_node_id
+             WHERE n.id = node_location_suggestions.node_id),
+            'rejectedAfterGapSeconds',
+            (SELECT n.captured_at_corrected_unix - a.captured_at_corrected_unix
+             FROM media_nodes n JOIN media_nodes a ON a.id = node_location_suggestions.basis_after_node_id
+             WHERE n.id = node_location_suggestions.node_id)))
+WHERE node_location_suggestions.id = ?1 AND node_location_suggestions.state = 'NEEDS_REVIEW'
+  AND node_location_suggestions.expired_at IS NULL
 `
 
 type RejectLocationSuggestionParams struct {
@@ -1004,6 +1158,9 @@ type RejectLocationSuggestionParams struct {
 	ReviewedByUserID sql.NullInt64
 }
 
+// The evidence keeps how many seconds after each clip the asset was shot when
+// it was rejected, so a later pass can tell whether a capture time was
+// corrected since. json_patch leaves out a NULL one.
 func (q *Queries) RejectLocationSuggestion(ctx context.Context, arg RejectLocationSuggestionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, rejectLocationSuggestion, arg.ID, arg.ReviewedByUserID)
 	if err != nil {
