@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.47.0](https://github.com/s3ntin3l8/branchdam/compare/v0.46.0...v0.47.0) (2026-12-27)
+
+
+### Features
+
+* **agent:** list import progress reporting as a handshake capability ([1d37986](https://github.com/s3ntin3l8/branchdam/commit/1d3798609540aac93448dc2d73f5fdaa8668f6d3))
+* **agent:** match Resolve clips by fast hash ([724f02a](https://github.com/s3ntin3l8/branchdam/commit/724f02af2922e35dd13b2ab81ed4b9ee96ad810c))
+* **agent:** match Resolve clips by path or file name ([2a0f793](https://github.com/s3ntin3l8/branchdam/commit/2a0f79388e80f1bddbb5b8a3e8aaeb6a00ce39d6)), refs [#1799](https://github.com/s3ntin3l8/branchdam/issues/1799)
+* **api:** serve a trimmed range of a video as a playable clip ([2a62b70](https://github.com/s3ntin3l8/branchdam/commit/2a62b7020409fb1d8a439216ca8158186f64631b))
+* **mcp:** report where a face is in the frame at each sampled time ([e43d013](https://github.com/s3ntin3l8/branchdam/commit/e43d01365af955b28744d12797c12cf7e4ea2c7b))
+* **upload:** file a finished film under the date its manifest names ([0142f2d](https://github.com/s3ntin3l8/branchdam/commit/0142f2dc342affaaa40f9a7d0df5a1f73beb3eee)), refs [#1800](https://github.com/s3ntin3l8/branchdam/issues/1800)
+
+
+### Bug Fixes
+
+* **ci:** check the map's own pixels before shooting the vector map scenes ([#1802](https://github.com/s3ntin3l8/branchdam/issues/1802)) ([23b5e5e](https://github.com/s3ntin3l8/branchdam/commit/23b5e5ec72186dbf20cd265b346b48e609c2d999))
+* **geotag:** replace location suggestions whose capture time has changed ([#1808](https://github.com/s3ntin3l8/branchdam/issues/1808)) ([d88b728](https://github.com/s3ntin3l8/branchdam/commit/d88b72853e509f6d28e522a0290bba6f4f7c4e98))
+
 ## [0.46.0](https://github.com/s3ntin3l8/branchdam/compare/v0.45.0...v0.46.0) (2026-12-26)
 
 
