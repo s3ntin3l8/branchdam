@@ -127,6 +127,13 @@ describe("AuditQueuePage locations by shoot", () => {
     expect(screen.getByText(/1 file already has a location/)).toBeInTheDocument();
   });
 
+  it("does not call the queue empty when only located files are left", async () => {
+    queue([suggestion(1, { located: true })]);
+    open();
+    expect(await screen.findByText("No shoots to review.")).toBeInTheDocument();
+    expect(screen.getByText(/1 file already has a location/)).toBeInTheDocument();
+  });
+
   it("switches to the list and back", async () => {
     queue([suggestion(1)]);
     const { user, router } = open();

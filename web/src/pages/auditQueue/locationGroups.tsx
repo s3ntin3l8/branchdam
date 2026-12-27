@@ -161,6 +161,7 @@ function ShootCard({
         </div>
         {tileUrl && (
           <Suspense fallback={<div className="h-44 w-full shrink-0 md:w-72" />}>
+            {/* Always raster: a page of vector maps would use up the WebGL contexts a browser allows. */}
             <LocationMap
               tileUrl={tileUrl}
               attribution={attribution}
@@ -318,7 +319,7 @@ export function LocationShoots() {
             ? "Saving…"
             : result &&
               `${files(result.decided)} ${last.variables?.action === "confirm" ? "confirmed" : "rejected"} for ${last.variables?.name}.` +
-                (result.failed ? ` ${files(result.failed)} could not be decided: already reviewed or changed meanwhile.` : "")}
+                (result.failed ? ` ${files(result.failed)} could not be decided. Refresh to see what is still open.` : "")}
         </p>
         {changed && <span className="text-amber-300">The queue has changed.</span>}
         <button
@@ -338,7 +339,7 @@ export function LocationShoots() {
       {isError && <p role="alert" className="text-xs text-red-400">Failed to refresh the location suggestions.</p>}
       {groups.length === 0 ? (
         <p className="text-neutral-500">
-          {changed || data.total > data.suggestions.length ? "Every suggestion loaded here is reviewed. Refresh to see the rest." : "No location suggestions awaiting review."}
+          {changed || data.total > data.suggestions.length ? "Every suggestion loaded here is reviewed. Refresh to see the rest." : located > 0 ? "No shoots to review." : "No location suggestions awaiting review."}
         </p>
       ) : (
         groups.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE).map((g) => (
