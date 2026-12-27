@@ -15,16 +15,19 @@
 # use 1.25 km to cover the 1 km ring with a 250 m margin. Matching the full
 # depth of the polygon error would also relabel more unnamed land across
 # the border, where the stand-down cannot protect it.
-# On six rows the default circle reaches the twin town across
+# On eleven rows the default circle reaches the twin town across
 # the border: Wervicq-Sud (FR) reaches Wervik (BE, 734 m), Rheinfelden (DE)
 # reaches Rheinfelden AG (CH, 818 m), Stara Gradiška (HR) reaches Gradiška
 # (BA, 743 m), Grosbliederstroff (FR) reaches Kleinblittersdorf (DE, 960 m),
-# Stadtbredimus (LU) reaches Palzem (DE, 464 m) and Ronago (IT) reaches
-# Novazzano (CH, 939 m). The correction stands down where the polygon
-# country has a place of its own nearby, so each of those twin towns keeps
-# its own country and names itself. Do not add a row that re-labels a place
-# the polygon already gives the right country to: the geo test fails if one
-# does.
+# Stadtbredimus (LU) reaches Palzem (DE, 464 m), Ronago (IT) reaches
+# Novazzano (CH, 939 m), Bocicoiu Mare (RO) reaches Velykyy Bychkiv (UA,
+# 556 m), Lunca la Tisa (RO) reaches Luh (UA, 854 m), Český Těšín (CZ)
+# reaches Cieszyn (PL, 721 m), Bernardo de Irigoyen (AR) reaches Dionísio
+# Cerqueira (BR, 709 m) and Otaci (MD) reaches Mohyliv-Podilskyy (UA,
+# 780 m). The correction stands down where the polygon country has a place
+# of its own nearby, so each of those twin towns keeps its own country and
+# names itself. Do not add a row that re-labels a place the polygon already
+# gives the right country to: the geo test fails if one does.
 #
 # Excluded on purpose: Grabovci, Gornji Vinjani and Otrić-Seoci (HR -> BA).
 # Which country those three villages belong to is a territorial
@@ -158,3 +161,158 @@ Izvoarele	44.3096	22.6635	RO
 Dubova	44.6167	22.2667	RO
 Drobeta-Turnu Severin	44.6269	22.6529	RO
 Berzasca	44.6471	21.9543	RO
+#
+# The groups below were each confirmed against the place's administrative
+# unit and an OpenStreetMap reverse lookup at its centre.
+#
+# MX -> GT: the simplified Suchiate river border runs through the Chiapas
+# border towns.
+Amatenango de la Frontera	15.4349	-92.1151	MX
+Brisas del Suchiate	14.5361	-92.2237	MX
+Ciudad Hidalgo	14.6797	-92.1508	MX
+Frontera Hidalgo	14.7777	-92.1771	MX
+Ignacio López Rayón	14.6220	-92.1867	MX
+Ignacio Zaragoza	14.7407	-92.1706	MX
+La Libertad	14.5923	-92.1928	MX
+Talismán	14.9633	-92.1472	MX
+#
+# UA -> RO: the simplified Prut, Tisa and Bukovina border runs through
+# Ukrainian villages in Chernivtsi and Zakarpattia.
+Dranytsya	48.2274	26.5329	UA
+Dumeny	48.2217	26.5009	UA
+Fertesholmash	47.9825	22.9305	UA
+Kostychany	48.2258	26.5155	UA
+Tarasivtsi	48.2056	26.3644	UA
+Vanchikivtsi	48.2157	26.4492	UA
+Velykosillya	48.1573	26.3003	UA
+#
+# FR -> CH: the simplified border runs through French villages of the Pays de
+# Gex, the Jura and Haute-Savoie, and through Hégenheim next to Basel.
+Bois-d'Amont	46.5328	6.1375	FR
+Challex	46.1846	5.9764	FR
+Châtel	46.2649	6.8403	FR
+Ferney-Voltaire	46.2586	6.1106	FR
+Hégenheim	47.5630	7.5240	FR
+Ornex	46.2727	6.0998	FR
+Sauverny	46.3151	6.1183	FR
+#
+# IN -> BD: the simplified border runs through towns of Assam (Karimganj) and
+# Tripura.
+Batarashi	24.8694	92.3349	IN
+Kamalpur	24.1959	91.8344	IN
+Kanisail Pt I	24.8551	92.3700	IN
+Karīmganj	24.8692	92.3554	IN
+Murhāri	24.1787	91.8233	IN
+Sabroom	23.0015	91.7243	IN
+#
+# DE -> PL: the simplified Neisse border runs through the German river towns.
+Bad Muskau	51.5505	14.7124	DE
+Guben	51.9499	14.7055	DE
+Görlitz	51.1552	14.9885	DE
+Hirschfelde	50.9444	14.8851	DE
+Ostritz	51.0145	14.9306	DE
+Rothenburg	51.3340	14.9687	DE
+#
+# DE -> CZ: the simplified border runs through Saxon and Bavarian border
+# villages.
+Bad Brambach	50.2167	12.3167	DE
+Bayerisch Eisenstein	49.1167	13.2000	DE
+Georgenberg	49.7030	12.4208	DE
+Haidmühle	48.8257	13.7765	DE
+Hohenberg an der Eger	50.0950	12.2201	DE
+Mähring	49.9109	12.5245	DE
+#
+# RS -> RO: the simplified Banat border runs through Serbian villages.
+Hetin	45.6620	20.7914	RS
+Jaša Tomić	45.4472	20.8555	RS
+Međa	45.5382	20.8068	RS
+Radojevo	45.7462	20.7892	RS
+Veliki Gaj	45.2885	21.1706	RS
+#
+# RO -> UA: the simplified Tisa and Bukovina border runs through Romanian
+# villages.
+Bocicoiu Mare	47.9632	24.0109	RO
+Lunca la Tisa	47.9521	24.0522	RO
+Tarna Mare	48.0917	23.1937	RO
+Valea Vișeului	47.9120	24.1584	RO
+Vicovu de Sus	47.9333	25.6833	RO
+#
+# NL -> DE: the simplified border runs through towns of South Limburg.
+Bocholtz	50.8183	6.0056	NL
+Broeksittard	51.0029	5.8951	NL
+Haanrade	50.8798	6.0741	NL
+Vaals	50.7708	6.0181	NL
+Waubach	50.9183	6.0500	NL
+#
+# FR -> LU: the simplified border runs through the French towns of the
+# Lorraine iron basin.
+Audun-le-Tiche	49.4722	5.9555	FR
+Hussigny-Godbrange	49.4944	5.8668	FR
+Longlaville	49.5344	5.8005	FR
+Russange	49.4828	5.9520	FR
+Saulnes	49.5319	5.8213	FR
+#
+# CZ -> PL: the simplified border runs through Czech villages of Silesia and
+# Cesky Tesin, the twin of Cieszyn. Hněvošice, also reported for this group
+# before, is not listed: the current GeoNames dump no longer includes it, so
+# there is no place to correct.
+Holasovice	49.9984	17.8085	CZ
+Píšť	49.9786	18.1935	CZ
+Český Těšín	49.7461	18.6261	CZ
+Šilheřovice	49.9260	18.2702	CZ
+#
+# AR -> BR: the simplified Uruguay, Pepiri Guazu and San Antonio river
+# border runs through Argentine towns of Misiones and Corrientes.
+Alba Posse	-27.5694	-54.6838	AR
+Bernardo de Irigoyen	-26.2554	-53.6468	AR
+El Soberbio	-27.2966	-54.1981	AR
+Garruchos	-28.1721	-55.6541	AR
+San Antonio	-26.0599	-53.7358	AR
+#
+# VN -> CN: the simplified border runs through Vietnamese border towns.
+Lũng Cú	23.3611	105.3155	VN
+Móng Cái	21.5247	107.9662	VN
+Thị Trấn Phố Bảng	23.2543	105.1845	VN
+Thị Trấn Tà Lùng	22.4979	106.5669	VN
+#
+# US -> MX: the simplified Rio Grande and Arizona border runs through US
+# border towns.
+Abram	26.1998	-98.4111	US
+Eagle Pass	28.7091	-100.4995	US
+Eidson Road	28.6772	-100.4870	US
+San Luis	32.4870	-114.7822	US
+#
+# MD -> UA: the simplified border runs through Moldovan towns and villages.
+# Pervomaisc and Plopi lie in Transnistria: that dispute is internal to
+# Moldova, and the border with Ukraine there is not contested.
+Basarabeasca	46.3335	28.9616	MD
+Otaci	48.4400	27.7900	MD
+Pervomaisc	46.7325	29.9617	MD
+Plopi	47.9598	29.1607	MD
+#
+# DE -> AT: the simplified Inn, Salzach and Danube border runs through
+# Bavarian towns.
+Kiefersfelden	47.6141	12.1910	DE
+Laufen	47.9357	12.9286	DE
+Obernzell	48.5549	13.6373	DE
+Tittmoning	48.0616	12.7676	DE
+#
+# CI -> LR: the simplified border runs through Ivorian villages of the
+# Montagnes district.
+Bounta	7.2531	-8.3580	CI
+Klaon	6.5853	-8.5276	CI
+Souapleu	6.7443	-8.3627	CI
+Toyébli	6.6197	-8.4806	CI
+#
+# BE -> NL: the simplified border runs through Flemish border villages.
+Baarle-Hertog	51.4050	4.8923	BE
+Hamont	51.2533	5.5473	BE
+Kanne	50.8133	5.6695	BE
+Vroenhoven	50.8261	5.6399	BE
+#
+# BE -> DE: the simplified border runs through the villages around Kelmis
+# (former Neutral Moresnet, Belgian and undisputed today).
+Gemmenich	50.7461	5.9951	BE
+Hergenrath	50.7091	6.0309	BE
+La Calamine	50.7181	6.0111	BE
+Neu-Moresnet	50.7157	6.0212	BE
