@@ -15,6 +15,7 @@ import { captureTimeTitle } from "../../lib/captureTime";
 import { formatRelativeCapture } from "../../lib/locationSuggestion";
 import { PAGE_SIZE } from "./constants";
 import { EvidencePanel, ReviewSortSelect } from "./edgeReview";
+import { LocationShoots } from "./locationGroups";
 import { formatCaptureDelta, formatPlace, formatTimestamp } from "./formatters";
 import { thumbnailVersion } from "../../lib/thumbnailVersion";
 import { errorMessage } from "../../lib/errorMessage";
@@ -314,11 +315,47 @@ function LocationSuggestionRow({
   );
 }
 
-// LocationSuggestionsPanel lists the backend's location proposals: a
+// LocationSuggestionsPanel reviews the location proposals by shoot, or one by
+// one with ?view=list. A link that names a sort or state of the list opens it.
+export function LocationSuggestionsPanel() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const list = searchParams.get("view") === "list" || searchParams.has("sort") || searchParams.has("state");
+  const show = (next: "shoots" | "list") => {
+    const params = new URLSearchParams(searchParams);
+    for (const key of ["view", "sort", "state", "page"]) params.delete(key);
+    if (next === "list") params.set("view", "list");
+    setSearchParams(params, { replace: true });
+  };
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label="Review location suggestions" className="inline-flex rounded border border-neutral-700 p-0.5 text-xs">
+        {([["shoots", "By shoot"], ["list", "One by one"]] as const).map(([value, label]) => {
+          const pressed = list === (value === "list");
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={pressed}
+              onClick={() => show(value)}
+              className={`rounded px-3 py-1.5 font-medium ${
+                pressed ? "bg-neutral-700 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {list ? <LocationSuggestionList /> : <LocationShoots />}
+    </div>
+  );
+}
+
+// LocationSuggestionList lists the backend's location proposals: a
 // GPS-less clip, the point proposed for it and the clip that point came
 // from. A person confirms (the location is written onto the clip) or
 // rejects each one; a selection can be decided in bulk.
-export function LocationSuggestionsPanel() {
+function LocationSuggestionList() {
   const [searchParams, setSearchParams] = useSearchParams();
   // The closest clip is the order that helps review, so it is the default
   // here; ?sort=confidence (newest first) stays a valid link.
@@ -332,6 +369,7 @@ export function LocationSuggestionsPanel() {
     const params = new URLSearchParams(searchParams);
     if (value === undefined) params.delete(key);
     else params.set(key, value);
+    params.set("view", "list");
     params.delete("page");
     setSearchParams(params, { replace: true });
   };

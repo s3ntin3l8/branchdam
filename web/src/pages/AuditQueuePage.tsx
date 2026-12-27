@@ -81,6 +81,8 @@ export default function AuditQueuePage() {
     else next.set("tab", tab);
     // Each tab pages on its own: start the new one from page 1.
     next.delete("page");
+    // The sort and the Locations view are not shared between tabs either.
+    for (const key of ["sort", "state", "view"]) next.delete(key);
     setSearchParams(next, { replace: true });
   };
   const baseId = useId();

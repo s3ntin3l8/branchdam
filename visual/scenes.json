@@ -793,14 +793,16 @@
     },
     {
       "name": "audit-queue-locations",
-      "path": "/audit",
+      "path": "/audit?tab=locations&view=list",
       "tags": ["check", "audit"],
-      "steps": [
-        {
-          "click": "[role=tab]:has-text(\"Locations\")"
-        }
-      ],
       "settle": "[data-testid^=\"location-suggestion-row-\"], p:has-text(\"No location suggestions awaiting review.\")"
+    },
+    {
+      "name": "audit-queue-location-shoots",
+      "path": "/audit?tab=locations",
+      "tags": ["check", "audit"],
+      "steps": [{ "click": "role=button[name=/^Choose files/] >> nth=0" }],
+      "settle": "[data-testid=\"location-shoot\"] .leaflet-marker-icon"
     },
     {
       "name": "audit-queue-faces",

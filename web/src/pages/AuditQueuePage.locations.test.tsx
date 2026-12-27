@@ -84,6 +84,7 @@ async function openLocationsTab(queryClient?: QueryClient) {
   const user = userEvent.setup();
   renderPage(queryClient);
   await user.click(await screen.findByRole("tab", { name: "Locations" }));
+  await user.click(await screen.findByRole("button", { name: "One by one" }));
   return user;
 }
 
@@ -201,9 +202,7 @@ describe("AuditQueuePage location suggestions", () => {
 
   it("keeps an existing ?sort=confidence link on newest first", async () => {
     vi.mocked(api.listLocationSuggestions).mockResolvedValue({ suggestions: [suggestion()], total: 1 });
-    const user = userEvent.setup();
-    renderPage(undefined, "/audit?sort=confidence");
-    await user.click(await screen.findByRole("tab", { name: "Locations" }));
+    renderPage(undefined, "/audit?tab=locations&sort=confidence");
 
     expect(await screen.findByLabelText("Sort")).toHaveValue("confidence");
     expect(api.listLocationSuggestions).toHaveBeenCalledWith({ limit: 50, offset: 0 });
@@ -225,7 +224,7 @@ describe("AuditQueuePage location suggestions", () => {
     await user.selectOptions(show, "decided");
     expect(await screen.findByText("1 suggestion in the queue · showing 1–1")).toBeInTheDocument();
     expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 0, state: "decided" });
-    expect(router.state.location.search).toBe("?tab=locations&sort=confidence&state=decided");
+    expect(router.state.location.search).toBe("?tab=locations&sort=confidence&state=decided&view=list");
 
     await user.selectOptions(show, "all");
     await waitFor(() => {
@@ -237,7 +236,7 @@ describe("AuditQueuePage location suggestions", () => {
     await waitFor(() => {
       expect(api.listLocationSuggestions).toHaveBeenLastCalledWith({ limit: 50, offset: 0 });
     });
-    expect(router.state.location.search).toBe("?tab=locations&sort=confidence");
+    expect(router.state.location.search).toBe("?tab=locations&sort=confidence&view=list");
   });
 
   it("badges a suggestion on a frame set's first frame with its frame count", async () => {
@@ -474,7 +473,7 @@ describe("AuditQueuePage location suggestions", () => {
         ? { suggestions: [], total: 100 }
         : { suggestions: [suggestion({ id: 500, nodeId: 1500 })], total: 100 },
     );
-    const router = renderPage(undefined, "/audit?tab=locations&page=3");
+    const router = renderPage(undefined, "/audit?tab=locations&view=list&page=3");
     await screen.findByTestId("location-suggestion-row-500");
     expect(router.state.location.search).toContain("page=2");
     expect(api.listLocationSuggestions).toHaveBeenCalledWith(expect.objectContaining({ offset: 100 }));
