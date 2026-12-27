@@ -111,14 +111,18 @@ export interface FaceRematchResult {
 // GET /api/v1/faces/clusters (internal/httpapi/faces.go ListFaceClustersOutput).
 // belowMinAppearances counts the unnamed people left out for having fewer
 // than minAppearances faces; the server always sends it (0 for named=yes).
+// total counts everyone matching the filters, ignoring limit and offset.
 export interface FaceClusterList {
   clusters: FaceCluster[];
   belowMinAppearances: number;
+  total: number;
 }
 
 export interface FaceClusterQuery {
   named?: "all" | "yes" | "no";
   hidden?: boolean;
+  // Hidden people after all the visible ones; not together with hidden.
+  includeHidden?: boolean;
   minAppearances?: number;
   limit?: number;
   offset?: number;

@@ -34,6 +34,39 @@ func (q *Queries) CountFaceAppearancesOtherModel(ctx context.Context, model stri
 	return count, err
 }
 
+const countFaceClusters = `-- name: CountFaceClusters :one
+SELECT COUNT(*) FROM face_clusters c
+WHERE (CAST(?1 AS INTEGER) = 1 OR c.hidden = ?2)
+  AND (CAST(?3 AS INTEGER) = -1
+       OR (CAST(?3 AS INTEGER) = 1) = (c.person_name IS NOT NULL))
+  AND (c.person_name IS NOT NULL
+       OR (SELECT COUNT(*) FROM face_appearances a
+           JOIN media_nodes ln ON ln.id = a.node_id
+            AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?4 AS INTEGER))
+`
+
+type CountFaceClustersParams struct {
+	IncludeHidden int64
+	Hidden        int64
+	Named         int64
+	MinCount      int64
+}
+
+// How many people ListFaceClusterSummaries lists over all its pages. The
+// conditions must stay the same as there.
+func (q *Queries) CountFaceClusters(ctx context.Context, arg CountFaceClustersParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFaceClusters,
+		arg.IncludeHidden,
+		arg.Hidden,
+		arg.Named,
+		arg.MinCount,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFaceReviewQueue = `-- name: CountFaceReviewQueue :one
 SELECT COUNT(*) FROM face_appearances a JOIN media_nodes n ON n.id = a.node_id
 WHERE a.state = 'NEEDS_REVIEW'
@@ -134,24 +167,26 @@ func (q *Queries) CountFaceScanStates(ctx context.Context) ([]CountFaceScanState
 
 const countUnnamedFaceClustersBelowMin = `-- name: CountUnnamedFaceClustersBelowMin :one
 SELECT COUNT(*) FROM face_clusters c
-WHERE c.hidden = ?1 AND c.person_name IS NULL
+WHERE (CAST(?1 AS INTEGER) = 1 OR c.hidden = ?2)
+  AND c.person_name IS NULL
   AND (SELECT COUNT(*) FROM face_appearances a
        JOIN media_nodes ln ON ln.id = a.node_id
         AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
        WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED'))
-      BETWEEN 1 AND CAST(?2 AS INTEGER) - 1
+      BETWEEN 1 AND CAST(?3 AS INTEGER) - 1
 `
 
 type CountUnnamedFaceClustersBelowMinParams struct {
-	Hidden   int64
-	MinCount int64
+	IncludeHidden int64
+	Hidden        int64
+	MinCount      int64
 }
 
 // Unnamed clusters ListFaceClusterSummaries leaves out for having fewer
 // than min_count live members (but at least one), so the people page can
 // say how many people it is not showing. Counted like that page's count.
 func (q *Queries) CountUnnamedFaceClustersBelowMin(ctx context.Context, arg CountUnnamedFaceClustersBelowMinParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countUnnamedFaceClustersBelowMin, arg.Hidden, arg.MinCount)
+	row := q.db.QueryRowContext(ctx, countUnnamedFaceClustersBelowMin, arg.IncludeHidden, arg.Hidden, arg.MinCount)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1342,26 +1377,27 @@ SELECT c.id, c.person_name, c.hidden,
                       WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')
                       ORDER BY a.best_score DESC, a.id LIMIT 1), 0) AS INTEGER) AS cover_id
 FROM face_clusters c
-WHERE (c.hidden = ?1)
-  AND (CAST(?2 AS INTEGER) = -1
-       OR (CAST(?2 AS INTEGER) = 1) = (c.person_name IS NOT NULL))
+WHERE (CAST(?1 AS INTEGER) = 1 OR c.hidden = ?2)
+  AND (CAST(?3 AS INTEGER) = -1
+       OR (CAST(?3 AS INTEGER) = 1) = (c.person_name IS NOT NULL))
   -- min_count hides one-off unnamed strangers; a named person is always
   -- listed, even with no live face left, so they can be seen and forgotten.
   AND (c.person_name IS NOT NULL
        OR (SELECT COUNT(*) FROM face_appearances a
            JOIN media_nodes ln ON ln.id = a.node_id
             AND ln.lifecycle_state NOT IN ('ARCHIVED', 'TRASHED') AND ln.superseded_by IS NULL
-           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?3 AS INTEGER))
-ORDER BY (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
-LIMIT ?5 OFFSET ?4
+           WHERE a.cluster_id = c.id AND a.state IN ('ASSIGNED', 'UNNAMED')) >= CAST(?4 AS INTEGER))
+ORDER BY c.hidden, (c.person_name IS NULL), c.person_name COLLATE NOCASE, count DESC, c.id
+LIMIT ?6 OFFSET ?5
 `
 
 type ListFaceClusterSummariesParams struct {
-	Hidden   int64
-	Named    int64
-	MinCount int64
-	Off      int64
-	Lim      int64
+	IncludeHidden int64
+	Hidden        int64
+	Named         int64
+	MinCount      int64
+	Off           int64
+	Lim           int64
 }
 
 type ListFaceClusterSummariesRow struct {
@@ -1374,12 +1410,15 @@ type ListFaceClusterSummariesRow struct {
 }
 
 // The people page: named clusters first (by name), then unnamed by size.
+// include_hidden = 1 ignores hidden and lists hidden people after all the
+// visible ones. CountFaceClusters repeats the WHERE clause.
 // count is members (ASSIGNED or UNNAMED); review counts open proposals.
 // cover is the member with the best detection score. All three count live
 // assets only (not archived, trashed or superseded), like the review queue;
 // the matcher's embedding_sum still includes every member.
 func (q *Queries) ListFaceClusterSummaries(ctx context.Context, arg ListFaceClusterSummariesParams) ([]ListFaceClusterSummariesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFaceClusterSummaries,
+		arg.IncludeHidden,
 		arg.Hidden,
 		arg.Named,
 		arg.MinCount,
