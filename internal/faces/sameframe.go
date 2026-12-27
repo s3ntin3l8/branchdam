@@ -107,7 +107,8 @@ type trackDecision struct {
 // the most similar one is decided next (ties to the earlier track), so which of
 // two faces in one frame keeps the name does not depend on the track order,
 // even for a face that only matches once another one was added. The rest
-// follow in track order.
+// follow in track order. Last, the clip rule (clipReviewTracks) looks at the
+// faces that matched nobody.
 func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64) ([]trackDecision, error) {
 	out := make([]trackDecision, len(tracks))
 	if len(tracks) == 0 {
@@ -223,6 +224,9 @@ func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 				}
 			}
 		}
+	}
+	if err := clipReviewTracks(ctx, q, nodeID, tracks, embs, clusters, rejected, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

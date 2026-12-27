@@ -98,6 +98,23 @@ builds, and can be the one an existing Immich already runs.
    - **Named, 0.45 up to the auto-assign threshold:** a proposal (`NEEDS_REVIEW`).
    - **Otherwise:** a new unnamed cluster.
 
+   **Someone already seen in the clip.** A person who leaves a clip and comes back looking
+   different (in profile, further away) starts a new appearance, which may not reach 0.45
+   against the library. So a face that matches no named person is also compared with the faces
+   assigned (by `auto` or a person) to named, visible people in the same asset. From a
+   similarity of 0.35 to one of them, it is proposed (`NEEDS_REVIEW`) for the most similar such
+   person, with that similarity. It is never assigned this way.
+   - This applies to a face that would start a new unnamed cluster, or is in or would join an
+     unnamed, visible cluster whose faces are all from this asset. A cluster with faces from
+     other assets is left alone.
+   - A person is skipped when the face was rejected for them, or when they have an assigned or
+     proposed face in the same frame. Of two faces in one frame that qualify for one person,
+     only the more similar one is proposed.
+   - A face without stored sampled times is left alone, and so is a person who has such a
+     face in the clip. All faces of a still share one time, so photos are not affected.
+   - A scan applies this after all appearances of the clip are matched, so a person recognised
+     late in the clip helps earlier faces too.
+
    **One person per frame.** Two faces visible in the same frame are two people, so only one of
    them is assigned to a named person automatically. The more similar one keeps the name (a tie
    goes to the earlier appearance); the others become proposals (`NEEDS_REVIEW`) for that
@@ -169,6 +186,10 @@ or proposing matches without waiting for a rescan. Admins can also trigger
 `POST /api/v1/faces/rematch` (Settings → Faces → **Re-match faces**) to re-match all
 existing unnamed faces against every named, visible person using the current
 `faces.autoAssignPercent` threshold.
+
+Both kinds of re-match then apply the clip rule (step 4) to the faces still unnamed, with the
+people being re-matched as candidates; these count as `proposed`. So existing faces are covered
+without a rescan.
 
 Every re-match keeps to one person per frame: a face that would be assigned to a person who
 already has an assigned face in the same frame is proposed instead. The admin's **Re-match faces**

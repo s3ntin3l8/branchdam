@@ -12,6 +12,12 @@ const (
 	// ReviewSimilarity is the floor for proposing a named person for review;
 	// at or above the auto-assign setting the person is tagged directly.
 	ReviewSimilarity = 0.45
+	// ClipReviewSimilarity is the floor for proposing a named person already
+	// assigned in the same clip (the clip rule, clip.go). It is lower than
+	// ReviewSimilarity because a person seen in a clip is much more likely to
+	// be another of its faces than anyone else in the library, also in
+	// profile or further away. It never assigns.
+	ClipReviewSimilarity = 0.35
 	// SamePersonSimilarity is the floor between the average fingerprints of
 	// two unnamed clusters to list them as probably one person.
 	SamePersonSimilarity = 0.5

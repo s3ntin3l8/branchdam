@@ -1,12 +1,14 @@
 package faces
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -246,6 +248,15 @@ func (s *clusterSnapshot) applyRescan(nodeID int64, additions []addedMember) {
 		sc.cluster.Members = append(sc.cluster.Members, a.emb)
 		sc.meta = append(sc.meta, memberMeta{nodeID: nodeID, userAssigned: a.user})
 		s.recordNodeCluster(nodeID, a.clusterID)
+	}
+	// The clip rule can leave a later track to introduce an older new cluster.
+	// Keep id order, which a fresh load has and ties are decided by.
+	byID := func(a, b snapshotCluster) int { return cmp.Compare(a.cluster.ID, b.cluster.ID) }
+	if !slices.IsSortedFunc(s.clusters, byID) {
+		slices.SortStableFunc(s.clusters, byID)
+		for i := range s.clusters {
+			s.index[s.clusters[i].cluster.ID] = i
+		}
 	}
 }
 
@@ -686,7 +697,8 @@ func scoreMembers(embs []Vec, targets []Cluster) (scored []int, tops []topSims) 
 // every named, visible person when personIDs is nil). A face that would be
 // assigned to a person who already has an assigned face in the same frame is
 // proposed instead. With personIDs nil, existing automatic assignments that
-// break that rule are turned into proposals first.
+// break that rule are turned into proposals first. The faces that still match
+// nobody then go through the clip rule, which proposes.
 func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoAssign float64) (RematchResult, error) {
 	bumpClusterGen()
 	var res RematchResult
@@ -719,6 +731,7 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 	}
 	// The faces of one node are handled together, in one block.
 	groupByNode(candidates)
+	moved := map[int64]bool{}
 	blockSize := max(1, min(rematchBlock, rematchScores/len(targets)))
 	for start, end := 0, 0; start < len(candidates); start = end {
 		end = min(start+blockSize, len(candidates))
@@ -811,6 +824,7 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 				}); err != nil {
 					return res, err
 				}
+				moved[cand.ID] = true
 				if d.Outcome != Assign {
 					res.Proposed++
 					continue
@@ -827,6 +841,11 @@ func RematchTx(ctx context.Context, q *sqlcgen.Queries, personIDs []int64, autoA
 			}
 		}
 	}
+	proposed, err := clipReviewRematch(ctx, q, candidates, moved, targetIdx)
+	if err != nil {
+		return res, err
+	}
+	res.Proposed += proposed
 	removed, err := reapEmptyClusters(ctx, q)
 	if err != nil {
 		return res, err

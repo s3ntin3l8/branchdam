@@ -685,3 +685,41 @@ WHERE c.person_name = sqlc.arg('person_name') AND c.hidden = 0
   AND a.state = 'ASSIGNED'
   AND a.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
 ORDER BY a.node_id, a.best_score DESC, a.id;
+
+-- name: ListFaceClipPersonAppearances :many
+-- The assigned and proposed faces of named, visible people on the listed
+-- nodes, for the clip rule; node_ids is a JSON array. The + keeps SQLite on
+-- the node_id index (see ListFaceAppearanceTimesForNodes).
+SELECT a.id, a.node_id, a.cluster_id, a.state, a.embedding
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
+  AND +a.state IN ('ASSIGNED', 'NEEDS_REVIEW')
+  AND c.person_name IS NOT NULL AND c.hidden = 0
+ORDER BY a.id;
+
+-- name: ListFaceAppearanceFrameTimesForNodes :many
+-- The stored sampled times of every face on the listed nodes; node_ids is a
+-- JSON array. A face without frame rows is not listed.
+SELECT f.appearance_id, f.frame_ms
+FROM face_appearances a
+JOIN face_appearance_frames f ON f.appearance_id = a.id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)))
+ORDER BY f.appearance_id, f.frame_ms;
+
+-- name: ListFaceRejectionsForNodes :many
+-- The "not this person" decisions on the faces of the listed nodes; node_ids
+-- is a JSON array.
+SELECT r.appearance_id, r.cluster_id
+FROM face_rejections r JOIN face_appearances a ON a.id = r.appearance_id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(sqlc.arg('node_ids') AS TEXT)));
+
+-- name: ListFaceClusterNodeSpans :many
+-- The lowest and highest node id with a face of each listed cluster, to tell
+-- whether all its faces are on one asset; cluster_ids is a JSON array.
+SELECT cluster_id,
+       CAST(MIN(node_id) AS INTEGER) AS first_node,
+       CAST(MAX(node_id) AS INTEGER) AS last_node
+FROM face_appearances
+WHERE cluster_id IN (SELECT value FROM json_each(CAST(sqlc.arg('cluster_ids') AS TEXT)))
+GROUP BY cluster_id;

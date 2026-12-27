@@ -1042,6 +1042,44 @@ func (q *Queries) ListFaceAppearanceFrameMs(ctx context.Context, appearanceIds s
 	return items, nil
 }
 
+const listFaceAppearanceFrameTimesForNodes = `-- name: ListFaceAppearanceFrameTimesForNodes :many
+SELECT f.appearance_id, f.frame_ms
+FROM face_appearances a
+JOIN face_appearance_frames f ON f.appearance_id = a.id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+ORDER BY f.appearance_id, f.frame_ms
+`
+
+type ListFaceAppearanceFrameTimesForNodesRow struct {
+	AppearanceID int64
+	FrameMs      int64
+}
+
+// The stored sampled times of every face on the listed nodes; node_ids is a
+// JSON array. A face without frame rows is not listed.
+func (q *Queries) ListFaceAppearanceFrameTimesForNodes(ctx context.Context, nodeIds string) ([]ListFaceAppearanceFrameTimesForNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceAppearanceFrameTimesForNodes, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceAppearanceFrameTimesForNodesRow{}
+	for rows.Next() {
+		var i ListFaceAppearanceFrameTimesForNodesRow
+		if err := rows.Scan(&i.AppearanceID, &i.FrameMs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceAppearanceIDsForCluster = `-- name: ListFaceAppearanceIDsForCluster :many
 SELECT id, embedding, state FROM face_appearances WHERE cluster_id = ?1 ORDER BY id
 `
@@ -1242,6 +1280,56 @@ func (q *Queries) ListFaceAppearancesRejectingCluster(ctx context.Context, clust
 	return items, nil
 }
 
+const listFaceClipPersonAppearances = `-- name: ListFaceClipPersonAppearances :many
+SELECT a.id, a.node_id, a.cluster_id, a.state, a.embedding
+FROM face_appearances a
+JOIN face_clusters c ON c.id = a.cluster_id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND +a.state IN ('ASSIGNED', 'NEEDS_REVIEW')
+  AND c.person_name IS NOT NULL AND c.hidden = 0
+ORDER BY a.id
+`
+
+type ListFaceClipPersonAppearancesRow struct {
+	ID        int64
+	NodeID    int64
+	ClusterID sql.NullInt64
+	State     string
+	Embedding []byte
+}
+
+// The assigned and proposed faces of named, visible people on the listed
+// nodes, for the clip rule; node_ids is a JSON array. The + keeps SQLite on
+// the node_id index (see ListFaceAppearanceTimesForNodes).
+func (q *Queries) ListFaceClipPersonAppearances(ctx context.Context, nodeIds string) ([]ListFaceClipPersonAppearancesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceClipPersonAppearances, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceClipPersonAppearancesRow{}
+	for rows.Next() {
+		var i ListFaceClipPersonAppearancesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.ClusterID,
+			&i.State,
+			&i.Embedding,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceClusterAppearances = `-- name: ListFaceClusterAppearances :many
 SELECT a.id, a.node_id, n.node_uuid, n.file_name, a.best_frame_ms, a.first_ms, a.last_ms,
        a.frames, a.state, a.assigned_by, a.similarity
@@ -1376,6 +1464,46 @@ func (q *Queries) ListFaceClusterMemberEmbeddingsForClusters(ctx context.Context
 	for rows.Next() {
 		var i ListFaceClusterMemberEmbeddingsForClustersRow
 		if err := rows.Scan(&i.ClusterID, &i.Embedding); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFaceClusterNodeSpans = `-- name: ListFaceClusterNodeSpans :many
+SELECT cluster_id,
+       CAST(MIN(node_id) AS INTEGER) AS first_node,
+       CAST(MAX(node_id) AS INTEGER) AS last_node
+FROM face_appearances
+WHERE cluster_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+GROUP BY cluster_id
+`
+
+type ListFaceClusterNodeSpansRow struct {
+	ClusterID sql.NullInt64
+	FirstNode int64
+	LastNode  int64
+}
+
+// The lowest and highest node id with a face of each listed cluster, to tell
+// whether all its faces are on one asset; cluster_ids is a JSON array.
+func (q *Queries) ListFaceClusterNodeSpans(ctx context.Context, clusterIds string) ([]ListFaceClusterNodeSpansRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceClusterNodeSpans, clusterIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFaceClusterNodeSpansRow{}
+	for rows.Next() {
+		var i ListFaceClusterNodeSpansRow
+		if err := rows.Scan(&i.ClusterID, &i.FirstNode, &i.LastNode); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1640,6 +1768,37 @@ ORDER BY r.appearance_id, r.cluster_id
 // to the matching new faces when the node is rescanned.
 func (q *Queries) ListFaceRejectionsForNode(ctx context.Context, nodeID int64) ([]FaceRejection, error) {
 	rows, err := q.db.QueryContext(ctx, listFaceRejectionsForNode, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FaceRejection{}
+	for rows.Next() {
+		var i FaceRejection
+		if err := rows.Scan(&i.AppearanceID, &i.ClusterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFaceRejectionsForNodes = `-- name: ListFaceRejectionsForNodes :many
+SELECT r.appearance_id, r.cluster_id
+FROM face_rejections r JOIN face_appearances a ON a.id = r.appearance_id
+WHERE a.node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+// The "not this person" decisions on the faces of the listed nodes; node_ids
+// is a JSON array.
+func (q *Queries) ListFaceRejectionsForNodes(ctx context.Context, nodeIds string) ([]FaceRejection, error) {
+	rows, err := q.db.QueryContext(ctx, listFaceRejectionsForNodes, nodeIds)
 	if err != nil {
 		return nil, err
 	}
