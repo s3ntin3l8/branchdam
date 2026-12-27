@@ -46,7 +46,9 @@ SELECT e.source_node_id, CAST(sqlc.arg(successor_id) AS INTEGER), e.relationship
 FROM media_edges e
 WHERE e.target_node_id = sqlc.arg(superseded_id)
   AND e.relationship_type = 'USED_IN'
-  AND e.review_state IN ('CONFIRMED', 'REJECTED');
+  AND (e.review_state IN ('CONFIRMED', 'REJECTED')
+       -- Linked once after a confirmation, so never made again.
+       OR (e.resolver = 'resolve_timeline_name' AND e.review_state = 'AUTO_ACCEPTED'));
 
 -- name: RetireFinalVersionEdges :exec
 -- Deactivates resolver-made version edges into a film.

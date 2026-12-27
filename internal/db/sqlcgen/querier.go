@@ -834,6 +834,9 @@ type Querier interface {
 	// the legacy agent.trashOnDeviceDeletion switch. The IS NULL guard is
 	// load-bearing: it never overwrites a value an admin set.
 	FillNullDevicePairingDeleteDefaults(ctx context.Context, deleteDefault sql.NullString) (int64, error)
+	// Whether a manifest, a render job or an earlier confirmation linked clips to
+	// the film. Links a person added by hand do not count, nor do timelines.
+	FilmHasLinkedClips(ctx context.Context, filmNodeID int64) (bool, error)
 	FindUnusedRecoveryCode(ctx context.Context, arg FindUnusedRecoveryCodeParams) (FindUnusedRecoveryCodeRow, error)
 	FinishCameraClockOffset(ctx context.Context, camera string) error
 	FinishCameraNameReapply(ctx context.Context) error
@@ -1603,6 +1606,8 @@ type Querier interface {
 	// frame a person confirmed under an earlier first frame has both as parents.
 	// Keep the ORDER BY in sync with ListFrameSetMembers, which replays this walk.
 	ListCompanionsOfNode(ctx context.Context, parentID int64) ([]MediaNode, error)
+	// The confirmed suggestions of the given timelines whose film is still current.
+	ListConfirmedResolveNameEdges(ctx context.Context, timelineNodeIds string) ([]ListConfirmedResolveNameEdgesRow, error)
 	// Same live-node predicate as ListTagCounts.
 	ListCountryFacets(ctx context.Context) ([]ListCountryFacetsRow, error)
 	// Live, unsuperseded nodes of one storage location whose file name sorts
@@ -2546,7 +2551,16 @@ type Querier interface {
 	// 64-bit fast hash is not proof of content.
 	ListResolveClipCandidates(ctx context.Context, arg ListResolveClipCandidatesParams) ([]ListResolveClipCandidatesRow, error)
 	ListResolveEdgesForTimeline(ctx context.Context, targetNodeID int64) ([]ListResolveEdgesForTimelineRow, error)
+	// Every video a timeline name may suggest, read once per snapshot: live, not a
+	// published copy, without a camera model, not a clip of any timeline, and
+	// without linked clips (see FilmHasLinkedClips).
+	ListResolveNameFilmCandidates(ctx context.Context, videoExts string) ([]ListResolveNameFilmCandidatesRow, error)
 	ListResolveRenders(ctx context.Context, arg ListResolveRendersParams) ([]ResolveRender, error)
+	// Films suggested by a Resolve timeline's name (docs/curation.md 5.4).
+	ListResolveRendersOfTimeline(ctx context.Context, timelineNodeID int64) ([]ResolveRender, error)
+	// The timelines a name can mean: those of this request, and the other live
+	// ones that still have a clip. One removed from Resolve has none.
+	ListResolveTimelineNames(ctx context.Context, requestNodeIds string) ([]ListResolveTimelineNamesRow, error)
 	ListResolveTimelineScopes(ctx context.Context, arg ListResolveTimelineScopesParams) ([]int64, error)
 	ListRetireCandidates(ctx context.Context, arg ListRetireCandidatesParams) ([]ListRetireCandidatesRow, error)
 	// Each node with the signals the review list and its guards look at.
@@ -2654,6 +2668,7 @@ type Querier interface {
 	// a newly ingested parent. Two queries, not one with OR, so each is a range
 	// scan of its own (camera, captured_at_corrected_unix) index.
 	ListTier3ReverseCandidatesBySerial(ctx context.Context, arg ListTier3ReverseCandidatesBySerialParams) ([]MediaNode, error)
+	ListTimelineFilmIDs(ctx context.Context, timelineNodeID int64) ([]int64, error)
 	// Spoken-word transcription (internal/transcribe, docs/transcription.md):
 	// the worker's candidates and bookkeeping, the transcript rows, and the
 	// full-text index over the spoken words. ASCII only.
@@ -3435,6 +3450,7 @@ type Querier interface {
 	SetPublishedCopyPending(ctx context.Context, arg SetPublishedCopyPendingParams) error
 	SetPublishedCopyPublished(ctx context.Context, arg SetPublishedCopyPublishedParams) error
 	SetPublishedCopyState(ctx context.Context, arg SetPublishedCopyStateParams) error
+	SetResolveNameEvidence(ctx context.Context, arg SetResolveNameEvidenceParams) error
 	SetRetireEvidence(ctx context.Context, arg SetRetireEvidenceParams) error
 	// Turning a rule on also shares the collection; turning it off leaves it
 	// shared.
@@ -3471,6 +3487,10 @@ type Querier interface {
 	// node back to PENDING for a real file change) wins and is not
 	// overwritten by an in-flight stale-READY regeneration.
 	StampReadyThumbVersion(ctx context.Context, arg StampReadyThumbVersionParams) (int64, error)
+	// Whether the timeline has a link to a film, in any review state. An
+	// unreviewed one to a file that was replaced since does not count: the new
+	// version may be suggested.
+	TimelineHasUsedInEdge(ctx context.Context, timelineNodeID int64) (bool, error)
 	// Records that the pairing's device just reached the server (handshake or
 	// telemetry). A revoked or unknown pairing records nothing.
 	TouchDevicePairingSeen(ctx context.Context, agentID string) error

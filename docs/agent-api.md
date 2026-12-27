@@ -191,7 +191,7 @@ compatibility and ignored: the server identifies the key from the request's `X-A
   "ok": true,
   "serverId": "0f8b6c1e-4d2a-4b7e-9a35-2c6f1d8e7a90",
   "serverVersion": "dev",
-  "apiVersion": 6,
+  "apiVersion": 7,
   "capabilities": ["upload", "tusUpload", "removals", "rebase", "nodeStatus", "catalogSnapshot", "resolveSnapshot", "checkContent", "telemetry", "imports", "resolveClipMatching", "resolveRenders"],
   "minClientVersion": "",
   "serverTimeUnix": 1723985000,
@@ -574,6 +574,29 @@ are never changed, and a clip and film that a `FINAL_EXPORT` edge already joins 
 
 The response adds `filmsLinked` (stored jobs whose film was found) and `usedInCreated` (links added or restored
 by this request). Neither the film nor the clips are named. `dryRun` covers renders as well.
+
+#### Films found by timeline name
+
+A request needs no new field for this. After reconciling, the server looks for a film for each timeline of the
+request that has no `USED_IN` edge in any review state and no render job matched to a film. The timeline name
+(`displayName` without `Resolve: `) is compared with the file names of live videos, ignoring case and extension,
+with and without a trailing run of 8 digits. Default names such as `Timeline 1` are skipped. A video counts only
+when it is not a published copy, has no camera model, is no clip of any timeline (no `PROJECT_SIDECAR` edge
+into one) and has no clips linked by a manifest, a render job or an earlier confirmation. An unreviewed suggestion
+for a file that was replaced since does not stop a new one.
+
+When exactly one timeline and one such video have the name, the server adds one `USED_IN` edge from the timeline
+to the video (resolver `resolve_timeline_name`, confidence `0.60`, tier `3`, `NEEDS_REVIEW`, evidence
+`"matchedBy": "timeline_name"`). Nothing is marked as a film and no clip is linked until a person confirms it. A
+rejected suggestion is not made again and links nothing.
+
+The next snapshot that lists the timeline after the confirmation marks the video as a film and links the clips of
+the timeline's current `AUTO_ACCEPTED` or `CONFIRMED` edges to it, with the same rules as render jobs and resolver
+`resolve_timeline_name`. This happens once: a later change of the timeline changes nothing. A film that got its clips otherwise by then
+is only marked. While the timeline has
+no such clip edge, the server tries again on the next snapshot.
+
+The response adds `filmsSuggested`, and `usedInCreated` includes the links made this way. `dryRun` covers both.
 
 
 ---

@@ -13,6 +13,8 @@ export default function AssetFinalsPanel({ assetId, lineage }: { assetId: number
     const other = mine === "sourceNodeId" ? "targetNodeId" : "sourceNodeId";
     const rows = edges
       .filter((e) => e[mine] === assetId)
+      // A timeline linked to its film by name is not one of its clips.
+      .filter((e) => !(mine === "targetNodeId" && e.resolver === "resolve_timeline_name" && e.confidence < 1))
       .flatMap((e) => {
         const asset = nodes.get(e[other]);
         return asset ? [{ asset, unreviewed: e.reviewState === "NEEDS_REVIEW" }] : [];

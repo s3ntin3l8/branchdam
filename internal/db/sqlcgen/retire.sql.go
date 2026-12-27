@@ -455,6 +455,8 @@ WITH RECURSIVE used(clip_id, final_id, review_state) AS (
     SELECT e.source_node_id AS clip_id, e.target_node_id AS final_id, e.review_state
     FROM media_edges e
     WHERE e.relationship_type = 'USED_IN'
+      -- A timeline linked to its film is not a clip.
+      AND NOT EXISTS (SELECT 1 FROM resolve_timeline_scopes s WHERE s.timeline_node_id = e.source_node_id)
       AND ((e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
            OR e.review_state = 'REJECTED')
     UNION
@@ -536,6 +538,7 @@ used(clip_id, final_id, review_state) AS (
     FROM media_edges e
     WHERE e.source_node_id IN (SELECT node_id FROM ancestors)
       AND e.relationship_type = 'USED_IN'
+      AND NOT EXISTS (SELECT 1 FROM resolve_timeline_scopes s WHERE s.timeline_node_id = e.source_node_id)
       AND ((e.is_active = 1 AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
            OR e.review_state = 'REJECTED')
     UNION
