@@ -17,7 +17,9 @@ const samePointKm = 0.001
 const sameGapSeconds = 2
 
 // dropRejected leaves out the proposals a person's earlier rejection of the
-// same asset still answers.
+// same asset still answers. It reads the pass's snapshot: a rejection made
+// while the pass runs only counts from the next pass on, which withdraws a
+// proposal written in between.
 func dropRejected(proposals []suggestionProposal, rejections []sqlcgen.ListRejectedLocationSuggestionsRow) []suggestionProposal {
 	byNode := map[int64][]sqlcgen.ListRejectedLocationSuggestionsRow{}
 	for _, r := range rejections {

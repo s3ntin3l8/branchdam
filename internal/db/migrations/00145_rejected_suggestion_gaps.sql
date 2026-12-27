@@ -63,6 +63,8 @@ CREATE INDEX ix_rejected_location_suggestions_basis_after ON node_location_sugge
 -- +goose Down
 DROP INDEX ix_rejected_location_suggestions_basis_after;
 DROP INDEX ix_rejected_location_suggestions_basis;
+-- The rows stay on the last version of their files: which one they were on
+-- before is not recorded, and the older code reads them there as well.
 UPDATE node_location_suggestions
 SET evidence_json = json_remove(evidence_json, '$.rejectedGapSeconds', '$.rejectedAfterGapSeconds')
-WHERE state = 'REJECTED';
+WHERE state = 'REJECTED' AND json_valid(evidence_json);

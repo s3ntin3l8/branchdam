@@ -29,6 +29,7 @@ func TestMigration00145RecordsRejectedGaps(t *testing.T) {
 			(10, 2, 1, 1, 1, NULL, 'REJECTED', 7, 5, '{"windowMinutes":30}'),
 			(11, 2, 2, 2, 1, 3, 'REJECTED', 7, 5, '{}'),
 			(12, 2, 3, 3, 1, NULL, 'CONFIRMED', 7, 5, '{}'),
+			(15, 2, 6, 6, 1, NULL, 'REJECTED', 7, 5, '{}'),
 			(13, 3, 4, 4, 3, NULL, 'REJECTED', 7, 5, '{}'),
 			(14, 3, 5, 5, 1, NULL, 'CONFIRMED', 7, 5, '{}')`,
 	} {
@@ -66,6 +67,9 @@ func TestMigration00145RecordsRejectedGaps(t *testing.T) {
 		if got != want {
 			t.Errorf("suggestion %d nodes = %v, want %v", id, got, want)
 		}
+	}
+	if _, err := database.Exec(`UPDATE node_location_suggestions SET evidence_json = 'broken' WHERE id = 15`); err != nil {
+		t.Fatal(err)
 	}
 	if err := goose.DownTo(database, migrationsDir, 144); err != nil {
 		t.Fatal(err)
