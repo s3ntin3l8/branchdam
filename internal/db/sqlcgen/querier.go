@@ -1754,6 +1754,9 @@ type Querier interface {
 	// The sampled times (ms, ascending) of the listed appearances; appearance_ids
 	// is a JSON array.
 	ListFaceAppearanceFrameMs(ctx context.Context, appearanceIds string) ([]ListFaceAppearanceFrameMsRow, error)
+	// The stored sampled times of every face on the listed nodes; node_ids is a
+	// JSON array. A face without frame rows is not listed.
+	ListFaceAppearanceFrameTimesForNodes(ctx context.Context, nodeIds string) ([]ListFaceAppearanceFrameTimesForNodesRow, error)
 	ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]ListFaceAppearanceIDsForClusterRow, error)
 	ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error)
 	// The sampled times of every counted face (ASSIGNED, UNNAMED) on the listed
@@ -1765,6 +1768,10 @@ type Querier interface {
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	// The faces a person said are not this cluster.
 	ListFaceAppearancesRejectingCluster(ctx context.Context, clusterID int64) ([]int64, error)
+	// The assigned and proposed faces of named, visible people on the listed
+	// nodes, for the clip rule; node_ids is a JSON array. The + keeps SQLite on
+	// the node_id index (see ListFaceAppearanceTimesForNodes).
+	ListFaceClipPersonAppearances(ctx context.Context, nodeIds string) ([]ListFaceClipPersonAppearancesRow, error)
 	ListFaceClusterAppearances(ctx context.Context, arg ListFaceClusterAppearancesParams) ([]ListFaceClusterAppearancesRow, error)
 	// The counted members (not NEEDS_REVIEW proposals) of every cluster, for the
 	// matcher, in a stable order.
@@ -1772,6 +1779,9 @@ type Querier interface {
 	// The counted members (not NEEDS_REVIEW proposals) of the listed clusters,
 	// for RematchTx so it does not decode unrelated clusters' embeddings.
 	ListFaceClusterMemberEmbeddingsForClusters(ctx context.Context, clusterIds string) ([]ListFaceClusterMemberEmbeddingsForClustersRow, error)
+	// The lowest and highest node id with a face of each listed cluster, to tell
+	// whether all its faces are on one asset; cluster_ids is a JSON array.
+	ListFaceClusterNodeSpans(ctx context.Context, clusterIds string) ([]ListFaceClusterNodeSpansRow, error)
 	// The people page: named clusters first (by name), then unnamed by size.
 	// include_hidden = 1 ignores hidden and lists hidden people after all the
 	// visible ones. CountFaceClusters repeats the WHERE clause.
@@ -1796,6 +1806,9 @@ type Querier interface {
 	// The "not this person" decisions on a node's current faces, carried over
 	// to the matching new faces when the node is rescanned.
 	ListFaceRejectionsForNode(ctx context.Context, nodeID int64) ([]FaceRejection, error)
+	// The "not this person" decisions on the faces of the listed nodes; node_ids
+	// is a JSON array.
+	ListFaceRejectionsForNodes(ctx context.Context, nodeIds string) ([]FaceRejection, error)
 	// Node and named, visible person with more than one assigned face there: the
 	// only places two of that person's faces can share a frame.
 	ListFaceRepeatedAssignments(ctx context.Context) ([]ListFaceRepeatedAssignmentsRow, error)
