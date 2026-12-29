@@ -333,7 +333,7 @@ Face recognition on originals; see [people.md](people.md). Off by default, becau
 | `autoAssignPercent` | int | `60` | Similarity, 1–99, at or above which a face is tagged with a named person without review. From 45 up to this value it is proposed for review. |
 | `frameIntervalSec` | int | `3` | Seconds between sampled video frames. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept while the rescan still finds them. |
 | `maxFramesPerClip` | int | `200` | Most frames sampled from one video (1–200 in the settings); longer clips are sampled evenly. Changing it rescans existing videos in the background; their current faces stay until the rescan replaces them, and faces you assigned are kept while the rescan still finds them. |
-| `frameMaxPx` | int | `1600` | Longest edge frames are scaled to before detection. |
+| `frameMaxPx` | int | `1600` | Longest edge frames are scaled to before detection. A still is scaled to this before it is turned upright, so a very large value costs memory on every photo. |
 | `concurrency` | int | `1` | Assets sampled and detected at once. Applies on restart. |
 
 ## `smartSearch`
