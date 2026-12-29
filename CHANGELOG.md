@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.49.1](https://github.com/s3ntin3l8/branchdam/compare/v0.49.0...v0.49.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **thumbs:** scale rotated stills before rotating them ([#1849](https://github.com/s3ntin3l8/branchdam/issues/1849)) ([591b5bb](https://github.com/s3ntin3l8/branchdam/commit/591b5bb6b5a3d718b37f7bac85f4cf7419ff6101))
+
+
+### Performance Improvements
+
+* **api:** analyse a RAW+JPEG pair once ([#1853](https://github.com/s3ntin3l8/branchdam/issues/1853)) ([34620b0](https://github.com/s3ntin3l8/branchdam/commit/34620b02a7e46845100a0243653dbb072b72985e))
+* **api:** hold face, search and OCR work while uploads arrive ([#1852](https://github.com/s3ntin3l8/branchdam/issues/1852)) ([4c6ea5b](https://github.com/s3ntin3l8/branchdam/commit/4c6ea5bfaa11298b1294a468d9089601590b0139))
+* **api:** one shared memory budget for image decodes ([#1851](https://github.com/s3ntin3l8/branchdam/issues/1851)) ([004cc2f](https://github.com/s3ntin3l8/branchdam/commit/004cc2f35034daae384bd16829053c705809f60d))
+
 ## [0.49.0](https://github.com/s3ntin3l8/branchdam/compare/v0.48.0...v0.49.0) (2026-12-27)
 
 
