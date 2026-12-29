@@ -51,6 +51,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/tusupload"
+	"github.com/s3ntin3l8/branchdam/internal/uploadhold"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
@@ -197,6 +198,9 @@ type Deps struct {
 	// face crop images and is cleaned when people are forgotten.
 	Faces     *faces.Worker
 	FaceCrops *faces.Crops
+	// UploadHold, if set, is told about uploads in flight so background
+	// analysis waits for them.
+	UploadHold *uploadhold.Tracker
 	// SmartSearch, if set, answers GET /api/v1/assets?smart= and
 	// /api/v1/smart-search/status (docs/smart-search.md).
 	SmartSearch *smartsearch.Searcher
@@ -351,6 +355,7 @@ type Server struct {
 	immichPeople      peopleSyncer
 	faces             *faces.Worker
 	faceCrops         *faces.Crops
+	uploadHold        *uploadhold.Tracker
 	smartSearch       *smartsearch.Searcher
 	tagRules          TagRuleSweeper
 	tagSuggest        TagRuleSuggester
@@ -538,6 +543,7 @@ func New(d Deps) *Server {
 		tagSuggest:    d.TagSuggestions,
 		captureTZ:     d.CaptureTZBackfill,
 		faceCrops:     d.FaceCrops,
+		uploadHold:    d.UploadHold,
 		shutdown:      d.Shutdown,
 		thumbs:        d.ThumbCache,
 		hashPolicy:    d.HashBackfillPolicy,

@@ -47,6 +47,13 @@ builds, and can be the one an existing Immich already runs.
      file, missing ffmpeg, the engine refusing the frame) keeps what the last good scan found.
    - The worker re-reads `faces.enabled`, `mlUrl` and `model` before every asset, so turning
      faces off stops a running pass.
+   - **Uploads go first.** The worker starts no new file while one is being uploaded, and waits
+     until 60 seconds after the last upload activity (agent, browser and resumable uploads,
+     including the inbox route). A file already being scanned finishes. Uploads less than 60
+     seconds apart count as one hold, and after 30 minutes of it the worker runs anyway; only an
+     upload after a 60 second quiet period holds it again. Held files stay "to do" (no attempt
+     is counted), and a manual rescan waits too. Smart search and on-screen text recognition
+     hold the same way.
    - **Timelapse and panorama sets are skipped whole**: the first frame and every frame joined
      to it by an active `FRAME_OF` edge that is not `REJECTED`. A frame scanned before its set
      formed loses its automatic faces (with fingerprints and crops) and scan state on the

@@ -49,6 +49,7 @@ func newHTTPServer(ctx context.Context, log *slog.Logger, cfg *config.Config, st
 		OCR:                bg.ocrWorker,
 		ClipWorker:         bg.smartWorker,
 		FaceCrops:          bg.faceCrops,
+		UploadHold:         bg.uploadHold,
 		ImmichPeople:       in.immichSupervisor,
 		TUS:                tusStore,
 	})

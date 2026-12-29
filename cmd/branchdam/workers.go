@@ -27,6 +27,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 	"github.com/s3ntin3l8/branchdam/internal/tzbackfill"
+	"github.com/s3ntin3l8/branchdam/internal/uploadhold"
 )
 
 // backgroundWorkers is what startBackgroundWorkers hands to the HTTP server and
@@ -51,6 +52,7 @@ type backgroundWorkers struct {
 	transcribeWorker    *transcribe.Worker
 	summaryWorker       *summarize.Worker
 	ocrWorker           *ocr.Worker
+	uploadHold          *uploadhold.Tracker
 	tzBackfillWorker    *tzbackfill.Worker
 
 	// geotagUnsubscribe is for main to defer.
@@ -211,6 +213,10 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 		cameraNamesWorker.Requeue(ctx)
 	})
 
+	// Face recognition, smart search and on-screen text start no new file
+	// while files are being uploaded; the HTTP upload handlers feed it.
+	uploadHold := uploadhold.New()
+
 	// Face recognition (docs/people.md): opt-in (faces.enabled), detection in
 	// an immich-machine-learning service. Frames and stills are read like
 	// thumbnails; crops live next to them on the /data volume.
@@ -225,7 +231,8 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 	faceCrops := faces.NewCrops(faces.CropDir(faceCacheDir))
 	faceWorker := faces.NewWorker(database, guard, prober, faceDecoder, faceCrops,
 		func() faces.Config { return facesConfig(settingsStore.Effective().Faces) },
-		cfg.Faces.Concurrency, log, faces.WithNotify(hub.Broadcast))
+		cfg.Faces.Concurrency, log, faces.WithNotify(hub.Broadcast),
+		faces.WithUploadHold(uploadHold))
 	settingsStore.Subscribe(func(_ *config.Config) { faceWorker.Kick() })
 	faceWorker.Start(ctx, 0)
 
@@ -235,6 +242,7 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 	smartCfg := func() smartsearch.Config { return smartSearchConfig(settingsStore.Effective()) }
 	smartWorker := smartsearch.NewWorker(database, guard, prober, faceDecoder, smartIndex,
 		smartCfg, cfg.SmartSearch.Concurrency, log, smartsearch.WithNotify(hub.Broadcast),
+		smartsearch.WithUploadHold(uploadHold),
 		smartsearch.WithIndexed(func(ctx context.Context, nodeID int64) {
 			n, err := engine.ProposeClipLineage(ctx, nodeID)
 			if err != nil {
@@ -272,7 +280,7 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 	// face worker's decoder; the HTTP call runs outside transactions.
 	ocrCfg := func() ocr.Config { return ocrConfig(settingsStore.Effective()) }
 	ocrWorker := ocr.NewWorker(database, guard, faces.NewMediaFrames(prober, faceDecoder), ocrCfg,
-		1, log, ocr.WithNotify(hub.Broadcast))
+		1, log, ocr.WithNotify(hub.Broadcast), ocr.WithUploadHold(uploadHold))
 	settingsStore.Subscribe(func(_ *config.Config) { ocrWorker.Kick() })
 	ocrWorker.Start(ctx, 0)
 
@@ -302,6 +310,7 @@ func startBackgroundWorkers(ctx context.Context, log *slog.Logger, cfg *config.C
 		faceCrops: faceCrops, faceWorker: faceWorker, smartWorker: smartWorker,
 		smartSearcher: smartSearcher, transcribeWorker: transcribeWorker,
 		summaryWorker: summaryWorker, ocrWorker: ocrWorker, tzBackfillWorker: tzBackfillWorker,
+		uploadHold:        uploadHold,
 		geotagUnsubscribe: geotagUnsubscribe,
 	}
 }
