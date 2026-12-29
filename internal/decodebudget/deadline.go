@@ -12,6 +12,8 @@ import (
 // WithTimeout is context.WithTimeout for work that decodes: the clock stops
 // while Acquire waits for a share, so a busy server does not time a file out.
 // A plain context.WithTimeout between this one and the decode is not paused.
+// Its Deadline method reports only the parent's deadline, because this one
+// moves: do not use it to size anything.
 func WithTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	inner, cancel := context.WithCancelCause(parent)
 	t := &timer{left: d, started: clock.Real()}
