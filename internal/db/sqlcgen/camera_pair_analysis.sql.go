@@ -338,6 +338,7 @@ WHERE p.raw_id > ?1
   AND (EXISTS (SELECT 1 FROM face_scan_state r WHERE r.node_id = p.raw_id)
        OR EXISTS (SELECT 1 FROM face_appearances a
                   WHERE a.node_id = p.raw_id AND a.assigned_by IS NOT 'user'
+                    AND a.moved_by_hand = 0
                     AND NOT EXISTS (SELECT 1 FROM face_rejections j
                                     WHERE j.appearance_id = a.id)))
 ORDER BY p.raw_id
