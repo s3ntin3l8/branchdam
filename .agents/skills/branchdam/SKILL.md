@@ -125,3 +125,13 @@ Each rule below describes a mistake that compiles, often passes a narrow test, a
 - The SSE hub only says "something changed, re-fetch" (`sse.Hub.Broadcast`, one coarse channel). A server mutation the UI shows must broadcast, and every TanStack query key that shows server-mutated data must be in `web/src/hooks/useEventStream.ts`'s invalidate list; otherwise it stays stale until its poll or a reload.
 - Theme tokens are declared in both `:root[data-theme=dark]` and `light` with distinct values (`web/src/styles/theme.test.ts`). `text-white` and the 50/100/200 accent text stops are banned unless the same class string has an allowlisted solid background, because the light theme inverts the neutrals (`hardcodedTextColors.test.ts`).
 - UI changes also need `make visual-check` (AGENTS.md "UI changes").
+
+## 12. Image decodes share one memory budget (`internal/decodebudget`)
+
+- Decode images only through `probe.DecodeBounded`/`DecodeBoundedForPath` (or the `Prober` and `thumbs.Cache` methods built on them). They take a share of the budget, and the caller releases it (`Share.Release`, `Still.Release`) on every path.
+- **Never decode while holding a share**, directly or through a helper: with a large image that deadlocks. Release the previous image first. Never decode or wait inside `InTx`.
+- Release, and drop the image, before a slow call such as a model-service request. Only a copy already scaled down may outlive the share.
+- A timeout around a decode is `decodebudget.WithTimeout`, not `context.WithTimeout`, so waiting does not record a file as failed.
+- A cut-off wait is `ctx`'s error, never "undecodable": check `ctx.Err()` before treating a decode error as `ErrUnsupported`, `SKIPPED` or "no frame".
+- Background workers mark their ctx with `decodebudget.Background`.
+- A new scaling or analysis step that allocates in proportion to the source belongs in `decodebudget.Cost` (`TestCostMatchesAllocations`).

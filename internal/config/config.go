@@ -18,6 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/s3ntin3l8/branchdam/internal/auth"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/tz"
 )
@@ -860,6 +861,9 @@ type Workers struct {
 	FullHashPolicy string `yaml:"fullHashPolicy"`
 	// PerceptualHash enables pHash extraction for images and videos (default true).
 	PerceptualHash bool `yaml:"perceptualHash"`
+	// DecodeMemoryMB bounds the memory all image decodes in the process hold
+	// at once (internal/decodebudget). 0 means the default, 1024.
+	DecodeMemoryMB int `yaml:"decodeMemoryMB"`
 }
 
 // Clock fixes the server's clock for a demo instance (internal/clock). Only
@@ -1081,6 +1085,7 @@ func defaultConfig() Config {
 			HashWorkers:    0,
 			FullHashPolicy: "tier3_and_collision",
 			PerceptualHash: true,
+			DecodeMemoryMB: decodebudget.DefaultMB,
 		},
 		Thumbnails: Thumbnails{
 			Enabled:      true,

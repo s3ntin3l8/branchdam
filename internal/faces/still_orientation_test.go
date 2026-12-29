@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/probe/probetest"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
@@ -25,8 +26,8 @@ type realStill struct {
 	path  string
 }
 
-func (f realStill) Still(ctx context.Context, _ string) (thumbs.Still, error) {
-	return f.cache.Frame(ctx, f.path)
+func (f realStill) Still(ctx context.Context, _ string, maxPx int) (thumbs.Still, error) {
+	return f.cache.Frame(ctx, f.path, maxPx)
 }
 
 // redFinder reports one face in the middle of the frame's red quadrant and
@@ -38,6 +39,10 @@ type redFinder struct {
 
 func (d *redFinder) Detect(_ context.Context, data []byte) ([]Detection, error) {
 	d.frame = data
+	// Detection can take minutes, so the worker must hold no decode share.
+	if used := decodebudget.Default().Stats().Used; used != 0 {
+		return nil, fmt.Errorf("detecting while holding %d bytes of the decode budget", used)
+	}
 	img, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -53,6 +58,9 @@ func (d *redFinder) Detect(_ context.Context, data []byte) ([]Detection, error) 
 }
 
 func TestRotatedStillReachesDetectionUpright(t *testing.T) {
+	// Room for one share at a time: a path holding two would hang.
+	budget, restore := decodebudget.SetForTest(1)
+	t.Cleanup(restore)
 	for o := 1; o <= 8; o++ {
 		t.Run(fmt.Sprint(o), func(t *testing.T) {
 			e := newEnv(t)
@@ -73,6 +81,9 @@ func TestRotatedStillReachesDetectionUpright(t *testing.T) {
 				WithDetector(func(Config) Detector { return det }))
 			if s, err := w.Run(context.Background()); err != nil || s.Done != 1 {
 				t.Fatalf("Run = %+v, %v", s, err)
+			}
+			if got := budget.Stats(); got.Used != 0 || got.Peak != 1 {
+				t.Errorf("budget = %+v, want the still decoded through it", got)
 			}
 			probetest.RequireUpright(t, det.frame, o, 300, 200)
 

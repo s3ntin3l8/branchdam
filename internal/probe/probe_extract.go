@@ -20,6 +20,7 @@ import (
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 )
@@ -37,7 +38,8 @@ import (
 // yield no decodable image; that is the normal case for a file with no
 // embedded preview, not a failure.
 func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, error) {
-	preview, _, err := p.extractPreview(ctx, path)
+	preview, _, share, err := p.extractPreview(ctx, path, decodebudget.Use{})
+	share.Release()
 	if errors.Is(err, ErrPreviewOverLimit) {
 		return nil, nil
 	}
@@ -47,13 +49,15 @@ func (p *Prober) ExtractPreviewJPEG(ctx context.Context, path string) ([]byte, e
 // ExtractPreviewImage is ExtractPreviewJPEG returning the decoded image, so
 // callers that need the pixels do not decode the preview a second time.
 // Returns nil, nil when there is no usable preview, and ErrPreviewOverLimit
-// when the only previews found exceed a limit.
-func (p *Prober) ExtractPreviewImage(ctx context.Context, path string) (image.Image, error) {
-	_, img, err := p.extractPreview(ctx, path)
-	return img, err
+// when the only previews found exceed a limit. The image holds a share of the
+// decode budget: release it once the image and anything scaled from it at
+// full size are gone, and before decoding anything else.
+func (p *Prober) ExtractPreviewImage(ctx context.Context, path string, use decodebudget.Use) (image.Image, *decodebudget.Share, error) {
+	_, img, share, err := p.extractPreview(ctx, path, use)
+	return img, share, err
 }
 
-func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image.Image, error) {
+func (p *Prober) extractPreview(ctx context.Context, path string, use decodebudget.Use) ([]byte, image.Image, *decodebudget.Share, error) {
 	var overLimit error
 	if p.HasExiftool() {
 		for _, argsFn := range []func(string) []string{previewImageArgs, jpgFromRawArgs, thumbnailImageArgs} {
@@ -63,28 +67,33 @@ func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image
 				continue
 			}
 			if err != nil {
-				return nil, nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
+				return nil, nil, nil, fmt.Errorf("probe: exiftool preview %s: %w", path, err)
 			}
 			if response.status != 0 || len(response.stdout) == 0 {
 				continue
 			}
-			img, _, err := DecodeBounded(bytes.NewReader(response.stdout))
+			img, _, share, err := DecodeBounded(ctx, bytes.NewReader(response.stdout), use)
 			if err != nil {
+				// A wait for the budget that was cut off is not an
+				// undecodable preview.
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, nil, nil, fmt.Errorf("probe: preview %s: %w", path, ctxErr)
+				}
 				if errors.Is(err, ErrImageTooLarge) {
 					overLimit = ErrPreviewOverLimit
 				}
 				continue
 			}
-			return response.stdout, img, nil
+			return response.stdout, img, share, nil
 		}
 	}
 	if p.HasFFmpeg() && mediatype.IsHEIC(filepath.Ext(path)) {
-		still, img, err := p.extractHEICStill(ctx, path)
+		still, img, share, err := p.extractHEICStill(ctx, path, use)
 		if err != nil || img != nil {
-			return still, img, err
+			return still, img, share, err
 		}
 	}
-	return nil, nil, overLimit
+	return nil, nil, nil, overLimit
 }
 
 // extractHEICStill decodes a HEIC/HEIF still through ffmpeg, which stitches
@@ -92,19 +101,22 @@ func (p *Prober) extractPreview(ctx context.Context, path string) ([]byte, image
 // The pixels come back unrotated, so the caller applies the EXIF orientation
 // as for any other preview. Returns nil, nil, nil when ffmpeg cannot decode
 // the file.
-func (p *Prober) extractHEICStill(ctx context.Context, path string) ([]byte, image.Image, error) {
+func (p *Prober) extractHEICStill(ctx context.Context, path string, use decodebudget.Use) ([]byte, image.Image, *decodebudget.Share, error) {
 	still, err := p.runFFmpegImage(ctx, path, heicStillArgs(path))
 	if err != nil || len(still) == 0 {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	img, _, err := DecodeBounded(bytes.NewReader(still))
+	img, _, share, err := DecodeBounded(ctx, bytes.NewReader(still), use)
 	if errors.Is(err, ErrImageTooLarge) {
-		return nil, nil, ErrPreviewOverLimit
+		return nil, nil, nil, ErrPreviewOverLimit
 	}
 	if err != nil {
-		return nil, nil, nil //nolint:nilerr // an undecodable still means no preview
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, nil, nil, fmt.Errorf("probe: still %s: %w", path, ctxErr)
+		}
+		return nil, nil, nil, nil //nolint:nilerr // an undecodable still means no preview
 	}
-	return still, img, nil
+	return still, img, share, nil
 }
 
 // heicStillArgs builds ffmpeg's argv for one full-size JPEG of a HEIC/HEIF
@@ -296,7 +308,8 @@ func (p *Prober) ExtractVideoPoster(ctx context.Context, path string) ([]byte, e
 // ExtractVideoPosterWithTransform extracts a single representative frame from
 // the video at path, prepending vfPrefix to ffmpeg's -vf chain when non-empty.
 func (p *Prober) ExtractVideoPosterWithTransform(ctx context.Context, path string, vfPrefix []string) ([]byte, error) {
-	poster, _, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix)
+	poster, _, share, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix, decodebudget.Use{})
+	share.Release()
 	if errors.Is(err, ErrPreviewOverLimit) {
 		return nil, nil
 	}
@@ -306,15 +319,16 @@ func (p *Prober) ExtractVideoPosterWithTransform(ctx context.Context, path strin
 // ExtractVideoPosterImage is ExtractVideoPosterWithTransform returning the
 // decoded frame, so callers that need the pixels do not decode it a second
 // time. Returns nil, nil when there is no usable frame, and
-// ErrPreviewOverLimit when the only frames found exceed a limit.
-func (p *Prober) ExtractVideoPosterImage(ctx context.Context, path string, vfPrefix []string) (image.Image, error) {
-	_, img, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix)
-	return img, err
+// ErrPreviewOverLimit when the only frames found exceed a limit. The share is
+// released like ExtractPreviewImage's.
+func (p *Prober) ExtractVideoPosterImage(ctx context.Context, path string, vfPrefix []string, use decodebudget.Use) (image.Image, *decodebudget.Share, error) {
+	_, img, share, _, err := p.extractVideoPosterWithSeek(ctx, path, vfPrefix, use)
+	return img, share, err
 }
 
-func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vfPrefix []string) ([]byte, image.Image, string, error) {
+func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vfPrefix []string, use decodebudget.Use) ([]byte, image.Image, *decodebudget.Share, string, error) {
 	if !p.HasFFmpeg() {
-		return nil, nil, "", nil
+		return nil, nil, nil, "", nil
 	}
 	var overLimit error
 	for _, seek := range videoPosterSeekOffsets {
@@ -324,24 +338,24 @@ func (p *Prober) extractVideoPosterWithSeek(ctx context.Context, path string, vf
 			continue
 		}
 		if err != nil {
-			return nil, nil, "", err
+			return nil, nil, nil, "", err
 		}
 		if len(frame) == 0 {
 			continue
 		}
-		img, _, err := DecodeBounded(bytes.NewReader(frame))
+		img, _, share, err := DecodeBounded(ctx, bytes.NewReader(frame), use)
 		if err != nil {
 			if errors.Is(err, ErrImageTooLarge) {
 				overLimit = ErrPreviewOverLimit
 			}
 			continue
 		}
-		return frame, img, seek, nil
+		return frame, img, share, seek, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, nil, "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
+		return nil, nil, nil, "", fmt.Errorf("probe: ffmpeg %s: %w", path, ctxErr)
 	}
-	return nil, nil, "", overLimit
+	return nil, nil, nil, "", overLimit
 }
 
 // ExtractVideoPHash computes a perceptual hash for the video at path by
@@ -366,13 +380,18 @@ func (p *Prober) ExtractVideoPHash(ctx context.Context, path string, durationSec
 		if err != nil {
 			return nil, "", err
 		}
-		if ph, ok := hashDecodedJPEG(frame); ok {
+		ph, ok := hashDecodedJPEG(ctx, frame)
+		if err := ctx.Err(); err != nil {
+			return nil, "", fmt.Errorf("probe: video phash %s: %w", path, err)
+		}
+		if ok {
 			ms := int64(math.Round(seekSec * 1000))
 			return ph, fmt.Sprintf("video_frame@%d", ms), nil
 		}
 	}
 
-	_, poster, seek, err := p.extractVideoPosterWithSeek(ctx, path, nil)
+	_, poster, share, seek, err := p.extractVideoPosterWithSeek(ctx, path, nil, decodebudget.Use{PHash: true})
+	defer share.Release()
 	if err != nil && !errors.Is(err, ErrPreviewOverLimit) {
 		return nil, "", err
 	}
@@ -386,14 +405,15 @@ func (p *Prober) ExtractVideoPHash(ctx context.Context, path string, durationSec
 	return nil, "", nil
 }
 
-func hashDecodedJPEG(data []byte) (*int64, bool) {
+func hashDecodedJPEG(ctx context.Context, data []byte) (*int64, bool) {
 	if len(data) == 0 {
 		return nil, false
 	}
-	img, _, err := DecodeBounded(bytes.NewReader(data))
+	img, _, share, err := DecodeBounded(ctx, bytes.NewReader(data), decodebudget.Use{PHash: true})
 	if err != nil {
 		return nil, false
 	}
+	defer share.Release()
 	return hashFrame(img)
 }
 
@@ -472,18 +492,26 @@ func (p *Prober) ExtractPHash(ctx context.Context, path string) (*int64, error) 
 // orientation (1-8) so callers that already ran Exif do not spawn a second
 // exiftool process. Pass 0 when orientation is unknown.
 func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, orientation int) (*int64, error) {
-	if ph, err := p.decodeFileAndHash(path, orientation); err == nil {
+	if ph, err := p.decodeFileAndHash(ctx, path, orientation); err == nil {
 		return ph, nil
 	}
-
-	img, err := p.ExtractPreviewImage(ctx, path)
-	if err != nil || img == nil {
-		return nil, nil //nolint:nilerr // the perceptual hash is optional
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("probe: phash %s: %w", path, err)
 	}
-	if orientation == 0 && p.HasExiftool() {
+
+	// Read before the preview is decoded: a slow read must not hold a share.
+	if orientation == 0 && p.HasExiftool() && mediatype.IsImage(filepath.Ext(path)) {
 		if ori, err := p.ExifOrientation(ctx, path); err == nil && ori != 0 {
 			orientation = ori
 		}
+	}
+	img, share, err := p.ExtractPreviewImage(ctx, path, decodebudget.Use{PHash: true})
+	defer share.Release()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, fmt.Errorf("probe: phash %s: %w", path, ctxErr)
+	}
+	if err != nil || img == nil {
+		return nil, nil //nolint:nilerr // the perceptual hash is optional
 	}
 	img = orientForPHash(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
@@ -493,7 +521,7 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 	return &hash, nil
 }
 
-func (p *Prober) decodeFileAndHash(path string, orientation int) (*int64, error) {
+func (p *Prober) decodeFileAndHash(ctx context.Context, path string, orientation int) (*int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -507,10 +535,11 @@ func (p *Prober) decodeFileAndHash(path string, orientation int) (*int64, error)
 		}
 	}
 
-	img, _, err := DecodeBoundedForPath(f, path)
+	img, _, share, err := DecodeBoundedForPath(ctx, f, path, decodebudget.Use{PHash: true})
 	if err != nil {
 		return nil, err
 	}
+	defer share.Release()
 	img = orientForPHash(img, orientation)
 	hash, err := hashing.PerceptualHash(img)
 	if err != nil {
@@ -540,31 +569,64 @@ var errRawTIFF = errors.New("probe: skipping native TIFF decode for camera RAW f
 
 // DecodeBounded is image.Decode that first reads only the header
 // (image.DecodeConfig) and refuses images over MaxDecodePixels, so a
-// decompression bomb never reaches the allocating decode.
-func DecodeBounded(r io.ReadSeeker) (image.Image, string, error) {
-	return decodeBounded(r, true)
+// decompression bomb never reaches the allocating decode. Before allocating it
+// takes a share of the process's decode budget, sized from the header and use,
+// waiting if need be; the caller releases the share once the image is gone,
+// and must not hold one already (internal/decodebudget). On error no share is
+// held.
+func DecodeBounded(ctx context.Context, r io.ReadSeeker, use decodebudget.Use) (image.Image, string, *decodebudget.Share, error) {
+	return decodeBounded(ctx, r, true, use)
 }
 
 // DecodeBoundedForPath is DecodeBounded that also refuses native TIFF decoding
 // for camera RAW extensions (mediatype.IsRaw), preventing uncompressed DNG/RAW
 // IFD0 mosaics from bypassing embedded-preview extraction.
-func DecodeBoundedForPath(r io.ReadSeeker, path string) (image.Image, string, error) {
-	return decodeBounded(r, !mediatype.IsRaw(filepath.Ext(path)))
+func DecodeBoundedForPath(ctx context.Context, r io.ReadSeeker, path string, use decodebudget.Use) (image.Image, string, *decodebudget.Share, error) {
+	return decodeBounded(ctx, r, !mediatype.IsRaw(filepath.Ext(path)), use)
 }
 
-func decodeBounded(r io.ReadSeeker, allowRawTIFF bool) (image.Image, string, error) {
+func decodeBounded(ctx context.Context, r io.ReadSeeker, allowRawTIFF bool, use decodebudget.Use) (image.Image, string, *decodebudget.Share, error) {
 	cfg, format, err := image.DecodeConfig(r)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	if !allowRawTIFF && format == "tiff" {
-		return nil, "", errRawTIFF
+		return nil, "", nil, errRawTIFF
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
-		return nil, "", ErrImageTooLarge
+		return nil, "", nil, ErrImageTooLarge
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
-	return image.Decode(r)
+	var frame decodebudget.JPEGFrame
+	if format == "jpeg" {
+		frame = decodebudget.ReadJPEGFrame(r)
+		if _, err := r.Seek(0, io.SeekStart); err != nil {
+			return nil, "", nil, err
+		}
+	}
+	cost := decodebudget.Cost(cfg, use, frame)
+	// An encoded image already in memory (a preview, a frame) is held too.
+	if buffered, ok := r.(*bytes.Reader); ok {
+		cost += buffered.Size()
+	}
+	share, err := decodebudget.Default().Acquire(ctx, cost)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("probe: waiting for decode budget: %w", err)
+	}
+	// Deferred, so a decoder that panics on a malformed file (the HTTP
+	// server recovers) does not keep the share for good.
+	decoded := false
+	defer func() {
+		if !decoded {
+			share.Release()
+		}
+	}()
+	img, format, err := image.Decode(r)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	decoded = true
+	return img, format, share, nil
 }

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	attributionusers "github.com/s3ntin3l8/branchdam/internal/users"
 
 	"github.com/s3ntin3l8/branchdam/internal/agent"
@@ -65,6 +66,8 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	// use separately from the number of probe workers -- exiftool is a probe
 	// stage concern now, not a hash stage one.
 	const maxExiftoolProcesses = 8
+	// Before anything decodes: every image decode shares this budget.
+	decodebudget.Configure(cfg.Workers.DecodeMemoryMB)
 	prober := probe.NewWithExiftoolPool(min(probeWorkers, maxExiftoolProcesses))
 	if !prober.HasExiftool() {
 		log.Warn("exiftool not found on PATH -- EXIF/XMP extraction disabled, falling back to fast_hash indexing per spec directive 9.4")

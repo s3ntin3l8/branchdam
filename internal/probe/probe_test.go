@@ -1022,8 +1022,8 @@ func TestExtractVideoPHashRejectsUniformFrame(t *testing.T) {
 	if err := png.Encode(&buf, solid); err != nil {
 		t.Fatalf("png.Encode: %v", err)
 	}
-	if ph, ok := hashDecodedJPEG(buf.Bytes()); ok || ph != nil {
-		t.Fatalf("hashDecodedJPEG(solid) = (%v, %v), want (nil, false)", ph, ok)
+	if ph, ok := hashDecodedJPEG(context.Background(), buf.Bytes()); ok || ph != nil {
+		t.Fatalf("hashDecodedJPEG(context.Background(), solid) = (%v, %v), want (nil, false)", ph, ok)
 	}
 
 	requireTool(t, "ffmpeg")

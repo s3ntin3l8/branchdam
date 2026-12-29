@@ -115,7 +115,7 @@ func TestClipScanWarnsOncePerItem(t *testing.T) {
 	scan := clipScan{log: slog.New(warns), node: 7}
 	enc := &flakyEncoder{}
 	for ms := range int64(3) {
-		if err := scan.add(context.Background(), enc, thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 64, 64))}, ms); err != nil {
+		if err := scan.add(context.Background(), enc, &thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 64, 64))}, ms); err != nil {
 			t.Fatal(err)
 		}
 	}

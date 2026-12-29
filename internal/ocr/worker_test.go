@@ -81,7 +81,7 @@ func (f *fakeFrames) VideoFrame(_ context.Context, path string, sec float64, _ i
 	return f.jpeg, nil
 }
 
-func (f *fakeFrames) Still(context.Context, string) (thumbs.Still, error) {
+func (f *fakeFrames) Still(context.Context, string, int) (thumbs.Still, error) {
 	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 4, 4))}, nil
 }
 
@@ -90,7 +90,7 @@ func (f *fakeFrames) HasFFmpeg() bool { return f.hasFFmpeg }
 // unsupportedStill mimics a RAW file the thumbnail decoder cannot read.
 type unsupportedStill struct{ *fakeFrames }
 
-func (unsupportedStill) Still(context.Context, string) (thumbs.Still, error) {
+func (unsupportedStill) Still(context.Context, string, int) (thumbs.Still, error) {
 	return thumbs.Still{}, thumbs.ErrUnsupported
 }
 

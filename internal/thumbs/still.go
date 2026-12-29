@@ -3,6 +3,7 @@ package thumbs
 import (
 	"image"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
@@ -15,6 +16,16 @@ type Still struct {
 	Image image.Image
 	// Orientation is the EXIF orientation (1-8); 0 when unknown.
 	Orientation int
+	// share is the decode budget Image holds; see Release.
+	share *decodebudget.Share
+}
+
+// Release drops the image and returns its share of the decode budget. Call it
+// as soon as the smaller copies are made: before a slow call such as a model
+// service request, and before decoding anything else.
+func (s *Still) Release() {
+	s.Image = nil
+	s.share.Release()
 }
 
 // Oriented returns the image upright with its longest edge at most maxEdgePx.

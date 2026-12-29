@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
+
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 
@@ -230,7 +232,7 @@ func TestDecodeWebPTIFFBMP(t *testing.T) {
 			t.Fatalf("write %s: %v", fx.name, err)
 		}
 
-		img, _, err := DecodeBounded(bytes.NewReader(fx.data))
+		img, _, _, err := DecodeBounded(context.Background(), bytes.NewReader(fx.data), decodebudget.Use{})
 		if err != nil {
 			t.Fatalf("DecodeBounded(%s): %v", fx.name, err)
 		}

@@ -107,7 +107,7 @@ func TestCacheFrameAppliesExifOrientation(t *testing.T) {
 	writeOrientation6JPEG(t, imgPath, 200, 100)
 
 	cache := New(t.TempDir(), guard, probe.New(), 0)
-	frame, err := cache.Frame(context.Background(), imgPath)
+	frame, err := cache.Frame(context.Background(), imgPath, 1600)
 	if err != nil {
 		t.Fatalf("Frame: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestCacheFrameOversizedExifOrientation(t *testing.T) {
 	writeOrientation6JPEG(t, imgPath, 200, 100) // 20,000 px > 10,000
 
 	cache := New(t.TempDir(), guard, probe.New(), 0)
-	frame, err := cache.Frame(context.Background(), imgPath)
+	frame, err := cache.Frame(context.Background(), imgPath, 1600)
 	if err != nil {
 		t.Fatalf("Frame: %v", err)
 	}

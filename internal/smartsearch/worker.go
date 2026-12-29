@@ -17,6 +17,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/immichml"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
@@ -584,6 +585,7 @@ func (w *Worker) process(ctx context.Context, enc Encoder, cfg Config, model str
 // scan samples row's frames and, unless qualityOnly, encodes them. The
 // quality metrics are measured on the same decoded frames: no extra decode.
 func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.ListClipScanCandidatesRow, qualityOnly bool) (scanResult, error) {
+	ctx = decodebudget.Background(ctx)
 	// The source must resolve inside a configured storage location; ffmpeg
 	// and the still decoder only ever read it.
 	if w.guard != nil {
@@ -607,11 +609,17 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			if len(data) == 0 {
 				continue
 			}
-			img, _, err := probe.DecodeBounded(bytes.NewReader(data))
+			img, _, share, err := probe.DecodeBounded(ctx, bytes.NewReader(data), decodebudget.Use{})
 			if err != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return scanResult{}, cerr
+				}
 				continue
 			}
-			if err := scan.add(ctx, enc, thumbs.Still{Image: img}, int64(sec*1000)); err != nil {
+			// ffmpeg already scaled the frame, so it is small enough to
+			// keep through encoding without a share.
+			share.Release()
+			if err := scan.add(ctx, enc, &thumbs.Still{Image: img}, int64(sec*1000)); err != nil {
 				return scanResult{}, err
 			}
 		}
@@ -622,7 +630,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			return scanResult{state: "SKIPPED", reason: "no usable video frames (unsupported codec, or frames over the decode limit)"}, nil
 		}
 	} else {
-		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
+		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath, FrameMaxPx)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"}, nil
 		}
@@ -632,7 +640,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			}
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
-		if err := scan.add(ctx, enc, still, 0); err != nil {
+		if err := scan.add(ctx, enc, &still, 0); err != nil {
 			return scanResult{}, err
 		}
 	}
@@ -674,8 +682,10 @@ type clipScan struct {
 
 // add measures and encodes one frame. The metrics do not meaningfully depend
 // on rotation, so they are measured on the frame as decoded; only the encoded copy is
-// turned upright. An error records nothing.
-func (s *clipScan) add(ctx context.Context, enc Encoder, still thumbs.Still, ms int64) error {
+// turned upright. It releases still before calling the engine. An error
+// records nothing.
+func (s *clipScan) add(ctx context.Context, enc Encoder, still *thumbs.Still, ms int64) error {
+	defer still.Release()
 	s.metrics = append(s.metrics, quality.Measure(still.Image))
 	if s.qualityOnly || s.failed != "" {
 		return nil
@@ -684,6 +694,7 @@ func (s *clipScan) add(ctx context.Context, enc Encoder, still thumbs.Still, ms 
 	if err := jpeg.Encode(&buf, still.Oriented(FrameMaxPx), &jpeg.Options{Quality: 90}); err != nil {
 		return nil //nolint:nilerr // a frame that cannot be encoded is left out
 	}
+	still.Release()
 	vec, err := enc.EncodeImage(ctx, buf.Bytes())
 	if err != nil {
 		if ctx.Err() != nil {

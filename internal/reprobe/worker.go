@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/indexer"
 	"github.com/s3ntin3l8/branchdam/internal/pipeline"
 )
@@ -383,7 +384,7 @@ func (w *Worker) refreshOne(ctx context.Context, row sqlcgen.ListReprobeCandidat
 		return w.fail(ctx, row, fp, "path is not on a readable storage location", err)
 	}
 	rec := indexer.Record{Path: row.FilePath, Size: fi.Size(), ModTime: fi.ModTime()}
-	err = pipeline.RefreshMetadata(ctx, w.deps, location, rec)
+	err = pipeline.RefreshMetadata(decodebudget.Background(ctx), w.deps, location, rec)
 	switch {
 	case err == nil:
 		w.clearAttempt(ctx, row.ID)

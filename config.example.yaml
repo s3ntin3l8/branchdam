@@ -40,6 +40,8 @@ workers:
   fullHashPolicy: tier3_and_collision   # always | tier3_and_collision | never
   perceptualHash: true            # default true; disable to skip pHash extraction
                                    # (Tier-3 heuristic matching needs this on)
+  decodeMemoryMB: 1024             # memory all image decodes may hold at once; a
+                                   # larger image runs alone. 0 = default (1024)
 
 thumbnails:
   # JPEG thumbnail cache (internal/thumbs). cacheDir lives on the app's own
