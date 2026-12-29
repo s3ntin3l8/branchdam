@@ -164,33 +164,18 @@ func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hd
 
 // Frame decodes the still image at filePath through the same paths as
 // Generate (Go's decoders, then an exiftool-extracted embedded preview for
-// RAW, or ffmpeg for HEIC/HEIF), applying EXIF orientation without caching. Images within
-// probe.MaxOrientationPixels (or without non-trivial orientation) are returned
-// at full resolution; larger oriented stills (e.g. 45-102 MP cameras) are
-// downscaled to fit within probe.MaxOrientationPixels before rotating so
-// ApplyOrientation never skips rotation. Used by internal/faces and
-// internal/smartsearch, which need more pixels than a thumbnail. Returns
-// ErrUnsupported when nothing decodes. Videos are not handled here.
-func (c *Cache) Frame(ctx context.Context, filePath string) (image.Image, error) {
+// RAW, or ffmpeg for HEIC/HEIF) without caching. The result is full size and
+// unrotated, with its EXIF orientation: Still.Oriented gives the upright
+// image at the size a consumer needs. Used by internal/faces,
+// internal/smartsearch and internal/ocr, which need more pixels than a
+// thumbnail. Returns ErrUnsupported when nothing decodes. Videos are not
+// handled here.
+func (c *Cache) Frame(ctx context.Context, filePath string) (Still, error) {
 	img, orientation, err := c.decodeStillRaw(ctx, filePath)
 	if err != nil {
-		return nil, err
+		return Still{}, err
 	}
-	if orientation >= 2 && orientation <= 8 {
-		b := img.Bounds()
-		w, h := b.Dx(), b.Dy()
-		if w > 0 && h > 0 && int64(w) > probe.MaxOrientationPixels/int64(h) {
-			scale := math.Sqrt(float64(probe.MaxOrientationPixels) / float64(int64(w)*int64(h)))
-			maxEdge := max(1, int(math.Floor(float64(max(w, h))*scale)))
-			// For a 1-px-tall/wide strip the short edge clamps to 1, so keep the
-			// long edge within MaxOrientationPixels too.
-			if float64(min(w, h))*scale < 1 {
-				maxEdge = min(maxEdge, int(probe.MaxOrientationPixels))
-			}
-			img = scaleToMaxEdge(img, maxEdge)
-		}
-	}
-	return probe.ApplyOrientation(img, orientation), nil
+	return Still{Image: img, Orientation: orientation}, nil
 }
 
 func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Image, int, error) {

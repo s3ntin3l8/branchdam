@@ -83,11 +83,11 @@ func (w *world) VideoFrame(_ context.Context, path string, sec float64, _ int) (
 	return buf.Bytes(), nil
 }
 
-func (w *world) Still(_ context.Context, path string) (image.Image, error) {
+func (w *world) Still(_ context.Context, path string) (thumbs.Still, error) {
 	if w.unsup[path] {
-		return nil, thumbs.ErrUnsupported
+		return thumbs.Still{}, thumbs.ErrUnsupported
 	}
-	return frameImage(w.index(path), 0), nil
+	return thumbs.Still{Image: frameImage(w.index(path), 0)}, nil
 }
 
 func (w *world) Ping(context.Context) error {

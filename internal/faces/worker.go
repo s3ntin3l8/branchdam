@@ -80,7 +80,7 @@ type FrameSource interface {
 	// longest edge is at most maxEdge pixels; 0 keeps the source size.
 	VideoFrame(ctx context.Context, path string, sec float64, maxEdge int) ([]byte, error)
 	// Still decodes an image file; thumbs.ErrUnsupported when it cannot.
-	Still(ctx context.Context, path string) (image.Image, error)
+	Still(ctx context.Context, path string) (thumbs.Still, error)
 }
 
 // Worker scans originals for faces in the background. Create with
@@ -536,7 +536,7 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 			return scanResult{state: "SKIPPED", reason: "no usable video frames (unsupported codec, or frames over the decode limit)"}, nil
 		}
 	} else {
-		img, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
+		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"}, nil
 		}
@@ -546,7 +546,7 @@ func (w *Worker) scan(ctx context.Context, det Detector, cfg Config, row sqlcgen
 			}
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
-		if reason, err := w.detectFrame(ctx, det, cfg, row.ID, &scan, img, 0); err != nil {
+		if reason, err := w.detectFrame(ctx, det, cfg, row.ID, &scan, still.Oriented(cfg.FrameMaxPx), 0); err != nil {
 			return scanResult{}, err
 		} else if reason != "" {
 			return scanResult{state: "FAILED", reason: reason}, nil
@@ -648,9 +648,9 @@ func (m mediaFrames) VideoFrame(ctx context.Context, path string, sec float64, m
 	return m.prober.ExtractScaledVideoFrame(ctx, path, sec, maxEdge)
 }
 
-func (m mediaFrames) Still(ctx context.Context, path string) (image.Image, error) {
+func (m mediaFrames) Still(ctx context.Context, path string) (thumbs.Still, error) {
 	if m.cache == nil {
-		return nil, thumbs.ErrUnsupported
+		return thumbs.Still{}, thumbs.ErrUnsupported
 	}
 	return m.cache.Frame(ctx, path)
 }

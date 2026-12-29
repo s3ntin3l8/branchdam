@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
 // Default per-call budgets for a FrameSource.
@@ -62,17 +62,17 @@ func (t SourceTimeouts) VideoFrame(ctx context.Context, src FrameSource, path st
 
 // Still is src.Still under the still-decode budget. An image returned after
 // the budget ran out is refused too: thumbs.Cache.Frame ignores a failed
-// orientation read, so it may be unrotated.
-func (t SourceTimeouts) Still(ctx context.Context, src FrameSource, path string) (image.Image, error) {
+// orientation read, so its orientation may be missing.
+func (t SourceTimeouts) Still(ctx context.Context, src FrameSource, path string) (thumbs.Still, error) {
 	limit := orDefault(t.Decode, defaultStillTimeout)
 	cctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	img, err := src.Still(cctx, path)
 	if perr := ctx.Err(); perr != nil {
-		return nil, perr
+		return thumbs.Still{}, perr
 	}
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
-		return nil, fmt.Errorf("decode still: timed out after %s", limit)
+		return thumbs.Still{}, fmt.Errorf("decode still: timed out after %s", limit)
 	}
 	return img, err
 }

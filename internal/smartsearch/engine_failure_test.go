@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/testutil"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
 // flakyEncoder times out on 64 px wide images only; diesWithCall makes the
@@ -114,7 +115,7 @@ func TestClipScanWarnsOncePerItem(t *testing.T) {
 	scan := clipScan{log: slog.New(warns), node: 7}
 	enc := &flakyEncoder{}
 	for ms := range int64(3) {
-		if err := scan.add(context.Background(), enc, image.NewRGBA(image.Rect(0, 0, 64, 64)), ms); err != nil {
+		if err := scan.add(context.Background(), enc, thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 64, 64))}, ms); err != nil {
 			t.Fatal(err)
 		}
 	}

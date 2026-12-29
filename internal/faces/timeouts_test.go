@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/testutil"
+	"github.com/s3ntin3l8/branchdam/internal/testutil/framestest"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
 var blockingCalls = []struct{ call, ext, reason string }{
@@ -24,7 +26,7 @@ func TestHungMediaCallFailsTheScan(t *testing.T) {
 		t.Run(tc.call, func(t *testing.T) {
 			e := newEnv(t)
 			id, _ := e.node(tc.ext, e.locID, []int{1})
-			w := e.worker(WithFrameSource(testutil.BlockingFrames{Block: tc.call}), WithSourceTimeouts(short))
+			w := e.worker(WithFrameSource(framestest.BlockingFrames{Block: tc.call}), WithSourceTimeouts(short))
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 10*time.Second))
 			defer cancel()
 			s, err := w.Run(ctx)
@@ -45,7 +47,7 @@ func TestShutdownDuringMediaCallRecordsNothing(t *testing.T) {
 			e := newEnv(t)
 			id, _ := e.node(tc.ext, e.locID, []int{1})
 			started := make(chan struct{}, 1)
-			w := e.worker(WithFrameSource(testutil.BlockingFrames{Block: tc.call, Started: started}))
+			w := e.worker(WithFrameSource(framestest.BlockingFrames{Block: tc.call, Started: started}))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go func() {
@@ -63,16 +65,16 @@ func TestShutdownDuringMediaCallRecordsNothing(t *testing.T) {
 }
 
 // lateStill returns an image only after its budget has run out.
-type lateStill struct{ testutil.BlockingFrames }
+type lateStill struct{ framestest.BlockingFrames }
 
-func (lateStill) Still(ctx context.Context, _ string) (image.Image, error) {
+func (lateStill) Still(ctx context.Context, _ string) (thumbs.Still, error) {
 	<-ctx.Done()
-	return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
+	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 4, 4))}, nil
 }
 
 func TestStillDecodedAfterTheBudgetIsRefused(t *testing.T) {
-	img, err := SourceTimeouts{Decode: time.Millisecond}.Still(context.Background(), lateStill{}, "a.heic")
-	if img != nil || err == nil || !strings.Contains(err.Error(), "timed out") {
-		t.Fatalf("Still = %v, %v", img, err)
+	still, err := SourceTimeouts{Decode: time.Millisecond}.Still(context.Background(), lateStill{}, "a.heic")
+	if still.Image != nil || err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("Still = %v, %v", still, err)
 	}
 }

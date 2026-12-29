@@ -199,7 +199,8 @@ sometimes re-timed (`graph.ClipSimilarityResolver`, `internal/graph/clip.go`).
 
 Culling signals for finding the sharp, well-exposed takes of a shoot. The smart-search
 worker measures them on the frames it already samples (no extra decode or ffmpeg call;
-before the 448 px CLIP resize), so they exist only while smart search is enabled and the
+before the 448 px CLIP resize; a still is measured as decoded, before it is turned upright,
+because the metrics do not meaningfully depend on rotation), so they exist only while smart search is enabled and the
 machine-learning service is reachable. Code: `internal/quality` (pure functions on an
 `image.Image`), `internal/smartsearch/worker.go` (storage).
 

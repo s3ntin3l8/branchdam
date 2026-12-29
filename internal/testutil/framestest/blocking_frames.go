@@ -1,8 +1,12 @@
-package testutil
+// Package framestest holds faces.FrameSource fakes. It is separate from
+// testutil because it needs thumbs, whose own tests import testutil.
+package framestest
 
 import (
 	"context"
 	"image"
+
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
 // BlockingFrames is a faces.FrameSource whose Block call ("duration",
@@ -39,11 +43,11 @@ func (b BlockingFrames) VideoFrame(ctx context.Context, _ string, _ float64, _ i
 }
 
 // Still implements faces.FrameSource.
-func (b BlockingFrames) Still(ctx context.Context, _ string) (image.Image, error) {
+func (b BlockingFrames) Still(ctx context.Context, _ string) (thumbs.Still, error) {
 	if err := b.wait(ctx, "still"); err != nil {
-		return nil, err
+		return thumbs.Still{}, err
 	}
-	return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
+	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 4, 4))}, nil
 }
 
 // HasFFmpeg reports that video frames can be extracted.

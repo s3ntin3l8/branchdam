@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"image/jpeg"
 	"log/slog"
 	"strconv"
@@ -612,7 +611,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			if err != nil {
 				continue
 			}
-			if err := scan.add(ctx, enc, img, int64(sec*1000)); err != nil {
+			if err := scan.add(ctx, enc, thumbs.Still{Image: img}, int64(sec*1000)); err != nil {
 				return scanResult{}, err
 			}
 		}
@@ -623,7 +622,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			return scanResult{state: "SKIPPED", reason: "no usable video frames (unsupported codec, or frames over the decode limit)"}, nil
 		}
 	} else {
-		img, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
+		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return scanResult{state: "SKIPPED", reason: "image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"}, nil
 		}
@@ -633,7 +632,7 @@ func (w *Worker) scan(ctx context.Context, enc Encoder, cfg Config, row sqlcgen.
 			}
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
-		if err := scan.add(ctx, enc, img, 0); err != nil {
+		if err := scan.add(ctx, enc, still, 0); err != nil {
 			return scanResult{}, err
 		}
 	}
@@ -673,14 +672,16 @@ type clipScan struct {
 	failed string
 }
 
-// add measures and encodes one frame. An error records nothing.
-func (s *clipScan) add(ctx context.Context, enc Encoder, img image.Image, ms int64) error {
-	s.metrics = append(s.metrics, quality.Measure(img))
+// add measures and encodes one frame. The metrics do not meaningfully depend
+// on rotation, so they are measured on the frame as decoded; only the encoded copy is
+// turned upright. An error records nothing.
+func (s *clipScan) add(ctx context.Context, enc Encoder, still thumbs.Still, ms int64) error {
+	s.metrics = append(s.metrics, quality.Measure(still.Image))
 	if s.qualityOnly || s.failed != "" {
 		return nil
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, thumbs.ScaleToMaxEdge(img, FrameMaxPx), &jpeg.Options{Quality: 90}); err != nil {
+	if err := jpeg.Encode(&buf, still.Oriented(FrameMaxPx), &jpeg.Options{Quality: 90}); err != nil {
 		return nil //nolint:nilerr // a frame that cannot be encoded is left out
 	}
 	vec, err := enc.EncodeImage(ctx, buf.Bytes())

@@ -65,6 +65,9 @@ builds, and can be the one an existing Immich already runs.
      stay as they are. Still images are not rescanned for a sampling change. The scan version
      (`faces.ScanVersion`) is bumped when a change to what a scan stores should rescan videos.
    - **Stills:** decoded like thumbnails, including RAW embedded previews; HEIC/HEIF through ffmpeg.
+     A photo is shrunk to the size the worker needs first and turned upright (EXIF orientation)
+     last, so a rotated photo costs no more memory than an unrotated one. Smart search and
+     on-screen text recognition read stills the same way.
    - Frames are scaled to `faces.frameMaxPx` (video frames by ffmpeg as they are extracted)
      and sent to `POST /predict` (faces at or above `faces.minScorePercent`).
    - **Memory per clip.** Frames are detected one at a time and then dropped. The scan keeps each

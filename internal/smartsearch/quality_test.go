@@ -15,6 +15,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/quality"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 )
 
 // countingFrames is a faces.FrameSource that serves a synthetic frame and
@@ -54,12 +55,12 @@ func (c *countingFrames) VideoFrame(context.Context, string, float64, int) ([]by
 	return buf.Bytes(), nil
 }
 
-func (c *countingFrames) Still(context.Context, string) (image.Image, error) {
+func (c *countingFrames) Still(context.Context, string) (thumbs.Still, error) {
 	c.stills.Add(1)
 	if c.failStills.Load() {
-		return nil, errors.New("read: input/output error")
+		return thumbs.Still{}, errors.New("read: input/output error")
 	}
-	return testFrame(), nil
+	return thumbs.Still{Image: testFrame()}, nil
 }
 
 func (c *countingFrames) total() int64 { return c.videoFrames.Load() + c.stills.Load() }
