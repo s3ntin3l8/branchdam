@@ -353,6 +353,30 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 	ctx := context.Background()
 	q := database.Reader
 
+	// A RAW covered by its camera JPEG.
+	var raw, jpeg sqlcgen.MediaNode
+	require.NoError(t, database.InTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, n := range []struct {
+			dst *sqlcgen.MediaNode
+			ext string
+		}{{&raw, ".dng"}, {&jpeg, ".jpg"}} {
+			node, err := q.InsertMediaNode(ctx, sqlcgen.InsertMediaNodeParams{
+				NodeUuid: "en-pair" + n.ext, StorageLocationID: seed.still.StorageLocationID, FilePath: "/enrich/pair" + n.ext,
+				FileName: "pair" + n.ext, FileExt: n.ext, SizeBytes: 100, MtimeUnix: 1000,
+				IndexingStatus: "INDEXED_FULL", GraphStatus: "LINKED", LifecycleState: "ACTIVE",
+			})
+			if err != nil {
+				return err
+			}
+			*n.dst = node
+		}
+		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: raw.ID, TargetNodeID: jpeg.ID, RelationshipType: "CAMERA_PAIR",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	}))
+
 	tr, err := q.ListTranscribeScanCandidates(ctx, sqlcgen.ListTranscribeScanCandidatesParams{
 		Model: "whisper", Exts: transcribe.CandidateExtensionsJSON(), MaxAttempts: 3, MaxDuration: 120, Lim: 1000,
 		AllowedLangs: "[]",
@@ -381,7 +405,7 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 	}
 	// Only nodes without stored rows are comparable: the candidate queries
 	// also list rows that went stale.
-	for _, n := range []sqlcgen.MediaNode{seed.bare, seed.still, seed.proxy, seed.archived, seed.setResult, seed.export} {
+	for _, n := range []sqlcgen.MediaNode{seed.bare, seed.still, seed.proxy, seed.archived, seed.setResult, seed.export, raw, jpeg} {
 		a, err := srv.applicability(ctx, n.ID)
 		require.NoError(t, err)
 		got := map[string]bool{"transcribe": a.Transcribe == 1, "ocr": a.Ocr == 1, "faces": a.Faces == 1, "clip": a.Clip == 1}
@@ -389,6 +413,9 @@ func TestEnrichmentApplicabilityMatchesCandidates(t *testing.T) {
 			assert.Equal(t, want[name][n.ID], applicable, "%s of %s", name, n.FileName)
 		}
 	}
+	paired, err := srv.applicability(ctx, raw.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, []int64{1, 1, 1}, []int64{paired.FacesPaired, paired.OcrPaired, paired.ClipPaired})
 	// Agreement alone would pass if both sides skipped the set's rendered
 	// result, so pin which FINAL_EXPORT target faces apply to.
 	assert.True(t, want["faces"][seed.setResult.ID], "a frame set's rendered result is scanned")

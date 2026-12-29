@@ -71,7 +71,7 @@ func (s *Server) handleAssetOcr(ctx context.Context, in *AssetPathInput) (*Asset
 			sourceID = source.MasterID
 			scan, err = s.db.Reader.GetOcrScan(ctx, sourceID)
 		case !errors.Is(merr, sql.ErrNoRows):
-			return nil, huma.Error500InternalServerError("get proxy master", merr)
+			return nil, huma.Error500InternalServerError("get text source", merr)
 		}
 	}
 	if errors.Is(err, sql.ErrNoRows) {

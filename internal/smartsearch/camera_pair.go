@@ -98,11 +98,13 @@ func (w *Worker) copyPairQuality(ctx context.Context) (bool, error) {
 		if err != nil || len(peek) == 0 {
 			return changed, err
 		}
+		var copied int
 		if err := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			rows, err := list(q)
 			if err != nil {
 				return err
 			}
+			copied = len(rows)
 			for _, r := range rows {
 				if err := q.DeleteClipPairQuality(ctx, r.RawID); err != nil {
 					return err
@@ -115,7 +117,7 @@ func (w *Worker) copyPairQuality(ctx context.Context) (bool, error) {
 		}); err != nil {
 			return changed, err
 		}
-		changed = true
+		changed = changed || copied > 0
 		if len(peek) < w.batchSize {
 			return changed, nil
 		}
