@@ -43,6 +43,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 
 	w, finishUpload := s.uploadTimeouts(w, r)
 	defer finishUpload()
+	defer s.uploadHold.Begin()()
 
 	mr, err := r.MultipartReader()
 	if err != nil {

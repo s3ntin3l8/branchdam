@@ -113,6 +113,7 @@ func (s *Server) handleAgentUpload(w http.ResponseWriter, r *http.Request) {
 
 	w, finishUpload := s.uploadTimeouts(w, r)
 	defer finishUpload()
+	defer s.uploadHold.Begin()()
 
 	// Resolve the paired user's ID for uploaded_by_user_id attribution.
 	// Agent principals are KindMachine with no ExternalUID, so the

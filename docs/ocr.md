@@ -81,6 +81,10 @@ or still that has no current scan:
   capped by `ocr.maxFramesPerClip`.
 - **Photo**: recognises the image itself, recorded at frame 0.
 
+While files are being uploaded the worker starts no new file, until 60
+seconds after the last upload activity, for at most 30 minutes per hold
+(see [people.md](people.md) "How it works"). Held files stay "to do".
+
 Each sampled frame is scaled to at most 1920 px and sent to the engine.
 Recognised lines below `ocr.minConfidence` are dropped. A completed scan
 replaces the node's lines in one short writer transaction; the
