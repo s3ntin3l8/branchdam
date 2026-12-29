@@ -249,3 +249,26 @@ func TestCameraPairStillChoice(t *testing.T) {
 		t.Fatalf("RAW with an exports-tier JPEG was not scanned")
 	}
 }
+
+// A face a person moved into an unnamed group has no assigned_by, and is
+// still their decision.
+func TestCameraPairKeepsFaceMovedToUnnamedGroup(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	raw, _ := e.node(".dng", e.locID, []int{1})
+	other, _ := e.node(".mov", e.locID, []int{2})
+	e.run()
+	moved, target := e.appearances(raw)[0].ID, e.appearances(other)[0].ClusterID.Int64
+	if err := e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := MoveTx(ctx, q, moved, target)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	still, _ := e.node(".jpg", e.locID, []int{1})
+	e.pair(raw, still, "AUTO_ACCEPTED")
+	e.run()
+	if got := e.appearances(raw); len(got) != 1 || got[0].ID != moved {
+		t.Fatalf("moved face removed: %+v", got)
+	}
+}

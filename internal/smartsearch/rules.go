@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -177,7 +178,7 @@ func (w *Worker) applyNode(ctx context.Context, model string, rules []rule, node
 				continue
 			}
 			if t := want[nodeID]; t != nil {
-				want[raw] = t
+				want[raw] = maps.Clone(t)
 			}
 			ids = append(ids, raw)
 		}

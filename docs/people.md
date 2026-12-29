@@ -44,17 +44,24 @@ is left out of face recognition, smart search and on-screen text while all of th
   to a `jpg`/`jpeg`/`heic`/`heif`;
 - the still is live (`ACTIVE` or `HIDDEN`, not superseded);
 - that worker analyses the still itself (for example, faces never scans a still on an exports
-  location, so such a pair leaves the RAW scanned).
+  location, so such a pair leaves the RAW scanned);
+- the still's current file version was not skipped as unreadable and has not failed three times.
+  A JPEG or HEIC that cannot be analysed leaves the RAW to be analysed itself. For on-screen text,
+  a JPEG with no text counts as read.
 
 With several such stills, the one with the lowest node id is used. The RAW shows the still's
 people (`faces_proxy`), text and search results wherever a proxy shows its master's, and so do
 the RAW's own proxies. It takes the still's `quality:score`.
 
+A face moved into an unnamed group through the API is recorded from migration 00147 on
+(`face_appearances.moved_by_hand`); an earlier such move left no trace and cannot be told apart
+from the matcher's own grouping.
+
 **A RAW analysed before it was paired** keeps its own results until the still has been
 analysed with the current settings. The worker's next pass then removes them in small batches:
 
 - automatic faces, and the RAW's OCR lines, frame vectors and scan states, are removed;
-- faces a person confirmed, assigned, rejected or answered a suggestion for are kept, as is
+- faces a person confirmed, assigned, moved, rejected or answered a suggestion for are kept, as is
   the last face of a named, hidden or "not the same person" cluster;
 - people added by hand or imported from Immich, and slate proposals, are not touched.
 

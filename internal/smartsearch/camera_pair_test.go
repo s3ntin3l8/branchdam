@@ -2,9 +2,11 @@ package smartsearch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -32,7 +34,7 @@ func (pairFrames) VideoFrame(context.Context, string, float64, int) ([]byte, err
 	return nil, nil
 }
 
-func (pairFrames) Still(context.Context, string) (thumbs.Still, error) {
+func (pairFrames) Still(context.Context, string, int) (thumbs.Still, error) {
 	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 16, 16))}, nil
 }
 
@@ -126,4 +128,53 @@ func TestCameraPairEmbeddedOnce(t *testing.T) {
 	if !e.idx.Has(raw) || e.states()[raw].State != "DONE" {
 		t.Fatal("RAW not embedded after its JPEG went")
 	}
+}
+
+// A rule that cannot be scored keeps each node's own tags: the RAW's must not
+// travel to its JPEG.
+func TestCameraPairRuleTagsDoNotLeakToStill(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	raw := e.node(filepath.Join(e.root, "archive", "a.dng"), e.locID)
+	still := e.node(filepath.Join(e.root, "archive", "a.jpg"), e.locID)
+	w := NewWorker(e.db, nil, nil, nil, e.idx, e.config, 1, nil, WithFrameSource(pairFrames{}),
+		WithEncoder(func(Config) Encoder { return leakEncoder{} }))
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+			SourceNodeID: raw, TargetNodeID: still, RelationshipType: "CAMERA_PAIR",
+			Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+		})
+		return err
+	})
+	if _, err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.addRule("good", "a thing", 0)
+	e.addRule("old", "bad", 0)
+	e.tx(func(q *sqlcgen.Queries) error {
+		uid, err := q.EnsureSystemUser(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = q.UpsertAutoTag(ctx, sqlcgen.UpsertAutoTagParams{
+			NodeID: raw, Tag: "old", Confidence: 0.5, Model: e.cfg.Model, CreatedByUserID: uid,
+		})
+		return err
+	})
+	w.ruleGen.Add(1)
+	_, _ = w.Run(ctx)
+	got, err := e.db.Reader.ListAutoTagsIn(ctx, fmt.Sprintf("[%d]", still))
+	if err != nil || len(got) != 1 || got[0].Tag != "good" {
+		t.Fatalf("still tags = %v %v", got, err)
+	}
+}
+
+// leakEncoder cannot encode the prompt "bad".
+type leakEncoder struct{ pairEncoder }
+
+func (leakEncoder) EncodeText(_ context.Context, text string) ([]float32, error) {
+	if strings.Contains(text, "bad") {
+		return nil, errors.New("cannot encode")
+	}
+	return []float32{1, 0, 0, 0}, nil
 }

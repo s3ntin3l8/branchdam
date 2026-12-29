@@ -1093,6 +1093,9 @@ func MoveTx(ctx context.Context, q *sqlcgen.Queries, appearanceID, clusterID int
 	if _, err := getCluster(ctx, q, clusterID); err != nil {
 		return Removed{}, err
 	}
+	if err := q.MarkFaceMovedByHand(ctx, a.ID); err != nil {
+		return Removed{}, err
+	}
 	removed, err := moveTx(ctx, q, a, clusterID)
 	if err != nil {
 		return Removed{}, err

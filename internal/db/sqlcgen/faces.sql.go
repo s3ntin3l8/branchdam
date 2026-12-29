@@ -604,7 +604,7 @@ func (q *Queries) DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, mast
 
 const getFaceAppearance = `-- name: GetFaceAppearance :one
 SELECT id, node_id, cluster_id, embedding, best_score, best_frame_ms, x1, y1, x2, y2,
-       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at
+       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at, moved_by_hand
 FROM face_appearances WHERE id = ?1
 `
 
@@ -630,6 +630,7 @@ func (q *Queries) GetFaceAppearance(ctx context.Context, id int64) (FaceAppearan
 		&i.Similarity,
 		&i.Model,
 		&i.CreatedAt,
+		&i.MovedByHand,
 	)
 	return i, err
 }
@@ -1150,16 +1151,17 @@ func (q *Queries) ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID
 }
 
 const listFaceAppearanceOwnershipForNode = `-- name: ListFaceAppearanceOwnershipForNode :many
-SELECT id, cluster_id, embedding, state, assigned_by FROM face_appearances
+SELECT id, cluster_id, embedding, state, assigned_by, moved_by_hand FROM face_appearances
 WHERE node_id = ?1 ORDER BY id
 `
 
 type ListFaceAppearanceOwnershipForNodeRow struct {
-	ID         int64
-	ClusterID  sql.NullInt64
-	Embedding  []byte
-	State      string
-	AssignedBy sql.NullString
+	ID          int64
+	ClusterID   sql.NullInt64
+	Embedding   []byte
+	State       string
+	AssignedBy  sql.NullString
+	MovedByHand int64
 }
 
 func (q *Queries) ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error) {
@@ -1177,6 +1179,7 @@ func (q *Queries) ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID
 			&i.Embedding,
 			&i.State,
 			&i.AssignedBy,
+			&i.MovedByHand,
 		); err != nil {
 			return nil, err
 		}

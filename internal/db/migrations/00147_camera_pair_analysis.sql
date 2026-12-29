@@ -1,4 +1,8 @@
 -- +goose Up
+-- A face a person moved into an unnamed group has no other trace of that
+-- decision (assigned_by is only set for named people).
+ALTER TABLE face_appearances ADD COLUMN moved_by_hand INTEGER NOT NULL DEFAULT 0
+    CHECK (moved_by_hand IN (0, 1));
 -- The face, smart search and on-screen text workers analyse a camera's
 -- RAW+JPEG shot once (issue #1848): a RAW with an accepted CAMERA_PAIR edge to
 -- a JPEG/HEIC is left out as a candidate and shows the still's results.
@@ -25,7 +29,10 @@ WHERE e.relationship_type = 'CAMERA_PAIR' AND e.is_active = 1
 
 -- The still each worker would analyse itself (its candidate query's
 -- eligibility rules, without the scan bookkeeping), lowest id when a RAW has
--- several. A still that is no candidate leaves the RAW a candidate.
+-- several. A still that is no candidate leaves the RAW a candidate, and so
+-- does one the worker cannot analyse: its current file version was skipped
+-- as unreadable, or failed MaxAttempts (3) times. For OCR a skip saying
+-- "no text" is a finished read, not an unreadable file.
 
 -- Keep in step with ListFaceScanCandidates.
 CREATE VIEW v_face_pair_eligible AS
@@ -47,7 +54,13 @@ WHERE l.tier <> 'TIER2_EXPORTS'
   AND NOT EXISTS (
       SELECT 1 FROM media_edges f
       WHERE f.source_node_id = p.still_id AND f.is_active = 1
-        AND f.review_state <> 'REJECTED' AND f.relationship_type = 'FRAME_OF');
+        AND f.review_state <> 'REJECTED' AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM face_scan_state x
+      JOIN media_nodes m ON m.id = x.node_id
+      WHERE x.node_id = p.still_id
+        AND x.stamp = CAST(m.mtime_unix AS TEXT) || ':' || CAST(m.size_bytes AS TEXT)
+        AND ((x.state = 'FAILED' AND x.attempts >= 3) OR x.state = 'SKIPPED'));
 
 CREATE VIEW v_face_raw_stills AS
 SELECT p.raw_id, p.still_id FROM v_face_pair_eligible p
@@ -66,7 +79,13 @@ WHERE NOT EXISTS (
   AND NOT EXISTS (
       SELECT 1 FROM media_edges f
       WHERE f.target_node_id = p.still_id AND f.is_active = 1
-        AND f.review_state <> 'REJECTED' AND f.relationship_type = 'FRAME_OF');
+        AND f.review_state <> 'REJECTED' AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM clip_scan_state x
+      JOIN media_nodes m ON m.id = x.node_id
+      WHERE x.node_id = p.still_id
+        AND x.stamp = CAST(m.mtime_unix AS TEXT) || ':' || CAST(m.size_bytes AS TEXT)
+        AND ((x.state = 'FAILED' AND x.attempts >= 3) OR x.state = 'SKIPPED'));
 
 CREATE VIEW v_clip_raw_stills AS
 SELECT p.raw_id, p.still_id FROM v_clip_pair_eligible p
@@ -89,7 +108,14 @@ WHERE NOT EXISTS (
   AND NOT EXISTS (
       SELECT 1 FROM media_edges f
       WHERE f.source_node_id = p.still_id AND f.is_active = 1
-        AND f.review_state <> 'REJECTED' AND f.relationship_type = 'FRAME_OF');
+        AND f.review_state <> 'REJECTED' AND f.relationship_type = 'FRAME_OF')
+  AND NOT EXISTS (
+      SELECT 1 FROM ocr_scans x
+      JOIN media_nodes m ON m.id = x.node_id
+      WHERE x.node_id = p.still_id
+        AND x.stamp = CAST(m.mtime_unix AS TEXT) || ':' || CAST(m.size_bytes AS TEXT)
+        AND ((x.state = 'FAILED' AND x.attempts >= 3)
+             OR (x.state = 'SKIPPED' AND x.error NOT LIKE 'no text%')));
 
 CREATE VIEW v_ocr_raw_stills AS
 SELECT p.raw_id, p.still_id FROM v_ocr_pair_eligible p
@@ -145,6 +171,7 @@ WHERE e.relationship_type = 'PROXY_OF' AND e.is_active = 1
   AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED');
 
 -- +goose Down
+ALTER TABLE face_appearances DROP COLUMN moved_by_hand;
 DROP VIEW v_ocr_inheritance;
 DROP VIEW v_clip_inheritance;
 DROP VIEW v_face_inheritance;

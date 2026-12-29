@@ -23,7 +23,7 @@ func humanDecided(ctx context.Context, q *sqlcgen.Queries, nodeID int64) (map[in
 		decided[r.AppearanceID] = true
 	}
 	for _, r := range rows {
-		if r.AssignedBy == (sql.NullString{String: "user", Valid: true}) {
+		if r.MovedByHand != 0 || r.AssignedBy == (sql.NullString{String: "user", Valid: true}) {
 			decided[r.ID] = true
 		}
 	}

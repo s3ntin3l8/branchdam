@@ -23,7 +23,7 @@ func (pairStills) VideoFrame(context.Context, string, float64, int) ([]byte, err
 	return nil, nil
 }
 
-func (pairStills) Still(context.Context, string) (thumbs.Still, error) {
+func (pairStills) Still(context.Context, string, int) (thumbs.Still, error) {
 	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 16, 16))}, nil
 }
 

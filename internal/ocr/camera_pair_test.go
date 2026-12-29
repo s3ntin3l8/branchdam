@@ -66,3 +66,47 @@ func TestCameraPairReadOnce(t *testing.T) {
 		t.Fatal("RAW not read after its JPEG went")
 	}
 }
+
+// A JPEG with no text still replaces the RAW's own lines; a JPEG that cannot
+// be read leaves the RAW to be read itself.
+func TestCameraPairSkippedStill(t *testing.T) {
+	for _, tc := range []struct {
+		reason  string
+		covered bool
+	}{
+		{"no text detected", true},
+		{"image format not decodable", false},
+	} {
+		e := newOcrEnv(t)
+		ctx := context.Background()
+		at := func(name string) int64 {
+			p := filepath.Join(e.root, "archive", name)
+			e.write(p)
+			return e.node(p, 0)
+		}
+		raw := at("a.dng")
+		if _, err := e.worker(e.frames).Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		still := at("a.jpg")
+		e.tx(func(q *sqlcgen.Queries) error {
+			if err := q.UpsertOcrScan(ctx, sqlcgen.UpsertOcrScanParams{
+				NodeID: still, Stamp: "1000:100", State: "SKIPPED", Error: tc.reason,
+				MaxFrames: int64(e.cfg.MaxFrames()), MinConfidence: e.cfg.MinConfidence(),
+			}); err != nil {
+				return err
+			}
+			_, err := q.CreateMediaEdge(ctx, sqlcgen.CreateMediaEdgeParams{
+				SourceNodeID: raw, TargetNodeID: still, RelationshipType: "CAMERA_PAIR",
+				Confidence: 0.95, Tier: 2, Resolver: "filename_stem", EvidenceJson: "{}", ReviewState: "AUTO_ACCEPTED",
+			})
+			return err
+		})
+		if _, err := e.worker(e.frames).Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if removed := len(e.lines(raw)) == 0; removed != tc.covered {
+			t.Fatalf("%q: RAW lines removed = %v", tc.reason, removed)
+		}
+	}
+}

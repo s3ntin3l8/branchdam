@@ -285,6 +285,7 @@ type FaceAppearance struct {
 	Similarity  float64
 	Model       string
 	CreatedAt   int64
+	MovedByHand int64
 }
 
 type FaceAppearanceFrame struct {

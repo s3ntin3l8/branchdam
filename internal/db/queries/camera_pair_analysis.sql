@@ -48,14 +48,15 @@ SELECT CAST(EXISTS (
 ) AS INTEGER) AS held;
 
 -- name: ListOcrPairLeftovers :many
--- Paired RAWs with on-screen text of their own, once the still's scan is done
+-- Paired RAWs with on-screen text of their own, once the still has been read (with or without
+-- text; an unreadable still is not a pair here)
 -- for its current file version.
 SELECT p.raw_id
 FROM v_ocr_raw_stills p
 JOIN media_nodes s ON s.id = p.still_id
 JOIN ocr_scans so ON so.node_id = p.still_id
 WHERE p.raw_id > sqlc.arg('after_id')
-  AND so.state = 'DONE'
+  AND so.state IN ('DONE', 'SKIPPED')
   AND so.stamp = CAST(s.mtime_unix AS TEXT) || ':' || CAST(s.size_bytes AS TEXT)
   AND (EXISTS (SELECT 1 FROM ocr_scans o WHERE o.node_id = p.raw_id)
        OR EXISTS (SELECT 1 FROM ocr_lines l WHERE l.node_id = p.raw_id))
@@ -119,3 +120,6 @@ WHERE i.node_id = sqlc.arg('node_id')
 ORDER BY EXISTS (SELECT 1 FROM ocr_scans o WHERE o.node_id = i.master_id) DESC,
          i.via, i.master_id
 LIMIT 1;
+
+-- name: MarkFaceMovedByHand :exec
+UPDATE face_appearances SET moved_by_hand = 1 WHERE id = sqlc.arg('id');

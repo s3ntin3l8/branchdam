@@ -219,7 +219,7 @@ RETURNING id;
 
 -- name: GetFaceAppearance :one
 SELECT id, node_id, cluster_id, embedding, best_score, best_frame_ms, x1, y1, x2, y2,
-       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at
+       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at, moved_by_hand
 FROM face_appearances WHERE id = ?1;
 
 -- name: ListFaceAppearancesForNode :many
@@ -684,7 +684,7 @@ ORDER BY n.id
 LIMIT sqlc.arg('lim');
 
 -- name: ListFaceAppearanceOwnershipForNode :many
-SELECT id, cluster_id, embedding, state, assigned_by FROM face_appearances
+SELECT id, cluster_id, embedding, state, assigned_by, moved_by_hand FROM face_appearances
 WHERE node_id = ?1 ORDER BY id;
 
 -- name: HasFrameSetHistory :one

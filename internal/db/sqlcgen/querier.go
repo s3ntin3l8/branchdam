@@ -2406,7 +2406,8 @@ type Querier interface {
 	ListOcrLines(ctx context.Context, nodeID int64) ([]ListOcrLinesRow, error)
 	// Lines of the given nodes, for annotating one asset-list page.
 	ListOcrLinesForNodes(ctx context.Context, nodeIds string) ([]ListOcrLinesForNodesRow, error)
-	// Paired RAWs with on-screen text of their own, once the still's scan is done
+	// Paired RAWs with on-screen text of their own, once the still has been read (with or without
+	// text; an unreadable still is not a pair here)
 	// for its current file version.
 	ListOcrPairLeftovers(ctx context.Context, arg ListOcrPairLeftoversParams) ([]int64, error)
 	// On-screen text recognition (internal/ocr, docs/ocr.md): the worker's
@@ -2926,6 +2927,7 @@ type Querier interface {
 	ManualRetryRemoteSyncState(ctx context.Context, arg ManualRetryRemoteSyncStateParams) error
 	MarkAgentEventFailed(ctx context.Context, arg MarkAgentEventFailedParams) error
 	MarkAgentEventProcessed(ctx context.Context, id int64) error
+	MarkFaceMovedByHand(ctx context.Context, id int64) error
 	// Node ?1 now points at a file the server has not read: its stored full_hash
 	// goes back to 'AGENT' and authorises nothing until internal/rehash matches
 	// it. The re-hash bookkeeping described the old file and is reset, so the

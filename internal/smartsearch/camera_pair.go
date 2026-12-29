@@ -3,6 +3,7 @@ package smartsearch
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -143,7 +144,7 @@ func (w *Worker) pairRuleTags(ctx context.Context, want map[int64]map[string]tag
 			continue
 		}
 		if t := want[p.StillID]; t != nil {
-			want[p.RawID] = t
+			want[p.RawID] = maps.Clone(t)
 		}
 		raws = append(raws, p.RawID)
 	}
