@@ -16,6 +16,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/cameramodel"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/geo"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
@@ -958,7 +959,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 	}
 
 	if deps.Prober != nil && mediatype.IsImage(ext) && !deps.DisablePerceptualHash && (!skipFullHash || !phashStillValid(ctx, deps, rec)) {
-		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		phCtx, cancel := decodebudget.WithTimeout(ctx, probeTimeout)
 		ph, err := deps.Prober.ExtractPHashWithOrientation(phCtx, rec.Path, phashOrientation)
 		cancel()
 		if err != nil {
@@ -1000,7 +1001,7 @@ func probeFile(ctx context.Context, deps ScanDeps, rec indexer.Record, result *R
 		if result.FFProbe != nil {
 			durationSec = result.FFProbe.DurationSeconds
 		}
-		phCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		phCtx, cancel := decodebudget.WithTimeout(ctx, probeTimeout)
 		ph, phSource, err := deps.Prober.ExtractVideoPHash(phCtx, rec.Path, durationSec)
 		cancel()
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/mcp"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -287,9 +288,15 @@ func (c videoClip) frameAt(ctx context.Context, ms int64, vf []string) (image.Im
 			return nil, 0, err
 		}
 		if len(data) > 0 {
-			decoded, _, derr := probe.DecodeBounded(bytes.NewReader(data))
+			decoded, _, share, derr := probe.DecodeBounded(ctx, bytes.NewReader(data), decodebudget.Use{})
 			if derr == nil {
+				// ffmpeg scaled the frame to the sheet's cell size, and a
+				// sheet keeps several: none may hold a share.
+				share.Release()
 				return decoded, seekMs, nil
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, 0, ctxErr
 			}
 			if errors.Is(derr, probe.ErrImageTooLarge) {
 				break // an earlier frame has the same size

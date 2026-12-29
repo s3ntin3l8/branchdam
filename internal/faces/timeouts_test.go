@@ -67,13 +67,13 @@ func TestShutdownDuringMediaCallRecordsNothing(t *testing.T) {
 // lateStill returns an image only after its budget has run out.
 type lateStill struct{ framestest.BlockingFrames }
 
-func (lateStill) Still(ctx context.Context, _ string) (thumbs.Still, error) {
+func (lateStill) Still(ctx context.Context, _ string, maxPx int) (thumbs.Still, error) {
 	<-ctx.Done()
 	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 4, 4))}, nil
 }
 
 func TestStillDecodedAfterTheBudgetIsRefused(t *testing.T) {
-	still, err := SourceTimeouts{Decode: time.Millisecond}.Still(context.Background(), lateStill{}, "a.heic")
+	still, err := SourceTimeouts{Decode: time.Millisecond}.Still(context.Background(), lateStill{}, "a.heic", 1600)
 	if still.Image != nil || err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("Still = %v, %v", still, err)
 	}

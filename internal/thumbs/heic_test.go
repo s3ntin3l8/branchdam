@@ -53,7 +53,7 @@ func TestGenerateHEICAppliesOrientationOnce(t *testing.T) {
 func TestFrameHEICReturnsStitchedImage(t *testing.T) {
 	path := copyHEICFixture(t)
 	probetest.RequireHEIC(t, path)
-	still, err := New(t.TempDir(), tempDirGuard(t), probe.New(), 0).Frame(t.Context(), path)
+	still, err := New(t.TempDir(), tempDirGuard(t), probe.New(), 0).Frame(t.Context(), path, 1600)
 	if err != nil {
 		t.Fatalf("Frame: %v", err)
 	}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 )
 
 // PreviewJPEG is one embedded JPEG preview and the size of its pixels.
@@ -50,7 +52,12 @@ func (p *Prober) ExtractLargestPreviewJPEG(ctx context.Context, path string) (*P
 			continue
 		}
 		// A whole decode: a truncated preview has a readable header.
-		if _, _, err := DecodeBounded(bytes.NewReader(response.stdout)); err != nil {
+		_, _, share, err := DecodeBounded(ctx, bytes.NewReader(response.stdout), decodebudget.Use{})
+		share.Release()
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, fmt.Errorf("probe: preview %s: %w", path, ctxErr)
+			}
 			if errors.Is(err, ErrImageTooLarge) {
 				overLimit = ErrPreviewOverLimit
 			}

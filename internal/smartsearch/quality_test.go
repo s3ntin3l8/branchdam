@@ -55,7 +55,7 @@ func (c *countingFrames) VideoFrame(context.Context, string, float64, int) ([]by
 	return buf.Bytes(), nil
 }
 
-func (c *countingFrames) Still(context.Context, string) (thumbs.Still, error) {
+func (c *countingFrames) Still(context.Context, string, int) (thumbs.Still, error) {
 	c.stills.Add(1)
 	if c.failStills.Load() {
 		return thumbs.Still{}, errors.New("read: input/output error")

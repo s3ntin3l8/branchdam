@@ -120,6 +120,7 @@ counts too). A new page or state needs a scene in `visual/scenes.json`.
 | `internal/agent` | Server side of the agent contract: `event_queue` draining, handshake support, path rebasing |
 | `internal/apierr` | The agent API's single error envelope: problem+json plus a stable machine-readable `code` (table in `docs/agent-api.md`) |
 | `internal/audit` | `actor_audit` log writes/reads for admin actions (scan, settings, prune, restart, pairing lifecycle) |
+| `internal/decodebudget` | Process-wide memory budget for image decodes (`workers.decodeMemoryMB`): shares sized from the image header, foreground before background, and `WithTimeout`, whose clock stops while waiting. Shares are taken only by `probe.DecodeBounded` (skill §12) |
 | `internal/djisrt` | Parses a DJI `.srt` flight-telemetry sidecar down to one representative GPS point |
 | `internal/email` | Outbound email `Notifier` (`smtp` or `log` provider) for password-reset links |
 | `internal/faces` | Opt-in face recognition on originals: frame sampling, Immich ML client, within-clip tracks, cluster matching, background worker; embeddings never leave the server (`docs/people.md`) |

@@ -179,6 +179,18 @@ var workersFields = []Field{
 		Editable: true,
 		Doc:      "Enables pHash extraction for images and sampled video frames. Tier-3 heuristic matching depends on this.",
 	},
+	{
+		Key:      "workers.decodeMemoryMB",
+		Type:     KindInt,
+		Label:    "Image Decode Memory (MB)",
+		Group:    "Hashing & indexing",
+		Apply:    ApplyRestart,
+		Get:      func(cfg *config.Config) any { return cfg.Workers.DecodeMemoryMB },
+		Set:      func(cfg *config.Config, v any) error { cfg.Workers.DecodeMemoryMB = v.(int); return nil },
+		Validate: nonNegativeInt,
+		Editable: true,
+		Doc:      "Memory all image decodes may hold at once: thumbnails, perceptual hashes and analysis wait for room. A larger image runs alone. 0 = default (1024).",
+	},
 }
 
 var thumbnailsFields = []Field{

@@ -16,6 +16,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
@@ -494,6 +495,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 		res.state, res.reason = "SKIPPED", reason
 		return res
 	}
+	ctx = decodebudget.Background(ctx)
 	// The source must resolve inside a configured storage location; ffmpeg
 	// and the still decoder only ever read it.
 	if w.guard != nil {
@@ -524,8 +526,11 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			if len(data) == 0 {
 				continue
 			}
-			jpg, err := normalizeFrame(data)
+			jpg, err := normalizeFrame(ctx, data)
 			if err != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return scanResult{}, cerr
+				}
 				continue
 			}
 			frames = append(frames, frame{ms: int64(sec * 1000), jpeg: jpg})
@@ -539,7 +544,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			return skipped("no usable video frames (unsupported codec, or frames over the decode limit)"), nil
 		}
 	} else {
-		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
+		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath, frameMaxPx)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return skipped("image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"), nil
 		}
@@ -550,6 +555,8 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
 		jpg, err := encodeFrame(still.Oriented(frameMaxPx))
+		// Recognition can take minutes: hold only the encoded copy.
+		still.Release()
 		if err != nil {
 			return scanResult{state: "FAILED", reason: "encode frame: " + err.Error()}, nil //nolint:nilerr // recorded as a FAILED scan result
 		}
@@ -613,11 +620,12 @@ type frame struct {
 
 // normalizeFrame decodes a video frame and re-encodes it scaled to
 // frameMaxPx, so the engine receives a bounded JPEG.
-func normalizeFrame(data []byte) ([]byte, error) {
-	img, _, err := probe.DecodeBounded(bytes.NewReader(data))
+func normalizeFrame(ctx context.Context, data []byte) ([]byte, error) {
+	img, _, share, err := probe.DecodeBounded(ctx, bytes.NewReader(data), decodebudget.Use{MaxEdge: frameMaxPx})
 	if err != nil {
 		return nil, err
 	}
+	defer share.Release()
 	return encodeFrame(img)
 }
 

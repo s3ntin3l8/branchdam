@@ -26,7 +26,7 @@ func TestGenerateRefusesReservedPaths(t *testing.T) {
 	writeTestPNG(t, still, 8, 8)
 	_, err = cache.Generate(ctx, still)
 	require.ErrorAs(t, err, &reserved)
-	_, err = cache.Frame(ctx, still)
+	_, err = cache.Frame(ctx, still, 1600)
 	require.ErrorAs(t, err, &reserved)
 
 	// A video must not fall through to the ffmpeg poster path.

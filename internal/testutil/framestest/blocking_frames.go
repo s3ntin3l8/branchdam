@@ -43,7 +43,7 @@ func (b BlockingFrames) VideoFrame(ctx context.Context, _ string, _ float64, _ i
 }
 
 // Still implements faces.FrameSource.
-func (b BlockingFrames) Still(ctx context.Context, _ string) (thumbs.Still, error) {
+func (b BlockingFrames) Still(ctx context.Context, _ string, _ int) (thumbs.Still, error) {
 	if err := b.wait(ctx, "still"); err != nil {
 		return thumbs.Still{}, err
 	}

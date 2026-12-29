@@ -13,6 +13,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
@@ -490,7 +491,7 @@ func (w *Worker) runStaleReadyBatch(ctx context.Context, stats Stats, nodes []sq
 }
 
 func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleReadyThumbnailsRow) string {
-	genCtx, cancel := context.WithTimeout(ctx, generateTimeout)
+	genCtx, cancel := decodebudget.WithTimeout(decodebudget.Background(ctx), generateTimeout)
 	defer cancel()
 	data, genErr := w.cache.GenerateForColor(genCtx, node.FilePath, node.ColorProfile, node.Hdr, node.CameraModel)
 	if genErr == nil {
@@ -564,7 +565,7 @@ func (w *Worker) processStaleReady(ctx context.Context, node sqlcgen.ListStaleRe
 func (w *Worker) processOne(ctx context.Context, node sqlcgen.ListPendingThumbnailsRow) string {
 	// Bound one node's generation: a hung exiftool/ffmpeg on a stale NFS
 	// mount must not park the whole batch (and Wait() at shutdown) forever.
-	genCtx, cancel := context.WithTimeout(ctx, generateTimeout)
+	genCtx, cancel := decodebudget.WithTimeout(decodebudget.Background(ctx), generateTimeout)
 	defer cancel()
 	data, genErr := w.cache.GenerateForColor(genCtx, node.FilePath, node.ColorProfile, node.Hdr, node.CameraModel)
 	if genErr == nil {

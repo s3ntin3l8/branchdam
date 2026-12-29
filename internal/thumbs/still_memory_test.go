@@ -28,7 +28,7 @@ func TestRotatedStillIsScaledBeforeItIsRotated(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	still, err := cache.Frame(context.Background(), path)
+	still, err := cache.Frame(context.Background(), path, 1600)
 	if err != nil {
 		t.Fatal(err)
 	}

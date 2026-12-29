@@ -19,6 +19,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 )
 
@@ -231,7 +232,7 @@ func (w *Worker) writePreview(ctx context.Context, row sqlcgen.PublishedCopy, no
 	}
 	// The timeout bounds the tools only: a preview that times out must still
 	// be recorded, so it backs off.
-	toolCtx, cancel := context.WithTimeout(ctx, previewTimeout)
+	toolCtx, cancel := decodebudget.WithTimeout(decodebudget.Background(ctx), previewTimeout)
 	defer cancel()
 
 	// Through the guard first, like every read a probe tool makes.

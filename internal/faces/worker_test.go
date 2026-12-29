@@ -83,7 +83,7 @@ func (w *world) VideoFrame(_ context.Context, path string, sec float64, _ int) (
 	return buf.Bytes(), nil
 }
 
-func (w *world) Still(_ context.Context, path string) (thumbs.Still, error) {
+func (w *world) Still(_ context.Context, path string, _ int) (thumbs.Still, error) {
 	if w.unsup[path] {
 		return thumbs.Still{}, thumbs.ErrUnsupported
 	}

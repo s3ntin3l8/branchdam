@@ -33,6 +33,7 @@ import (
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
@@ -134,25 +135,29 @@ func (c *Cache) Generate(ctx context.Context, filePath string) ([]byte, error) {
 // node's camera_model: a LUT stored for that camera wins over the profile's
 // default.
 func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hdr, camera string) ([]byte, error) {
-	img, orientation, err := c.decodeStillRaw(ctx, filePath)
-	if err != nil {
-		if !errors.Is(err, ErrUnsupported) || !mediatype.IsVideo(filepath.Ext(filePath)) {
-			return nil, err
-		}
-		vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile, camera))
-		img, err = c.extractVideoPoster(ctx, filePath, vf)
-		if err != nil {
-			return nil, err
-		}
-		orientation = 0
-	}
-
 	// Scale before rotating: 90-degree rotations and flips commute with
 	// scaleToMaxEdge, so rotating the thumbnail-sized image avoids allocating
 	// a full-resolution rotated buffer. Clamping to sqrt(MaxOrientationPixels)
 	// guarantees w*h <= MaxOrientationPixels even if maxEdgePx is configured
 	// higher, so ApplyOrientation never skips rotation.
 	targetEdge := min(c.maxEdgePx, int(math.Sqrt(float64(probe.MaxOrientationPixels))))
+	use := decodebudget.Use{MaxEdge: targetEdge}
+
+	img, orientation, share, err := c.decodeStillRaw(ctx, filePath, use)
+	// share is reassigned for a video, so release whatever it ends up as.
+	defer func() { share.Release() }()
+	if err != nil {
+		if !errors.Is(err, ErrUnsupported) || !mediatype.IsVideo(filepath.Ext(filePath)) {
+			return nil, err
+		}
+		vf := probe.DisplayTransform(colorProfile, hdr, c.lutPath(colorProfile, camera))
+		img, share, err = c.extractVideoPoster(ctx, filePath, vf, use)
+		if err != nil {
+			return nil, err
+		}
+		orientation = 0
+	}
+
 	scaled := probe.ApplyOrientation(scaleToMaxEdge(img, targetEdge), orientation)
 
 	var buf bytes.Buffer
@@ -170,58 +175,67 @@ func (c *Cache) GenerateForColor(ctx context.Context, filePath, colorProfile, hd
 // internal/smartsearch and internal/ocr, which need more pixels than a
 // thumbnail. Returns ErrUnsupported when nothing decodes. Videos are not
 // handled here.
-func (c *Cache) Frame(ctx context.Context, filePath string) (Still, error) {
-	img, orientation, err := c.decodeStillRaw(ctx, filePath)
+//
+// maxEdgePx is the longest edge the caller will ask Oriented for, which sizes
+// the decode's budget share. The Still holds that share until Release.
+func (c *Cache) Frame(ctx context.Context, filePath string, maxEdgePx int) (Still, error) {
+	img, orientation, share, err := c.decodeStillRaw(ctx, filePath, decodebudget.Use{MaxEdge: maxEdgePx})
 	if err != nil {
 		return Still{}, err
 	}
-	return Still{Image: img, Orientation: orientation}, nil
+	return Still{Image: img, Orientation: orientation, share: share}, nil
 }
 
-func (c *Cache) decodeStillRaw(ctx context.Context, filePath string) (image.Image, int, error) {
+func (c *Cache) decodeStillRaw(ctx context.Context, filePath string, use decodebudget.Use) (image.Image, int, *decodebudget.Share, error) {
 	f, err := c.guard.OpenMedia(filePath)
 	if err != nil {
-		return nil, 0, fmt.Errorf("thumbs: open source: %w", err)
+		return nil, 0, nil, fmt.Errorf("thumbs: open source: %w", err)
 	}
 	if mediatype.IsVideo(filepath.Ext(filePath)) {
 		_ = f.Close()
-		return nil, 0, ErrUnsupported
+		return nil, 0, nil, ErrUnsupported
 	}
 	orientation := probe.ReadExifOrientation(f)
 	_, seekErr := f.Seek(0, io.SeekStart)
 	var (
 		img       image.Image
+		share     *decodebudget.Share
 		decodeErr error
 	)
 	if seekErr != nil {
 		decodeErr = seekErr
 	} else {
-		img, _, decodeErr = probe.DecodeBoundedForPath(f, filePath)
+		img, _, share, decodeErr = probe.DecodeBoundedForPath(ctx, f, filePath, use)
 	}
 	_ = f.Close()
 	if decodeErr == nil {
-		return img, orientation, nil
+		return img, orientation, share, nil
+	}
+	// A cut-off wait for the budget must not turn into ErrUnsupported.
+	if err := ctx.Err(); err != nil {
+		return nil, 0, nil, fmt.Errorf("thumbs: decode source: %w", err)
 	}
 
 	if c.prober == nil {
-		return nil, 0, ErrUnsupported
+		return nil, 0, nil, ErrUnsupported
 	}
-	preview, pErr := c.prober.ExtractPreviewImage(ctx, filePath)
+	// Read before the preview is decoded: a slow read must not hold a share.
+	if orientation == 0 && c.prober.HasExiftool() && mediatype.IsImage(filepath.Ext(filePath)) {
+		if ori, err := c.prober.ExifOrientation(ctx, filePath); err == nil && ori != 0 {
+			orientation = ori
+		}
+	}
+	preview, share, pErr := c.prober.ExtractPreviewImage(ctx, filePath, use)
 	if errors.Is(pErr, probe.ErrPreviewOverLimit) {
-		return nil, 0, fmt.Errorf("%w: %w", ErrUnsupported, pErr)
+		return nil, 0, nil, fmt.Errorf("%w: %w", ErrUnsupported, pErr)
 	}
 	if pErr != nil {
-		return nil, 0, fmt.Errorf("thumbs: extract preview: %w", pErr)
+		return nil, 0, nil, fmt.Errorf("thumbs: extract preview: %w", pErr)
 	}
 	if preview != nil {
-		if orientation == 0 && c.prober.HasExiftool() {
-			if ori, err := c.prober.ExifOrientation(ctx, filePath); err == nil && ori != 0 {
-				orientation = ori
-			}
-		}
-		return preview, orientation, nil
+		return preview, orientation, share, nil
 	}
-	return nil, 0, ErrUnsupported
+	return nil, 0, nil, ErrUnsupported
 }
 
 // ScaleToMaxEdge is scaleToMaxEdge for other packages (internal/faces).
@@ -240,13 +254,13 @@ func ScaleToMaxEdge(img image.Image, maxEdgePx int) image.Image {
 // thumbnail -- five subprocess spawns per miss, which scales badly across a
 // real DAM tree where non-media files can be a large fraction of scanned
 // nodes.
-func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefix []string) (image.Image, error) {
+func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefix []string, use decodebudget.Use) (image.Image, *decodebudget.Share, error) {
 	if c.prober == nil {
-		return nil, ErrUnsupported
+		return nil, nil, ErrUnsupported
 	}
-	poster, vErr := c.prober.ExtractVideoPosterImage(ctx, filePath, vfPrefix)
+	poster, share, vErr := c.prober.ExtractVideoPosterImage(ctx, filePath, vfPrefix, use)
 	if errors.Is(vErr, probe.ErrPreviewOverLimit) {
-		return nil, fmt.Errorf("%w: %w", ErrUnsupported, vErr)
+		return nil, nil, fmt.Errorf("%w: %w", ErrUnsupported, vErr)
 	}
 	if vErr != nil {
 		// Not expected to be reachable except when ctx itself was
@@ -255,12 +269,12 @@ func (c *Cache) extractVideoPoster(ctx context.Context, filePath string, vfPrefi
 		// so worker.processOne routes this to the retried FAILED path
 		// rather than permanently giving up on a node that just happened
 		// to be mid-flight during a shutdown or a slow-storage timeout.
-		return nil, fmt.Errorf("thumbs: extract video poster: %w", vErr)
+		return nil, nil, fmt.Errorf("thumbs: extract video poster: %w", vErr)
 	}
 	if poster == nil {
-		return nil, ErrUnsupported
+		return nil, nil, ErrUnsupported
 	}
-	return poster, nil
+	return poster, share, nil
 }
 
 // scaleToMaxEdge returns img scaled so its longest edge is maxEdgePx,

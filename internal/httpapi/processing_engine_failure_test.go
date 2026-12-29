@@ -52,7 +52,7 @@ func (stubMedia) Duration(context.Context, string) float64 { return 0 }
 func (stubMedia) VideoFrame(context.Context, string, float64, int) ([]byte, error) {
 	return nil, nil
 }
-func (stubMedia) Still(context.Context, string) (thumbs.Still, error) {
+func (stubMedia) Still(context.Context, string, int) (thumbs.Still, error) {
 	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 16, 16))}, nil
 }
 func (stubMedia) Probe(context.Context, string) (transcribe.MediaInfo, error) {

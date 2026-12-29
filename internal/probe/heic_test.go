@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
+
 	"github.com/s3ntin3l8/branchdam/internal/probe/probetest"
 )
 
@@ -15,7 +17,7 @@ const heicFixture = "testdata/heic_grid.heic"
 
 func TestExtractPreviewImageHEICStitchesUnrotated(t *testing.T) {
 	probetest.RequireHEIC(t, heicFixture)
-	img, err := New().ExtractPreviewImage(t.Context(), heicFixture)
+	img, _, err := New().ExtractPreviewImage(t.Context(), heicFixture, decodebudget.Use{})
 	if err != nil || img == nil {
 		t.Fatalf("ExtractPreviewImage = %v, %v", img, err)
 	}
@@ -39,7 +41,7 @@ func TestExtractPreviewHEICOverLimit(t *testing.T) {
 	probetest.RequireHEIC(t, heicFixture)
 	p := New()
 	p.maxFrameOutput = 16
-	if _, err := p.ExtractPreviewImage(t.Context(), heicFixture); !errors.Is(err, ErrPreviewOverLimit) {
+	if _, _, err := p.ExtractPreviewImage(t.Context(), heicFixture, decodebudget.Use{}); !errors.Is(err, ErrPreviewOverLimit) {
 		t.Fatalf("err = %v, want ErrPreviewOverLimit", err)
 	}
 }
@@ -47,7 +49,7 @@ func TestExtractPreviewHEICOverLimit(t *testing.T) {
 func TestExtractPreviewHEICWithoutFFmpeg(t *testing.T) {
 	p := New()
 	p.ffmpegPath = ""
-	if img, err := p.ExtractPreviewImage(t.Context(), heicFixture); img != nil || err != nil {
+	if img, _, err := p.ExtractPreviewImage(t.Context(), heicFixture, decodebudget.Use{}); img != nil || err != nil {
 		t.Fatalf("ExtractPreviewImage = %v, %v; want nil, nil", img, err)
 	}
 }
@@ -73,7 +75,7 @@ func TestExtractPreviewRunsFFmpegOnlyForHEIC(t *testing.T) {
 		if err := os.WriteFile(path, []byte("not an image"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if img, err := p.ExtractPreviewImage(t.Context(), path); img != nil || err != nil {
+		if img, _, err := p.ExtractPreviewImage(t.Context(), path, decodebudget.Use{}); img != nil || err != nil {
 			t.Errorf("%s: ExtractPreviewImage = %v, %v; want nil, nil", tc.name, img, err)
 		}
 		_, statErr := os.Stat(log)
