@@ -58,9 +58,10 @@ func NewWithClock(c Clock) *Tracker {
 	return &Tracker{clock: c, started: make(chan struct{})}
 }
 
-// Begin marks an upload as in flight until the returned func is called
-// (defer it, so a failed or aborted upload is cleared too). Calling it
-// again does nothing.
+// Begin marks an upload as in flight until the returned done func is
+// called (defer it, so a failed or aborted upload is cleared too). Every
+// Begin counts, even twice for one request; calling the same done again
+// does nothing.
 func (t *Tracker) Begin() (done func()) {
 	if t == nil {
 		return func() {}
