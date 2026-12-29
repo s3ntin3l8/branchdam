@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s3ntin3l8/branchdam/internal/clock"
 	"github.com/s3ntin3l8/branchdam/internal/uploadhold"
 )
 
@@ -116,9 +117,9 @@ func RunUploadHoldTests(t *testing.T, setup func(t *testing.T, hold *uploadhold.
 // WaitFor polls until ok, failing the test after a scaled deadline.
 func WaitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(Timeout(t, 10*time.Second))
+	deadline := clock.Real().Add(Timeout(t, 10*time.Second))
 	for !ok() {
-		if time.Now().After(deadline) {
+		if clock.Real().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(time.Millisecond)
