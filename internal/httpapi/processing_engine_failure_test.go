@@ -14,6 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/ocr"
 	"github.com/s3ntin3l8/branchdam/internal/smartsearch"
+	"github.com/s3ntin3l8/branchdam/internal/thumbs"
 	"github.com/s3ntin3l8/branchdam/internal/transcribe"
 )
 
@@ -51,8 +52,8 @@ func (stubMedia) Duration(context.Context, string) float64 { return 0 }
 func (stubMedia) VideoFrame(context.Context, string, float64, int) ([]byte, error) {
 	return nil, nil
 }
-func (stubMedia) Still(context.Context, string) (image.Image, error) {
-	return image.NewRGBA(image.Rect(0, 0, 16, 16)), nil
+func (stubMedia) Still(context.Context, string) (thumbs.Still, error) {
+	return thumbs.Still{Image: image.NewRGBA(image.Rect(0, 0, 16, 16))}, nil
 }
 func (stubMedia) Probe(context.Context, string) (transcribe.MediaInfo, error) {
 	return transcribe.MediaInfo{HasAudio: true, DurationSeconds: 5}, nil

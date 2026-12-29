@@ -53,10 +53,11 @@ func TestGenerateHEICAppliesOrientationOnce(t *testing.T) {
 func TestFrameHEICReturnsStitchedImage(t *testing.T) {
 	path := copyHEICFixture(t)
 	probetest.RequireHEIC(t, path)
-	img, err := New(t.TempDir(), tempDirGuard(t), probe.New(), 0).Frame(t.Context(), path)
+	still, err := New(t.TempDir(), tempDirGuard(t), probe.New(), 0).Frame(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Frame: %v", err)
 	}
+	img := still.Oriented(probetest.HEICFixtureSize)
 	if b := img.Bounds(); b.Dx() != probetest.HEICFixtureSize || b.Dy() != probetest.HEICFixtureSize {
 		t.Fatalf("bounds = %v, want the stitched grid", b)
 	}

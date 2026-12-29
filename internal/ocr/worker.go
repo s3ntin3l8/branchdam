@@ -539,7 +539,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			return skipped("no usable video frames (unsupported codec, or frames over the decode limit)"), nil
 		}
 	} else {
-		img, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
+		still, err := w.timeouts.Still(ctx, w.frames, row.FilePath)
 		if errors.Is(err, thumbs.ErrUnsupported) {
 			return skipped("image format not decodable (RAW needs exiftool for its embedded preview, HEIC needs ffmpeg)"), nil
 		}
@@ -549,7 +549,7 @@ func (w *Worker) scan(ctx context.Context, eng Recognizer, cfg Config, row sqlcg
 			}
 			return scanResult{state: "FAILED", reason: err.Error()}, nil
 		}
-		jpg, err := encodeFrame(img)
+		jpg, err := encodeFrame(still.Oriented(frameMaxPx))
 		if err != nil {
 			return scanResult{state: "FAILED", reason: "encode frame: " + err.Error()}, nil //nolint:nilerr // recorded as a FAILED scan result
 		}

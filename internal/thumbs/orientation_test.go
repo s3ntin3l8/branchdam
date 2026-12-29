@@ -111,9 +111,15 @@ func TestCacheFrameAppliesExifOrientation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Frame: %v", err)
 	}
-	b := frame.Bounds()
-	if b.Dy() <= b.Dx() {
-		t.Errorf("frame dimensions = %dx%d, want taller than wide (Dy > Dx) for orientation 6", b.Dx(), b.Dy())
+	if frame.Orientation != 6 {
+		t.Errorf("orientation = %d, want 6", frame.Orientation)
+	}
+	// The stored pixels stay as they are until the consumer asks for them.
+	if b := frame.Image.Bounds(); b.Dx() != 200 || b.Dy() != 100 {
+		t.Errorf("decoded = %dx%d, want 200x100", b.Dx(), b.Dy())
+	}
+	if b := frame.Oriented(1600).Bounds(); b.Dx() != 100 || b.Dy() != 200 {
+		t.Errorf("oriented = %dx%d, want 100x200", b.Dx(), b.Dy())
 	}
 }
 
@@ -202,12 +208,9 @@ func TestCacheFrameOversizedExifOrientation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Frame: %v", err)
 	}
-	b := frame.Bounds()
-	if b.Dy() <= b.Dx() {
-		t.Errorf("frame dimensions = %dx%d, want taller than wide (Dy > Dx) for orientation 6", b.Dx(), b.Dy())
-	}
-	if pixels := int64(b.Dx()) * int64(b.Dy()); pixels > probe.MaxOrientationPixels {
-		t.Errorf("frame pixels = %d, want <= %d", pixels, probe.MaxOrientationPixels)
+	// A consumer edge above the rotation cap still gets an upright frame.
+	if b := frame.Oriented(1000).Bounds(); b.Dx() != 100 || b.Dy() != 200 {
+		t.Errorf("oriented = %dx%d, want 100x200", b.Dx(), b.Dy())
 	}
 }
 

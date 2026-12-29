@@ -43,15 +43,25 @@ func orientCoord(orientation, w, h, x, y int) (int, int) {
 // Values outside 2-8 (including 0 and 1) or images exceeding
 // MaxOrientationPixels return img unchanged.
 func ApplyOrientation(img image.Image, orientation int) image.Image {
+	if img == nil {
+		return nil
+	}
+	if b := img.Bounds(); b.Dy() > 0 && int64(b.Dx()) > MaxOrientationPixels/int64(b.Dy()) {
+		return img
+	}
+	return Rotate(img, orientation)
+}
+
+// Rotate is ApplyOrientation without the MaxOrientationPixels cap, for a
+// caller that has already scaled img to the size it wants and must not get
+// it back unrotated.
+func Rotate(img image.Image, orientation int) image.Image {
 	if img == nil || orientation < 2 || orientation > 8 {
 		return img
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
-		return img
-	}
-	if int64(w) > MaxOrientationPixels/int64(h) {
 		return img
 	}
 

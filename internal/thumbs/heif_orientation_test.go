@@ -64,10 +64,11 @@ func TestHeifContainerOrientationReachesCallers(t *testing.T) {
 			photo := filepath.Join(dir, "photo.HEIC")
 			writeHeifFile(t, photo, []byte("not decodable by Go"), 0o644)
 			c := New(t.TempDir(), tempDirGuard(t), prober, 0)
-			img, err := c.Frame(context.Background(), photo)
+			still, err := c.Frame(context.Background(), photo)
 			if err != nil {
 				t.Fatal(err)
 			}
+			img := still.Oriented(64)
 			b := img.Bounds()
 			// A quarter turn makes the frame portrait.
 			r, _, _, _ := img.At(b.Min.X+2, b.Min.Y+2).RGBA()

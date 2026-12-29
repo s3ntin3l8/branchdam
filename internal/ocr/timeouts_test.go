@@ -10,6 +10,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/faces"
 	"github.com/s3ntin3l8/branchdam/internal/testutil"
+	"github.com/s3ntin3l8/branchdam/internal/testutil/framestest"
 )
 
 var blockingCalls = []struct{ call, name, reason string }{
@@ -24,7 +25,7 @@ func TestHungMediaCallFailsTheScan(t *testing.T) {
 		t.Run(tc.call, func(t *testing.T) {
 			e := newOcrEnv(t)
 			path := filepath.Join(e.root, "archive", tc.name)
-			src := testutil.BlockingFrames{Block: tc.call}
+			src := framestest.BlockingFrames{Block: tc.call}
 			e.write(path)
 			id := e.node(path, 0)
 			w := e.worker(src, WithSourceTimeouts(timeouts))
@@ -49,7 +50,7 @@ func TestShutdownDuringMediaCallRecordsNothing(t *testing.T) {
 			e := newOcrEnv(t)
 			path := filepath.Join(e.root, "archive", tc.name)
 			started := make(chan struct{}, 1)
-			src := testutil.BlockingFrames{Block: tc.call, Started: started}
+			src := framestest.BlockingFrames{Block: tc.call, Started: started}
 			e.write(path)
 			id := e.node(path, 0)
 			w := e.worker(src, WithSourceTimeouts(timeouts))
