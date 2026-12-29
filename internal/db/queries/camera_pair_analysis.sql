@@ -84,20 +84,47 @@ ORDER BY p.raw_id
 LIMIT sqlc.arg('lim');
 
 -- name: ListClipPairQualityStale :many
--- Paired RAWs without a scan of their own whose quality:score is not the
--- still's. Only the score is copied: the metrics it came from stay with the
--- still, so nothing recomputes the RAW's copy.
-SELECT p.raw_id, sq.value
+-- Paired RAWs without a scan of their own whose quality rows are not the
+-- still's. Face refresh leaves these RAWs alone (ListQualityFaceRefresh).
+SELECT p.raw_id, p.still_id
 FROM v_clip_raw_stills p
-JOIN node_metadata sq ON sq.node_id = p.still_id AND sq.source = 'internal'
-                     AND sq.key = 'quality:score'
 WHERE p.raw_id > sqlc.arg('after_id')
   AND NOT EXISTS (SELECT 1 FROM clip_scan_state r WHERE r.node_id = p.raw_id)
-  AND NOT EXISTS (SELECT 1 FROM node_metadata rq
-                  WHERE rq.node_id = p.raw_id AND rq.source = 'internal'
-                    AND rq.key = 'quality:score' AND rq.value = sq.value)
+  AND EXISTS (SELECT 1 FROM node_metadata q
+              WHERE q.node_id = p.still_id AND q.source = 'internal'
+                AND q.key = 'quality:score')
+  AND (EXISTS (
+          SELECT 1 FROM node_metadata sq
+          WHERE sq.node_id = p.still_id AND sq.source = 'internal'
+            AND sq.key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version')
+            AND NOT EXISTS (SELECT 1 FROM node_metadata rq
+                            WHERE rq.node_id = p.raw_id AND rq.source = 'internal'
+                              AND rq.key = sq.key AND rq.value = sq.value))
+       OR EXISTS (
+          SELECT 1 FROM node_metadata rq
+          WHERE rq.node_id = p.raw_id AND rq.source = 'internal'
+            AND rq.key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version')
+            AND NOT EXISTS (SELECT 1 FROM node_metadata sq
+                            WHERE sq.node_id = p.still_id AND sq.source = 'internal'
+                              AND sq.key = rq.key)))
 ORDER BY p.raw_id
 LIMIT sqlc.arg('lim');
+
+-- name: DeleteClipPairQuality :exec
+DELETE FROM node_metadata
+WHERE node_id = sqlc.arg('node_id') AND source = 'internal'
+  AND key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version');
+
+-- name: CopyClipPairQuality :exec
+INSERT INTO node_metadata (node_id, source, key, value)
+SELECT CAST(sqlc.arg('raw_id') AS INTEGER), sq.source, sq.key, sq.value
+FROM node_metadata sq
+WHERE sq.node_id = sqlc.arg('still_id') AND sq.source = 'internal'
+  AND sq.key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version');
 
 -- name: ListClipRawStills :many
 SELECT raw_id, still_id FROM v_clip_raw_stills ORDER BY raw_id;

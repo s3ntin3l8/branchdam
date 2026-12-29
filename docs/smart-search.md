@@ -20,8 +20,7 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 2. **Candidates.** Live images and videos on every tier: masters **and** exports. Proxies
    (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
    its master's vectors at query time. A RAW with a camera JPEG/HEIC is not embedded either:
-   it is scored with the still's vectors, carries the still's `quality:score` (not the other
-   quality keys) and gets the still's rule tags ([people.md](people.md#rawjpeg-pairs)).
+   it is scored with the still's vectors, carries the still's quality rows and gets the still's rule tags ([people.md](people.md#rawjpeg-pairs)).
    A node is rescanned when its file changes (`mtime:size`
    stamp), the model changes, an upgrade bumps `smartsearch.EmbedVersion`, or (videos only) the
    frame sampling it was embedded with differs from `frameIntervalSec` and `maxFramesPerClip`. A `FAILED` scan is retried up to 3 times;

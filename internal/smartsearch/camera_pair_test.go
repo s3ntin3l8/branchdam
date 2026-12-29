@@ -120,6 +120,17 @@ func TestCameraPairEmbeddedOnce(t *testing.T) {
 	if err != nil || len(autos) != 2 {
 		t.Fatalf("paired RAW rule tags = %v %v", autos, err)
 	}
+	// The whole breakdown follows, and a settled pair writes nothing more.
+	for _, key := range []string{keySharpness, keyExposureMean, keyClippedPct, keyQualityVersion} {
+		v, err := e.db.Reader.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{NodeID: raw, Source: qualitySource, Key: key})
+		if err != nil || v == "" {
+			t.Fatalf("RAW %s = %q %v", key, v, err)
+		}
+	}
+	stale, err := e.db.Reader.ListClipPairQualityStale(ctx, sqlcgen.ListClipPairQualityStaleParams{Lim: 10})
+	if err != nil || len(stale) != 0 {
+		t.Fatalf("stale = %v %v", stale, err)
+	}
 	// The JPEG is trashed: the RAW is embedded again.
 	e.tx(func(q *sqlcgen.Queries) error { return q.MarkNodeTrashed(ctx, still) })
 	if s := run(); s.Done != 1 {

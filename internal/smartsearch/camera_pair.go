@@ -13,7 +13,8 @@ import (
 // A camera's RAW+JPEG shot is embedded once: the RAW is no candidate and is
 // searched through its JPEG's vectors (v_clip_inheritance). syncCameraPairs
 // drops what a RAW got before that, once the still is embedded, and gives the
-// RAW the still's quality score so sorting and filtering keep working. Both
+// RAW the still's quality rows so sorting, filtering and the detail page keep
+// working. Both
 // run in one short writer transaction per batch and can be stopped and run
 // again at any point. The index must already hold model.
 func (w *Worker) syncCameraPairs(ctx context.Context, model string) error {
@@ -23,7 +24,7 @@ func (w *Worker) syncCameraPairs(ctx context.Context, model string) error {
 	}
 	copied, err := w.copyPairQuality(ctx)
 	if err != nil {
-		return fmt.Errorf("copy paired quality scores: %w", err)
+		return fmt.Errorf("copy paired quality: %w", err)
 	}
 	if removed || copied {
 		// Tag rules reach a paired RAW through its still (pairRuleTags).
@@ -84,7 +85,7 @@ func (w *Worker) removePairedRawVectors(ctx context.Context, model string) (bool
 func (w *Worker) copyPairQuality(ctx context.Context) (bool, error) {
 	var after int64
 	var changed bool
-	list := func(q *sqlcgen.Queries) ([]sqlcgen.ListClipPairQualityStaleRow, error) {
+	list := func(q *sqlcgen.Queries) ([]sqlcgen.VClipRawStill, error) {
 		return q.ListClipPairQualityStale(ctx, sqlcgen.ListClipPairQualityStaleParams{
 			AfterID: after, Lim: int64(w.batchSize),
 		})
@@ -103,8 +104,11 @@ func (w *Worker) copyPairQuality(ctx context.Context) (bool, error) {
 				return err
 			}
 			for _, r := range rows {
-				if err := q.InsertNodeMetadata(ctx, sqlcgen.InsertNodeMetadataParams{
-					NodeID: r.RawID, Source: qualitySource, Key: keyQualityScore, Value: r.Value,
+				if err := q.DeleteClipPairQuality(ctx, r.RawID); err != nil {
+					return err
+				}
+				if err := q.CopyClipPairQuality(ctx, sqlcgen.CopyClipPairQualityParams{
+					RawID: r.RawID, StillID: r.StillID,
 				}); err != nil {
 					return err
 				}

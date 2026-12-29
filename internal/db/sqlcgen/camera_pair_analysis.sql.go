@@ -9,6 +9,37 @@ import (
 	"context"
 )
 
+const copyClipPairQuality = `-- name: CopyClipPairQuality :exec
+INSERT INTO node_metadata (node_id, source, key, value)
+SELECT CAST(?1 AS INTEGER), sq.source, sq.key, sq.value
+FROM node_metadata sq
+WHERE sq.node_id = ?2 AND sq.source = 'internal'
+  AND sq.key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version')
+`
+
+type CopyClipPairQualityParams struct {
+	RawID   int64
+	StillID int64
+}
+
+func (q *Queries) CopyClipPairQuality(ctx context.Context, arg CopyClipPairQualityParams) error {
+	_, err := q.db.ExecContext(ctx, copyClipPairQuality, arg.RawID, arg.StillID)
+	return err
+}
+
+const deleteClipPairQuality = `-- name: DeleteClipPairQuality :exec
+DELETE FROM node_metadata
+WHERE node_id = ?1 AND source = 'internal'
+  AND key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version')
+`
+
+func (q *Queries) DeleteClipPairQuality(ctx context.Context, nodeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteClipPairQuality, nodeID)
+	return err
+}
+
 const getOcrSource = `-- name: GetOcrSource :one
 SELECT i.master_id, i.via
 FROM v_ocr_inheritance i
@@ -153,15 +184,29 @@ func (q *Queries) ListClipPairLeftovers(ctx context.Context, arg ListClipPairLef
 }
 
 const listClipPairQualityStale = `-- name: ListClipPairQualityStale :many
-SELECT p.raw_id, sq.value
+SELECT p.raw_id, p.still_id
 FROM v_clip_raw_stills p
-JOIN node_metadata sq ON sq.node_id = p.still_id AND sq.source = 'internal'
-                     AND sq.key = 'quality:score'
 WHERE p.raw_id > ?1
   AND NOT EXISTS (SELECT 1 FROM clip_scan_state r WHERE r.node_id = p.raw_id)
-  AND NOT EXISTS (SELECT 1 FROM node_metadata rq
-                  WHERE rq.node_id = p.raw_id AND rq.source = 'internal'
-                    AND rq.key = 'quality:score' AND rq.value = sq.value)
+  AND EXISTS (SELECT 1 FROM node_metadata q
+              WHERE q.node_id = p.still_id AND q.source = 'internal'
+                AND q.key = 'quality:score')
+  AND (EXISTS (
+          SELECT 1 FROM node_metadata sq
+          WHERE sq.node_id = p.still_id AND sq.source = 'internal'
+            AND sq.key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version')
+            AND NOT EXISTS (SELECT 1 FROM node_metadata rq
+                            WHERE rq.node_id = p.raw_id AND rq.source = 'internal'
+                              AND rq.key = sq.key AND rq.value = sq.value))
+       OR EXISTS (
+          SELECT 1 FROM node_metadata rq
+          WHERE rq.node_id = p.raw_id AND rq.source = 'internal'
+            AND rq.key IN ('quality:sharpness', 'quality:exposure_mean', 'quality:clipped_pct',
+                  'quality:face_score', 'quality:score', 'quality:version')
+            AND NOT EXISTS (SELECT 1 FROM node_metadata sq
+                            WHERE sq.node_id = p.still_id AND sq.source = 'internal'
+                              AND sq.key = rq.key)))
 ORDER BY p.raw_id
 LIMIT ?2
 `
@@ -171,24 +216,18 @@ type ListClipPairQualityStaleParams struct {
 	Lim     int64
 }
 
-type ListClipPairQualityStaleRow struct {
-	RawID int64
-	Value string
-}
-
-// Paired RAWs without a scan of their own whose quality:score is not the
-// still's. Only the score is copied: the metrics it came from stay with the
-// still, so nothing recomputes the RAW's copy.
-func (q *Queries) ListClipPairQualityStale(ctx context.Context, arg ListClipPairQualityStaleParams) ([]ListClipPairQualityStaleRow, error) {
+// Paired RAWs without a scan of their own whose quality rows are not the
+// still's. Face refresh leaves these RAWs alone (ListQualityFaceRefresh).
+func (q *Queries) ListClipPairQualityStale(ctx context.Context, arg ListClipPairQualityStaleParams) ([]VClipRawStill, error) {
 	rows, err := q.db.QueryContext(ctx, listClipPairQualityStale, arg.AfterID, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListClipPairQualityStaleRow{}
+	items := []VClipRawStill{}
 	for rows.Next() {
-		var i ListClipPairQualityStaleRow
-		if err := rows.Scan(&i.RawID, &i.Value); err != nil {
+		var i VClipRawStill
+		if err := rows.Scan(&i.RawID, &i.StillID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

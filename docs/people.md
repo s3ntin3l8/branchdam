@@ -51,7 +51,7 @@ is left out of face recognition, smart search and on-screen text while all of th
 
 With several such stills, the one with the lowest node id is used. The RAW shows the still's
 people (`faces_proxy`), text and search results wherever a proxy shows its master's, and so do
-the RAW's own proxies. It takes the still's `quality:score`.
+the RAW's own proxies. It takes the still's quality values.
 
 A face moved into an unnamed group through the API is recorded from migration 00147 on
 (`face_appearances.moved_by_hand`); an earlier such move left no trace and cannot be told apart

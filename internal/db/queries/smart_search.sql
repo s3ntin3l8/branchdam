@@ -1190,6 +1190,8 @@ FROM (SELECT a.node_id AS node_id,
                 AND fs.key = 'quality:face_score') AS stored_face
       FROM face_appearances a
       WHERE a.node_id > sqlc.arg('after_id')
+        -- A paired RAW carries its still's quality rows.
+        AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = a.node_id)
         AND EXISTS (SELECT 1 FROM node_metadata q
                     WHERE q.node_id = a.node_id AND q.source = 'internal'
                       AND q.key = 'quality:sharpness')

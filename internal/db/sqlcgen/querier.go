@@ -138,6 +138,7 @@ type Querier interface {
 	CopyAssetFields(ctx context.Context, arg CopyAssetFieldsParams) error
 	CopyAssetTags(ctx context.Context, arg CopyAssetTagsParams) error
 	CopyCatalogAnnotations(ctx context.Context, arg CopyCatalogAnnotationsParams) error
+	CopyClipPairQuality(ctx context.Context, arg CopyClipPairQualityParams) error
 	// A new version of a film is still a film.
 	CopyFinal(ctx context.Context, arg CopyFinalParams) error
 	// The clips the manifest named go with it, so the new version links them too.
@@ -648,6 +649,7 @@ type Querier interface {
 	DeleteCatalogAssetField(ctx context.Context, arg DeleteCatalogAssetFieldParams) error
 	DeleteCatalogTag(ctx context.Context, arg DeleteCatalogTagParams) error
 	DeleteClipFramesForNode(ctx context.Context, nodeID int64) error
+	DeleteClipPairQuality(ctx context.Context, nodeID int64) error
 	DeleteClipScanState(ctx context.Context, nodeID int64) error
 	DeleteDerivedNodeLocation(ctx context.Context, nodeID int64) (int64, error)
 	DeleteDevicePairing(ctx context.Context, id int64) error
@@ -1598,10 +1600,9 @@ type Querier interface {
 	// Paired RAWs with vectors or a scan state of their own, once the still is
 	// embedded with this model, version and file version.
 	ListClipPairLeftovers(ctx context.Context, arg ListClipPairLeftoversParams) ([]int64, error)
-	// Paired RAWs without a scan of their own whose quality:score is not the
-	// still's. Only the score is copied: the metrics it came from stay with the
-	// still, so nothing recomputes the RAW's copy.
-	ListClipPairQualityStale(ctx context.Context, arg ListClipPairQualityStaleParams) ([]ListClipPairQualityStaleRow, error)
+	// Paired RAWs without a scan of their own whose quality rows are not the
+	// still's. Face refresh leaves these RAWs alone (ListQualityFaceRefresh).
+	ListClipPairQualityStale(ctx context.Context, arg ListClipPairQualityStaleParams) ([]VClipRawStill, error)
 	ListClipRawStills(ctx context.Context) ([]VClipRawStill, error)
 	ListClipRawsOfStill(ctx context.Context, stillID int64) ([]int64, error)
 	// Nodes the smart-search worker still has to embed, in node-id order after

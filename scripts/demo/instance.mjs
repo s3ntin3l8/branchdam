@@ -318,17 +318,20 @@ async function seedOcrFailure(dbPath) {
     // The visual base uses this demo harness too. Older server builds may
     // predate the OCR tables.
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'ocr_scans'").get()) return;
-    const file = "DSC01101.ARW";
-    const rows = db
-      .prepare(
-        "SELECT id, mtime_unix, size_bytes FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
-      )
-      .all(file);
-    if (rows.length !== 1) throw new Error(`demo OCR failure: ${rows.length} live assets named ${file}, want 1`);
-    const { id, mtime_unix, size_bytes } = rows[0];
-    db.prepare(
-      "INSERT INTO ocr_scans (node_id, stamp, state, error, attempts, updated_at) VALUES (?, ?, 'FAILED', ?, 3, ?)",
-    ).run(id, `${mtime_unix}:${size_bytes}`, "OCR engine returned HTTP 500: could not decode the frame", SEEDED_AT);
+    // Both halves of the pair: a RAW is covered by its camera JPEG unless the
+    // JPEG cannot be read either.
+    for (const file of ["DSC01101.ARW", "DSC01101.JPG"]) {
+      const rows = db
+        .prepare(
+          "SELECT id, mtime_unix, size_bytes FROM media_nodes WHERE file_name = ? AND lifecycle_state = 'ACTIVE' AND superseded_by IS NULL",
+        )
+        .all(file);
+      if (rows.length !== 1) throw new Error(`demo OCR failure: ${rows.length} live assets named ${file}, want 1`);
+      const { id, mtime_unix, size_bytes } = rows[0];
+      db.prepare(
+        "INSERT INTO ocr_scans (node_id, stamp, state, error, attempts, updated_at) VALUES (?, ?, 'FAILED', ?, 3, ?)",
+      ).run(id, `${mtime_unix}:${size_bytes}`, "OCR engine returned HTTP 500: could not decode the frame", SEEDED_AT);
+    }
   } finally {
     db.close();
   }
