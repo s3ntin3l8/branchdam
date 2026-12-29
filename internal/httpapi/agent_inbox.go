@@ -181,6 +181,7 @@ func (s *Server) handleAgentInboxUpload(w http.ResponseWriter, r *http.Request) 
 
 	w, finishUpload := s.uploadTimeouts(w, r)
 	defer finishUpload()
+	defer s.uploadHold.Begin()()
 
 	res, err := s.receiveInboxFile(r.Context(), box, inboxUpload{
 		agentID: p.Name, name: name, mtime: time.Unix(mtime, 0),

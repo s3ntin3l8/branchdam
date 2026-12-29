@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/s3ntin3l8/branchdam/internal/db"
@@ -22,6 +23,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/storage"
 	"github.com/s3ntin3l8/branchdam/internal/thumbs"
+	"github.com/s3ntin3l8/branchdam/internal/uploadhold"
 	"github.com/s3ntin3l8/branchdam/internal/workers"
 )
 
@@ -129,6 +131,7 @@ type Worker struct {
 	pooled    bool // pool running (Start); otherwise Run processes inline
 
 	kick      chan struct{}
+	hold      *uploadhold.Tracker
 	startOnce sync.Once
 	wg        sync.WaitGroup
 }
@@ -231,6 +234,7 @@ func (w *Worker) Kick() {
 
 func (w *Worker) loop(ctx context.Context, interval time.Duration) {
 	for {
+		mark := w.hold.Mark()
 		if _, err := w.Run(ctx); err != nil && ctx.Err() == nil {
 			if errors.Is(err, ErrUnavailable) {
 				w.log.Debug("ocr: engine unavailable", "err", err)
@@ -238,14 +242,8 @@ func (w *Worker) loop(ctx context.Context, interval time.Duration) {
 				w.log.Warn("ocr: pass failed", "err", err)
 			}
 		}
-		timer := time.NewTimer(interval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !w.hold.Sleep(ctx, mark, interval, w.kick) {
 			return
-		case <-w.kick:
-			timer.Stop()
-		case <-timer.C:
 		}
 	}
 }
@@ -324,6 +322,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			mu       sync.Mutex
 			wg       sync.WaitGroup
 			firstErr error
+			held     atomic.Bool // an upload arrived: leave the rest
 		)
 		record := func(outcome string, err error) {
 			mu.Lock()
@@ -347,6 +346,10 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			if now := w.cfg(); !now.Usable() || now.URL != cfg.URL {
 				break
 			}
+			if w.hold.Held() {
+				held.Store(true)
+				break
+			}
 			if !w.pooled {
 				record(w.process(ctx, eng, cfg, row))
 				continue
@@ -356,6 +359,11 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 				Key: row.ID,
 				Run: func(jctx context.Context) error {
 					defer wg.Done()
+					// Queued before the upload arrived: not started.
+					if w.hold.Held() {
+						held.Store(true)
+						return nil
+					}
 					outcome, err := w.process(jctx, eng, cfg, row)
 					record(outcome, err)
 					return err
@@ -369,6 +377,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		wg.Wait()
 		if firstErr != nil {
 			return stats, firstErr
+		}
+		if held.Load() {
+			return stats, nil
 		}
 		if now := w.cfg(); !now.Usable() || now.URL != cfg.URL {
 			return stats, nil

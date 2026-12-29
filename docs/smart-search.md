@@ -35,6 +35,10 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    edge that is not `REJECTED`) are skipped. A frame embedded before its set formed loses
    its vectors, scan state, quality scores and `auto` tags on the worker's next pass; a
    frame rejected from its set is embedded again.
+   **Uploads go first:** the worker starts no new file while one is being uploaded, until 60
+   seconds after the last upload activity, for at most 30 minutes per hold (see
+   [people.md](people.md) "How it works"). Held files stay "to do". Search and the tag rules
+   keep working.
 3. **Frames.** One frame every `frameIntervalSec` (5 s), at most `maxFramesPerClip` (360) per
    clip (a ceiling for very long clips, which are sampled evenly over their length). A still is one frame. ffmpeg
    and the thumbnail decoder read media through `storage.Guard`, as for faces.

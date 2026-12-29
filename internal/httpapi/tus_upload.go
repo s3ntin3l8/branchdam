@@ -230,6 +230,11 @@ func (s *Server) tusAuthGuard(next http.Handler) http.Handler {
 		// and restore an ordinary deadline before the response.
 		w, finish := s.uploadTimeouts(w, r)
 		defer finish()
+		// The requests that carry bytes (and ingest the finished file) hold
+		// background analysis; HEAD polls and DELETE do not.
+		if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+			defer s.uploadHold.Begin()()
+		}
 		next.ServeHTTP(w, r.WithContext(tusupload.WithOwner(r.Context(), owner)))
 	})
 }
@@ -384,6 +389,8 @@ func (s *Server) completeTUSUpload(ctx context.Context, params tusupload.Params,
 		return nil, fmt.Errorf("open staged upload: %w", err)
 	}
 	defer func() { _ = f.Close() }()
+	// A HEAD can re-run a pending ingest, outside any request marked above.
+	defer s.uploadHold.Begin()()
 
 	res, err := s.processUploadedStream(ctx, UploadParams{
 		Filename:            params.Filename,
