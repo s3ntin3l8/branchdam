@@ -727,7 +727,8 @@ type Querier interface {
 	DeleteStaleFacePeople(ctx context.Context) (int64, error)
 	// DeleteStaleFacePeople scoped to one node (the worker, per committed scan).
 	DeleteStaleFacePeopleForNode(ctx context.Context, nodeID int64) (int64, error)
-	// faces_proxy rows whose master edge or master faces row is gone.
+	// faces_proxy rows whose master edge (or camera pair) or master faces row
+	// is gone.
 	DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error)
 	DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error)
 	DeleteStalePeopleLineage(ctx context.Context) (int64, error)
@@ -946,7 +947,8 @@ type Querier interface {
 	// ListOcrScanCandidates, ListFaceScanCandidates, ListClipScanCandidates):
 	// keep them in step. is_proxy is the active, accepted PROXY_OF target test
 	// the transcript, OCR and CLIP workers share, so the handler resolves such
-	// a node to its master first.
+	// a node to its master first. A *_paired flag is a RAW the worker leaves to
+	// its JPEG (views of migration 00147).
 	GetEnrichmentApplicability(ctx context.Context, arg GetEnrichmentApplicabilityParams) (GetEnrichmentApplicabilityRow, error)
 	GetFaceAppearance(ctx context.Context, id int64) (FaceAppearance, error)
 	GetFaceCluster(ctx context.Context, id int64) (FaceCluster, error)
@@ -1031,6 +1033,9 @@ type Querier interface {
 	GetNodeTrashTime(ctx context.Context, nodeID int64) (NodeTrashTime, error)
 	GetNodeUUIDAlias(ctx context.Context, aliasUuid string) (NodeUuidAlias, error)
 	GetOcrScan(ctx context.Context, nodeID int64) (OcrScan, error)
+	// Whose on-screen text a node without a scan of its own shows: a source that
+	// has been scanned first, a proxy's own master before a still.
+	GetOcrSource(ctx context.Context, nodeID int64) (GetOcrSourceRow, error)
 	GetOpenRetireCandidate(ctx context.Context, arg GetOpenRetireCandidateParams) (RetireCandidate, error)
 	// Confirm-time lookup: scan the active-token index for a specific
 	// token_hash. The active-partial unique index keeps the candidate
@@ -1159,8 +1164,9 @@ type Querier interface {
 	// only an altitude on a live node offers the filter.
 	HasAssetAltitudeFacet(ctx context.Context) (bool, error)
 	// Whether the node was ever in a frame set: any FRAME_OF edge in any state,
-	// retired and rejected ones included (edges are never deleted). A rescan of
-	// such a node keeps the faces a person decided on.
+	// retired and rejected ones included (edges are never deleted), or was ever
+	// the RAW of a camera pair. A rescan of such a node keeps the faces a person
+	// decided on.
 	HasFrameSetHistory(ctx context.Context, nodeID int64) (int64, error)
 	// Backs the fast-only pre-screen of GET /api/v1/agent/check-content:
 	// does any live (ACTIVE or HIDDEN) node carry this xxHash64 fast_hash (or
@@ -1258,9 +1264,9 @@ type Querier interface {
 	// (immich, user, lineage) is left as it is.
 	InsertMissingFacePeople(ctx context.Context) (int64, error)
 	InsertMissingFacePeopleForNode(ctx context.Context, nodeID int64) (int64, error)
-	// A proxy shows the same picture as its master: copy the master's faces
-	// people to each active, accepted PROXY_OF child (lowest master id wins
-	// when a proxy has several).
+	// A proxy shows the same picture as its master, and a paired RAW as its
+	// JPEG (v_face_inheritance): copy the master's faces people to each (lowest
+	// master id wins when there are several).
 	InsertMissingFacesProxyPeople(ctx context.Context) (int64, error)
 	InsertMissingFacesProxyPeopleForMaster(ctx context.Context, masterID int64) (int64, error)
 	// Phase 1 (#33): EXIF/ffprobe overflow. Upsert on the table's natural key so
@@ -1322,6 +1328,10 @@ type Querier interface {
 	IsAgentListedNode(ctx context.Context, nodeID int64) (int64, error)
 	// Whether a person removed the tag from the node (asset_tags_hidden).
 	IsAssetTagHidden(ctx context.Context, arg IsAssetTagHiddenParams) (bool, error)
+	// Whether a person did something with this group (named or hid it, or said
+	// it is not the same person as another) and every counted face it has on a
+	// live asset is on this node: removing that face would orphan the decision.
+	IsFaceClusterHeldOnlyByNode(ctx context.Context, arg IsFaceClusterHeldOnlyByNodeParams) (int64, error)
 	IsFinal(ctx context.Context, nodeID int64) (bool, error)
 	// The is_copy rule of ListPublishNodes for one node.
 	IsImmichCopy(ctx context.Context, nodeID int64) (int64, error)
@@ -1573,6 +1583,7 @@ type Querier interface {
 	// after_node_id. Rows of nodes that are not live stay stored, so a restored
 	// node needs no re-embedding.
 	ListClipFramesPage(ctx context.Context, arg ListClipFramesPageParams) ([]ListClipFramesPageRow, error)
+	ListClipInheritance(ctx context.Context) ([]ListClipInheritanceRow, error)
 	// Live masters (a still or camera RAW, or anything on a Tier-3 master
 	// archive) that could be child_id's source: captured no later than
 	// child_unix (a master with no capture time passes), at least 90 percent
@@ -1584,6 +1595,15 @@ type Querier interface {
 	// model in Go), and the result is capped at sqlc.arg('limit') rows, the
 	// masters captured closest before the child first (ClipMasterCandidateCap).
 	ListClipLineageMasters(ctx context.Context, arg ListClipLineageMastersParams) ([]ListClipLineageMastersRow, error)
+	// Paired RAWs with vectors or a scan state of their own, once the still is
+	// embedded with this model, version and file version.
+	ListClipPairLeftovers(ctx context.Context, arg ListClipPairLeftoversParams) ([]int64, error)
+	// Paired RAWs without a scan of their own whose quality:score is not the
+	// still's. Only the score is copied: the metrics it came from stay with the
+	// still, so nothing recomputes the RAW's copy.
+	ListClipPairQualityStale(ctx context.Context, arg ListClipPairQualityStaleParams) ([]ListClipPairQualityStaleRow, error)
+	ListClipRawStills(ctx context.Context) ([]VClipRawStill, error)
+	ListClipRawsOfStill(ctx context.Context, stillID int64) ([]int64, error)
 	// Nodes the smart-search worker still has to embed, in node-id order after
 	// after_id (keyset): live images and videos on any tier (masters and
 	// exports alike) that are not the target of an active, accepted PROXY_OF
@@ -1771,6 +1791,8 @@ type Querier interface {
 	ListFaceAppearancesForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearancesForNodeRow, error)
 	// The faces a person said are not this cluster.
 	ListFaceAppearancesRejectingCluster(ctx context.Context, clusterID int64) ([]int64, error)
+	// Faces of a node where a person accepted or rejected a suggested name.
+	ListFaceAppearancesWithReviewedSuggestion(ctx context.Context, nodeID int64) ([]int64, error)
 	// The assigned and proposed faces of named, visible people on the listed
 	// nodes, for the clip rule; node_ids is a JSON array. The + keeps SQLite on
 	// the node_id index (see ListFaceAppearanceTimesForNodes).
@@ -1804,6 +1826,13 @@ type Querier interface {
 	// have something an earlier scan made: its scan state, or a face no person
 	// decided on. A node left with only kept faces is not listed again.
 	ListFaceFrameSetLeftovers(ctx context.Context, arg ListFaceFrameSetLeftoversParams) ([]int64, error)
+	// A camera's RAW+JPEG shot is analysed once (the views of migration 00147):
+	// the clean-up of results a paired RAW got before, and what takes from what.
+	// ASCII only.
+	// Paired RAWs that still have face data of their own, once the still's scan
+	// is done for this model and file version (until then the RAW keeps what it
+	// has). A RAW left with only faces a person decided on is not listed.
+	ListFacePairLeftovers(ctx context.Context, arg ListFacePairLeftoversParams) ([]VFaceRawStill, error)
 	ListFaceProposalsForCluster(ctx context.Context, clusterID sql.NullInt64) ([]int64, error)
 	ListFaceRejectionsForAppearance(ctx context.Context, appearanceID int64) ([]int64, error)
 	// The "not this person" decisions on a node's current faces, carried over
@@ -2373,9 +2402,13 @@ type Querier interface {
 	// Set members (same test as ListOcrScanCandidates leaves out) that still
 	// have a scan or lines from before they joined the set.
 	ListOcrFrameSetLeftovers(ctx context.Context, arg ListOcrFrameSetLeftoversParams) ([]int64, error)
+	ListOcrInheritance(ctx context.Context) ([]ListOcrInheritanceRow, error)
 	ListOcrLines(ctx context.Context, nodeID int64) ([]ListOcrLinesRow, error)
 	// Lines of the given nodes, for annotating one asset-list page.
 	ListOcrLinesForNodes(ctx context.Context, nodeIds string) ([]ListOcrLinesForNodesRow, error)
+	// Paired RAWs with on-screen text of their own, once the still's scan is done
+	// for its current file version.
+	ListOcrPairLeftovers(ctx context.Context, arg ListOcrPairLeftoversParams) ([]int64, error)
 	// On-screen text recognition (internal/ocr, docs/ocr.md): the worker's
 	// candidates and bookkeeping, the recognised lines, and the full-text index
 	// over them. ASCII only.

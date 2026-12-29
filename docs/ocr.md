@@ -89,6 +89,10 @@ index, so `q=` finds the words. A failed or skipped scan never erases text
 an earlier scan found. A proxy has no lines of its own: the API resolves it
 to its master, like transcripts and CLIP.
 
+A RAW with a camera JPEG/HEIC is not read either: the JPEG's lines answer for it, and lines
+read from the RAW before the pair existed are removed once the JPEG has been read
+([people.md](people.md#rawjpeg-pairs)).
+
 A scan that finds nothing is `SKIPPED`; raising `ocr.maxFramesPerClip` or
 lowering `ocr.minConfidence` re-queues skipped assets. A failed scan
 is retried up to three times for the same file stamp; changing `ocr.url` (or
@@ -126,7 +130,8 @@ status card next to the transcription card.
   }
   ```
 
-  A proxy returns its master's lines and names it in `sourceNodeId`. An
+  A proxy returns its master's lines, and a paired RAW its JPEG's, and names that node in
+  `sourceNodeId`. An
   asset that was never scanned is a 404.
 
 - `GET /api/v1/ocr/status` reports `enabled`, `configured`, `reachable`,

@@ -332,8 +332,8 @@ func (s *Server) handlePreviewSavedTagRule(ctx context.Context, in *TagRulePathI
 }
 
 // previewTagRule scores prompt the way the worker assigns it: against
-// every live indexed asset's own frames (a proxy gets the tag through
-// lineage, not here), keeping scores at or above threshold.
+// every live indexed asset's own frames, or a paired RAW's JPEG's (a proxy
+// gets the tag through lineage, not here), keeping scores at or above threshold.
 func (s *Server) previewTagRule(ctx context.Context, prompt string, threshold float64) (*TagRulePreviewOutput, error) {
 	cfg, vec, err := s.smartSearchVector(ctx, prompt)
 	if err != nil {
@@ -347,7 +347,16 @@ func (s *Server) previewTagRule(ctx context.Context, prompt string, threshold fl
 	if ids == nil {
 		ids = []int64{} // nil would score the whole index
 	}
-	matches, err := s.smartSearch.Index().Search(smartsearch.Query{Model: cfg.Model, Vec: vec, IDs: ids, MinScore: threshold})
+	// A paired RAW gets the tag through its JPEG, as the worker assigns it.
+	pairs, err := s.db.Reader.ListClipRawStills(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("list camera pairs", err)
+	}
+	stills := make(map[int64][]int64, len(pairs))
+	for _, p := range pairs {
+		stills[p.RawID] = []int64{p.StillID}
+	}
+	matches, err := s.smartSearch.Index().Search(smartsearch.Query{Model: cfg.Model, Vec: vec, IDs: ids, Masters: stills, MinScore: threshold})
 	if errors.Is(err, smartsearch.ErrModel) || errors.Is(err, smartsearch.ErrDimension) {
 		return nil, huma.Error503ServiceUnavailable("smart search is loading its index for model " + cfg.Model + "; try again shortly")
 	}

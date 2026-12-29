@@ -241,15 +241,15 @@ func (s *Server) listSimilarSemantic(ctx context.Context, sourceID int64, limit 
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list frame set parents", err)
 	}
-	pairs, err := s.db.Reader.ListProxyMasters(ctx)
+	pairs, err := s.db.Reader.ListClipInheritance(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list proxies", err)
 	}
 	masters := make(map[int64][]int64, len(pairs))
 	proxies := make(map[int64][]int64, len(pairs))
 	for _, p := range pairs {
-		masters[p.ProxyID] = append(masters[p.ProxyID], p.MasterID)
-		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
+		masters[p.NodeID] = append(masters[p.NodeID], p.MasterID)
+		proxies[p.MasterID] = append(proxies[p.MasterID], p.NodeID)
 	}
 	family := append([]int64{sourceID}, masters[sourceID]...)
 	for _, id := range family {

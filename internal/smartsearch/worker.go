@@ -390,6 +390,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := w.removeFrameSetVectors(ctx, cfg.Model); err != nil {
 		return stats, err
 	}
+	if err := w.syncCameraPairs(ctx, cfg.Model); err != nil {
+		return stats, err
+	}
 	// Before the tag sweep, so it sees the restored nodes and not the
 	// trashed ones.
 	if err := w.syncLiveIndex(ctx, cfg.Model); err != nil {
@@ -419,7 +422,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			return stats, fmt.Errorf("list smart search candidates: %w", err)
 		}
 		if len(rows) == 0 {
-			return stats, nil
+			return stats, w.finishPass(ctx, enc, cfg.Model)
 		}
 		rules, _, err := w.loadRules(ctx, enc, cfg.Model)
 		if err != nil {
@@ -487,7 +490,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
-			return stats, nil
+			return stats, w.finishPass(ctx, enc, cfg.Model)
 		}
 	}
 }

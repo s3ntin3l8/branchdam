@@ -54,9 +54,10 @@ type AssetOcrOutput struct {
 	}
 }
 
-// handleAssetOcr serves GET /api/v1/assets/{id}/ocr. A proxy has no lines
-// of its own: it returns its master's, with sourceNodeId naming it, the
-// same way the transcript and CLIP routes resolve a proxy.
+// handleAssetOcr serves GET /api/v1/assets/{id}/ocr. A proxy or a paired
+// RAW has no lines of its own: it returns its master's or JPEG's, with
+// sourceNodeId naming it, the same way the transcript and CLIP routes resolve
+// a proxy.
 func (s *Server) handleAssetOcr(ctx context.Context, in *AssetPathInput) (*AssetOcrOutput, error) {
 	if err := s.enrichmentNode(ctx, in.ID); err != nil {
 		return nil, err
@@ -64,11 +65,11 @@ func (s *Server) handleAssetOcr(ctx context.Context, in *AssetPathInput) (*Asset
 	sourceID := in.ID
 	scan, err := s.db.Reader.GetOcrScan(ctx, sourceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		master, merr := s.db.Reader.GetProxyMasterNodeID(ctx, in.ID)
+		source, merr := s.db.Reader.GetOcrSource(ctx, in.ID)
 		switch {
 		case merr == nil:
-			sourceID = master
-			scan, err = s.db.Reader.GetOcrScan(ctx, master)
+			sourceID = source.MasterID
+			scan, err = s.db.Reader.GetOcrScan(ctx, sourceID)
 		case !errors.Is(merr, sql.ErrNoRows):
 			return nil, huma.Error500InternalServerError("get proxy master", merr)
 		}
@@ -178,13 +179,13 @@ func (s *Server) ocrHits(ctx context.Context, ftsQuery string) ([]searchHit, map
 	if len(rows) == 0 {
 		return nil, nil, nil
 	}
-	pairs, err := s.db.Reader.ListProxyMasters(ctx)
+	pairs, err := s.db.Reader.ListOcrInheritance(ctx)
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("list proxies", err)
 	}
 	proxies := make(map[int64][]int64, len(pairs))
 	for _, p := range pairs {
-		proxies[p.MasterID] = append(proxies[p.MasterID], p.ProxyID)
+		proxies[p.MasterID] = append(proxies[p.MasterID], p.NodeID)
 	}
 	best := make(map[int64]searchHit, len(rows))
 	sources := make(map[int64]int64, len(rows))

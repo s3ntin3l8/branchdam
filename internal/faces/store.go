@@ -608,7 +608,9 @@ func RefreshPeopleTx(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 	var total int64
 	for _, step := range []func(context.Context) (int64, error){
 		q.DeleteStaleFacePeople, q.InsertMissingFacePeople,
-		q.DeleteStaleFacesProxyPeople, q.InsertMissingFacesProxyPeople,
+		// A stale inherited row can hold the place of the node's own face
+		// (a RAW whose pair ended), so own faces are inserted again.
+		q.DeleteStaleFacesProxyPeople, q.InsertMissingFacePeople, q.InsertMissingFacesProxyPeople,
 	} {
 		n, err := step(ctx)
 		if err != nil {

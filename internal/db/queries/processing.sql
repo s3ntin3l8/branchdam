@@ -82,6 +82,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND o.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
   AND lower(ltrim(n.file_ext, '.')) IN (
       SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (SELECT 1 FROM v_ocr_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -112,6 +113,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND o.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
   AND lower(ltrim(n.file_ext, '.')) IN (
       SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (SELECT 1 FROM v_ocr_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -143,6 +145,7 @@ WHERE state = 'FAILED' AND node_id IN (
       AND o.stamp = CAST(n.mtime_unix AS TEXT) || ':' || CAST(n.size_bytes AS TEXT)
       AND lower(ltrim(n.file_ext, '.')) IN (
           SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+      AND NOT EXISTS (SELECT 1 FROM v_ocr_raw_stills cp WHERE cp.raw_id = n.id)
       AND NOT EXISTS (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -178,6 +181,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -208,6 +212,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -239,6 +244,7 @@ WHERE state = 'FAILED' AND node_id IN (
           'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
           'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
           '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+      AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = n.id)
       AND NOT EXISTS (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -270,6 +276,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_face_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -307,6 +314,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_face_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -345,6 +353,7 @@ WHERE state = 'FAILED' AND node_id IN (
           'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
           'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
           '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+      AND NOT EXISTS (SELECT 1 FROM v_face_raw_stills cp WHERE cp.raw_id = n.id)
       AND NOT EXISTS (
           SELECT 1 FROM media_edges e
           WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -612,15 +621,16 @@ ON CONFLICT(worker) DO UPDATE SET
 -- ListOcrScanCandidates, ListFaceScanCandidates, ListClipScanCandidates):
 -- keep them in step. is_proxy is the active, accepted PROXY_OF target test
 -- the transcript, OCR and CLIP workers share, so the handler resolves such
--- a node to its master first.
+-- a node to its master first. A *_paired flag is a RAW the worker leaves to
+-- its JPEG (views of migration 00147).
 SELECT
     CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0
                AND x.ext IN (SELECT value FROM json_each(CAST(sqlc.arg('transcribe_exts') AS TEXT)))
               THEN 1 ELSE 0 END AS INTEGER) AS transcribe,
-    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_set_first = 0 AND x.is_set_frame = 0
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.ocr_paired = 0 AND x.is_set_first = 0 AND x.is_set_frame = 0
                AND x.ext IN (SELECT value FROM json_each(CAST(sqlc.arg('ocr_exts') AS TEXT)))
               THEN 1 ELSE 0 END AS INTEGER) AS ocr,
-    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_final_export = 0
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.faces_paired = 0 AND x.is_final_export = 0
                AND x.is_set_first = 0 AND x.is_set_frame = 0
                AND x.tier <> 'TIER2_EXPORTS'
                AND x.ext IN (
@@ -629,14 +639,17 @@ SELECT
                    'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
                    '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
               THEN 1 ELSE 0 END AS INTEGER) AS faces,
-    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.is_set_frame = 0
+    CAST(CASE WHEN x.live = 1 AND x.is_proxy = 0 AND x.clip_paired = 0 AND x.is_set_frame = 0
                AND x.ext IN (
                    'jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'bmp', 'heic', 'heif',
                    'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
                    'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
                    '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
               THEN 1 ELSE 0 END AS INTEGER) AS clip,
-    x.is_proxy AS is_proxy
+    x.is_proxy AS is_proxy,
+    x.faces_paired AS faces_paired,
+    x.ocr_paired AS ocr_paired,
+    x.clip_paired AS clip_paired
 FROM (
     SELECT
         CAST(CASE WHEN n.lifecycle_state IN ('ACTIVE', 'HIDDEN') AND n.superseded_by IS NULL
@@ -663,7 +676,10 @@ FROM (
             SELECT 1 FROM media_edges f
             WHERE f.target_node_id = n.id AND f.is_active = 1
               AND f.review_state <> 'REJECTED'
-              AND f.relationship_type = 'FRAME_OF') AS INTEGER) AS is_set_frame
+              AND f.relationship_type = 'FRAME_OF') AS INTEGER) AS is_set_frame,
+        CAST(EXISTS (SELECT 1 FROM v_face_raw_stills cp WHERE cp.raw_id = n.id) AS INTEGER) AS faces_paired,
+        CAST(EXISTS (SELECT 1 FROM v_ocr_raw_stills cp WHERE cp.raw_id = n.id) AS INTEGER) AS ocr_paired,
+        CAST(EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = n.id) AS INTEGER) AS clip_paired
     FROM media_nodes n
     JOIN storage_locations l ON l.id = n.storage_location_id
     WHERE n.id = sqlc.arg('node_id')

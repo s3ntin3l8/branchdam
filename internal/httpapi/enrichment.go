@@ -124,14 +124,14 @@ func (s *Server) handleGetAssetEnrichment(ctx context.Context, in *AssetPathInpu
 		return nil, err
 	}
 	out.Body.Faces = derive(on.faces, own.Faces == 1, hasFace, isProxy,
-		storedEnrichment{faceRow.State, faceRow.Reason, faceRow.ScannedAt}, "")
+		storedEnrichment{faceRow.State, faceRow.Reason, faceRow.ScannedAt}, pairNote(own.FacesPaired, hasFace))
 	clipRow, err := s.db.Reader.GetClipScanState(ctx, in.ID)
 	hasClip, err := rowFound(err, "get clip scan state")
 	if err != nil {
 		return nil, err
 	}
 	out.Body.SmartSearch = derive(on.clip, own.Clip == 1, hasClip, isProxy,
-		storedEnrichment{clipRow.State, clipRow.Reason, clipRow.ScannedAt}, "")
+		storedEnrichment{clipRow.State, clipRow.Reason, clipRow.ScannedAt}, pairNote(own.ClipPaired, hasClip))
 
 	trSource, tr, trNote, err := s.resolveTranscript(ctx, in.ID)
 	hasTr := err == nil
@@ -155,17 +155,21 @@ func (s *Server) handleGetAssetEnrichment(ctx context.Context, in *AssetPathInpu
 	if err != nil {
 		return nil, err
 	}
-	master := int64(0)
+	var source sqlcgen.GetOcrSourceRow
 	if !hasOcr {
-		m, merr := s.db.Reader.GetProxyMasterNodeID(ctx, in.ID)
+		src, merr := s.db.Reader.GetOcrSource(ctx, in.ID)
 		if merr != nil && !errors.Is(merr, sql.ErrNoRows) {
-			return nil, huma.Error500InternalServerError("get proxy master", merr)
+			return nil, huma.Error500InternalServerError("get ocr source", merr)
 		}
-		master = m
+		source = src
 	}
+	master := source.MasterID
 	ocrApp, ocrNote := own.Ocr == 1, ""
 	if !hasOcr && master != 0 {
 		ocrNote = "from the master"
+		if source.Via != 0 {
+			ocrNote = "from its JPEG"
+		}
 		if scan, err = s.db.Reader.GetOcrScan(ctx, master); err == nil {
 			hasOcr = true
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -236,6 +240,14 @@ func (s *Server) summaryEntry(ctx context.Context, enabled bool, source int64, n
 		return entryOf(enrichPending, "waiting for the transcript"), nil
 	}
 	return entryOf(enrichPending, note), nil
+}
+
+// pairNote explains a RAW a worker leaves to its JPEG and holds no row for.
+func pairNote(paired int64, hasRow bool) string {
+	if paired == 1 && !hasRow {
+		return "covered by its JPEG"
+	}
+	return ""
 }
 
 // rowFound folds a :one lookup's sql.ErrNoRows into "no row".

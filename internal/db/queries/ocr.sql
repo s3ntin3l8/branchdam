@@ -28,6 +28,7 @@ WHERE n.id > sqlc.arg('after_id')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
       SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (SELECT 1 FROM v_ocr_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -61,6 +62,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
   AND n.superseded_by IS NULL
   AND lower(ltrim(n.file_ext, '.')) IN (
       SELECT value FROM json_each(CAST(sqlc.arg('exts') AS TEXT)))
+  AND NOT EXISTS (SELECT 1 FROM v_ocr_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1

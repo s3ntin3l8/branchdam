@@ -263,6 +263,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := w.removeFrameSetFaces(ctx); err != nil {
 		return stats, fmt.Errorf("remove frame set faces: %w", err)
 	}
+	if err := w.retirePairedRawFaces(ctx, cfg.Model); err != nil {
+		return stats, fmt.Errorf("retire paired RAW faces: %w", err)
+	}
 	if n, err := w.db.Reader.CountFaceAppearancesOtherModel(ctx, cfg.Model); err != nil {
 		return stats, err
 	} else if n > 0 {
@@ -297,6 +300,10 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	defer func() {
 		if ctx.Err() != nil {
 			return
+		}
+		// Stills scanned in this pass now cover their RAWs.
+		if err := w.retirePairedRawFaces(ctx, cfg.Model); err != nil {
+			w.log.Warn("faces: retire paired RAW faces", "err", err)
 		}
 		var changed bool
 		err := w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) { changed, err = RefreshPeopleTx(ctx, q); return err })

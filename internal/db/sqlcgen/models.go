@@ -994,10 +994,37 @@ type VAssetFieldsEffective struct {
 	Source string
 }
 
+type VCameraPairStill struct {
+	RawID   int64
+	StillID int64
+}
+
+type VClipInheritance struct {
+	NodeID   int64
+	MasterID int64
+	Via      int64
+}
+
+type VClipPairEligible struct {
+	RawID   int64
+	StillID int64
+}
+
+type VClipRawStill struct {
+	RawID   int64
+	StillID int64
+}
+
 type VEditState struct {
 	NodeID     int64
 	SettingsAt interface{}
 	ExportedAt interface{}
+}
+
+type VFaceInheritance struct {
+	NodeID   int64
+	MasterID int64
+	Via      int64
 }
 
 type VFaceNameSuggestionTarget struct {
@@ -1005,6 +1032,16 @@ type VFaceNameSuggestionTarget struct {
 	ClusterID    int64
 	NodeID       int64
 	FileName     string
+}
+
+type VFacePairEligible struct {
+	RawID   int64
+	StillID int64
+}
+
+type VFaceRawStill struct {
+	RawID   int64
+	StillID int64
 }
 
 type VMediaEdgesResolved struct {
@@ -1066,6 +1103,22 @@ type VNodePlaceGroup struct {
 	CountryCode string
 	Country     string
 	City        string
+}
+
+type VOcrInheritance struct {
+	NodeID   int64
+	MasterID int64
+	Via      int64
+}
+
+type VOcrPairEligible struct {
+	RawID   int64
+	StillID int64
+}
+
+type VOcrRawStill struct {
+	RawID   int64
+	StillID int64
 }
 
 type VPublishState struct {

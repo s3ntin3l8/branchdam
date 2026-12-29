@@ -466,13 +466,13 @@ func (b mcpBackend) FindMoments(ctx context.Context, in mcp.FindMomentsInput) (m
 	if err != nil {
 		return mcp.Moments{}, err
 	}
-	pairs, err := b.s.db.Reader.ListProxyMasters(ctx)
+	pairs, err := b.s.db.Reader.ListClipInheritance(ctx)
 	if err != nil {
 		return mcp.Moments{}, huma.Error500InternalServerError("list proxies", err)
 	}
 	var masters []int64
 	for _, p := range pairs {
-		if p.ProxyID == in.ID {
+		if p.NodeID == in.ID {
 			masters = append(masters, p.MasterID)
 		}
 	}
