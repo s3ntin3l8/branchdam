@@ -107,9 +107,7 @@ func (w *Worker) copyPairQuality(ctx context.Context) (bool, error) {
 				if err := q.DeleteClipPairQuality(ctx, r.RawID); err != nil {
 					return err
 				}
-				if err := q.CopyClipPairQuality(ctx, sqlcgen.CopyClipPairQualityParams{
-					RawID: r.RawID, StillID: r.StillID,
-				}); err != nil {
+				if err := q.CopyClipPairQuality(ctx, sqlcgen.CopyClipPairQualityParams(r)); err != nil {
 					return err
 				}
 			}

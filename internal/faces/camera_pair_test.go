@@ -3,6 +3,7 @@ package faces
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -144,7 +145,7 @@ func TestCameraPairRawBeforeJPEG(t *testing.T) {
 	if got := e.people(raw); got["Anna"] == "" {
 		t.Fatalf("RAW people = %v", got)
 	}
-	if _, err := e.db.Reader.GetFaceScanState(context.Background(), raw); err != sql.ErrNoRows {
+	if _, err := e.db.Reader.GetFaceScanState(context.Background(), raw); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("RAW scan state kept: %v", err)
 	}
 }
