@@ -21,6 +21,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -265,6 +266,7 @@ WHERE n.id > ?4
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -2048,6 +2050,8 @@ FROM (SELECT a.node_id AS node_id,
                 AND fs.key = 'quality:face_score') AS stored_face
       FROM face_appearances a
       WHERE a.node_id > ?1
+        -- A paired RAW carries its still's quality rows.
+        AND NOT EXISTS (SELECT 1 FROM v_clip_raw_stills cp WHERE cp.raw_id = a.node_id)
         AND EXISTS (SELECT 1 FROM node_metadata q
                     WHERE q.node_id = a.node_id AND q.source = 'internal'
                       AND q.key = 'quality:sharpness')

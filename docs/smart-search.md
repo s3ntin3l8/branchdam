@@ -19,7 +19,9 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
    from the image tag in `compose.yaml` (`internal/immichml/testdata`).
 2. **Candidates.** Live images and videos on every tier: masters **and** exports. Proxies
    (targets of an active, accepted `PROXY_OF` edge) are not embedded; a proxy is scored with
-   its master's vectors at query time. A node is rescanned when its file changes (`mtime:size`
+   its master's vectors at query time. A RAW with a camera JPEG/HEIC is not embedded either:
+   it is scored with the still's vectors, carries the still's quality rows and gets the still's rule tags ([people.md](people.md#rawjpeg-pairs)).
+   A node is rescanned when its file changes (`mtime:size`
    stamp), the model changes, an upgrade bumps `smartsearch.EmbedVersion`, or (videos only) the
    frame sampling it was embedded with differs from `frameIntervalSec` and `maxFramesPerClip`. A `FAILED` scan is retried up to 3 times;
    changing `faces.mlUrl` (or installing `ffmpeg` and restarting) resets `FAILED`
@@ -90,7 +92,7 @@ The same vectors drive [tag rules](#tag-rules), which tag footage from text prom
 ## Per-asset status
 
 `GET /api/v1/assets/{id}/enrichment` reports whether an asset's vectors were computed
-(`smartSearch`: `done`, `failed`, `skipped`, `pending`, `notApplicable` for a proxy or a
+(`smartSearch`: `done`, `failed`, `skipped`, `pending`, `notApplicable` for a proxy, a RAW covered by its JPEG or a
 file type the worker skips, or `disabled` while smart search is off). See
 [transcription.md](transcription.md#per-asset-status).
 
@@ -118,7 +120,8 @@ finds assets that look like a given one by their frame vectors rather than by pe
 hash. `mode` defaults to `perceptual`, which is unchanged (`docs/schema.md` "Similar
 assets").
 
-- **Scoring.** The source's frame vectors (a proxy's: its master's) are compared with
+- **Scoring.** The source's frame vectors (a proxy's: its master's; a paired RAW's: its
+  JPEG's) are compared with
   every live (`ACTIVE`/`HIDDEN`), non-companion asset's. An asset's score is the best cosine over every
   pair of a source frame and one of its frames; `smartMatch.frameMs` is the asset's frame of
   that pair. A candidate proxy scores as its master, as in text search. Scoring runs on the

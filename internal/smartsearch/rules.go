@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -165,9 +166,22 @@ func (w *Worker) applyNode(ctx context.Context, model string, rules []rule, node
 		return
 	}
 	want, unscored, err := w.score(model, rules, []int64{nodeID})
+	var raws []int64
+	if err == nil {
+		raws, err = w.db.Reader.ListClipRawsOfStill(ctx, nodeID)
+	}
 	if err == nil {
 		var changed bool
 		ids := []int64{nodeID}
+		for _, raw := range raws {
+			if w.idx.Has(raw) {
+				continue
+			}
+			if t := want[nodeID]; t != nil {
+				want[raw] = maps.Clone(t)
+			}
+			ids = append(ids, raw)
+		}
 		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) (err error) {
 			if len(unscored) > 0 {
 				if err := retainAuto(ctx, q, ids, want, func(_ int64, tag string) bool { return unscored[tag] }); err != nil {
@@ -315,6 +329,12 @@ func (w *Worker) sweep(ctx context.Context, model string, rules []rule) error {
 		return err
 	}
 	indexed := w.idx.NodeIDs()
+	raws, err := w.pairRuleTags(ctx, want, indexed)
+	if err != nil {
+		return err
+	}
+	// A paired RAW is scored through its still, so it counts as indexed.
+	indexed = mergeSorted(indexed, raws)
 	inIndex := make(map[int64]bool, len(indexed))
 	for _, id := range indexed {
 		inIndex[id] = true

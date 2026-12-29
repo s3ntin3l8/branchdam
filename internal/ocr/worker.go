@@ -283,6 +283,9 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 	if err := w.removeFrameSetText(ctx); err != nil {
 		return stats, fmt.Errorf("remove frame set text: %w", err)
 	}
+	if err := w.removePairedRawText(ctx); err != nil {
+		return stats, fmt.Errorf("remove paired RAW text: %w", err)
+	}
 	requeued, err := db.SyncWorkerFingerprint(ctx, w.db, db.WorkerOCR, w.fingerprint(cfg), db.FailedScope{
 		OCRExts: CandidateExtensionsJSON(),
 	})
@@ -313,7 +316,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 			return stats, fmt.Errorf("list ocr candidates: %w", err)
 		}
 		if len(rows) == 0 {
-			return stats, nil
+			return stats, w.removePairedRawText(ctx)
 		}
 		var (
 			mu       sync.Mutex
@@ -386,7 +389,7 @@ func (w *Worker) Run(ctx context.Context) (Stats, error) {
 		}
 		after = rows[len(rows)-1].ID
 		if len(rows) < w.batchSize {
-			return stats, nil
+			return stats, w.removePairedRawText(ctx)
 		}
 	}
 }

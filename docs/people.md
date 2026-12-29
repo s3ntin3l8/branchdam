@@ -29,10 +29,45 @@ builds, and can be the one an existing Immich already runs.
     panorama's rendered result is a camera original, so it is scanned.
   - Proxies get their master's people (`faces_proxy`).
   - Exports keep the Immich import.
+  - A RAW with a camera JPEG/HEIC is not scanned (see "RAW+JPEG pairs").
 - **Assignment:** a face is tagged automatically when it is very similar to a named person.
   Borderline matches wait in the review queue, and a person's "not this person" or removal
   sticks.
 - **Opt-in:** `faces.enabled` is off by default. Face fingerprints are biometric data.
+
+## RAW+JPEG pairs
+
+A camera that writes RAW+JPEG records one picture twice, so only the still is analysed. A RAW
+is left out of face recognition, smart search and on-screen text while all of these hold:
+
+- it is the **source** of an active `CAMERA_PAIR` edge that is `AUTO_ACCEPTED` or `CONFIRMED`,
+  to a `jpg`/`jpeg`/`heic`/`heif`;
+- the still is live (`ACTIVE` or `HIDDEN`, not superseded);
+- that worker analyses the still itself (for example, faces never scans a still on an exports
+  location, so such a pair leaves the RAW scanned);
+- the still's current file version was not skipped as unreadable and has not failed three times.
+  A JPEG or HEIC that cannot be analysed leaves the RAW to be analysed itself. For on-screen text,
+  a JPEG with no text counts as read.
+
+With several such stills, the one with the lowest node id is used. The RAW shows the still's
+people (`faces_proxy`), text and search results wherever a proxy shows its master's, and so do
+the RAW's own proxies. It takes the still's quality values.
+
+A face moved into an unnamed group through the API is recorded from migration 00147 on
+(`face_appearances.moved_by_hand`); an earlier such move left no trace and cannot be told apart
+from the matcher's own grouping.
+
+**A RAW analysed before it was paired** keeps its own results until the still has been
+analysed with the current settings. The worker's next pass then removes them in small batches:
+
+- automatic faces, and the RAW's OCR lines, frame vectors and scan states, are removed;
+- faces a person confirmed, assigned, moved, rejected or answered a suggestion for are kept, as is
+  the last face of a named, hidden or "not the same person" cluster;
+- people added by hand or imported from Immich, and slate proposals, are not touched.
+
+If the pair is rejected, or the still is trashed or goes missing, the RAW is analysed again.
+The rule does not change thumbnails, perceptual hashes, transcripts, pruning, publishing,
+retiring or graph status.
 
 ## How it works
 
@@ -245,8 +280,8 @@ superseded). Crops of a trashed asset's faces are not served until it is restore
 ## Per-asset status
 
 `GET /api/v1/assets/{id}/enrichment` reports the face scan of an asset (`faces`: `done`,
-`failed`, `skipped`, `pending`, `notApplicable` for proxies, exports and other files the
-worker leaves out, or `disabled` while face recognition is off). See
+`failed`, `skipped`, `pending`, `notApplicable` for proxies, exports, a RAW covered by its
+JPEG and other files the worker leaves out, or `disabled` while face recognition is off). See
 [transcription.md](transcription.md#per-asset-status).
 
 ## Assistant name suggestions

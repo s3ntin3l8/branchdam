@@ -14,19 +14,19 @@ import (
 
 // smartSearchMatches encodes text (through the Immich ML service, with no
 // transaction open) and scores it against the index. ids restricts scoring
-// to those assets; nil scores everything. A proxy scores as its master.
+// to those assets; nil scores everything. A proxy scores as its master, a paired RAW as its JPEG.
 func (s *Server) smartSearchMatches(ctx context.Context, text string, ids []int64) ([]smartsearch.Match, error) {
 	cfg, vec, err := s.smartSearchVector(ctx, text)
 	if err != nil {
 		return nil, err
 	}
-	pairs, err := s.db.Reader.ListProxyMasters(ctx)
+	pairs, err := s.db.Reader.ListClipInheritance(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list proxies", err)
 	}
 	masters := make(map[int64][]int64, len(pairs))
 	for _, p := range pairs {
-		masters[p.ProxyID] = append(masters[p.ProxyID], p.MasterID)
+		masters[p.NodeID] = append(masters[p.NodeID], p.MasterID)
 	}
 	matches, err := s.smartSearch.Index().Search(smartsearch.Query{
 		Model: cfg.Model, Vec: vec, IDs: ids, Masters: masters,

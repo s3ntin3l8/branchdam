@@ -68,6 +68,15 @@ func (w *Worker) removeFrameSetVectors(ctx context.Context, model string) error 
 
 // removeNodeScanTx removes everything a scan of node stored.
 func removeNodeScanTx(ctx context.Context, q *sqlcgen.Queries, node int64) error {
+	if err := removeNodeVectorsTx(ctx, q, node); err != nil {
+		return err
+	}
+	_, err := tags.SetAutoTx(ctx, q, []int64{node}, nil)
+	return err
+}
+
+// removeNodeVectorsTx is removeNodeScanTx keeping the node's rule tags.
+func removeNodeVectorsTx(ctx context.Context, q *sqlcgen.Queries, node int64) error {
 	if err := q.DeleteClipFramesForNode(ctx, node); err != nil {
 		return err
 	}
@@ -84,6 +93,5 @@ func removeNodeScanTx(ctx context.Context, q *sqlcgen.Queries, node int64) error
 			return err
 		}
 	}
-	_, err := tags.SetAutoTx(ctx, q, []int64{node}, nil)
-	return err
+	return nil
 }

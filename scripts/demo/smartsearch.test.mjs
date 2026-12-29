@@ -56,7 +56,7 @@ describe("demo smart search vectors", () => {
   });
 
   it("score a seeded frame by exactly its seeded similarity", () => {
-    const frame = DEMO_CLIP_FRAMES.find((f) => f.file === "DSC01103.ARW").frames[0];
+    const frame = DEMO_CLIP_FRAMES.find((f) => f.file === "DSC01103.JPG").frames[0];
     assert.ok(Math.abs(dot(frameVector(frame), textVector("mountains")) - 0.24) < 1e-6);
     assert.ok(Math.abs(dot(frameVector(frame), textVector(" Sunset ")) - 0.19) < 1e-6);
   });

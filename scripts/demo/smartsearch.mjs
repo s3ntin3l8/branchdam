@@ -44,15 +44,16 @@ export const DEMO_QUERIES = {
 };
 
 /**
- * Seeded assets by file name: each frame's offset and its similarity per
+ * Seeded assets by file name (a RAW+JPEG pair is embedded as its JPEG only, so the
+ * photos are seeded on the camera JPEG): each frame's offset and its similarity per
  * concept (a cosine, so above minScorePercent 18 % = 0.18 matches). The
  * proxy clips are the demo's only videos; their own vectors take precedence
  * over their master's, so a match carries a frame time.
  */
 export const DEMO_CLIP_FRAMES = [
-  { file: "DSC01101.ARW", frames: [{ ms: 0, mountains: 0.33 }] },
-  { file: "DSC01102.ARW", frames: [{ ms: 0, mountains: 0.29 }] },
-  { file: "DSC01103.ARW", frames: [{ ms: 0, mountains: 0.24, sunset: 0.19 }] },
+  { file: "DSC01101.JPG", frames: [{ ms: 0, mountains: 0.33 }] },
+  { file: "DSC01102.JPG", frames: [{ ms: 0, mountains: 0.29 }] },
+  { file: "DSC01103.JPG", frames: [{ ms: 0, mountains: 0.24, sunset: 0.19 }] },
   {
     file: "DSC01101_proxy.mp4",
     frames: [
@@ -60,8 +61,8 @@ export const DEMO_CLIP_FRAMES = [
       { ms: 2000, mountains: 0.31 },
     ],
   },
-  { file: "DSC01401.RAF", frames: [{ ms: 0, sunset: 0.34 }] },
-  { file: "DSC01402.RAF", frames: [{ ms: 0, sunset: 0.3 }] },
+  { file: "DSC01401.JPG", frames: [{ ms: 0, sunset: 0.34 }] },
+  { file: "DSC01402.JPG", frames: [{ ms: 0, sunset: 0.3 }] },
   {
     file: "DSC01401_proxy.mp4",
     frames: [
@@ -69,10 +70,10 @@ export const DEMO_CLIP_FRAMES = [
       { ms: 1000, sunset: 0.27 },
     ],
   },
-  { file: "DSC01201.RAF", frames: [{ ms: 0, ocean: 0.32 }] },
-  { file: "DSC01202.RAF", frames: [{ ms: 0, ocean: 0.26, sunset: 0.2 }] },
-  { file: "DSC01301.ARW", frames: [{ ms: 0, desert: 0.31 }] },
-  { file: "DSC01302.ARW", frames: [{ ms: 0, desert: 0.25 }] },
+  { file: "DSC01201.JPG", frames: [{ ms: 0, ocean: 0.32 }] },
+  { file: "DSC01202.JPG", frames: [{ ms: 0, ocean: 0.26, sunset: 0.2 }] },
+  { file: "DSC01301.JPG", frames: [{ ms: 0, desert: 0.31 }] },
+  { file: "DSC01302.JPG", frames: [{ ms: 0, desert: 0.25 }] },
 ];
 
 // Pinned to internal/quality.Version so the worker keeps these synthetic
@@ -86,9 +87,9 @@ export const DEMO_CLIP_VERSION = "1";
 // with any other value is re-embedded through the stub (smartsearch.test.mjs pins it to the Go defaults).
 export const DEMO_CLIP_SAMPLING = "5:360";
 const DEMO_QUALITY = {
-  "DSC01101.ARW": { score: 93.8, sharpness: 525.8, exposure_mean: 0.48, clipped_pct: 1.2, face_score: 0.03744 },
-  "DSC01102.ARW": { score: 78.4, sharpness: 156.3, exposure_mean: 0.57, clipped_pct: 4.1, face_score: 0.029568 },
-  "DSC01103.ARW": { score: 49.5, sharpness: 22.1, exposure_mean: 0.79, clipped_pct: 18.3, face_score: 0.03024 },
+  "DSC01101.JPG": { score: 93.8, sharpness: 525.8, exposure_mean: 0.48, clipped_pct: 1.2, face_score: 0.03744 },
+  "DSC01102.JPG": { score: 78.4, sharpness: 156.3, exposure_mean: 0.57, clipped_pct: 4.1, face_score: 0.029568 },
+  "DSC01103.JPG": { score: 49.5, sharpness: 22.1, exposure_mean: 0.79, clipped_pct: 18.3, face_score: 0.03024 },
 };
 
 /** A unit vector with the given weights per axis, padded on padAxis. */

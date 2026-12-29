@@ -105,6 +105,7 @@ WHERE n.lifecycle_state IN ('ACTIVE', 'HIDDEN')
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_face_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1
@@ -566,16 +567,15 @@ func (q *Queries) DeleteStaleFacePeopleForNode(ctx context.Context, nodeID int64
 const deleteStaleFacesProxyPeople = `-- name: DeleteStaleFacesProxyPeople :execrows
 DELETE FROM node_people
 WHERE source = 'faces_proxy' AND NOT EXISTS (
-    SELECT 1 FROM media_edges e
-    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+    SELECT 1 FROM v_face_inheritance i
+    JOIN node_people m ON m.node_id = i.master_id AND m.source = 'faces'
                       AND m.person_name = node_people.person_name
-    WHERE e.source_node_id = node_people.source_node_id
-      AND e.target_node_id = node_people.node_id
-      AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
-      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+    WHERE i.master_id = node_people.source_node_id
+      AND i.node_id = node_people.node_id)
 `
 
-// faces_proxy rows whose master edge or master faces row is gone.
+// faces_proxy rows whose master edge (or camera pair) or master faces row
+// is gone.
 func (q *Queries) DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteStaleFacesProxyPeople)
 	if err != nil {
@@ -587,13 +587,11 @@ func (q *Queries) DeleteStaleFacesProxyPeople(ctx context.Context) (int64, error
 const deleteStaleFacesProxyPeopleForMaster = `-- name: DeleteStaleFacesProxyPeopleForMaster :execrows
 DELETE FROM node_people
 WHERE node_people.source = 'faces_proxy' AND node_people.source_node_id = ?1 AND NOT EXISTS (
-    SELECT 1 FROM media_edges e
-    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+    SELECT 1 FROM v_face_inheritance i
+    JOIN node_people m ON m.node_id = i.master_id AND m.source = 'faces'
                       AND m.person_name = node_people.person_name
-    WHERE e.source_node_id = node_people.source_node_id
-      AND e.target_node_id = node_people.node_id
-      AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
-      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED'))
+    WHERE i.master_id = node_people.source_node_id
+      AND i.node_id = node_people.node_id)
 `
 
 func (q *Queries) DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, masterID sql.NullInt64) (int64, error) {
@@ -606,7 +604,7 @@ func (q *Queries) DeleteStaleFacesProxyPeopleForMaster(ctx context.Context, mast
 
 const getFaceAppearance = `-- name: GetFaceAppearance :one
 SELECT id, node_id, cluster_id, embedding, best_score, best_frame_ms, x1, y1, x2, y2,
-       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at
+       first_ms, last_ms, frames, state, assigned_by, similarity, model, created_at, moved_by_hand
 FROM face_appearances WHERE id = ?1
 `
 
@@ -632,6 +630,7 @@ func (q *Queries) GetFaceAppearance(ctx context.Context, id int64) (FaceAppearan
 		&i.Similarity,
 		&i.Model,
 		&i.CreatedAt,
+		&i.MovedByHand,
 	)
 	return i, err
 }
@@ -761,12 +760,16 @@ SELECT CAST(EXISTS (
     SELECT 1 FROM media_edges f
     WHERE f.relationship_type = 'FRAME_OF'
       AND (f.source_node_id = ?1 OR f.target_node_id = ?1)
+) OR EXISTS (
+    SELECT 1 FROM media_edges f
+    WHERE f.relationship_type = 'CAMERA_PAIR' AND f.source_node_id = ?1
 ) AS INTEGER) AS has_history
 `
 
 // Whether the node was ever in a frame set: any FRAME_OF edge in any state,
-// retired and rejected ones included (edges are never deleted). A rescan of
-// such a node keeps the faces a person decided on.
+// retired and rejected ones included (edges are never deleted), or was ever
+// the RAW of a camera pair. A rescan of such a node keeps the faces a person
+// decided on.
 func (q *Queries) HasFrameSetHistory(ctx context.Context, nodeID int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, hasFrameSetHistory, nodeID)
 	var has_history int64
@@ -961,20 +964,18 @@ func (q *Queries) InsertMissingFacePeopleForNode(ctx context.Context, nodeID int
 
 const insertMissingFacesProxyPeople = `-- name: InsertMissingFacesProxyPeople :execrows
 INSERT INTO node_people (node_id, person_name, source, source_node_id)
-SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
-FROM media_edges e
-JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
-WHERE e.relationship_type = 'PROXY_OF' AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-  AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
-                  WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
-GROUP BY e.target_node_id, m.person_name
+SELECT i.node_id, m.person_name, 'faces_proxy', min(i.master_id)
+FROM v_face_inheritance i
+JOIN node_people m ON m.node_id = i.master_id AND m.source = 'faces'
+WHERE NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                  WHERE h.node_id = i.node_id AND h.person_name = m.person_name)
+GROUP BY i.node_id, m.person_name
 ON CONFLICT (node_id, person_name) DO NOTHING
 `
 
-// A proxy shows the same picture as its master: copy the master's faces
-// people to each active, accepted PROXY_OF child (lowest master id wins
-// when a proxy has several).
+// A proxy shows the same picture as its master, and a paired RAW as its
+// JPEG (v_face_inheritance): copy the master's faces people to each (lowest
+// master id wins when there are several).
 func (q *Queries) InsertMissingFacesProxyPeople(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertMissingFacesProxyPeople)
 	if err != nil {
@@ -985,15 +986,13 @@ func (q *Queries) InsertMissingFacesProxyPeople(ctx context.Context) (int64, err
 
 const insertMissingFacesProxyPeopleForMaster = `-- name: InsertMissingFacesProxyPeopleForMaster :execrows
 INSERT INTO node_people (node_id, person_name, source, source_node_id)
-SELECT e.target_node_id, m.person_name, 'faces_proxy', min(e.source_node_id)
-FROM media_edges e
-JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
-WHERE e.source_node_id = ?1
-  AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
-  AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
+SELECT i.node_id, m.person_name, 'faces_proxy', min(i.master_id)
+FROM v_face_inheritance i
+JOIN node_people m ON m.node_id = i.master_id AND m.source = 'faces'
+WHERE i.master_id = ?1
   AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
-                  WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
-GROUP BY e.target_node_id, m.person_name
+                  WHERE h.node_id = i.node_id AND h.person_name = m.person_name)
+GROUP BY i.node_id, m.person_name
 ON CONFLICT (node_id, person_name) DO NOTHING
 `
 
@@ -1152,16 +1151,17 @@ func (q *Queries) ListFaceAppearanceIDsForCluster(ctx context.Context, clusterID
 }
 
 const listFaceAppearanceOwnershipForNode = `-- name: ListFaceAppearanceOwnershipForNode :many
-SELECT id, cluster_id, embedding, state, assigned_by FROM face_appearances
+SELECT id, cluster_id, embedding, state, assigned_by, moved_by_hand FROM face_appearances
 WHERE node_id = ?1 ORDER BY id
 `
 
 type ListFaceAppearanceOwnershipForNodeRow struct {
-	ID         int64
-	ClusterID  sql.NullInt64
-	Embedding  []byte
-	State      string
-	AssignedBy sql.NullString
+	ID          int64
+	ClusterID   sql.NullInt64
+	Embedding   []byte
+	State       string
+	AssignedBy  sql.NullString
+	MovedByHand int64
 }
 
 func (q *Queries) ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID int64) ([]ListFaceAppearanceOwnershipForNodeRow, error) {
@@ -1179,6 +1179,7 @@ func (q *Queries) ListFaceAppearanceOwnershipForNode(ctx context.Context, nodeID
 			&i.Embedding,
 			&i.State,
 			&i.AssignedBy,
+			&i.MovedByHand,
 		); err != nil {
 			return nil, err
 		}
@@ -2029,6 +2030,7 @@ WHERE n.id > ?3
       'arw', 'cr2', 'cr3', 'nef', 'dng', 'raf', 'rw2', 'orf', 'pef', 'srw',
       'mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'wmv', 'mts', 'm2ts', 'ts',
       '3gp', 'flv', 'mpg', 'mpeg', 'mxf')
+  AND NOT EXISTS (SELECT 1 FROM v_face_raw_stills cp WHERE cp.raw_id = n.id)
   AND NOT EXISTS (
       SELECT 1 FROM media_edges e
       WHERE e.target_node_id = n.id AND e.is_active = 1

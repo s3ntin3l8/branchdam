@@ -61,20 +61,16 @@ SELECT CAST(
   OR EXISTS (
     SELECT 1 FROM node_people np
     WHERE np.source = 'faces_proxy' AND NOT EXISTS (
-      SELECT 1 FROM media_edges e
-      JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
+      SELECT 1 FROM v_face_inheritance i
+      JOIN node_people m ON m.node_id = i.master_id AND m.source = 'faces'
                         AND m.person_name = np.person_name
-      WHERE e.source_node_id = np.source_node_id
-        AND e.target_node_id = np.node_id
-        AND e.relationship_type = 'PROXY_OF' AND e.is_active = 1
-        AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')))
+      WHERE i.master_id = np.source_node_id
+        AND i.node_id = np.node_id))
   OR EXISTS (
-    SELECT 1 FROM media_edges e
-    JOIN node_people m ON m.node_id = e.source_node_id AND m.source = 'faces'
-    WHERE e.relationship_type = 'PROXY_OF' AND e.is_active = 1
-      AND e.review_state IN ('AUTO_ACCEPTED', 'CONFIRMED')
-      AND NOT EXISTS (SELECT 1 FROM node_people_hidden h
-                      WHERE h.node_id = e.target_node_id AND h.person_name = m.person_name)
+    SELECT 1 FROM v_face_inheritance i
+    JOIN node_people m ON m.node_id = i.master_id AND m.source = 'faces'
+    WHERE NOT EXISTS (SELECT 1 FROM node_people_hidden h
+                      WHERE h.node_id = i.node_id AND h.person_name = m.person_name)
       AND NOT EXISTS (SELECT 1 FROM node_people x
-                      WHERE x.node_id = e.target_node_id AND x.person_name = m.person_name))
+                      WHERE x.node_id = i.node_id AND x.person_name = m.person_name))
 AS INTEGER) AS pending;
