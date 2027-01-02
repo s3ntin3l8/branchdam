@@ -361,16 +361,8 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	case "":
 	case "landscape", "portrait", "square":
 		f.orientation = sql.NullString{String: in.Orientation, Valid: true}
-		videoExt, err := json.Marshal(mediatype.VideoExtensions())
-		if err != nil {
-			return f, huma.Error500InternalServerError("encode video extensions", err)
-		}
-		photoExt, err := json.Marshal(mediatype.PhotoExtensions())
-		if err != nil {
-			return f, huma.Error500InternalServerError("encode photo extensions", err)
-		}
-		f.videoExtensions = sql.NullString{String: string(videoExt), Valid: true}
-		f.photoExtensions = sql.NullString{String: string(photoExt), Valid: true}
+		f.videoExtensions = sql.NullString{String: previewExtensionsJSON, Valid: true}
+		f.photoExtensions = sql.NullString{String: photoExtensionsJSON, Valid: true}
 	default:
 		return f, huma.Error422UnprocessableEntity("orientation must be one of landscape, portrait, square")
 	}
@@ -449,11 +441,17 @@ var (
 		probe.CaptureTimeSourceMetadataKey,
 		probe.ColorProfileMetadataKey,
 	}
-	// previewExtensionsJSON is the JSON array of video extensions accepted by
-	// list queries, computed once at init to match ocr.CandidateExtensionsJSON.
+	// previewExtensionsJSON and photoExtensionsJSON are the JSON arrays of
+	// extensions accepted by list queries, computed once at init to match
+	// ocr.CandidateExtensionsJSON.
 	previewExtensionsJSON = func() string {
 		// json.Marshal cannot fail for a []string.
 		raw, _ := json.Marshal(mediatype.VideoExtensions())
+		return string(raw)
+	}()
+	photoExtensionsJSON = func() string {
+		// json.Marshal cannot fail for a []string.
+		raw, _ := json.Marshal(mediatype.PhotoExtensions())
 		return string(raw)
 	}()
 )
@@ -467,11 +465,14 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 	}
 
 	var (
-		metaByKey   map[string]map[int64]string
-		orphans     map[int64]bool
-		conflicts   map[int64]bool
-		companions  map[int64]int64
-		cameraPairs map[int64]bool
+		metaByKey         map[string]map[int64]string
+		orphans           map[int64]bool
+		conflicts         map[int64]bool
+		companions        map[int64]int64
+		cameraPairs       map[int64]bool
+		transcriptMatches map[int64]transcriptMatchDTO
+		ocrMatches        map[int64]ocrMatchDTO
+		personMatchByID   map[int64]personMatchDTO
 	)
 	assets := make([]assetDTO, len(rows))
 	for i, r := range rows {
@@ -508,22 +509,20 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		if err := fillFrameSets(ctx, rq, listed...); err != nil {
 			return huma.Error500InternalServerError("list frame sets", err)
 		}
+		transcriptMatches, err = s.annotateTranscriptMatches(ctx, rq, rows, f.transcriptSources, q)
+		if err != nil {
+			return err
+		}
+		ocrMatches, err = s.annotateOcrMatches(ctx, rq, rows, f.ocrSources, q)
+		if err != nil {
+			return err
+		}
+		personMatchByID, err = s.personMatches(ctx, rq, f.person, ids)
+		if err != nil {
+			return err
+		}
 		return nil
 	}); err != nil {
-		return nil, err
-	}
-
-	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, q)
-	if err != nil {
-		return nil, err
-	}
-	ocrMatches, err := s.annotateOcrMatches(ctx, rows, f.ocrSources, q)
-	if err != nil {
-		return nil, err
-	}
-
-	personMatches, err := s.personMatches(ctx, f.person, ids)
-	if err != nil {
 		return nil, err
 	}
 
@@ -560,7 +559,7 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		if m, ok := ocrMatches[r.ID]; ok {
 			assets[i].OcrMatch = &m
 		}
-		if m, ok := personMatches[r.ID]; ok {
+		if m, ok := personMatchByID[r.ID]; ok {
 			assets[i].PersonMatch = &m
 		}
 		if raw, ok := qualityMeta[r.ID]; ok {

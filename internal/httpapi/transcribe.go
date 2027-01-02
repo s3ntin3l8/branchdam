@@ -399,7 +399,7 @@ func encodeTranscriptMatches(hits []searchHit) (sql.NullString, error) {
 // annotateTranscriptMatches fills transcriptMatch on the page's assets that
 // match q through their spoken words, using the earliest segment that
 // carries a query term (falling back to the first segment).
-func (s *Server) annotateTranscriptMatches(ctx context.Context, rows []sqlcgen.MediaNode, sources map[int64]int64, q string) (map[int64]transcriptMatchDTO, error) {
+func (s *Server) annotateTranscriptMatches(ctx context.Context, queries *sqlcgen.Queries, rows []sqlcgen.MediaNode, sources map[int64]int64, q string) (map[int64]transcriptMatchDTO, error) {
 	if len(sources) == 0 || len(rows) == 0 {
 		return nil, nil
 	}
@@ -425,7 +425,7 @@ func (s *Server) annotateTranscriptMatches(ctx context.Context, rows []sqlcgen.M
 	if err != nil {
 		return nil, err
 	}
-	segRows, err := s.db.Reader.ListTranscriptSegmentsForNodes(ctx, string(raw))
+	segRows, err := queries.ListTranscriptSegmentsForNodes(ctx, string(raw))
 	if err != nil {
 		return nil, huma.Error500InternalServerError("get transcript segments", err)
 	}

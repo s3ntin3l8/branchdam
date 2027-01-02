@@ -210,29 +210,6 @@ func parseQualityScore(raw string) (float64, bool) {
 	return v, true
 }
 
-// qualityScores reads the quality:score of the given nodes in one query.
-// Unscored nodes (and an unparseable value) are absent from the map.
-func qualityScores(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]float64, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	raw, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := q.ListQualityScores(ctx, string(raw))
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int64]float64, len(rows))
-	for _, r := range rows {
-		if v, ok := parseQualityScore(r.Value); ok {
-			out[r.NodeID] = v
-		}
-	}
-	return out, nil
-}
-
 // internalMetadataByKeys reads the given internal node_metadata keys for the
 // given nodes in one query, grouped by key then node id. Missing keys or nodes
 // are absent.
@@ -307,7 +284,7 @@ type personMatchDTO struct {
 // personMatches reads, in one query for the page, the visible appearances of
 // the filtered person. Several appearances of one person in a clip merge into
 // one span; the best frame is the best-scoring appearance's.
-func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids []int64) (map[int64]personMatchDTO, error) {
+func (s *Server) personMatches(ctx context.Context, q *sqlcgen.Queries, person sql.NullString, ids []int64) (map[int64]personMatchDTO, error) {
 	if !person.Valid || len(ids) == 0 {
 		return nil, nil
 	}
@@ -322,7 +299,7 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list person appearances", err)
 	}
-	rows, err := s.db.Reader.ListPersonAppearancesForNodes(ctx, sqlcgen.ListPersonAppearancesForNodesParams{
+	rows, err := q.ListPersonAppearancesForNodes(ctx, sqlcgen.ListPersonAppearancesForNodesParams{
 		PersonName: sql.NullString{String: names[0], Valid: true}, NodeIds: string(raw),
 	})
 	if err != nil {
@@ -332,7 +309,7 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 	for i, r := range rows {
 		appearanceIDs[i] = r.ID
 	}
-	seen, steps, err := s.faceSightings(ctx, appearanceIDs, ids)
+	seen, steps, err := s.faceSightings(ctx, q, appearanceIDs, ids)
 	if err != nil {
 		return nil, err
 	}

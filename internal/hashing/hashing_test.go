@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"io"
 	"testing"
 )
 
@@ -264,6 +265,57 @@ func TestFastHashPooledReuseAndSmallAllocs(t *testing.T) {
 	// Empty input skips the pool entirely and matches the golden vector.
 	if got, err := FastHash(bytes.NewReader(nil), 0); err != nil || got != "34c96acdcadb1bbb" {
 		t.Fatalf("FastHash(empty) = %q, %v; want 34c96acdcadb1bbb", got, err)
+	}
+
+	// Verify pooled reuse avoids allocating a fresh 2MiB buffer per call.
+	res := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if _, err := FastHash(rSmall, int64(len(small))); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	if got := res.AllocedBytesPerOp(); got >= fastHashSampleSize {
+		t.Fatalf("FastHash(small) allocated %d B/op, want < %d B/op (pooled buffer)", got, fastHashSampleSize)
+	}
+}
+
+type writerToReadRecorder struct {
+	*bytes.Reader
+	maxReadBuf int
+}
+
+func (r *writerToReadRecorder) Read(p []byte) (int, error) {
+	if len(p) > r.maxReadBuf {
+		r.maxReadBuf = len(p)
+	}
+	return r.Reader.Read(p)
+}
+
+func (r *writerToReadRecorder) WriteTo(w io.Writer) (int64, error) {
+	panic("FullHash bypassed pooled buffer via io.WriterTo")
+}
+
+// TestFullHashUsesPooledBuffer verifies that FullHash hides io.WriterTo so
+// io.CopyBuffer uses the pooled 512KiB buffer rather than io.Copy's 32KiB default.
+func TestFullHashUsesPooledBuffer(t *testing.T) {
+	data := patternBytes(2 * 1024 * 1024)
+	rec := &writerToReadRecorder{Reader: bytes.NewReader(data)}
+	want, err := FullHash(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("FullHash(bytes.Reader): %v", err)
+	}
+	got, err := FullHash(rec)
+	if err != nil {
+		t.Fatalf("FullHash(recorder): %v", err)
+	}
+	if got != want {
+		t.Fatalf("FullHash mismatch: got %q, want %q", got, want)
+	}
+	if rec.maxReadBuf != fullHashBufSize {
+		t.Fatalf("FullHash read buffer size = %d, want %d", rec.maxReadBuf, fullHashBufSize)
 	}
 }
 

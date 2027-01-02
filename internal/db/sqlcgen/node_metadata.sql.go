@@ -205,7 +205,7 @@ type ListNodeMetadataValuesByKeyRow struct {
 }
 
 // One internal metadata value per node, for the given nodes; node_ids is a
-// JSON array. Backs the captureTimeSource field of the asset list.
+// JSON array.
 func (q *Queries) ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error) {
 	rows, err := q.db.QueryContext(ctx, listNodeMetadataValuesByKey, arg.Key, arg.NodeIds)
 	if err != nil {
@@ -260,44 +260,6 @@ func (q *Queries) ListNodeMetadataValuesByKeys(ctx context.Context, arg ListNode
 	for rows.Next() {
 		var i ListNodeMetadataValuesByKeysRow
 		if err := rows.Scan(&i.NodeID, &i.Key, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listQualityScores = `-- name: ListQualityScores :many
-SELECT node_id, value
-FROM node_metadata
-WHERE source = 'internal' AND key = 'quality:score'
-  AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
-`
-
-type ListQualityScoresRow struct {
-	NodeID int64
-	Value  string
-}
-
-// The combined quality score (internal quality:score, 0-100, written by the
-// smart-search worker) of the given nodes; node_ids is a JSON array. Backs
-// the qualityScore field of the asset list and detail DTOs.
-func (q *Queries) ListQualityScores(ctx context.Context, nodeIds string) ([]ListQualityScoresRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQualityScores, nodeIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListQualityScoresRow{}
-	for rows.Next() {
-		var i ListQualityScoresRow
-		if err := rows.Scan(&i.NodeID, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

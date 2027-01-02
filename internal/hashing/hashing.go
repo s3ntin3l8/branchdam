@@ -118,7 +118,9 @@ func FullHash(r io.Reader) (string, error) {
 	h := blake3.New()
 	bp := fullHashBufPool.Get().(*[]byte)
 	defer fullHashBufPool.Put(bp)
-	if _, err := io.CopyBuffer(h, r, *bp); err != nil {
+	// Hide io.WriterTo so io.CopyBuffer uses our pooled buffer instead of
+	// delegating to *os.File/*bytes.Reader's WriteTo -> io.Copy 32KiB default.
+	if _, err := io.CopyBuffer(h, struct{ io.Reader }{r}, *bp); err != nil {
 		return "", fmt.Errorf("full hash: %w", err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

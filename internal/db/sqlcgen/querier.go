@@ -2367,7 +2367,7 @@ type Querier interface {
 	ListNodeMetadata(ctx context.Context, nodeID int64) ([]NodeMetadatum, error)
 	ListNodeMetadataConflicts(ctx context.Context, nodeID int64) ([]ListNodeMetadataConflictsRow, error)
 	// One internal metadata value per node, for the given nodes; node_ids is a
-	// JSON array. Backs the captureTimeSource field of the asset list.
+	// JSON array.
 	ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error)
 	// Multiple internal metadata values per node, for the given nodes and keys;
 	// node_ids and keys are JSON arrays.
@@ -2611,10 +2611,6 @@ type Querier interface {
 	// until its next quality scan. A tolerance absorbs the text round-trip of
 	// the stored value.
 	ListQualityFaceRefresh(ctx context.Context, arg ListQualityFaceRefreshParams) ([]ListQualityFaceRefreshRow, error)
-	// The combined quality score (internal quality:score, 0-100, written by the
-	// smart-search worker) of the given nodes; node_ids is a JSON array. Backs
-	// the qualityScore field of the asset list and detail DTOs.
-	ListQualityScores(ctx context.Context, nodeIds string) ([]ListQualityScoresRow, error)
 	// Batched per-page reads behind the asset list's extra columns. Each takes
 	// the page's node ids as a JSON array.
 	// Every source's rating and label; the caller picks the effective one with
