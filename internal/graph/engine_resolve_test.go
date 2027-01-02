@@ -196,7 +196,7 @@ func TestResolveDependentsEvidenceReferences(t *testing.T) {
 	}
 
 	eng := NewEngine(database, nil,
-		NewProjectSidecarResolver(nil),
+		NewProjectSidecarResolver(nil, nil),
 		XMPOriginalDocumentIDResolver{},
 		FilenameStemResolver{},
 		HeuristicSpatialTemporalResolver{},
@@ -314,7 +314,7 @@ func TestResolveEvidenceReferences_AppliesPathRewrites(t *testing.T) {
 	}
 
 	eng := NewEngine(database, nil,
-		NewProjectSidecarResolver([]config.PathRewrite{{From: "D:/Footage", To: "/archive"}}),
+		NewProjectSidecarResolver([]config.PathRewrite{{From: "D:/Footage", To: "/archive"}}, nil),
 		XMPOriginalDocumentIDResolver{},
 		FilenameStemResolver{},
 		HeuristicSpatialTemporalResolver{},

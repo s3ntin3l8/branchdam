@@ -108,11 +108,11 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	}
 	readLimiter := pipeline.NewReadLimiter(readLimits)
 
-	sidecarResolver := graph.NewProjectSidecarResolver(cfg.PathRewrites)
+	sidecarResolver := graph.NewProjectSidecarResolver(cfg.PathRewrites, guard)
 	settingsStore.Subscribe(func(newCfg *config.Config) {
 		sidecarResolver.SetRewrites(newCfg.PathRewrites)
 	})
-	engine := graph.NewEngine(database, log, sidecarResolver, graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{}, graph.HeuristicSpatialTemporalResolver{}, graph.PanoramaFramesResolver{}, graph.FrameSetResolver{}, graph.FrameSetResultResolver{})
+	engine := graph.NewEngine(database, log, sidecarResolver, graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{Guard: guard}, graph.HeuristicSpatialTemporalResolver{}, graph.PanoramaFramesResolver{}, graph.FrameSetResolver{}, graph.FrameSetResultResolver{})
 	// CLIP-assisted lineage proposals (graph.clipLineage, off by default)
 	// score against smart search's in-memory index, so it exists from here.
 	smartIndex := smartsearch.NewIndex()

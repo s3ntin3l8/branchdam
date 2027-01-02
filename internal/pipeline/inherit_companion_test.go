@@ -49,7 +49,7 @@ func TestAutoInheritSkipsCameraCompanions(t *testing.T) {
 	locationID := seedPipelineLocation(t, database, root)
 	location := storage.Location{ID: locationID, Name: "test-export", RootPath: root, Tier: "TIER2_EXPORTS"}
 	deps := scanTestDeps(t, database, root, locationID)
-	deps.Engine = graph.NewEngine(database, nil, graph.FilenameStemResolver{})
+	deps.Engine = graph.NewEngine(database, nil, graph.FilenameStemResolver{Guard: deps.Guard})
 	deps.AutoInheritMetadata = true
 
 	const master = "DJI_20260817102518_0072_D.MP4"

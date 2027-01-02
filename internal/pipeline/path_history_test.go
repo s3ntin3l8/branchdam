@@ -88,7 +88,7 @@ func TestScan_MoveDetectionRecordsHistoryAndLinksFCPXML(t *testing.T) {
 </fcpxml>`, origPath)
 	writeFile(t, fcpxmlPath, fcpxml)
 
-	resolver := graph.NewProjectSidecarResolver(nil)
+	resolver := graph.NewProjectSidecarResolver(nil, storage.NewGuard([]storage.Location{{ID: locationID, Name: "test", RootPath: resolvedRoot, Tier: "TIER2_EXPORTS"}}))
 	candidates, err := resolver.Resolve(ctx, graph.Node{
 		ID:       origNode.ID + 1000,
 		FilePath: fcpxmlPath,

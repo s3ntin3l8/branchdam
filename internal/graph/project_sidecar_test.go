@@ -9,6 +9,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 	_ "github.com/s3ntin3l8/branchdam/internal/projectfile"
 )
 
@@ -99,7 +100,8 @@ func TestProjectSidecarResolver_Resolve(t *testing.T) {
 		{From: `D:\Footage\`, To: `/storage/projects/Footage/`},
 	}
 
-	resolver := graph.NewProjectSidecarResolver(rewrites)
+	guard := storage.NewGuard([]storage.Location{{ID: 1, Name: "test", RootPath: tmpDir, Tier: "TIER2_EXPORTS"}})
+	resolver := graph.NewProjectSidecarResolver(rewrites, guard)
 
 	if resolver.Name() != "project_sidecar" {
 		t.Errorf("expected resolver name 'project_sidecar', got %s", resolver.Name())
@@ -171,7 +173,8 @@ func TestProjectSidecarResolver_ResolveXMP(t *testing.T) {
 		},
 	}
 
-	resolver := graph.NewProjectSidecarResolver(nil)
+	guard := storage.NewGuard([]storage.Location{{ID: 1, Name: "test", RootPath: tmpDir, Tier: "TIER2_EXPORTS"}})
+	resolver := graph.NewProjectSidecarResolver(nil, guard)
 
 	t.Run("same stem sibling in same directory", func(t *testing.T) {
 		childNode := graph.Node{ID: 201, FilePath: xmpPath, FileName: "DSC_0001.xmp", FileExt: "xmp", FilenameStem: "dsc_0001"}
@@ -237,8 +240,9 @@ func TestProjectSidecarResolver_ResolveXMP(t *testing.T) {
 			},
 		}
 
+		subResolver := graph.NewProjectSidecarResolver(nil, storage.NewGuard([]storage.Location{{ID: 1, Name: "test", RootPath: idxDir, Tier: "TIER2_EXPORTS"}}))
 		childNode := graph.Node{ID: 302, FilePath: idxXmpPath, FileName: "IMG_1234.xmp", FileExt: "xmp", FilenameStem: "img_1234"}
-		candidates, err := resolver.Resolve(context.Background(), childNode, idxLookup)
+		candidates, err := subResolver.Resolve(context.Background(), childNode, idxLookup)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -261,8 +265,9 @@ func TestProjectSidecarResolver_ResolveXMP(t *testing.T) {
 			},
 		}
 
+		subResolver := graph.NewProjectSidecarResolver(nil, storage.NewGuard([]storage.Location{{ID: 1, Name: "test", RootPath: idxDir, Tier: "TIER2_EXPORTS"}}))
 		childNode := graph.Node{ID: 304, FilePath: idxXmpPath, FileName: "IMG_1234-2.xmp", FileExt: "xmp", FilenameStem: "img_1234"}
-		candidates, err := resolver.Resolve(context.Background(), childNode, idxLookup)
+		candidates, err := subResolver.Resolve(context.Background(), childNode, idxLookup)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -294,8 +299,9 @@ func TestProjectSidecarResolver_ResolveXMP(t *testing.T) {
 					{ID: 3, FilePath: filepath.Join(dir, "x 3.dng"), FileName: "x 3.dng", FileExt: "dng"},
 				},
 			}}
+			subResolver := graph.NewProjectSidecarResolver(nil, storage.NewGuard([]storage.Location{{ID: 1, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}))
 			child := graph.Node{ID: 4, FilePath: path, FileName: name, FileExt: "xmp"}
-			candidates, err := resolver.Resolve(t.Context(), child, lookup)
+			candidates, err := subResolver.Resolve(t.Context(), child, lookup)
 			if err != nil || len(candidates) != 1 || candidates[0].ParentID != 2 || candidates[0].Rel != "PROJECT_SIDECAR" {
 				t.Fatalf("Resolve(%s) = %+v, %v, want only a PROJECT_SIDECAR edge from %s", name, candidates, err, pair.rawName)
 			}
@@ -336,7 +342,8 @@ func TestProjectSidecarResolver_SetRewrites(t *testing.T) {
 		FilenameStem: "timeline",
 	}
 
-	resolver := graph.NewProjectSidecarResolver(nil)
+	guard := storage.NewGuard([]storage.Location{{ID: 1, Name: "test", RootPath: tmpDir, Tier: "TIER2_EXPORTS"}})
+	resolver := graph.NewProjectSidecarResolver(nil, guard)
 
 	// Without rewrites, no path match
 	candidates, err := resolver.Resolve(context.Background(), childNode, lookup)

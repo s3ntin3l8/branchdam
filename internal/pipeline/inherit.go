@@ -451,7 +451,10 @@ func checkTagWritePossible(deps InheritDeps, child sqlcgen.MediaNode) error {
 	if deps.Prober == nil || !deps.Prober.HasExiftool() {
 		return probe.ErrToolUnavailable
 	}
-	f, err := os.Open(child.FilePath)
+	if deps.Guard == nil {
+		return fmt.Errorf("%w: storage guard is nil", ErrChildFileUnreadable)
+	}
+	f, err := deps.Guard.OpenRead(child.FilePath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return ErrChildFileNotFound

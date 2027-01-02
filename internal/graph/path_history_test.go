@@ -15,6 +15,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 func seedPathHistoryLocation(t *testing.T, database *db.DB, root string) int64 {
@@ -88,7 +89,7 @@ func TestProjectSidecarResolver_LiveNodeAtOldPathWinsOverHistory(t *testing.T) {
 		t.Fatalf("write dam.json: %v", err)
 	}
 
-	resolver := NewProjectSidecarResolver(nil)
+	resolver := NewProjectSidecarResolver(nil, storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: root, Tier: "TIER2_EXPORTS"}}))
 	candidates, err := resolver.Resolve(ctx, Node{ID: 9999, FilePath: damPath, FileName: "edit.dam.json", FileExt: "dam.json"}, NewLookup(database.Reader))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -156,7 +157,7 @@ func TestProjectSidecarResolver_AmbiguousPreviousPathSkipsWithWarning(t *testing
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	defer slog.SetDefault(oldLogger)
 
-	resolver := NewProjectSidecarResolver(nil)
+	resolver := NewProjectSidecarResolver(nil, storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: root, Tier: "TIER2_EXPORTS"}}))
 	candidates, err := resolver.Resolve(ctx, Node{ID: 9999, FilePath: damPath, FileName: "edit.dam.json", FileExt: "dam.json"}, NewLookup(database.Reader))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -235,7 +236,7 @@ func TestProjectSidecarResolver_AmbiguousRewrittenHistoryFallsBackToRawHistory(t
 	rewrites := []config.PathRewrite{
 		{From: filepath.Join(root, "scratch"), To: filepath.Join(root, "archive")},
 	}
-	resolver := NewProjectSidecarResolver(rewrites)
+	resolver := NewProjectSidecarResolver(rewrites, storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: root, Tier: "TIER2_EXPORTS"}}))
 	candidates, err := resolver.Resolve(ctx, Node{ID: 9999, FilePath: damPath, FileName: "edit.dam.json", FileExt: "dam.json"}, NewLookup(database.Reader))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)

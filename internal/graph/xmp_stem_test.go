@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 func TestFilenameStemKeepsXMPSidecarOutOfLineage(t *testing.T) {
@@ -26,7 +27,8 @@ func TestFilenameStemKeepsXMPSidecarOutOfLineage(t *testing.T) {
 			}
 
 			lookup := NewLookup(database.Reader)
-			engine := NewEngine(database, nil, NewProjectSidecarResolver(nil), FilenameStemResolver{})
+			guard := storage.NewGuard([]storage.Location{{ID: loc, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}})
+			engine := NewEngine(database, nil, NewProjectSidecarResolver(nil, guard), FilenameStemResolver{Guard: guard})
 			var foundSidecar, foundExport bool
 			for _, row := range []sqlcgen.MediaNode{raw, jpg, xmp} {
 				node := ToNode(row)

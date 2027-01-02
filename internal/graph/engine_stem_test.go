@@ -14,6 +14,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/db"
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 type stemLookup struct {
@@ -864,7 +865,9 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 			CapturedAt: &capturedAt, FastHash: strings.Repeat("2", 16), CameraModel: "DJI",
 		})
 
-		engine := newEngine(database)
+		engine := NewEngine(database, nil, XMPOriginalDocumentIDResolver{}, FilenameStemResolver{
+			Guard: storage.NewGuard([]storage.Location{{ID: locationID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}),
+		})
 
 		// Resolving srt as child: video must be parent, srt must be child.
 		edges, _, err := engine.ResolveAndCommit(ctx, asGraphNode(srtNode))
@@ -928,7 +931,9 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 			Path: srtPath, FileName: "DJI_0002.SRT", FileExt: "srt",
 			FastHash: strings.Repeat("8", 16),
 		})
-		edges, _, err := newEngine(database).ResolveAndCommit(context.Background(), asGraphNode(srtNode))
+		edges, _, err := NewEngine(database, nil, XMPOriginalDocumentIDResolver{}, FilenameStemResolver{
+			Guard: storage.NewGuard([]storage.Location{{ID: locationID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}),
+		}).ResolveAndCommit(context.Background(), asGraphNode(srtNode))
 		if err != nil {
 			t.Fatalf("ResolveAndCommit: %v", err)
 		}
@@ -1067,7 +1072,9 @@ func TestFilenameStemDJISRTLinking(t *testing.T) {
 			FastHash: strings.Repeat("a", 16),
 		})
 
-		engine := newEngine(database)
+		engine := NewEngine(database, nil, XMPOriginalDocumentIDResolver{}, FilenameStemResolver{
+			Guard: storage.NewGuard([]storage.Location{{ID: locationID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}),
+		})
 		edges, _, err := engine.ResolveAndCommit(ctx, asGraphNode(srtNode))
 		if err != nil {
 			t.Fatalf("ResolveAndCommit: %v", err)

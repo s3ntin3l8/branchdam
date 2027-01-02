@@ -428,9 +428,9 @@ func TestResolveSnapshotLinksTimelineToExistingMasterViaEvidence(t *testing.T) {
 	ctx := context.Background()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	srv.engine = graph.NewEngine(database, nil,
-		graph.NewProjectSidecarResolver(nil),
+		graph.NewProjectSidecarResolver(nil, srv.guard),
 		graph.XMPOriginalDocumentIDResolver{},
-		graph.FilenameStemResolver{},
+		graph.FilenameStemResolver{Guard: srv.guard},
 		graph.HeuristicSpatialTemporalResolver{},
 	)
 
@@ -507,9 +507,9 @@ func TestResolveSnapshotMemberAlsoInTimelineEvidenceDoesNotCollide(t *testing.T)
 	ctx := context.Background()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	srv.engine = graph.NewEngine(database, nil,
-		graph.NewProjectSidecarResolver(nil),
+		graph.NewProjectSidecarResolver(nil, srv.guard),
 		graph.XMPOriginalDocumentIDResolver{},
-		graph.FilenameStemResolver{},
+		graph.FilenameStemResolver{Guard: srv.guard},
 		graph.HeuristicSpatialTemporalResolver{},
 	)
 
@@ -562,9 +562,9 @@ func TestResolveSnapshotAdoptsExistingEvidenceReferenceEdge(t *testing.T) {
 	ctx := context.Background()
 	srv, database, targetUUID, sourceUUID := resolveSnapshotServer(t)
 	srv.engine = graph.NewEngine(database, nil,
-		graph.NewProjectSidecarResolver(nil),
+		graph.NewProjectSidecarResolver(nil, srv.guard),
 		graph.XMPOriginalDocumentIDResolver{},
-		graph.FilenameStemResolver{},
+		graph.FilenameStemResolver{Guard: srv.guard},
 		graph.HeuristicSpatialTemporalResolver{},
 	)
 

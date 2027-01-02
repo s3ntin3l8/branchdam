@@ -72,9 +72,9 @@ func TestAgentRebase_LinksCreatedNodeToExistingMaster(t *testing.T) {
 	t.Parallel()
 	srv, database, _, _, exports, _ := serverWithGuard(t)
 	srv.engine = graph.NewEngine(database, nil,
-		graph.NewProjectSidecarResolver(nil),
+		graph.NewProjectSidecarResolver(nil, srv.guard),
 		graph.XMPOriginalDocumentIDResolver{},
-		graph.FilenameStemResolver{},
+		graph.FilenameStemResolver{Guard: srv.guard},
 		graph.HeuristicSpatialTemporalResolver{},
 	)
 	ctx := context.Background()

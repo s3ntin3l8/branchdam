@@ -45,7 +45,7 @@ func runRepathAndScanDamJSON(t *testing.T, srv *Server, loc *sqlcgen.StorageLoca
 	t.Cleanup(cancel)
 	pool.Run(poolCtx)
 
-	engine := graph.NewEngine(srv.db, nil, graph.NewProjectSidecarResolver(rewrites))
+	engine := graph.NewEngine(srv.db, nil, graph.NewProjectSidecarResolver(rewrites, srv.guard))
 	deps := pipeline.ScanDeps{
 		DB:             srv.db,
 		Guard:          srv.guard,
