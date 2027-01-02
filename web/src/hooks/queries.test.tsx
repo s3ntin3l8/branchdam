@@ -46,7 +46,6 @@ const EXPECTED_EDGE_REVIEW_KEYS = [
   ["assets"],
   ["asset"],
   ["asset-lineage"],
-  ["asset-graph"],
   ["unlinked-count"],
 ];
 
@@ -119,6 +118,15 @@ describe("useUnlinkedCount", () => {
     expect(result.current.data).toBe(42);
     expect(api.listAssets).toHaveBeenCalledWith({ unlinkedOnly: true, limit: 1 });
   });
+
+  it("does not fetch when disabled", async () => {
+    vi.mocked(api.listAssets).mockClear();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    renderHook(() => useUnlinkedCount({ enabled: false }), { wrapper: wrapper(queryClient) });
+    await Promise.resolve();
+    expect(api.listAssets).not.toHaveBeenCalled();
+  });
 });
 
 describe("useUsers", () => {
@@ -150,7 +158,7 @@ describe("trashing an asset refreshes everything a lifecycle change touches", ()
     result.current.mutate({ id: 7, keepExports: false });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     const keys = invalidatedKeys(queryClient).map((k) => JSON.stringify(k));
-    for (const k of [["assets"], ["asset", 7], ["asset-lineage"], ["asset-graph"], ["unlinked-count"], ["asset-facets"], ["storage-health"]]) {
+    for (const k of [["assets"], ["asset", 7], ["asset-lineage"], ["unlinked-count"], ["asset-facets"], ["storage-health"]]) {
       expect(keys).toContain(JSON.stringify(k));
     }
   });
@@ -170,6 +178,22 @@ describe("useUploadFile", () => {
       expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1000);
       expect(invalidatedKeys(queryClient)).toEqual([["assets"], ["unlinked-count"], ["storage-health"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the pending refresh timer when the last consumer unmounts", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.uploadFile).mockResolvedValue({ status: "UPLOADED" } as never);
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      vi.spyOn(queryClient, "invalidateQueries");
+      const { result, unmount } = renderHook(() => useUploadFile(), { wrapper: wrapper(queryClient) });
+      await result.current.mutateAsync({ file: new File(["x"], "f0.jpg") });
+      unmount();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

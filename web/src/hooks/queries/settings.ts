@@ -6,8 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { api } from "../../api/client";
 
-export function useConfig() {
-  return useQuery({ queryKey: ["config"], queryFn: api.config });
+export function useConfig(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: ["config"], queryFn: api.config, enabled: options.enabled ?? true });
 }
 
 export const CAMERAS_QUERY_KEY = ["cameras"] as const;

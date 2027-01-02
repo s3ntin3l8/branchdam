@@ -423,5 +423,45 @@ describe("asset media URLs", () => {
         successes.stop();
       }
     });
+
+    it("dispatches API_AUTH_ERROR_EVENT when uploadFile receives 401 or 403", async () => {
+      const errors = listen(API_AUTH_ERROR_EVENT);
+      const stubUploadStatus = (status: number, body: unknown) => {
+        const mockXHR = {
+          open: vi.fn(),
+          send: vi.fn(() => {
+            setTimeout(() => {
+              if (mockXHR.onload) mockXHR.onload();
+            }, 0);
+          }),
+          status,
+          statusText: `HTTP ${status}`,
+          responseText: JSON.stringify(body),
+          getResponseHeader: vi.fn(() => null),
+          onload: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          upload: {},
+        };
+        vi.stubGlobal("XMLHttpRequest", vi.fn(function () {
+          return mockXHR;
+        }));
+      };
+
+      try {
+        const file = new File(["data"], "clip.mp4", { type: "video/mp4" });
+        stubUploadStatus(401, { detail: "session expired" });
+        await expect(api.uploadFile(file)).rejects.toMatchObject({ status: 401, message: "session expired" });
+
+        stubUploadStatus(403, { error: "forbidden" });
+        await expect(api.uploadFile(file)).rejects.toMatchObject({ status: 403, message: "forbidden" });
+      } finally {
+        errors.stop();
+      }
+
+      expect(errors.events).toEqual([
+        { status: 401, message: "session expired", path: "/api/v1/upload" },
+        { status: 403, message: "forbidden", path: "/api/v1/upload" },
+      ]);
+    });
   });
 });

@@ -884,8 +884,9 @@ export const api = {
     }
 
     return new Promise((resolve, reject) => {
+      const path = "/api/v1/upload";
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/v1/upload");
+      xhr.open("POST", path);
 
       const onAbort = () => {
         cleanup();
@@ -930,6 +931,13 @@ export const api = {
             detail = errBody.error || errBody.detail || detail;
           } catch {
             // non-json response
+          }
+          if (xhr.status === 401 || xhr.status === 403) {
+            window.dispatchEvent(
+              new CustomEvent<ApiAuthErrorDetail>(API_AUTH_ERROR_EVENT, {
+                detail: { status: xhr.status, message: detail, path },
+              })
+            );
           }
           reject(new ApiError(xhr.status, detail));
         }
