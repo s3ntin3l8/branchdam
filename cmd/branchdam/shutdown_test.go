@@ -79,7 +79,8 @@ func TestRunAndCloseJoinsEveryComponentBeforeClosingTheDatabase(t *testing.T) {
 		ocrWorker: fake("ocrWorker"), tzBackfillWorker: fake("tzBackfillWorker"),
 		captureClockWorker: fake("captureClockWorker"), captureOffsetWorker: fake("captureOffsetWorker"),
 		cameraNamesWorker: fake("cameraNamesWorker"), waitSidecars: fake("waitSidecars").record,
-		tusStore: fake("tusStore"), hashPool: fake("hashPool"), probePool: fake("probePool"),
+		waitRequestJobs: fake("waitRequestJobs").record,
+		tusStore:        fake("tusStore"), hashPool: fake("hashPool"), probePool: fake("probePool"),
 		prober: fake("prober"),
 	}
 	assertNoZeroField(t, svc)
@@ -92,7 +93,7 @@ func TestRunAndCloseJoinsEveryComponentBeforeClosingTheDatabase(t *testing.T) {
 	}
 
 	want := []string{
-		"supervisor", "sweeper", "scanTracker", "immichSupervisor", "publishWorker", "drainer", "inboxPoller",
+		"waitRequestJobs", "supervisor", "sweeper", "scanTracker", "immichSupervisor", "publishWorker", "drainer", "inboxPoller",
 		"trashWorker", "thumbWorker", "clipWorker", "rehashWorker", "hashBackfillWorker",
 		"reprobeWorker", "geotagWorker", "faceWorker", "smartWorker", "transcribeWorker",
 		"summaryWorker", "ocrWorker", "tzBackfillWorker", "captureClockWorker",
@@ -150,12 +151,12 @@ func TestNewServicesCoversEveryStartedComponent(t *testing.T) {
 			captureClockWorker: &captureclock.Worker{}, captureOffsetWorker: &captureoffset.Worker{},
 			cameraNamesWorker: &cameranames.Worker{},
 		},
-		func() {},
+		func() {}, func() {},
 	))
 }
 
 func TestNewServicesLeavesUnstartedComponentsNil(t *testing.T) {
-	svc := newServices(&storageDeps{}, &ingestDeps{}, &backgroundWorkers{}, nil)
+	svc := newServices(&storageDeps{}, &ingestDeps{}, &backgroundWorkers{}, nil, nil)
 	if svc.supervisor != nil || svc.sweeper != nil || svc.thumbWorker != nil || svc.clipWorker != nil {
 		t.Error("a nil pointer became a non-nil waiter; run() would call Wait on it")
 	}

@@ -108,7 +108,7 @@ func main() {
 
 	srv, httpServer := newHTTPServer(ctx, log, &cfg, st, in, bg, au, spa, requestRestart)
 
-	svc := newServices(st, in, bg, func() { srv.WaitRepath(); srv.WaitSidecars() })
+	svc := newServices(st, in, bg, func() { srv.WaitRepath(); srv.WaitSidecars() }, srv.WaitBackgroundJobs)
 	if err := runAndClose(ctx, stop, log, httpServer, svc, st.database); err != nil {
 		log.Error("run", "err", err)
 		os.Exit(1)

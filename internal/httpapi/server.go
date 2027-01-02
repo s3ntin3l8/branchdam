@@ -587,6 +587,7 @@ func New(d Deps) *Server {
 		}
 	}
 	if d.LocalAuth != nil {
+		mailCtx, mailCancel := context.WithCancel(context.Background())
 		s.localAuth = &localAuthHandlers{
 			users:               d.LocalAuth.Users,
 			loginLimiter:        d.LocalAuth.LoginLimiter,
@@ -601,6 +602,8 @@ func New(d Deps) *Server {
 			authMode:            d.LocalAuth.AuthMode,
 			jit:                 d.LocalAuth.JIT,
 			resetSlots:          make(chan struct{}, resetJobSlots),
+			resetMailCtx:        mailCtx,
+			resetMailCancel:     mailCancel,
 		}
 	}
 	s.sidecars = newSidecarWriter(s)

@@ -108,9 +108,16 @@ const resetJobTimeout = emailpkg.SendTimeout + 15*time.Second
 // dispatchPasswordResetRequest runs runPasswordResetRequest on a
 // background goroutine detached from the request context (which is
 // canceled as soon as the handler returns). Every value the job needs is
-// passed by value; r is never shared with it.
+// passed by value; r is never shared with it. Once WaitBackgroundJobs ran
+// the request is dropped (logged): the database is about to close.
 func (s *Server) dispatchPasswordResetRequest(email, ip, userAgent string) {
 	la := s.localAuth
+	la.resetMu.Lock()
+	defer la.resetMu.Unlock()
+	if la.resetClosed {
+		la.log.Warn("password-reset: server is shutting down; dropping this request")
+		return
+	}
 	select {
 	case la.resetSlots <- struct{}{}:
 	default:
@@ -130,8 +137,27 @@ func (s *Server) dispatchPasswordResetRequest(email, ip, userAgent string) {
 	}()
 }
 
+// WaitBackgroundJobs joins the database work that outlives its HTTP request:
+// password-reset jobs and personal-access-token last_used_at updates. It
+// refuses new ones, lets a token mint already answered with a 200 finish, and
+// aborts reset emails still being sent. main calls it after the HTTP server
+// stopped and before closing the database.
+func (s *Server) WaitBackgroundJobs() {
+	if la := s.localAuth; la != nil {
+		la.resetMu.Lock()
+		la.resetClosed = true
+		la.resetMu.Unlock()
+		la.resetMailCancel()
+	}
+	s.waitPasswordResetJobs()
+	if s.patService != nil {
+		s.patService.Wait()
+	}
+}
+
 // waitPasswordResetJobs blocks until every dispatched password-reset job
-// has finished. Test-only synchronization point.
+// has finished, without refusing new ones or aborting emails. Tests also use
+// it directly as a synchronization point.
 func (s *Server) waitPasswordResetJobs() {
 	if s.localAuth != nil {
 		s.localAuth.resetJobs.Wait()
@@ -221,6 +247,7 @@ func (s *Server) runPasswordResetRequest(ctx context.Context, email, ip, userAge
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, emailpkg.SendTimeout)
 	defer cancel()
+	defer context.AfterFunc(la.resetMailCtx, cancel)() //nolint:contextcheck // the server-lifetime context that shutdown cancels
 	if sendErr := la.email.Send(sendCtx, user.Email.String, subject, emailpkg.PasswordResetHTML(data), emailpkg.PasswordResetText(data)); sendErr != nil {
 		la.log.Warn("password-reset: email delivery failed",
 			slog.Int64("user_id", userID),

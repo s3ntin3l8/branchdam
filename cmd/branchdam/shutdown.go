@@ -31,7 +31,7 @@ type services struct {
 	smartWorker, transcribeWorker, summaryWorker, ocrWorker         waiter
 	tzBackfillWorker, captureClockWorker, captureOffsetWorker       waiter
 	cameraNamesWorker                                               waiter
-	waitSidecars                                                    func()
+	waitSidecars, waitRequestJobs                                   func()
 	tusStore                                                        waiter
 	hashPool, probePool                                             poolDrainer
 	prober                                                          proberCloser
@@ -49,8 +49,9 @@ func joinable[T any, P interface {
 }
 
 // newServices collects everything the startup stages started. waitSidecars
-// joins the HTTP server's own background writes.
-func newServices(st *storageDeps, in *ingestDeps, bg *backgroundWorkers, waitSidecars func()) services {
+// joins the HTTP server's own background writes, waitRequestJobs the writes
+// that outlive the request that started them.
+func newServices(st *storageDeps, in *ingestDeps, bg *backgroundWorkers, waitSidecars, waitRequestJobs func()) services {
 	return services{
 		supervisor:          joinable(in.supervisor),
 		sweeper:             joinable(in.sweeper),
@@ -76,6 +77,7 @@ func newServices(st *storageDeps, in *ingestDeps, bg *backgroundWorkers, waitSid
 		captureOffsetWorker: joinable(bg.captureOffsetWorker),
 		cameraNamesWorker:   joinable(bg.cameraNamesWorker),
 		waitSidecars:        waitSidecars,
+		waitRequestJobs:     waitRequestJobs,
 		tusStore:            joinable(st.tusStore),
 		hashPool:            in.hashPool,
 		probePool:           in.probePool,
@@ -163,6 +165,15 @@ func run(ctx context.Context, stop context.CancelFunc, log *slog.Logger, httpSer
 	// "timed out" as if each component had gotten a real drain window.
 	joinCtx, joinCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer joinCancel()
+	if svc.waitRequestJobs != nil {
+		// Password-reset jobs and token last_used_at updates were started by
+		// requests and use the writer DB after the response. Joined first,
+		// right after the HTTP server; this also aborts reset emails that are
+		// still being sent.
+		if !waitBounded(joinCtx, log, "request background jobs", svc.waitRequestJobs) {
+			*dbUnsafeToClose = true
+		}
+	}
 	if svc.supervisor != nil {
 		// Watchers already stopped on ctx.Done; Wait() joins each location's
 		// consumer goroutine, which holds the writer DB and calls Commit

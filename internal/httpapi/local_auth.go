@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -53,9 +54,17 @@ type localAuthHandlers struct {
 
 	// resetSlots bounds in-flight password-reset background jobs
 	// (password_reset.go's dispatchPasswordResetRequest); resetJobs
-	// lets tests wait for them.
+	// tracks them so shutdown can join them (WaitBackgroundJobs).
 	resetSlots chan struct{}
 	resetJobs  sync.WaitGroup
+	// resetMu orders every resetJobs.Add before resetClosed is set, so no
+	// job starts once shutdown is waiting.
+	resetMu     sync.Mutex
+	resetClosed bool
+	// resetMailCtx ends every reset email send when resetMailCancel is
+	// called at shutdown, so a slow mail server cannot hold it up.
+	resetMailCtx    context.Context
+	resetMailCancel context.CancelFunc
 }
 
 // registerLocalAuthRoutes mounts /api/v1/setup/status,

@@ -12,8 +12,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -648,5 +650,32 @@ func TestRequirePAT_CancelledContextLogging(t *testing.T) {
 				t.Errorf("DEBUG log count = %d, want %d", got, tc.wantDebug)
 			}
 		})
+	}
+}
+
+// TestTouchGroupWaitRacesSpawn pins the shutdown ordering: a touch spawned
+// while wait starts is either joined or refused, never left running.
+func TestTouchGroupWaitRacesSpawn(t *testing.T) {
+	for range 200 {
+		g := &touchGroup{}
+		var waited, late atomic.Bool
+		var spawners sync.WaitGroup
+		for range 8 {
+			spawners.Go(func() {
+				g.spawn(func() {
+					runtime.Gosched()
+					if waited.Load() {
+						late.Store(true)
+					}
+				})
+			})
+		}
+		g.wait()
+		waited.Store(true)
+		spawners.Wait()
+		g.wg.Wait()
+		if late.Load() {
+			t.Fatal("a touch ran after wait returned")
+		}
 	}
 }

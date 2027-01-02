@@ -198,6 +198,9 @@ func (s *smtpSender) Send(ctx context.Context, to, subject, htmlBody, textBody s
 	if err := conn.SetDeadline(deadline); err != nil {
 		return fmt.Errorf("email: set conn deadline: %w", err)
 	}
+	// smtp.Client ignores ctx, so a cancellation (server shutdown) expires
+	// the conn's deadline, which fails the blocked read or write at once.
+	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })()
 
 	client, err := smtp.NewClient(conn, s.cfg.Host)
 	if err != nil {

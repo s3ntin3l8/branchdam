@@ -33,6 +33,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/auth/users"
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/db"
+	emailpkg "github.com/s3ntin3l8/branchdam/internal/email"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
 	"github.com/s3ntin3l8/branchdam/internal/sse"
@@ -74,7 +75,7 @@ func (n *recordingNotifier) lastTextBody() string {
 // email notifier wired, a single local user with a known email, and
 // the given provider/auth.email.baseURL. Mirrors localAuthTestServer
 // in local_auth_routes_test.go.
-func passwordResetEmailTestServer(t *testing.T, provider, baseURL string, notifier *recordingNotifier) (*Server, string) {
+func passwordResetEmailTestServer(t *testing.T, provider, baseURL string, notifier emailpkg.Notifier) (*Server, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "password-reset-email.db")
 	database, err := db.Open(context.Background(), path)
