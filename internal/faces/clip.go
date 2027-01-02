@@ -10,7 +10,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -154,9 +153,10 @@ func onlyOn(spans map[int64]sqlcgen.ListFaceClusterNodeSpansRow, cluster, node i
 
 // clipReviewTracks applies the clip rule to the decided tracks of a scan of
 // nodeID, after all of them have their normal result, so that a person
-// recognised late in the clip helps earlier faces too. A cluster this scan
-// created and no track stays in is removed again.
-func clipReviewTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, embs []Vec, clusters []Cluster, rejected []map[int64]bool, out []trackDecision) error {
+// recognised late in the clip helps earlier faces too. New clusters use
+// negative placeholder IDs and have not been inserted into the DB yet, so
+// emptying one needs no delete.
+func clipReviewTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, embs []Vec, clusters []Cluster, rejected []map[int64]bool, out []trackDecision, keepExisting bool) error {
 	byID := make(map[int64]Cluster, len(clusters))
 	for _, c := range clusters {
 		byID[c.ID] = c
@@ -166,18 +166,23 @@ func clipReviewTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tra
 	for i, d := range out {
 		if c := byID[d.clusterID]; d.state == StateUnnamed && !c.Named && !c.Hidden && len(tracks[i].Sightings) > 0 {
 			openAt = append(openAt, i)
-			openClusters = append(openClusters, d.clusterID)
+			if d.clusterID > 0 {
+				openClusters = append(openClusters, d.clusterID)
+			}
 		}
 	}
 	if len(openAt) == 0 {
 		return nil
 	}
-	// Faces already stored on the node (kept through a frame set rescan).
-	stored, _, err := loadClipFaces(ctx, q, []int64{nodeID})
-	if err != nil {
-		return err
+	var person []clipPersonFace
+	if keepExisting {
+		// Faces already stored on the node (kept through a frame set rescan).
+		stored, _, err := loadClipFaces(ctx, q, []int64{nodeID})
+		if err != nil {
+			return err
+		}
+		person = stored[nodeID]
 	}
-	person := stored[nodeID]
 	for i, d := range out {
 		c := byID[d.clusterID]
 		if !c.Named || c.Hidden || (d.state != StateAssigned && d.state != StateNeedsReview) {
@@ -192,9 +197,13 @@ func clipReviewTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tra
 	if len(person) == 0 {
 		return nil
 	}
-	spans, err := clusterNodes(ctx, q, openClusters)
-	if err != nil {
-		return err
+	var spans map[int64]sqlcgen.ListFaceClusterNodeSpansRow
+	if len(openClusters) > 0 {
+		var err error
+		spans, err = clusterNodes(ctx, q, openClusters)
+		if err != nil {
+			return err
+		}
 	}
 	var open []clipOpenFace
 	var at []int
@@ -223,13 +232,8 @@ func clipReviewTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tra
 	}
 	for _, id := range created {
 		// The first track left in the cluster now introduces it.
-		i := slices.IndexFunc(out, func(d trackDecision) bool { return d.clusterID == id })
-		if i >= 0 {
+		if i := slices.IndexFunc(out, func(d trackDecision) bool { return d.clusterID == id }); i >= 0 {
 			out[i].newCluster = true
-			continue
-		}
-		if _, err := q.DeleteFaceClusterIfEmpty(ctx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
 		}
 	}
 	return nil

@@ -1741,6 +1741,9 @@ type Querier interface {
 	// (internal/sync), which refreshes them in batches.
 	ListEmbeddedTagCandidates(ctx context.Context) ([]int64, error)
 	ListEnabledTagRules(ctx context.Context) ([]TagRule, error)
+	// Returns the subset of appearance ids (JSON array) that still exist in
+	// face_appearances, for bulk orphan crop cleanup in sweepCrops.
+	ListExistingFaceAppearanceIDs(ctx context.Context, ids string) ([]int64, error)
 	// The retention purge's reconcile pass: TRASHED, not purged nodes whose
 	// recorded trash time is before the cutoff. The worker marks one purged
 	// only when its bytes are verifiably gone (see prune.ReconcilePurged).

@@ -3,7 +3,7 @@ package faces
 import (
 	"bytes"
 	"context"
-	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -38,6 +38,14 @@ const DefaultBatchSize = 32
 
 // maxAttempts matches ListFaceScanCandidates' retry bound for FAILED scans.
 const maxAttempts = 3
+
+// maxRescanRetries bounds how many times commitDoneScan retries when a
+// concurrent user edit bumps clusterGen between ReadTx matching and InTx.
+const maxRescanRetries = 4
+
+// sweepCropsBatchSize is how many crop appearance IDs sweepCrops checks per
+// bulk SQLite query.
+const sweepCropsBatchSize = 500
 
 // ScanVersion identifies what a scan stores about a video. It is part of the
 // sampling signature (face_scan_state.sampling), so bumping it after a change
@@ -109,8 +117,10 @@ type Worker struct {
 	snapMu sync.Mutex
 	snap   *clusterSnapshot
 	// Test-only seams (not set in production).
-	clusterLoads    atomic.Int64
-	afterRescanHook func(nodeID int64) error
+	clusterLoads     atomic.Int64
+	commitRetries    atomic.Int64
+	beforeCommitHook func(nodeID int64)
+	afterRescanHook  func(nodeID int64) error
 }
 
 // Option configures a Worker.
@@ -408,44 +418,26 @@ type scanResult struct {
 }
 
 // process scans one node: sampling and detection with no transaction open
-// (ffmpeg and HTTP can block for a long time), then one short writer
-// transaction. An unavailable service returns ErrUnavailable and records
-// nothing, so the node is retried once the service is back.
+// (ffmpeg and HTTP can block for a long time), cluster snapshot loading and
+// matching on the reader pool outside InTx, then one short writer transaction.
+// An unavailable service returns ErrUnavailable and records nothing, so the
+// node is retried once the service is back.
 func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlcgen.ListFaceScanCandidatesRow) (string, error) {
 	res, err := w.scan(ctx, det, cfg, row)
 	if err != nil {
 		return "", err
 	}
-	tracks, crops := res.tracks, res.crops
+	crops := res.crops
 	attempts := int64(0)
 	if res.state == "FAILED" {
 		attempts = row.Attempts + 1
 	}
 	var newIDs, oldIDs []int64
-	err = func() error {
-		w.snapMu.Lock()
-		committed := false
-		defer func() {
-			if !committed {
-				w.snap = nil
-			}
-			w.snapMu.Unlock()
-		}()
-		txErr := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
-			// Only a completed scan replaces the node's faces: a FAILED or
-			// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
-			// frame) must not erase what an earlier scan found.
-			if res.state == "DONE" {
-				var err error
-				if oldIDs, newIDs, err = w.RescanTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign); err != nil {
-					return err
-				}
-				if w.afterRescanHook != nil {
-					if err := w.afterRescanHook(row.ID); err != nil {
-						return err
-					}
-				}
-			}
+	if res.state != "DONE" {
+		// Only a completed scan replaces the node's faces: a FAILED or
+		// SKIPPED one (unreadable file, ffmpeg missing, engine refusing the
+		// frame) must not erase what an earlier scan found.
+		err = w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
 			if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
 				NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: attempts,
 				Model: cfg.Model, Stamp: row.Stamp, Sampling: cfg.Sampling(), Frames: int64(len(res.frames)), SampleStepMs: SampleStepMs(res.frames),
@@ -454,11 +446,9 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 			}
 			return RefreshNodePeopleTx(ctx, q, row.ID)
 		})
-		if txErr == nil {
-			committed = true
-		}
-		return txErr
-	}()
+	} else {
+		oldIDs, newIDs, err = w.commitDoneScan(ctx, row, res, cfg)
+	}
 	if err != nil {
 		return "", fmt.Errorf("node %d: save faces: %w", row.ID, err)
 	}
@@ -480,6 +470,146 @@ func (w *Worker) process(ctx context.Context, det Detector, cfg Config, row sqlc
 	return res.state, nil
 }
 
+// commitDoneScan loads/reuses the cluster snapshot and runs decideTracks on
+// the reader pool (outside InTx), then persists the resulting appearances in a
+// short InTx after verifying clusterGen has not changed. If a concurrent user
+// edit bumped clusterGen between planning and commit, it reloads and retries
+// up to maxRescanRetries times.
+func (w *Worker) commitDoneScan(ctx context.Context, row sqlcgen.ListFaceScanCandidatesRow, res scanResult, cfg Config) (oldIDs, newIDs []int64, err error) {
+	tracks := res.tracks
+	w.snapMu.Lock()
+	defer w.snapMu.Unlock()
+
+	for attempt := 0; attempt < maxRescanRetries; attempt++ {
+		var (
+			snapGen     int64
+			decisions   []trackDecision
+			rejected    []map[int64]bool
+			readerHist  int64
+			plannedSnap bool
+		)
+		if len(tracks) > 0 {
+			seqBefore := w.db.CommitSeq()
+			genBefore := clusterGen.Load()
+			if err := w.db.ReadTx(ctx, func(q *sqlcgen.Queries) error {
+				var err error
+				readerHist, err = q.HasFrameSetHistory(ctx, row.ID)
+				if err != nil || readerHist == 1 {
+					return err
+				}
+				if w.snap == nil || w.snap.gen != genBefore {
+					snap, err := loadClusterSnapshot(ctx, q, genBefore, seqBefore)
+					if err != nil {
+						return err
+					}
+					w.snap = snap
+					w.clusterLoads.Add(1)
+				}
+				var ownSums map[int64]Vec
+				var ownCounts map[int64]int64
+				if len(w.snap.nodeClusters[row.ID]) > 0 {
+					ownSums, ownCounts, err = ownAutoMembers(ctx, q, row.ID)
+					if err != nil {
+						return err
+					}
+				}
+				clusters := w.snap.viewForRescan(row.ID, ownSums, ownCounts)
+				rejected, err = carriedRejections(ctx, q, row.ID, tracks)
+				if err != nil {
+					return err
+				}
+				assigned, err := carriedAssignments(ctx, q, row.ID, tracks)
+				if err != nil {
+					return err
+				}
+				decisions, err = decideTracks(ctx, q, row.ID, tracks, cfg.AutoAssign, clusters, rejected, assigned, false)
+				return err
+			}); err != nil {
+				w.snap = nil
+				return nil, nil, err
+			}
+			snapGen = genBefore
+			plannedSnap = readerHist == 0
+		}
+		if w.beforeCommitHook != nil {
+			w.beforeCommitHook(row.ID)
+		}
+
+		var (
+			removedMembers []removedMember
+			additions      []addedMember
+			usedFrameSet   bool
+		)
+		oldIDs, newIDs = nil, nil
+		txErr := w.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+			history, err := q.HasFrameSetHistory(ctx, row.ID)
+			if err != nil {
+				return err
+			}
+			if history == 1 {
+				usedFrameSet = true
+				oldIDs, newIDs, err = rescanKeepingDecidedTx(ctx, q, row.ID, tracks, cfg.Model, cfg.AutoAssign)
+				if err != nil {
+					return err
+				}
+			} else {
+				if len(tracks) > 0 {
+					// If reader saw frame-set history but it cleared before InTx,
+					// or if a concurrent user edit bumped clusterGen (or an
+					// uncommitted writer committed after a fresh ReadTx load),
+					// abort the tx immediately and replan outside InTx.
+					if !plannedSnap || clusterGen.Load() != snapGen || (w.snap != nil && !w.snap.verified && w.db.CommitSeq() != w.snap.loadedAtSeq) {
+						return errClusterGenChanged
+					}
+				}
+				oldIDs, removedMembers, err = removeNodeAppearancesTx(ctx, q, row.ID)
+				if err != nil {
+					return err
+				}
+				if len(tracks) > 0 {
+					newIDs, additions, err = persistTrackDecisionsTx(ctx, q, row.ID, tracks, cfg.Model, decisions, rejected)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			if w.afterRescanHook != nil {
+				if err := w.afterRescanHook(row.ID); err != nil {
+					return err
+				}
+			}
+			if err := q.UpsertFaceScanState(ctx, sqlcgen.UpsertFaceScanStateParams{
+				NodeID: row.ID, State: res.state, Reason: res.reason, Attempts: 0,
+				Model: cfg.Model, Stamp: row.Stamp, Sampling: cfg.Sampling(), Frames: int64(len(res.frames)), SampleStepMs: SampleStepMs(res.frames),
+			}); err != nil {
+				return err
+			}
+			return RefreshNodePeopleTx(ctx, q, row.ID)
+		})
+		if errors.Is(txErr, errClusterGenChanged) {
+			w.snap = nil
+			w.commitRetries.Add(1)
+			continue
+		}
+		if txErr != nil {
+			w.snap = nil
+			return nil, nil, txErr
+		}
+		if usedFrameSet {
+			w.snap = nil
+		} else if w.snap != nil {
+			if len(tracks) == 0 && w.snap.gen != clusterGen.Load() {
+				w.snap = nil
+			} else {
+				w.snap.verified = true
+				w.snap.applyRescan(row.ID, removedMembers, additions)
+			}
+		}
+		return oldIDs, newIDs, nil
+	}
+	return nil, nil, fmt.Errorf("%w after %d attempts", errClusterGenChanged, maxRescanRetries)
+}
+
 // sweepCrops deletes crop files whose appearance no longer exists: a crop
 // written just after a forget or wipe committed, or one left by a crash
 // between commit and cleanup. Runs once per start, outside any
@@ -489,16 +619,34 @@ func (w *Worker) sweepCrops(ctx context.Context) {
 		return
 	}
 	ids, err := w.crops.List()
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		return
 	}
 	var orphans []int64
-	for _, id := range ids {
+	for start := 0; start < len(ids); start += sweepCropsBatchSize {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, err := w.db.Reader.GetFaceAppearance(ctx, id); errors.Is(err, sql.ErrNoRows) {
-			orphans = append(orphans, id)
+		end := min(start+sweepCropsBatchSize, len(ids))
+		batch := ids[start:end]
+		raw, err := json.Marshal(batch)
+		if err != nil {
+			w.log.Warn("faces: marshal crop sweep batch", "err", err)
+			return
+		}
+		existing, err := w.db.Reader.ListExistingFaceAppearanceIDs(ctx, string(raw))
+		if err != nil {
+			w.log.Warn("faces: list existing appearances for crop sweep", "err", err)
+			return
+		}
+		alive := make(map[int64]struct{}, len(existing))
+		for _, id := range existing {
+			alive[id] = struct{}{}
+		}
+		for _, id := range batch {
+			if _, ok := alive[id]; !ok {
+				orphans = append(orphans, id)
+			}
 		}
 	}
 	if err := w.crops.Delete(orphans...); err != nil {

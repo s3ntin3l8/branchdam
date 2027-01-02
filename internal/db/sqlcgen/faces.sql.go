@@ -1004,6 +1004,36 @@ func (q *Queries) InsertMissingFacesProxyPeopleForMaster(ctx context.Context, ma
 	return result.RowsAffected()
 }
 
+const listExistingFaceAppearanceIDs = `-- name: ListExistingFaceAppearanceIDs :many
+SELECT id FROM face_appearances
+WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+// Returns the subset of appearance ids (JSON array) that still exist in
+// face_appearances, for bulk orphan crop cleanup in sweepCrops.
+func (q *Queries) ListExistingFaceAppearanceIDs(ctx context.Context, ids string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listExistingFaceAppearanceIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFaceAppearanceFrameBoxes = `-- name: ListFaceAppearanceFrameBoxes :many
 SELECT appearance_id, frame_ms, x1, y1, x2, y2, score FROM face_appearance_frames
 WHERE appearance_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))

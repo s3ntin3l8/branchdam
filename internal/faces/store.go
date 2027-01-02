@@ -1,14 +1,12 @@
 package faces
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,186 +76,6 @@ func appendMemberEmbedding(out []Cluster, index map[int64]int, cid sql.NullInt64
 	}
 	out[i].Members = append(out[i].Members, emb)
 	return nil
-}
-
-type memberMeta struct {
-	nodeID       int64
-	userAssigned bool
-}
-
-type snapshotCluster struct {
-	cluster Cluster
-	meta    []memberMeta
-}
-
-type clusterSnapshot struct {
-	gen          int64
-	clusters     []snapshotCluster
-	index        map[int64]int
-	nodeClusters map[int64]map[int64]struct{}
-}
-
-func loadClusterSnapshot(ctx context.Context, q *sqlcgen.Queries, gen int64) (*clusterSnapshot, error) {
-	rows, err := q.ListFaceClusters(ctx)
-	if err != nil {
-		return nil, err
-	}
-	snap := &clusterSnapshot{
-		gen:          gen,
-		clusters:     make([]snapshotCluster, 0, len(rows)),
-		index:        make(map[int64]int, len(rows)),
-		nodeClusters: make(map[int64]map[int64]struct{}),
-	}
-	for _, r := range rows {
-		sum, err := Decode(r.EmbeddingSum)
-		if err != nil {
-			return nil, fmt.Errorf("cluster %d: %w", r.ID, err)
-		}
-		snap.index[r.ID] = len(snap.clusters)
-		snap.clusters = append(snap.clusters, snapshotCluster{
-			cluster: Cluster{ID: r.ID, Named: r.PersonName.Valid, Hidden: r.Hidden == 1, Sum: sum, N: r.N},
-		})
-	}
-	members, err := q.ListFaceClusterMemberEmbeddings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range members {
-		i, ok := snap.index[m.ClusterID.Int64]
-		if !ok {
-			continue
-		}
-		emb, err := Decode(m.Embedding)
-		if err != nil {
-			return nil, fmt.Errorf("cluster %d member: %w", m.ClusterID.Int64, err)
-		}
-		user := m.AssignedBy.Valid && m.AssignedBy.String == "user"
-		snap.clusters[i].cluster.Members = append(snap.clusters[i].cluster.Members, emb)
-		snap.clusters[i].meta = append(snap.clusters[i].meta, memberMeta{nodeID: m.NodeID, userAssigned: user})
-		snap.recordNodeCluster(m.NodeID, m.ClusterID.Int64)
-	}
-	return snap, nil
-}
-
-func (s *clusterSnapshot) recordNodeCluster(nodeID, clusterID int64) {
-	cids := s.nodeClusters[nodeID]
-	if cids == nil {
-		cids = make(map[int64]struct{})
-		s.nodeClusters[nodeID] = cids
-	}
-	cids[clusterID] = struct{}{}
-}
-
-func isOwnAutoMember(rescanNodeID, memberNodeID int64, userAssigned bool) bool {
-	return rescanNodeID > 0 && memberNodeID == rescanNodeID && !userAssigned
-}
-
-func accumulateOwnEmb(ownSum, emb Vec) Vec {
-	if ownSum == nil {
-		return emb.Add(nil)
-	}
-	return ownSum.Add(emb)
-}
-
-// excludeOwnMembers subtracts a rescanned node's own non-user-assigned
-// appearances from c.Sum and c.N when the cluster has other counted members;
-// when nothing else is left, Sum and N stay as stored so rescanning the only
-// clip of a named person still keeps that person through the centroid.
-func excludeOwnMembers(c Cluster, ownSum Vec, ownCount int64) Cluster {
-	if ownCount > 0 && c.N > ownCount {
-		c.Sum = c.Sum.Sub(ownSum)
-		c.N -= ownCount
-	}
-	return c
-}
-
-func (s *clusterSnapshot) viewForRescan(nodeID int64) []Cluster {
-	out := make([]Cluster, len(s.clusters))
-	nodeCids := s.nodeClusters[nodeID]
-	for i := range s.clusters {
-		sc := &s.clusters[i]
-		c := sc.cluster
-		n := len(c.Members)
-		if _, has := nodeCids[c.ID]; !has {
-			// Cap at len so saveTracksDetailTx's append never mutates the snapshot's backing array.
-			c.Members = c.Members[:n:n]
-			out[i] = c
-			continue
-		}
-		members := make([]Vec, 0, n)
-		var ownSum Vec
-		var ownCount int64
-		for k, m := range sc.meta {
-			if isOwnAutoMember(nodeID, m.nodeID, m.userAssigned) {
-				ownSum = accumulateOwnEmb(ownSum, c.Members[k])
-				ownCount++
-				continue
-			}
-			members = append(members, c.Members[k])
-		}
-		c = excludeOwnMembers(c, ownSum, ownCount)
-		c.Members = members[:len(members):len(members)]
-		out[i] = c
-	}
-	return out
-}
-
-func (s *clusterSnapshot) applyRescan(nodeID int64, additions []addedMember) {
-	if nodeCids := s.nodeClusters[nodeID]; len(nodeCids) > 0 {
-		for cid := range nodeCids {
-			i, ok := s.index[cid]
-			if !ok {
-				continue
-			}
-			sc := &s.clusters[i]
-			w := 0
-			for k, m := range sc.meta {
-				if m.nodeID == nodeID {
-					sc.cluster.N--
-					if sc.cluster.N <= 0 {
-						sc.cluster.Sum = Zero()
-						sc.cluster.N = 0
-					} else {
-						sc.cluster.Sum = sc.cluster.Sum.Sub(sc.cluster.Members[k])
-					}
-					continue
-				}
-				sc.cluster.Members[w] = sc.cluster.Members[k]
-				sc.meta[w] = m
-				w++
-			}
-			for j := w; j < len(sc.cluster.Members); j++ {
-				sc.cluster.Members[j] = nil
-			}
-			sc.cluster.Members = sc.cluster.Members[:w]
-			sc.meta = sc.meta[:w]
-		}
-		delete(s.nodeClusters, nodeID)
-	}
-	for _, a := range additions {
-		if a.newCluster {
-			s.index[a.clusterID] = len(s.clusters)
-			s.clusters = append(s.clusters, snapshotCluster{
-				cluster: Cluster{ID: a.clusterID, Sum: Zero()},
-			})
-		}
-		i := s.index[a.clusterID]
-		sc := &s.clusters[i]
-		sc.cluster.Sum = sc.cluster.Sum.Add(a.emb)
-		sc.cluster.N++
-		sc.cluster.Members = append(sc.cluster.Members, a.emb)
-		sc.meta = append(sc.meta, memberMeta{nodeID: nodeID, userAssigned: a.user})
-		s.recordNodeCluster(nodeID, a.clusterID)
-	}
-	// The clip rule can leave a later track to introduce an older new cluster.
-	// Keep id order, which a fresh load has and ties are decided by.
-	byID := func(a, b snapshotCluster) int { return cmp.Compare(a.cluster.ID, b.cluster.ID) }
-	if !slices.IsSortedFunc(s.clusters, byID) {
-		slices.SortStableFunc(s.clusters, byID)
-		for i := range s.clusters {
-			s.index[s.clusters[i].cluster.ID] = i
-		}
-	}
 }
 
 // loadClustersForRescan loads every cluster and its counted members. When
@@ -411,19 +229,27 @@ func removeAppearanceTx(ctx context.Context, q *sqlcgen.Queries, id int64, clust
 	return q.DeleteFaceAppearance(ctx, id)
 }
 
-func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, error) {
+func removeNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, []removedMember, error) {
 	rows, err := q.ListFaceAppearancesForNode(ctx, nodeID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ids := make([]int64, 0, len(rows))
+	var removed []removedMember
 	for _, r := range rows {
+		if r.ClusterID.Valid && counted(r.State) {
+			emb, err := Decode(r.Embedding)
+			if err != nil {
+				return nil, nil, err
+			}
+			removed = append(removed, removedMember{clusterID: r.ClusterID.Int64, emb: emb})
+		}
 		if err := removeAppearanceTx(ctx, q, r.ID, r.ClusterID, r.Embedding, r.State); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ids = append(ids, r.ID)
 	}
-	return ids, nil
+	return ids, removed, nil
 }
 
 // RescanTx replaces a node's appearances with tracks and returns the
@@ -461,14 +287,22 @@ func (w *Worker) RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64,
 	}
 	gen := clusterGen.Load()
 	if w.snap == nil || w.snap.gen != gen {
-		snap, err := loadClusterSnapshot(ctx, q, gen)
+		snap, err := loadClusterSnapshot(ctx, q, gen, 0)
 		if err != nil {
 			return nil, nil, err
 		}
 		w.snap = snap
 		w.clusterLoads.Add(1)
 	}
-	clusters := w.snap.viewForRescan(nodeID)
+	var ownSums map[int64]Vec
+	var ownCounts map[int64]int64
+	if len(w.snap.nodeClusters[nodeID]) > 0 {
+		ownSums, ownCounts, err = ownAutoMembers(ctx, q, nodeID)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	clusters := w.snap.viewForRescan(nodeID, ownSums, ownCounts)
 	rejected, err := carriedRejections(ctx, q, nodeID, tracks)
 	if err != nil {
 		return nil, nil, err
@@ -477,15 +311,20 @@ func (w *Worker) RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64,
 	if err != nil {
 		return nil, nil, err
 	}
-	if removed, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
-		return nil, nil, err
-	}
-	var additions []addedMember
-	added, additions, err = saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, assigned)
+	decisions, err := decideTracks(ctx, q, nodeID, tracks, autoAssign, clusters, rejected, assigned, false)
 	if err != nil {
 		return nil, nil, err
 	}
-	w.snap.applyRescan(nodeID, additions)
+	var removedMembers []removedMember
+	if removed, removedMembers, err = removeNodeAppearancesTx(ctx, q, nodeID); err != nil {
+		return nil, nil, err
+	}
+	var additions []addedMember
+	added, additions, err = persistTrackDecisionsTx(ctx, q, nodeID, tracks, model, decisions, rejected)
+	if err != nil {
+		return nil, nil, err
+	}
+	w.snap.applyRescan(nodeID, removedMembers, additions)
 	return removed, added, nil
 }
 
@@ -536,23 +375,68 @@ type addedMember struct {
 //
 // Of the faces of the node visible in the same frame, only one is assigned to
 // a named person automatically (see decideTracks); the others are proposals.
-func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64) ([]int64, []addedMember, error) {
-	decisions, err := decideTracks(ctx, q, nodeID, tracks, autoAssign, clusters, rejected, assigned)
+func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64, keepExisting bool) ([]int64, []addedMember, error) {
+	decisions, err := decideTracks(ctx, q, nodeID, tracks, autoAssign, clusters, rejected, assigned, keepExisting)
 	if err != nil {
 		return nil, nil, err
 	}
+	return persistTrackDecisionsTx(ctx, q, nodeID, tracks, model, decisions, rejected)
+}
+
+// persistTrackDecisionsTx writes precomputed track decisions (from
+// decideTracks) into the database inside a writer transaction. Negative
+// placeholder cluster IDs (-1, -2, ...) are materialized via
+// InsertFaceCluster in creation order before inserting appearances.
+func persistTrackDecisionsTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, decisions []trackDecision, rejected []map[int64]bool) ([]int64, []addedMember, error) {
+	// Collect surviving temporary cluster IDs and insert them in creation
+	// order (-1, -2, ...) so DB cluster IDs match decideTracks order even
+	// when clipReviewTracks moves the track that originally created one.
+	var minTemp int64
+	needTemp := make(map[int64]bool)
+	for _, d := range decisions {
+		if d.clusterID < 0 {
+			needTemp[d.clusterID] = true
+			if d.clusterID < minTemp {
+				minTemp = d.clusterID
+			}
+		}
+	}
+	tempToReal := make(map[int64]int64, len(needTemp))
+	for tid := int64(-1); tid >= minTemp; tid-- {
+		if !needTemp[tid] {
+			continue
+		}
+		realID, err := q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
+			EmbeddingSum: Zero().Encode(), N: 0,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		tempToReal[tid] = realID
+	}
+
 	ids := make([]int64, len(tracks))
 	var additions []addedMember
+	introduced := make(map[int64]bool, len(tempToReal))
 	for i := range tracks {
 		t := &tracks[i]
 		emb := t.Embedding()
 		d := decisions[i]
+		clusterID := d.clusterID
+		newCluster := false
+		if clusterID < 0 {
+			clusterID = tempToReal[clusterID]
+			if !introduced[clusterID] {
+				introduced[clusterID] = true
+				newCluster = true
+			}
+		}
 		var rej map[int64]bool
 		if i < len(rejected) {
 			rej = rejected[i]
 		}
 		id, err := q.InsertFaceAppearance(ctx, sqlcgen.InsertFaceAppearanceParams{
-			NodeID: nodeID, ClusterID: sql.NullInt64{Int64: d.clusterID, Valid: true},
+			NodeID: nodeID, ClusterID: sql.NullInt64{Int64: clusterID, Valid: true},
 			Embedding: emb.Encode(), BestScore: t.BestScore, BestFrameMs: t.BestMs,
 			X1: t.BestBox.X1, Y1: t.BestBox.Y1, X2: t.BestBox.X2, Y2: t.BestBox.Y2,
 			FirstMs: t.FirstMs, LastMs: t.LastMs, Frames: int64(t.Frames),
@@ -579,12 +463,12 @@ func saveTracksDetailTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, t
 			}
 		}
 		if counted(d.state) {
-			if err := adjustCluster(ctx, q, d.clusterID, emb, +1); err != nil {
+			if err := adjustCluster(ctx, q, clusterID, emb, +1); err != nil {
 				return nil, nil, err
 			}
 			additions = append(additions, addedMember{
-				clusterID:  d.clusterID,
-				newCluster: d.newCluster,
+				clusterID:  clusterID,
+				newCluster: newCluster,
 				user:       d.by.Valid && d.by.String == "user",
 				emb:        emb,
 			})

@@ -128,8 +128,15 @@ type DB struct {
 
 	version versionWatch
 
-	onCommit atomic.Pointer[func()]
+	commitSeq atomic.Int64
+	onCommit  atomic.Pointer[func()]
 }
+
+// CommitSeq returns the number of write transactions committed through this
+// DB. Callers that load a snapshot on the reader pool can compare CommitSeq
+// before the read against CommitSeq inside a subsequent InTx to detect a
+// writer that was uncommitted when the reader took its WAL snapshot.
+func (d *DB) CommitSeq() int64 { return d.commitSeq.Load() }
 
 // OnCommit sets the one function InTx and InTxResult call after a successful
 // commit, outside the transaction. It must not block. It has a single consumer
@@ -138,6 +145,7 @@ type DB struct {
 func (d *DB) OnCommit(fn func()) { d.onCommit.Store(&fn) }
 
 func (d *DB) committed() {
+	d.commitSeq.Add(1)
 	if fn := d.onCommit.Load(); fn != nil {
 		(*fn)()
 	}
@@ -349,6 +357,7 @@ func (d *DB) ExecInTx(ctx context.Context, query string, args ...any) (sql.Resul
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit transaction: %w", err)
 	}
+	d.commitSeq.Add(1)
 	return res, nil
 }
 
