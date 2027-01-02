@@ -15,7 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -1178,8 +1178,8 @@ func isOAuthMetadataPath(path string) bool {
 func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.OAuthValidator, log *slog.Logger, next http.Handler) http.Handler {
 	requireAdmin := auth.RequireAdmin(allowedGroups, log)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		isOpenAPI := path == "/openapi.json" || path == "/openapi.yaml" || path == "/openapi" || path == "/docs" || strings.HasPrefix(path, "/docs/") || strings.HasPrefix(path, "/openapi/")
+		reqPath := r.URL.Path
+		isOpenAPI := isOpenAPIPath(path.Clean("/" + reqPath))
 		// No-auth local-auth paths skip requireAdmin entirely.
 		// A request to one of these paths with no session cookie
 		// is the design state (forgotten password, fresh setup)
@@ -1187,7 +1187,7 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 		// per-endpoint policy (e.g. password-reset/confirm is
 		// 200 on success and 404 on failure; session DELETE is a
 		// no-op without a cookie).
-		key := r.Method + " " + path
+		key := r.Method + " " + reqPath
 		if _, ok := noAuthLocalAuthPaths[key]; ok {
 			next.ServeHTTP(w, r)
 			return
@@ -1197,11 +1197,11 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 		// 403, and HEAD (offset discovery for a resume) is passed through for
 		// any authenticated principal while POST/PATCH/DELETE are gated on
 		// admin. Those routes also answer with tus's own error shape.
-		if isTUSUploadPath(path) {
+		if isTUSUploadPath(reqPath) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if isOAuthMetadataPath(path) {
+		if isOAuthMetadataPath(reqPath) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1241,7 +1241,7 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 		// the rest of the API. IsAdmin on the LocalUserView stays the
 		// owner's real flag, so the token still fails RequireAdmin
 		// on every other path.
-		if isMCPPath(path) {
+		if isMCPPath(reqPath) {
 			if isPATOnMCP(r) || isOAuthOnMCP(r) {
 				next.ServeHTTP(w, r)
 				return
@@ -1259,37 +1259,21 @@ func openAPIMiddleware(exposeOpenAPI bool, allowedGroups []string, oauth *auth.O
 				return
 			}
 			p, ok := auth.From(r.Context())
-			if !ok {
+			if !ok || !p.Authenticated {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte(`{"$schema":"https://huma.rocks/schema/error.json","title":"Forbidden","status":403,"detail":"authentication required"}` + "\n"))
 				return
 			}
-			// #164: same reasoning as auth.RequireAdmin -- a browser
-			// principal with no identity headers at all must not pass this
-			// stricter (GET-included) admin check as if it were a real
-			// logged-in user.
-			if p.Kind != auth.KindMachine && !p.Authenticated {
+			localView, _ := auth.FromUser(r.Context())
+			if !auth.IsAdmin(p, allowedGroups, localView) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(`{"$schema":"https://huma.rocks/schema/error.json","title":"Forbidden","status":403,"detail":"authentication required"}` + "\n"))
+				_, _ = w.Write([]byte(`{"$schema":"https://huma.rocks/schema/error.json","title":"Forbidden","status":403,"detail":"admin authorization required"}` + "\n"))
 				return
 			}
-			if p.Kind != auth.KindMachine && len(allowedGroups) > 0 {
-				isAdmin := false
-				for _, g := range p.Groups {
-					if slices.Contains(allowedGroups, g) {
-						isAdmin = true
-						break
-					}
-				}
-				if !isAdmin {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusForbidden)
-					_, _ = w.Write([]byte(`{"$schema":"https://huma.rocks/schema/error.json","title":"Forbidden","status":403,"detail":"admin authorization required"}` + "\n"))
-					return
-				}
-			}
+			next.ServeHTTP(w, r)
+			return
 		}
 		// The SPA shell and /healthz carry no data and must load without
 		// a session (see isPublicShellRequest).
