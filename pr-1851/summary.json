@@ -1,0 +1,481 @@
+{
+  "total": 18,
+  "changed": 4,
+  "new": 0,
+  "removed": 0,
+  "same": 14,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          1269
+        ],
+        "head": [
+          1440,
+          1269
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          1269
+        ],
+        "head": [
+          1440,
+          1269
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1699
+        ],
+        "head": [
+          390,
+          1699
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1699
+        ],
+        "head": [
+          390,
+          1699
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-processing.desktop.dark.png",
+      "scene": "settings-processing",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 13178,
+      "resized": false,
+      "size": {
+        "base": [
+          984,
+          900
+        ],
+        "head": [
+          984,
+          900
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 576,
+        "width": 795,
+        "height": 306,
+        "share": 27.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Image Decode Memory (MB) from config.yaml / .env",
+          "+ paragraph: \"Memory all image decodes may hold at once: thumbnails, perceptual hashes and analysis wait for room. A la…",
+          "+ spinbutton \"Image Decode Memory (MB)\": \"1024\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 182,
+        "width": 936,
+        "height": 718
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-processing.desktop.light.png",
+      "scene": "settings-processing",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 12647,
+      "resized": false,
+      "size": {
+        "base": [
+          984,
+          900
+        ],
+        "head": [
+          984,
+          900
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 576,
+        "width": 795,
+        "height": 306,
+        "share": 27.5
+      },
+      "text": {
+        "lines": [
+          "+ text: Image Decode Memory (MB) from config.yaml / .env",
+          "+ paragraph: \"Memory all image decodes may hold at once: thumbnails, perceptual hashes and analysis wait for room. A la…",
+          "+ spinbutton \"Image Decode Memory (MB)\": \"1024\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 182,
+        "width": 936,
+        "height": 718
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-processing.phone.dark.png",
+      "scene": "settings-processing",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 3810,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          815
+        ],
+        "head": [
+          390,
+          815
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 656,
+        "width": 304,
+        "height": 159,
+        "share": 15.2
+      },
+      "text": {
+        "lines": [
+          "+ text: Image Decode Memory (MB) from config.yaml / .env",
+          "+ paragraph: \"Memory all image decodes may hold at once: thumbnails, perceptual hashes and analysis wait for room. A la…",
+          "+ spinbutton \"Image Decode Memory (MB)\": \"1024\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "p.mb-2",
+        "x": 41,
+        "y": 705,
+        "width": 308,
+        "height": 48
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-processing.phone.light.png",
+      "scene": "settings-processing",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 3209,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          815
+        ],
+        "head": [
+          390,
+          815
+        ]
+      },
+      "region": {
+        "x": 42,
+        "y": 656,
+        "width": 304,
+        "height": 159,
+        "share": 15.2
+      },
+      "text": {
+        "lines": [
+          "+ text: Image Decode Memory (MB) from config.yaml / .env",
+          "+ paragraph: \"Memory all image decodes may hold at once: thumbnails, perceptual hashes and analysis wait for room. A la…",
+          "+ spinbutton \"Image Decode Memory (MB)\": \"1024\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "p.mb-2",
+        "x": 41,
+        "y": 705,
+        "width": 308,
+        "height": 48
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

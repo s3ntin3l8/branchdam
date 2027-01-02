@@ -1,0 +1,1297 @@
+{
+  "total": 40,
+  "changed": 16,
+  "new": 0,
+  "removed": 0,
+  "same": 24,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-capture-clock.desktop.dark.png",
+      "scene": "asset-capture-clock",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          701
+        ],
+        "head": [
+          1216,
+          701
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-clock.desktop.light.png",
+      "scene": "asset-capture-clock",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          701
+        ],
+        "head": [
+          1216,
+          701
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-clock.phone.dark.png",
+      "scene": "asset-capture-clock",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          797
+        ],
+        "head": [
+          390,
+          797
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-clock.phone.light.png",
+      "scene": "asset-capture-clock",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          797
+        ],
+        "head": [
+          390,
+          797
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.desktop.dark.png",
+      "scene": "asset-capture-provenance",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 35210,
+      "resized": true,
+      "size": {
+        "base": [
+          1216,
+          198
+        ],
+        "head": [
+          1216,
+          222
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 90,
+        "width": 1216,
+        "height": 132,
+        "share": 59.5
+      },
+      "text": {
+        "lines": [
+          "+ time: Sep 14, 2026, 5:00:00 PM (UTC+2)",
+          "+ text: \"Your time:\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div#root",
+        "x": 0,
+        "y": 0,
+        "width": 1216,
+        "height": 222
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.desktop.light.png",
+      "scene": "asset-capture-provenance",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 32744,
+      "resized": true,
+      "size": {
+        "base": [
+          1216,
+          198
+        ],
+        "head": [
+          1216,
+          222
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 90,
+        "width": 1216,
+        "height": 132,
+        "share": 59.5
+      },
+      "text": {
+        "lines": [
+          "+ time: Sep 14, 2026, 5:00:00 PM (UTC+2)",
+          "+ text: \"Your time:\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div#root",
+        "x": 0,
+        "y": 0,
+        "width": 1216,
+        "height": 222
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.phone.dark.png",
+      "scene": "asset-capture-provenance",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 12220,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          198
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 90,
+        "width": 390,
+        "height": 132,
+        "share": 59.5
+      },
+      "text": {
+        "lines": [
+          "+ time: Sep 14, 2026, 5:00:00 PM (UTC+2)",
+          "+ text: \"Your time:\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div#root",
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 222
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-capture-provenance.phone.light.png",
+      "scene": "asset-capture-provenance",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 11653,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          198
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 90,
+        "width": 390,
+        "height": 132,
+        "share": 59.5
+      },
+      "text": {
+        "lines": [
+          "+ time: Sep 14, 2026, 5:00:00 PM (UTC+2)",
+          "+ text: \"Your time:\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div#root",
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 222
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-flight-path.desktop.dark.png",
+      "scene": "asset-flight-path",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1200,
+          324
+        ],
+        "head": [
+          1200,
+          324
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-flight-path.desktop.light.png",
+      "scene": "asset-flight-path",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1200,
+          324
+        ],
+        "head": [
+          1200,
+          324
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-flight-path.phone.dark.png",
+      "scene": "asset-flight-path",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          374,
+          340
+        ],
+        "head": [
+          374,
+          340
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-flight-path.phone.light.png",
+      "scene": "asset-flight-path",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          374,
+          340
+        ],
+        "head": [
+          374,
+          340
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-expanded-edge.desktop.dark.png",
+      "scene": "assets-grid-expanded-edge",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 453,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 863,
+        "y": 875,
+        "width": 186,
+        "height": 10,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected NEEDS_REVIEW Quality 81/100 DSC01106.ARW, 9/14/2026, 4:35:05 P…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected\":",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":",
+          "+ gridcell \"dolomites-hero.jpg, 9/14/2026, 6:21:39 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- row \"DSC01103.JPG, 9/14/2026, 3:14:26 PM, not selected +1 version of DSC01103.JPG Quality 82/100 DSC01102.JPG, 9/14/2…",
+          "- gridcell \"DSC01103.JPG, 9/14/2026, 3:14:26 PM, not selected\":"
+        ],
+        "more": 24
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01203.JPG, 8/2/2026, 5:14:26 PM (UTC…\"",
+        "x": 814,
+        "y": 871,
+        "width": 432,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-expanded-edge.desktop.light.png",
+      "scene": "assets-grid-expanded-edge",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 399,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 863,
+        "y": 875,
+        "width": 186,
+        "height": 10,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- /url: /assets",
+          "+ /url: /assets?view=grid",
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected NEEDS_REVIEW Quality 81/100 DSC01106.ARW, 9/14/2026, 4:35:05 P…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected\":",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":",
+          "+ gridcell \"dolomites-hero.jpg, 9/14/2026, 6:21:39 PM (UTC+2), Local time at the place of capture, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01203.JPG, 8/2/2026, 5:14:26 PM (UTC…\"",
+        "x": 814,
+        "y": 871,
+        "width": 432,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-expanded-switch.desktop.dark.png",
+      "scene": "assets-grid-expanded-switch",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 603,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 686,
+        "y": 875,
+        "width": 202,
+        "height": 10,
+        "share": 0.2
+      },
+      "text": {
+        "lines": [
+          "- /url: /assets",
+          "+ /url: /assets?view=grid",
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected NEEDS_REVIEW Quality 81/100 DSC01106.ARW, 9/14/2026, 4:35:05 P…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected\":",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":",
+          "+ gridcell \"dolomites-hero.jpg, 9/14/2026, 6:21:39 PM (UTC+2), Local time at the place of capture, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01101.JPG, 9/14/2026, 5:00:00 PM (UT…\"",
+        "x": 630,
+        "y": 871,
+        "width": 432,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-expanded-switch.desktop.light.png",
+      "scene": "assets-grid-expanded-switch",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 538,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 686,
+        "y": 875,
+        "width": 202,
+        "height": 10,
+        "share": 0.2
+      },
+      "text": {
+        "lines": [
+          "- /url: /assets",
+          "+ /url: /assets?view=grid",
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected NEEDS_REVIEW Quality 81/100 DSC01106.ARW, 9/14/2026, 4:35:05 P…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected\":",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":",
+          "+ gridcell \"dolomites-hero.jpg, 9/14/2026, 6:21:39 PM (UTC+2), Local time at the place of capture, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01101.JPG, 9/14/2026, 5:00:00 PM (UT…\"",
+        "x": 630,
+        "y": 871,
+        "width": 432,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile-expanded.phone.dark.png",
+      "scene": "assets-grid-mobile-expanded",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 225,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 88,
+        "y": 368,
+        "width": 148,
+        "height": 10,
+        "share": 0.4
+      },
+      "text": {
+        "lines": [
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM · ILCE-7RM5, Open details, not selected NEEDS_REVIEW Quality 81/100 DSC01106…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM · ILCE-7RM5, Open details, not selected\" [expanded]:",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2) · ILCE-7RM5, Open details, not selected NEEDS_REVIEW Quality 81/100 …",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2) · ILCE-7RM5, Open details, not selected\" [expanded]:",
+          "- paragraph: 9/14/2026, 5:14:26 PM · ILCE-7RM5",
+          "+ paragraph: 9/14/2026, 7:14:26 PM (UTC+2) · ILCE-7RM5",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- row \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected +1 version of dolomites-hero.jpg Quality 82/100 DSC01103…",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UT…\"",
+        "x": 32,
+        "y": 364,
+        "width": 211,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile-expanded.phone.light.png",
+      "scene": "assets-grid-mobile-expanded",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 228,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 88,
+        "y": 368,
+        "width": 148,
+        "height": 10,
+        "share": 0.4
+      },
+      "text": {
+        "lines": [
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM · ILCE-7RM5, Open details, not selected NEEDS_REVIEW Quality 81/100 DSC01106…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM · ILCE-7RM5, Open details, not selected\" [expanded]:",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2) · ILCE-7RM5, Open details, not selected NEEDS_REVIEW Quality 81/100 …",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2) · ILCE-7RM5, Open details, not selected\" [expanded]:",
+          "- paragraph: 9/14/2026, 5:14:26 PM · ILCE-7RM5",
+          "+ paragraph: 9/14/2026, 7:14:26 PM (UTC+2) · ILCE-7RM5",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- row \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected +1 version of dolomites-hero.jpg Quality 82/100 DSC01103…",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UT…\"",
+        "x": 32,
+        "y": 364,
+        "width": 211,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-peek.desktop.dark.png",
+      "scene": "assets-grid-peek",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 603,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 586,
+        "y": 729,
+        "width": 202,
+        "height": 10,
+        "share": 0.2
+      },
+      "text": {
+        "lines": [
+          "- /url: /assets",
+          "+ /url: /assets?view=grid",
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected NEEDS_REVIEW Quality 81/100 DSC01106.ARW, 9/14/2026, 4:35:05 P…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected\":",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":",
+          "+ gridcell \"dolomites-hero.jpg, 9/14/2026, 6:21:39 PM (UTC+2), Local time at the place of capture, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01102.JPG, 9/14/2026, 5:07:13 PM (UT…\"",
+        "x": 530,
+        "y": 725,
+        "width": 432,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-peek.desktop.light.png",
+      "scene": "assets-grid-peek",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 538,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 586,
+        "y": 729,
+        "width": 202,
+        "height": 10,
+        "share": 0.2
+      },
+      "text": {
+        "lines": [
+          "- /url: /assets",
+          "+ /url: /assets?view=grid",
+          "- row \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected NEEDS_REVIEW Quality 81/100 DSC01106.ARW, 9/14/2026, 4:35:05 P…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 5:14:26 PM, not selected\":",
+          "+ row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "+ gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01106.ARW, 9/14/2026, 4:35:05 PM, not selected\":",
+          "+ gridcell \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"DSC01105.ARW, 9/14/2026, 4:28:52 PM, not selected\":",
+          "+ gridcell \"DSC01105.ARW, 9/14/2026, 6:28:52 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- gridcell \"dolomites-hero.jpg, 9/14/2026, 4:21:39 PM, not selected\":",
+          "+ gridcell \"dolomites-hero.jpg, 9/14/2026, 6:21:39 PM (UTC+2), Local time at the place of capture, not selected\":"
+        ],
+        "more": 26
+      },
+      "element": {
+        "label": "p.truncate in gridcell \"DSC01102.JPG, 9/14/2026, 5:07:13 PM (UT…\"",
+        "x": 530,
+        "y": 725,
+        "width": 432,
+        "height": 17
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-peek.desktop.dark.png",
+      "scene": "assets-peek",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 5250,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 495,
+        "y": 44,
+        "width": 801,
+        "height": 855,
+        "share": 52.8
+      },
+      "text": {
+        "lines": [
+          "- row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "+ row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "- cell \"Aug 2, 2026, 5:14 PM\":",
+          "- time: Aug 2, 2026, 5:14 PM",
+          "+ cell \"Aug 2, 2026, 6:14 PM (UTC+1)\":",
+          "+ time: Aug 2, 2026, 6:14 PM (UTC+1)",
+          "- row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "+ row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "- cell \"Sep 14, 2026, 5:14 PM\":",
+          "- time: Sep 14, 2026, 5:14 PM",
+          "+ cell \"Sep 14, 2026, 7:14 PM (UTC+2)\":",
+          "+ time: Sep 14, 2026, 7:14 PM (UTC+2)"
+        ],
+        "more": 68
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-peek.desktop.light.png",
+      "scene": "assets-peek",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 5341,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 495,
+        "y": 44,
+        "width": 801,
+        "height": 855,
+        "share": 52.8
+      },
+      "text": {
+        "lines": [
+          "- row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "+ row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "- cell \"Aug 2, 2026, 5:14 PM\":",
+          "- time: Aug 2, 2026, 5:14 PM",
+          "+ cell \"Aug 2, 2026, 6:14 PM (UTC+1)\":",
+          "+ time: Aug 2, 2026, 6:14 PM (UTC+1)",
+          "- row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "+ row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "- cell \"Sep 14, 2026, 5:14 PM\":",
+          "- time: Sep 14, 2026, 5:14 PM",
+          "+ cell \"Sep 14, 2026, 7:14 PM (UTC+2)\":",
+          "+ time: Sep 14, 2026, 7:14 PM (UTC+2)"
+        ],
+        "more": 68
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 6094,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 686,
+        "y": 319,
+        "width": 637,
+        "height": 581,
+        "share": 28.6
+      },
+      "text": {
+        "lines": [
+          "- row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "+ row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "- cell \"Aug 2, 2026, 5:14 PM\":",
+          "- time: Aug 2, 2026, 5:14 PM",
+          "+ cell \"Aug 2, 2026, 6:14 PM (UTC+1)\":",
+          "+ time: Aug 2, 2026, 6:14 PM (UTC+1)",
+          "- row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "+ row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "- cell \"Sep 14, 2026, 5:14 PM\":",
+          "- time: Sep 14, 2026, 5:14 PM",
+          "+ cell \"Sep 14, 2026, 7:14 PM (UTC+2)\":",
+          "+ time: Sep 14, 2026, 7:14 PM (UTC+2)"
+        ],
+        "more": 66
+      },
+      "element": {
+        "label": "div.space-y-6",
+        "x": 248,
+        "y": 306,
+        "width": 1168,
+        "height": 594
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 5643,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 686,
+        "y": 319,
+        "width": 637,
+        "height": 581,
+        "share": 28.6
+      },
+      "text": {
+        "lines": [
+          "- row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "+ row \"Select DSC01203.jpg DSC01203.jpg Preview DSC01203.jpg /tmp/branchdam-demo/exports/web/DSC01203.jpg Quality 72.2/…",
+          "- cell \"Aug 2, 2026, 5:14 PM\":",
+          "- time: Aug 2, 2026, 5:14 PM",
+          "+ cell \"Aug 2, 2026, 6:14 PM (UTC+1)\":",
+          "+ time: Aug 2, 2026, 6:14 PM (UTC+1)",
+          "- row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "+ row \"Select DSC01103.jpg DSC01103.jpg Preview DSC01103.jpg /tmp/branchdam-demo/exports/web/DSC01103.jpg Quality 80.5/…",
+          "- cell \"Sep 14, 2026, 5:14 PM\":",
+          "- time: Sep 14, 2026, 5:14 PM",
+          "+ cell \"Sep 14, 2026, 7:14 PM (UTC+2)\":",
+          "+ time: Sep 14, 2026, 7:14 PM (UTC+2)"
+        ],
+        "more": 66
+      },
+      "element": {
+        "label": "div.space-y-6",
+        "x": 248,
+        "y": 306,
+        "width": 1168,
+        "height": 594
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.desktop.dark.png",
+      "scene": "audit-queue-locations",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.desktop.light.png",
+      "scene": "audit-queue-locations",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.phone.dark.png",
+      "scene": "audit-queue-locations",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue-locations.phone.light.png",
+      "scene": "audit-queue-locations",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

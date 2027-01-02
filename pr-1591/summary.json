@@ -1,0 +1,757 @@
+{
+  "total": 22,
+  "changed": 12,
+  "new": 0,
+  "removed": 0,
+  "same": 10,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 107432,
+      "resized": true,
+      "size": {
+        "base": [
+          1440,
+          905
+        ],
+        "head": [
+          1440,
+          971
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 564,
+        "width": 1440,
+        "height": 407,
+        "share": 41.9
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "section.space-y-4",
+        "x": 248,
+        "y": 814,
+        "width": 1168,
+        "height": 157
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 105188,
+      "resized": true,
+      "size": {
+        "base": [
+          1440,
+          905
+        ],
+        "head": [
+          1440,
+          971
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 564,
+        "width": 1440,
+        "height": 407,
+        "share": 41.9
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "section.space-y-4",
+        "x": 248,
+        "y": 814,
+        "width": 1168,
+        "height": 157
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 25872,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          1319
+        ],
+        "head": [
+          390,
+          1385
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 834,
+        "width": 390,
+        "height": 551,
+        "share": 39.8
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "section.space-y-4",
+        "x": 24,
+        "y": 1228,
+        "width": 342,
+        "height": 157
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 25878,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          1319
+        ],
+        "head": [
+          390,
+          1385
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 834,
+        "width": 390,
+        "height": 551,
+        "share": 39.8
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "section.space-y-4",
+        "x": 24,
+        "y": 1228,
+        "width": 342,
+        "height": 157
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.desktop.dark.png",
+      "scene": "asset-fields",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 88681,
+      "resized": true,
+      "size": {
+        "base": [
+          1216,
+          244
+        ],
+        "head": [
+          1216,
+          310
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 60,
+        "width": 1216,
+        "height": 250,
+        "share": 80.6
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "dl.grid in region \"Details\"",
+        "x": 24,
+        "y": 52,
+        "width": 1168,
+        "height": 234
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.desktop.light.png",
+      "scene": "asset-fields",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 86662,
+      "resized": true,
+      "size": {
+        "base": [
+          1216,
+          244
+        ],
+        "head": [
+          1216,
+          310
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 60,
+        "width": 1216,
+        "height": 250,
+        "share": 80.6
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "dl.grid in region \"Details\"",
+        "x": 24,
+        "y": 52,
+        "width": 1168,
+        "height": 234
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.phone.dark.png",
+      "scene": "asset-fields",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 31581,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          448
+        ],
+        "head": [
+          390,
+          514
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 120,
+        "width": 390,
+        "height": 394,
+        "share": 76.7
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "dl.grid in region \"Details\"",
+        "x": 24,
+        "y": 52,
+        "width": 342,
+        "height": 438
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-fields.phone.light.png",
+      "scene": "asset-fields",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 29937,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          448
+        ],
+        "head": [
+          390,
+          514
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 120,
+        "width": 390,
+        "height": 394,
+        "share": 76.7
+      },
+      "text": {
+        "lines": [
+          "+ term: Pick / reject",
+          "+ definition:",
+          "+ group \"Pick / reject\":",
+          "+ button \"Pick\"",
+          "+ button \"None\" [pressed]",
+          "+ button \"Reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "dl.grid in region \"Details\"",
+        "x": 24,
+        "y": 52,
+        "width": 342,
+        "height": 438
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.desktop.dark.png",
+      "scene": "assets-bulk-selection",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 2637,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          92
+        ],
+        "head": [
+          1216,
+          92
+        ]
+      },
+      "region": {
+        "x": 324,
+        "y": 33,
+        "width": 186,
+        "height": 26,
+        "share": 4.3
+      },
+      "text": {
+        "lines": [
+          "+ button \"Pick / reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex in region \"Bulk selection actions\"",
+        "x": 324,
+        "y": 33,
+        "width": 851,
+        "height": 26
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.desktop.light.png",
+      "scene": "assets-bulk-selection",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 628,
+      "resized": false,
+      "size": {
+        "base": [
+          1216,
+          92
+        ],
+        "head": [
+          1216,
+          92
+        ]
+      },
+      "region": {
+        "x": 324,
+        "y": 33,
+        "width": 186,
+        "height": 26,
+        "share": 4.3
+      },
+      "text": {
+        "lines": [
+          "+ button \"Pick / reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex in region \"Bulk selection actions\"",
+        "x": 324,
+        "y": 33,
+        "width": 851,
+        "height": 26
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.phone.dark.png",
+      "scene": "assets-bulk-selection",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 4124,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          198
+        ],
+        "head": [
+          390,
+          198
+        ]
+      },
+      "region": {
+        "x": 55,
+        "y": 71,
+        "width": 275,
+        "height": 60,
+        "share": 21.4
+      },
+      "text": {
+        "lines": [
+          "+ button \"Pick / reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex in region \"Bulk selection actions\"",
+        "x": 41,
+        "y": 71,
+        "width": 308,
+        "height": 94
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-bulk-selection.phone.light.png",
+      "scene": "assets-bulk-selection",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 1422,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          198
+        ],
+        "head": [
+          390,
+          198
+        ]
+      },
+      "region": {
+        "x": 55,
+        "y": 71,
+        "width": 275,
+        "height": 60,
+        "share": 21.4
+      },
+      "text": {
+        "lines": [
+          "+ button \"Pick / reject\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex in region \"Bulk selection actions\"",
+        "x": 41,
+        "y": 71,
+        "width": 308,
+        "height": 94
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

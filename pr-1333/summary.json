@@ -1,0 +1,637 @@
+{
+  "total": 22,
+  "changed": 8,
+  "new": 0,
+  "removed": 0,
+  "same": 14,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map-vector.desktop.dark.png",
+      "scene": "settings-map-vector",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 1244,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          772
+        ],
+        "head": [
+          1016,
+          772
+        ]
+      },
+      "region": {
+        "x": 685,
+        "y": 178,
+        "width": 261,
+        "height": 35,
+        "share": 1.2
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.mt-1 in radio \"Mapbox GL Vector tiles, 3D buildings & …\"",
+        "x": 685,
+        "y": 198,
+        "width": 277,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map-vector.desktop.light.png",
+      "scene": "settings-map-vector",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 1178,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          772
+        ],
+        "head": [
+          1016,
+          772
+        ]
+      },
+      "region": {
+        "x": 685,
+        "y": 178,
+        "width": 261,
+        "height": 35,
+        "share": 1.2
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.mt-1 in radio \"Mapbox GL Vector tiles, 3D buildings & …\"",
+        "x": 685,
+        "y": 198,
+        "width": 277,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map-vector.phone.dark.png",
+      "scene": "settings-map-vector",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 45805,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          897
+        ],
+        "head": [
+          390,
+          936
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 883,
+        "share": 94.3
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.px-3",
+        "x": 42,
+        "y": 618,
+        "width": 306,
+        "height": 318
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map-vector.phone.light.png",
+      "scene": "settings-map-vector",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 42344,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          897
+        ],
+        "head": [
+          390,
+          936
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 883,
+        "share": 94.3
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.px-3",
+        "x": 42,
+        "y": 618,
+        "width": 306,
+        "height": 318
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map.desktop.dark.png",
+      "scene": "settings-map",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 1244,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          732
+        ],
+        "head": [
+          1016,
+          732
+        ]
+      },
+      "region": {
+        "x": 685,
+        "y": 178,
+        "width": 261,
+        "height": 35,
+        "share": 1.2
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.mt-1 in radio \"Mapbox GL Vector tiles, 3D buildings & …\"",
+        "x": 685,
+        "y": 198,
+        "width": 277,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map.desktop.light.png",
+      "scene": "settings-map",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 1178,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          732
+        ],
+        "head": [
+          1016,
+          732
+        ]
+      },
+      "region": {
+        "x": 685,
+        "y": 178,
+        "width": 261,
+        "height": 35,
+        "share": 1.2
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.mt-1 in radio \"Mapbox GL Vector tiles, 3D buildings & …\"",
+        "x": 685,
+        "y": 198,
+        "width": 277,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map.phone.dark.png",
+      "scene": "settings-map",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 67534,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          858
+        ],
+        "head": [
+          390,
+          916
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 916,
+        "share": 100
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.px-3",
+        "x": 42,
+        "y": 598,
+        "width": 306,
+        "height": 318
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-map.phone.light.png",
+      "scene": "settings-map",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 45047,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          858
+        ],
+        "head": [
+          390,
+          916
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 916,
+        "share": 100
+      },
+      "text": {
+        "lines": [
+          "+ radio \"Mapbox GL Vector tiles, 3D buildings & terrain, needs a token\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.px-3",
+        "x": 42,
+        "y": 598,
+        "width": 306,
+        "height": 318
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

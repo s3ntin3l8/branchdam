@@ -1,0 +1,1653 @@
+{
+  "total": 66,
+  "changed": 20,
+  "new": 0,
+  "removed": 0,
+  "same": 46,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1165
+        ],
+        "head": [
+          390,
+          1165
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-asset-list.desktop.dark.png",
+      "scene": "settings-asset-list",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 28742,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          447
+        ],
+        "head": [
+          1016,
+          457
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 142,
+        "width": 1016,
+        "height": 315,
+        "share": 68.9
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 24,
+        "width": 968,
+        "height": 409
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-asset-list.desktop.light.png",
+      "scene": "settings-asset-list",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 22340,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          447
+        ],
+        "head": [
+          1016,
+          457
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 142,
+        "width": 1016,
+        "height": 315,
+        "share": 68.9
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 24,
+        "width": 968,
+        "height": 409
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-asset-list.phone.dark.png",
+      "scene": "settings-asset-list",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 13893,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          555
+        ],
+        "head": [
+          390,
+          565
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 174,
+        "width": 390,
+        "height": 391,
+        "share": 69.2
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 24,
+        "width": 342,
+        "height": 517
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-asset-list.phone.light.png",
+      "scene": "settings-asset-list",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 11949,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          555
+        ],
+        "head": [
+          390,
+          565
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 174,
+        "width": 390,
+        "height": 391,
+        "share": 69.2
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 24,
+        "width": 342,
+        "height": 517
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.desktop.dark.png",
+      "scene": "settings-camera-clock",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          222
+        ],
+        "head": [
+          1016,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.desktop.light.png",
+      "scene": "settings-camera-clock",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          222
+        ],
+        "head": [
+          1016,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.phone.dark.png",
+      "scene": "settings-camera-clock",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          292
+        ],
+        "head": [
+          390,
+          292
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-camera-clock.phone.light.png",
+      "scene": "settings-camera-clock",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          292
+        ],
+        "head": [
+          390,
+          292
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-faces.desktop.dark.png",
+      "scene": "settings-faces",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          270
+        ],
+        "head": [
+          1016,
+          270
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-faces.desktop.light.png",
+      "scene": "settings-faces",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          270
+        ],
+        "head": [
+          1016,
+          270
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-faces.phone.dark.png",
+      "scene": "settings-faces",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          324
+        ],
+        "head": [
+          390,
+          324
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-faces.phone.light.png",
+      "scene": "settings-faces",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          324
+        ],
+        "head": [
+          390,
+          324
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.desktop.dark.png",
+      "scene": "settings-llm",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          312
+        ],
+        "head": [
+          1016,
+          312
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.desktop.light.png",
+      "scene": "settings-llm",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          312
+        ],
+        "head": [
+          1016,
+          312
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.phone.dark.png",
+      "scene": "settings-llm",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          416
+        ],
+        "head": [
+          390,
+          416
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-llm.phone.light.png",
+      "scene": "settings-llm",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          416
+        ],
+        "head": [
+          390,
+          416
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 73983,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          1497
+        ],
+        "head": [
+          1016,
+          1505
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 1016,
+        "height": 1505,
+        "share": 100
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 0,
+        "width": 968,
+        "height": 803
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.desktop.light.png",
+      "scene": "settings-maintenance",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 51874,
+      "resized": true,
+      "size": {
+        "base": [
+          1016,
+          1497
+        ],
+        "head": [
+          1016,
+          1505
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 1016,
+        "height": 1505,
+        "share": 100
+      },
+      "element": {
+        "label": "div.rounded-lg",
+        "x": 24,
+        "y": 0,
+        "width": 968,
+        "height": 803
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.dark.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 29110,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          1814
+        ],
+        "head": [
+          390,
+          1822
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 80,
+        "width": 390,
+        "height": 1742,
+        "share": 95.6
+      },
+      "element": {
+        "label": "main (main.min-w-0)",
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 791
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-maintenance.phone.light.png",
+      "scene": "settings-maintenance",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 24095,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          1814
+        ],
+        "head": [
+          390,
+          1822
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 80,
+        "width": 390,
+        "height": 1742,
+        "share": 95.6
+      },
+      "element": {
+        "label": "main (main.min-w-0)",
+        "x": 0,
+        "y": 53,
+        "width": 390,
+        "height": 791
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.desktop.dark.png",
+      "scene": "settings-naming-template",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 17628,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          758
+        ],
+        "head": [
+          982,
+          774
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 695,
+        "width": 982,
+        "height": 79,
+        "share": 10.2
+      },
+      "element": {
+        "label": "div.mb-1",
+        "x": 24,
+        "y": 762,
+        "width": 934,
+        "height": 12
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.desktop.light.png",
+      "scene": "settings-naming-template",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 17545,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          758
+        ],
+        "head": [
+          982,
+          774
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 695,
+        "width": 982,
+        "height": 79,
+        "share": 10.2
+      },
+      "element": {
+        "label": "div.mb-1",
+        "x": 24,
+        "y": 762,
+        "width": 934,
+        "height": 12
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.phone.dark.png",
+      "scene": "settings-naming-template",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30309,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          992
+        ],
+        "head": [
+          356,
+          1000
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 356,
+        "height": 947,
+        "share": 94.7
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 0,
+        "width": 308,
+        "height": 909
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-naming-template.phone.light.png",
+      "scene": "settings-naming-template",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 26281,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          992
+        ],
+        "head": [
+          356,
+          1000
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 53,
+        "width": 356,
+        "height": 947,
+        "share": 94.7
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 0,
+        "width": 308,
+        "height": 909
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.desktop.dark.png",
+      "scene": "settings-ocr",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          153
+        ],
+        "head": [
+          982,
+          153
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.desktop.light.png",
+      "scene": "settings-ocr",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          153
+        ],
+        "head": [
+          982,
+          153
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.phone.dark.png",
+      "scene": "settings-ocr",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          185
+        ],
+        "head": [
+          356,
+          185
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ocr.phone.light.png",
+      "scene": "settings-ocr",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          185
+        ],
+        "head": [
+          356,
+          185
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.desktop.dark.png",
+      "scene": "settings-places",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 37440,
+      "resized": true,
+      "size": {
+        "base": [
+          1440,
+          12473
+        ],
+        "head": [
+          1440,
+          12499
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 12473,
+        "width": 1440,
+        "height": 26,
+        "share": 0.2
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.desktop.light.png",
+      "scene": "settings-places",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 37440,
+      "resized": true,
+      "size": {
+        "base": [
+          1440,
+          12473
+        ],
+        "head": [
+          1440,
+          12499
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 12473,
+        "width": 1440,
+        "height": 26,
+        "share": 0.2
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.phone.dark.png",
+      "scene": "settings-places",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 10140,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          15664
+        ],
+        "head": [
+          390,
+          15690
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 15664,
+        "width": 390,
+        "height": 26,
+        "share": 0.2
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-places.phone.light.png",
+      "scene": "settings-places",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 10140,
+      "resized": true,
+      "size": {
+        "base": [
+          390,
+          15664
+        ],
+        "head": [
+          390,
+          15690
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 15664,
+        "width": 390,
+        "height": 26,
+        "share": 0.2
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.desktop.dark.png",
+      "scene": "settings-smart-search-model",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 14781,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          199
+        ],
+        "head": [
+          982,
+          204
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 982,
+        "height": 204,
+        "share": 100
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 101,
+        "width": 926,
+        "height": 66
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.desktop.light.png",
+      "scene": "settings-smart-search-model",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 13367,
+      "resized": true,
+      "size": {
+        "base": [
+          982,
+          199
+        ],
+        "head": [
+          982,
+          204
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 982,
+        "height": 204,
+        "share": 100
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 101,
+        "width": 926,
+        "height": 66
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.phone.dark.png",
+      "scene": "settings-smart-search-model",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 7010,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          311
+        ],
+        "head": [
+          356,
+          316
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 356,
+        "height": 316,
+        "share": 100
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 165,
+        "width": 300,
+        "height": 114
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search-model.phone.light.png",
+      "scene": "settings-smart-search-model",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 6658,
+      "resized": true,
+      "size": {
+        "base": [
+          356,
+          311
+        ],
+        "head": [
+          356,
+          316
+        ]
+      },
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 356,
+        "height": 316,
+        "share": 100
+      },
+      "element": {
+        "label": "div.flex-1",
+        "x": 24,
+        "y": 165,
+        "width": 300,
+        "height": 114
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.desktop.dark.png",
+      "scene": "settings-smart-search",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.desktop.light.png",
+      "scene": "settings-smart-search",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.phone.dark.png",
+      "scene": "settings-smart-search",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-smart-search.phone.light.png",
+      "scene": "settings-smart-search",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.desktop.dark.png",
+      "scene": "settings-tag-rules",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          279
+        ],
+        "head": [
+          1016,
+          279
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.desktop.light.png",
+      "scene": "settings-tag-rules",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          279
+        ],
+        "head": [
+          1016,
+          279
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.phone.dark.png",
+      "scene": "settings-tag-rules",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          397
+        ],
+        "head": [
+          390,
+          397
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-tag-rules.phone.light.png",
+      "scene": "settings-tag-rules",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          397
+        ],
+        "head": [
+          390,
+          397
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-thumbnail-luts.desktop.dark.png",
+      "scene": "settings-thumbnail-luts",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          193
+        ],
+        "head": [
+          982,
+          193
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-thumbnail-luts.desktop.light.png",
+      "scene": "settings-thumbnail-luts",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          982,
+          193
+        ],
+        "head": [
+          982,
+          193
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-thumbnail-luts.phone.dark.png",
+      "scene": "settings-thumbnail-luts",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          241
+        ],
+        "head": [
+          356,
+          241
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-thumbnail-luts.phone.light.png",
+      "scene": "settings-thumbnail-luts",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          356,
+          241
+        ],
+        "head": [
+          356,
+          241
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.desktop.dark.png",
+      "scene": "settings-transcription",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.desktop.light.png",
+      "scene": "settings-transcription",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1016,
+          202
+        ],
+        "head": [
+          1016,
+          202
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.phone.dark.png",
+      "scene": "settings-transcription",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-transcription.phone.light.png",
+      "scene": "settings-transcription",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          222
+        ],
+        "head": [
+          390,
+          222
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

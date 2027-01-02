@@ -1,0 +1,371 @@
+{
+  "total": 14,
+  "changed": 2,
+  "new": 0,
+  "removed": 0,
+  "same": 12,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "asset-detail.desktop.dark.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.desktop.light.png",
+      "scene": "asset-detail",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.dark.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1229
+        ],
+        "head": [
+          390,
+          1229
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "asset-detail.phone.light.png",
+      "scene": "asset-detail",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          1229
+        ],
+        "head": [
+          390,
+          1229
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.dark.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 11312,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 24,
+        "y": 276,
+        "width": 342,
+        "height": 193,
+        "share": 20.1
+      },
+      "text": {
+        "lines": [
+          "- row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- link \"DSC01103.jpg\":",
+          "- /url: /assets/54?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "- checkbox \"Select DSC01103.jpg\"",
+          "- button \"Preview DSC01103.jpg\"",
+          "- text: NEEDS_REVIEW Quality 81/100",
+          "+ row \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected Quality 81/100 DSC…",
+          "- /url: /assets/20?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "+ /url: /assets/20?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "- /url: /assets/19?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "+ /url: /assets/19?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…"
+        ],
+        "more": 14
+      },
+      "element": {
+        "label": "row \"ⓘ DSC01106.ARW 9/14/2026, 6:35:05 PM (U…\" (div.absolute)",
+        "x": 24,
+        "y": 248,
+        "width": 342,
+        "height": 112
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets-grid-mobile.phone.light.png",
+      "scene": "assets-grid-mobile",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 10979,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 25,
+        "y": 276,
+        "width": 341,
+        "height": 192,
+        "share": 19.9
+      },
+      "text": {
+        "lines": [
+          "- row \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected NEEDS_REVIEW Quali…",
+          "- gridcell \"DSC01103.jpg, 9/14/2026, 7:14:26 PM (UTC+2), Local time at the place of capture, not selected\":",
+          "- link \"DSC01103.jpg\":",
+          "- /url: /assets/54?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "- checkbox \"Select DSC01103.jpg\"",
+          "- button \"Preview DSC01103.jpg\"",
+          "- text: NEEDS_REVIEW Quality 81/100",
+          "+ row \"DSC01106.ARW, 9/14/2026, 6:35:05 PM (UTC+2), Local time at the place of capture, not selected Quality 81/100 DSC…",
+          "- /url: /assets/20?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "+ /url: /assets/20?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "- /url: /assets/19?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…",
+          "+ /url: /assets/19?ctx=%7B%22search%22%3A%22view%3Dgrid%22%2C%22params%22%3A%7B%22sort%22%3A%22captured_desc%22%2C%22gr…"
+        ],
+        "more": 14
+      },
+      "element": {
+        "label": "row \"ⓘ DSC01106.ARW 9/14/2026, 6:35:05 PM (U…\" (div.absolute)",
+        "x": 24,
+        "y": 248,
+        "width": 342,
+        "height": 112
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.dark.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.desktop.light.png",
+      "scene": "assets",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.dark.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "assets.phone.light.png",
+      "scene": "assets",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.dark.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.desktop.light.png",
+      "scene": "audit-queue",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.dark.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "audit-queue.phone.light.png",
+      "scene": "audit-queue",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}
