@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.49.2](https://github.com/s3ntin3l8/branchdam/compare/v0.49.1...v0.49.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **api:** join detached password-reset and PAT touch goroutines before db.Close ([4f757ef](https://github.com/s3ntin3l8/branchdam/commit/4f757ef360e61fed9e58038d2da685ae2416c3aa))
+* **auth:** check Origin scheme in crossSiteGuard and escape username in otpauth URI ([b45362f](https://github.com/s3ntin3l8/branchdam/commit/b45362f975a4c3e540c5743f30b8c20a613ee50f))
+* **auth:** gate /openapi-3.0.* and /schemas/* and use auth.IsAdmin in openAPIMiddleware ([2280ec3](https://github.com/s3ntin3l8/branchdam/commit/2280ec3c974a297dae15e4cae66acb4a64f91fe7))
+* **graph:** route media file reads through storage.Guard.OpenRead ([582b7ea](https://github.com/s3ntin3l8/branchdam/commit/582b7eab516e0815c034083ddd99ad508127c1b0))
+* **web:** escape map.attribution before Leaflet innerHTML and validate in settings ([cbdd426](https://github.com/s3ntin3l8/branchdam/commit/cbdd426c5a390cae8ca693ac360f9b725b767911)), refs [#1860](https://github.com/s3ntin3l8/branchdam/issues/1860)
+
 ## [0.49.1](https://github.com/s3ntin3l8/branchdam/compare/v0.49.0...v0.49.1) (2026-12-29)
 
 
