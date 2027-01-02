@@ -164,6 +164,9 @@ type Cluster struct {
 	// Members are the embeddings of the counted appearances (ASSIGNED or
 	// UNNAMED), the same set Sum and N cover; proposals are not members.
 	Members []Vec
+	// QMembers holds int8-quantized member exemplars when loaded from the
+	// worker's bounded in-memory snapshot.
+	QMembers []qVec
 }
 
 // ClusterSimilarity compares a face with a cluster by its average and by its
@@ -171,7 +174,9 @@ type Cluster struct {
 // different in some pictures still matches, while averaging the top ExemplarK
 // keeps one wrongly assigned face from pulling strangers in.
 func ClusterSimilarity(c Cluster, emb Vec) float64 {
-	return max(c.Sum.Normalize().Dot(emb), closest(topSims{}, c.Members, emb).mean())
+	top := closest(topSims{}, c.Members, emb)
+	top = closestQ(top, c.QMembers, emb)
+	return max(c.Sum.Normalize().Dot(emb), top.mean())
 }
 
 // topSims holds the ExemplarK best similarities seen so far, ascending.
@@ -212,6 +217,14 @@ func (t topSims) mean() float64 {
 func closest(t topSims, members []Vec, emb Vec) topSims {
 	for _, m := range members {
 		t.add(m.Dot(emb))
+	}
+	return t
+}
+
+// closestQ adds the similarity of emb to each quantized member to t.
+func closestQ(t topSims, members []qVec, emb Vec) topSims {
+	for i := range members {
+		t.add(members[i].Dot(emb))
 	}
 	return t
 }

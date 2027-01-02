@@ -750,3 +750,9 @@ SELECT cluster_id,
 FROM face_appearances
 WHERE cluster_id IN (SELECT value FROM json_each(CAST(sqlc.arg('cluster_ids') AS TEXT)))
 GROUP BY cluster_id;
+
+-- name: ListExistingFaceAppearanceIDs :many
+-- Returns the subset of appearance ids (JSON array) that still exist in
+-- face_appearances, for bulk orphan crop cleanup in sweepCrops.
+SELECT id FROM face_appearances
+WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg('ids') AS TEXT)));

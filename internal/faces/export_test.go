@@ -10,7 +10,8 @@ import (
 // ids.
 func RemoveNodeAppearancesTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64) ([]int64, error) {
 	bumpClusterGen()
-	return removeNodeAppearancesTx(ctx, q, nodeID)
+	ids, _, err := removeNodeAppearancesTx(ctx, q, nodeID)
+	return ids, err
 }
 
 // RescanTx is Worker.RescanTx on a new worker. It bumps clusterGen, so a
@@ -21,6 +22,6 @@ func RescanTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Tr
 }
 
 func saveTracksTx(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, model string, autoAssign float64, clusters []Cluster, rejected []map[int64]bool) ([]int64, error) {
-	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, nil)
+	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, tracks, model, autoAssign, clusters, rejected, nil, true)
 	return ids, err
 }

@@ -100,28 +100,35 @@ type trackDecision struct {
 	similarity float64
 }
 
-// decideTracks matches the tracks of a scan of nodeID, creating the new
-// clusters and adding counted tracks to the in-memory clusters. Faces a person
-// assigned (carried in assigned, or still stored on the node) always keep the
-// name. Then, as long as the matcher would assign any track to a named person,
-// the most similar one is decided next (ties to the earlier track), so which of
-// two faces in one frame keeps the name does not depend on the track order,
-// even for a face that only matches once another one was added. The rest
-// follow in track order. Last, the clip rule (clipReviewTracks) looks at the
-// faces that matched nobody.
-func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64) ([]trackDecision, error) {
+// decideTracks matches the tracks of a scan of nodeID without writing to the
+// database, assigning negative placeholder cluster IDs (-1, -2, ...) for new
+// clusters so callers can persist them later inside InTx. When keepExisting is
+// true (frame-set rescan), faces already stored on nodeID are loaded into
+// frameClaims and clipReviewTracks; when false, all existing appearances of
+// nodeID are about to be replaced so they are ignored.
+//
+// Faces a person assigned (carried in assigned, or still stored on the node)
+// always keep the name. Then, as long as the matcher would assign any track to
+// a named person, the most similar one is decided next (ties to the earlier
+// track), so which of two faces in one frame keeps the name does not depend on
+// the track order, even for a face that only matches once another one was
+// added. The rest follow in track order. Last, the clip rule
+// (clipReviewTracks) looks at the faces that matched nobody.
+func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks []Track, autoAssign float64, clusters []Cluster, rejected []map[int64]bool, assigned []int64, keepExisting bool) ([]trackDecision, error) {
 	out := make([]trackDecision, len(tracks))
 	if len(tracks) == 0 {
 		return out, nil
 	}
 	claims := frameClaims{}
-	stored, err := loadStoredFaces(ctx, q, []int64{nodeID})
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range stored {
-		if f.state == StateAssigned {
-			claims.add(nodeID, f.cluster, f.times...)
+	if keepExisting {
+		stored, err := loadStoredFaces(ctx, q, []int64{nodeID})
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range stored {
+			if f.state == StateAssigned {
+				claims.add(nodeID, f.cluster, f.times...)
+			}
 		}
 	}
 	embs := make([]Vec, len(tracks))
@@ -165,6 +172,7 @@ func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 			pending = append(pending, i)
 		}
 	}
+	var nextTempID int64
 	for len(pending) > 0 {
 		// The most similar assignable track, else the first one.
 		at := 0
@@ -196,12 +204,8 @@ func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 				}
 			}
 		case NewCluster:
-			td.clusterID, err = q.InsertFaceCluster(ctx, sqlcgen.InsertFaceClusterParams{
-				EmbeddingSum: Zero().Encode(), N: 0,
-			})
-			if err != nil {
-				return nil, err
-			}
+			nextTempID--
+			td.clusterID = nextTempID
 			td.newCluster = true
 			clusters = append(clusters, Cluster{ID: td.clusterID, Sum: Zero()})
 		}
@@ -225,7 +229,7 @@ func decideTracks(ctx context.Context, q *sqlcgen.Queries, nodeID int64, tracks 
 			}
 		}
 	}
-	if err := clipReviewTracks(ctx, q, nodeID, tracks, embs, clusters, rejected, out); err != nil {
+	if err := clipReviewTracks(ctx, q, nodeID, tracks, embs, clusters, rejected, out, keepExisting); err != nil {
 		return nil, err
 	}
 	return out, nil

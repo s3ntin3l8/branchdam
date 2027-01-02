@@ -63,7 +63,7 @@ func (s *sameFrame) checkSnapshot() {
 		return // reloaded before its next use
 	}
 	s.tx(func(q *sqlcgen.Queries) error {
-		fresh, err := loadClusterSnapshot(context.Background(), q, s.w.snap.gen)
+		fresh, err := loadClusterSnapshot(context.Background(), q, s.w.snap.gen, 0)
 		if err != nil {
 			return err
 		}
@@ -75,10 +75,8 @@ func (s *sameFrame) checkSnapshot() {
 			if got.cluster.ID != f.cluster.ID || got.cluster.N != f.cluster.N || !slices.Equal(got.meta, f.meta) {
 				s.t.Fatalf("snapshot cluster %+v %+v, fresh %+v %+v", got.cluster.ID, got.meta, f.cluster.ID, f.meta)
 			}
-			for k := range f.cluster.Members {
-				if !slices.Equal(got.cluster.Members[k], f.cluster.Members[k]) {
-					s.t.Fatalf("snapshot cluster %d member %d differs", f.cluster.ID, k)
-				}
+			if !slices.Equal(got.cluster.QMembers, f.cluster.QMembers) {
+				s.t.Fatalf("snapshot cluster %d quantized members differ", f.cluster.ID)
 			}
 		}
 		return nil

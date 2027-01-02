@@ -7,6 +7,9 @@ import (
 	"image/jpeg"
 	"math"
 	"math/rand/v2"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
@@ -314,4 +317,214 @@ func (d *randWorldDetector) Detect(ctx context.Context, data []byte) ([]Detectio
 		return out, nil
 	}
 	return d.world.Detect(ctx, data)
+}
+
+func TestConcurrentClusterGenBumpDuringScanRetries(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.node(".mp4", e.locID, []int{1})
+	b, _ := e.node(".mp4", e.locID, []int{2})
+	if stats := e.run(); stats.Done != 2 {
+		t.Fatalf("initial run Done = %d, want 2", stats.Done)
+	}
+	ca := e.clusterOf(a, 0)
+	cb := e.clusterOf(b, 0)
+	e.tx(func(q *sqlcgen.Queries) error {
+		_, err := NameClusterTx(ctx, q, cb, "Alice")
+		return err
+	})
+
+	d, _ := e.node(".mp4", e.locID, []int{1})
+	w := e.worker()
+	var hooked atomic.Int64
+	w.beforeCommitHook = func(nodeID int64) {
+		// Runs after ReadTx snapshot load + decideTracks, before InTx.
+		// Acquiring e.tx here also proves InTx is NOT held during matching.
+		if nodeID == d && hooked.Add(1) == 1 {
+			e.tx(func(q *sqlcgen.Queries) error {
+				_, err := MergeClustersTx(ctx, q, ca, cb)
+				return err
+			})
+		}
+	}
+	stats, err := w.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 1 {
+		t.Fatalf("Done = %d, want 1", stats.Done)
+	}
+	if got := w.commitRetries.Load(); got != 1 {
+		t.Fatalf("commitRetries = %d, want 1", got)
+	}
+	if got := w.clusterLoads.Load(); got != 2 {
+		t.Fatalf("clusterLoads = %d, want 2 (initial + reload after retry)", got)
+	}
+	apps := e.appearances(d)
+	if len(apps) != 1 || apps[0].ClusterID.Int64 != cb || apps[0].State != StateAssigned {
+		t.Fatalf("node d appearances = %+v, want 1 ASSIGNED in merged cluster %d", apps, cb)
+	}
+	e.checkSums()
+}
+
+func TestSnapshotBoundedExemplarsAndQuantizationAccuracy(t *testing.T) {
+	sc := snapshotCluster{cluster: Cluster{ID: 1, Named: true, Sum: Zero()}}
+	lookA := axis(0)
+	lookB := axis(1)
+	for i := 0; i < maxSnapshotMembers+50; i++ {
+		sc.cluster.Sum = sc.cluster.Sum.Add(lookA)
+		sc.cluster.N++
+		sc.addMember(lookA, quantizeVec(lookA), memberMeta{nodeID: int64(i + 1)})
+	}
+	for i := 0; i < ExemplarK; i++ {
+		sc.cluster.Sum = sc.cluster.Sum.Add(lookB)
+		sc.cluster.N++
+		sc.addMember(lookB, quantizeVec(lookB), memberMeta{nodeID: int64(1000 + i)})
+	}
+	if got := len(sc.cluster.QMembers); got != maxSnapshotMembers {
+		t.Fatalf("QMembers len = %d, want capped at %d", got, maxSnapshotMembers)
+	}
+	// Minority look B appended after the cap must still match via retained exemplars.
+	if sim := ClusterSimilarity(sc.cluster, lookB); sim < 0.99 {
+		t.Fatalf("ClusterSimilarity(lookB) = %v, want >= 0.99", sim)
+	}
+	if sim := ClusterSimilarity(sc.cluster, axis(2)); sim > 0.01 {
+		t.Fatalf("ClusterSimilarity(stranger) = %v, want <= 0.01", sim)
+	}
+
+	// Verify int8 quantization dot-product error stays small on random unit vectors.
+	rng := rand.New(rand.NewPCG(7, 13))
+	randUnit := func() Vec {
+		v := make(Vec, Dim)
+		for i := range v {
+			v[i] = float32(rng.NormFloat64())
+		}
+		return v.Normalize()
+	}
+	var maxErr float64
+	for range 200 {
+		a, b := randUnit(), randUnit()
+		exact := a.Dot(b)
+		qv := quantizeVec(a)
+		approx := qv.Dot(b)
+		if diff := math.Abs(exact - approx); diff > maxErr {
+			maxErr = diff
+		}
+	}
+	if maxErr > 0.015 {
+		t.Fatalf("max int8 dot product error = %v, want <= 0.015", maxErr)
+	}
+}
+
+func TestSnapshotReleasedWhenIdle(t *testing.T) {
+	e := newEnv(t)
+	e.node(".mp4", e.locID, []int{1})
+	e.node(".mp4", e.locID, []int{2})
+	w := e.worker()
+	stats, err := w.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 2 {
+		t.Fatalf("Done = %d, want 2", stats.Done)
+	}
+	w.snapMu.Lock()
+	snap := w.snap
+	w.snapMu.Unlock()
+	if snap != nil {
+		t.Fatalf("w.snap = %p after idle Run completion, want nil", snap)
+	}
+}
+
+func TestSweepCropsBulkDeletesOrphans(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	crops := NewCrops(t.TempDir())
+	e.crops = crops
+
+	a, _ := e.node(".mp4", e.locID, []int{1})
+	b, _ := e.node(".mp4", e.locID, []int{2})
+	if stats := e.run(); stats.Done != 2 {
+		t.Fatalf("initial run Done = %d, want 2", stats.Done)
+	}
+	liveA := e.appearances(a)[0].ID
+	liveB := e.appearances(b)[0].ID
+
+	// Write live crops plus > sweepCropsBatchSize orphans to exercise multi-batch lookup.
+	for _, id := range []int64{liveA, liveB} {
+		if err := crops.Write(id, []byte("live")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orphanCount := sweepCropsBatchSize + 25
+	for i := 0; i < orphanCount; i++ {
+		if err := crops.Write(int64(100000+i), []byte("orphan")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := e.worker()
+	w.sweepCrops(ctx)
+
+	remaining, err := crops.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(remaining)
+	want := []int64{liveA, liveB}
+	slices.Sort(want)
+	if !slices.Equal(remaining, want) {
+		t.Fatalf("remaining crops = %v, want %v", remaining, want)
+	}
+}
+
+func TestConcurrentPoolScanAndUserEditsRaceFree(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	seed, _ := e.node(".mp4", e.locID, []int{1})
+	if stats := e.run(); stats.Done != 1 {
+		t.Fatalf("seed run Done = %d, want 1", stats.Done)
+	}
+	seedCluster := e.clusterOf(seed, 0)
+
+	for i := 0; i < 12; i++ {
+		e.node(".mp4", e.locID, []int{(i % 3) + 1})
+	}
+	w := NewWorker(e.db, nil, nil, nil, e.crops, func() Config { return e.cfg }, 4, nil,
+		WithDetector(func(Config) Detector { return e.world }),
+		WithFrameSource(e.world),
+		WithBatchSize(4),
+	)
+	runCtx, cancel := context.WithCancel(ctx)
+	w.pool.Run(runCtx)
+	w.pooled = true
+	defer func() {
+		cancel()
+		w.pool.Drain()
+	}()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := range 3 {
+			name := "Alice"
+			if i%2 == 1 {
+				name = "Alice Renamed"
+			}
+			_ = e.db.InTx(ctx, func(q *sqlcgen.Queries) error {
+				_, err := NameClusterTx(ctx, q, seedCluster, name)
+				return err
+			})
+		}
+	}()
+	stats, err := w.Run(ctx)
+	wg.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Done != 12 {
+		t.Fatalf("Done = %d, want 12", stats.Done)
+	}
+	e.checkSums()
 }

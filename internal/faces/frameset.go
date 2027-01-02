@@ -207,7 +207,7 @@ func rescanKeepingDecidedTx(ctx context.Context, q *sqlcgen.Queries, nodeID int6
 		}
 		removed = append(removed, r.ID)
 	}
-	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, fresh, model, autoAssign, clusters, rejected, nil)
+	ids, _, err := saveTracksDetailTx(ctx, q, nodeID, fresh, model, autoAssign, clusters, rejected, nil, true)
 	if err != nil {
 		return nil, nil, err
 	}
