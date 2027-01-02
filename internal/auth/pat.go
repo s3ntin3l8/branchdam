@@ -125,6 +125,38 @@ type PATMiddleware struct {
 	// per request. Only mutated when TouchLastUsed is non-nil.
 	touchMu   sync.Mutex
 	lastTouch map[string]time.Time
+
+	// touches tracks the async touches so shutdown can join them. A
+	// PATService shares one group across every middleware it builds;
+	// RequirePAT creates a private one when it is nil.
+	touches *touchGroup
+}
+
+// touchGroup tracks the last_used_at touches that outlive their request.
+// The mutex orders every wg.Add before wait sets closed, so a request still
+// finishing when shutdown starts has its touch either joined or refused.
+type touchGroup struct {
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+}
+
+// spawn runs fn on its own goroutine, or drops it once wait was called.
+func (g *touchGroup) spawn(fn func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return
+	}
+	g.wg.Go(fn)
+}
+
+// wait refuses further touches and blocks until the running ones end.
+func (g *touchGroup) wait() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+	g.wg.Wait()
 }
 
 // touchThrottleWindow is the in-process minimum interval between
@@ -175,6 +207,9 @@ func (m *PATMiddleware) shouldTouch(hash string, now time.Time) bool {
 func (m *PATMiddleware) RequirePAT(next http.Handler) http.Handler {
 	if m.Now == nil {
 		m.Now = clock.Now
+	}
+	if m.touches == nil {
+		m.touches = &touchGroup{}
 	}
 	if len(m.Pepper) == 0 {
 		panic("auth: PATMiddleware.Pepper is required (use the pairing pepper)")
@@ -251,11 +286,12 @@ func (m *PATMiddleware) RequirePAT(next http.Handler) http.Handler {
 		if m.TouchLastUsed != nil {
 			at := m.Now()
 			if m.shouldTouch(hash, at) {
-				go func(bg context.Context) {
+				bg := context.WithoutCancel(r.Context())
+				m.touches.spawn(func() {
 					ctx, cancel := context.WithTimeout(bg, 5*time.Second)
 					defer cancel()
 					m.TouchLastUsed(ctx, hash, at)
-				}(context.WithoutCancel(r.Context()))
+				})
 			}
 		}
 
@@ -457,7 +493,15 @@ type PATService struct {
 	now    func() int64
 	// adminConfirmMaxAge is authz.adminConfirmMaxAge; 0 disables it.
 	adminConfirmMaxAge time.Duration
+	// touches tracks the last_used_at writes of every middleware built
+	// from this service; see Wait.
+	touches *touchGroup
 }
+
+// Wait refuses further last_used_at touches and blocks until those in
+// flight end (each is bounded by its own timeout). Shutdown calls it after
+// the HTTP server stopped and before the database closes.
+func (s *PATService) Wait() { s.touches.wait() }
 
 // WithAdminConfirmMaxAge sets how long a forward-auth owner stays an
 // admin for their tokens after the last browser request that asserted an
@@ -500,7 +544,7 @@ func NewPATService(database *db.DB, pepper []byte) *PATService {
 	if len(pepper) == 0 {
 		panic("auth: NewPATService requires non-empty pepper (same as pairing.Service)")
 	}
-	return &PATService{db: database, pepper: pepper, now: timeNowUnix}
+	return &PATService{db: database, pepper: pepper, now: timeNowUnix, touches: &touchGroup{}}
 }
 
 // Middleware builds a PATMiddleware bound to this service's lookup,
@@ -513,6 +557,7 @@ func (s *PATService) Middleware(scope string) *PATMiddleware {
 		TouchLastUsed: s.TouchLastUsed,
 		Pepper:        s.pepper,
 		Scope:         scope,
+		touches:       s.touches,
 	}
 }
 
@@ -524,6 +569,7 @@ func (s *PATService) MiddlewareAnyOf(scopes ...string) *PATMiddleware {
 		TouchLastUsed: s.TouchLastUsed,
 		Pepper:        s.pepper,
 		AnyOf:         scopes,
+		touches:       s.touches,
 	}
 }
 

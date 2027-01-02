@@ -360,7 +360,9 @@ When the job fails (a database error, the email provider failing, or the
 `password-reset: too many reset requests in flight`. Each of those means
 a user is waiting for an email that will not arrive. Alert on them, and
 use the admin reset (`POST /api/v1/admin/users/{id}/reset-password`) for
-a user who reports a missing email.
+a user who reports a missing email. A server shutdown or restart lets a token
+mint in progress finish but aborts an email still being sent, which logs the
+same `password-reset: email delivery failed`.
 
 **Backups**: a `branchdam.db` backup pairs with the `BRANCHDAM_SECRET_KEY`
 that was active when the backup was taken. Restoring the database
