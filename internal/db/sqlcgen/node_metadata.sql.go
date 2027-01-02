@@ -229,6 +229,50 @@ func (q *Queries) ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeM
 	return items, nil
 }
 
+const listNodeMetadataValuesByKeys = `-- name: ListNodeMetadataValuesByKeys :many
+SELECT node_id, key, value
+FROM node_metadata
+WHERE source = 'internal'
+  AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND key IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
+`
+
+type ListNodeMetadataValuesByKeysParams struct {
+	NodeIds string
+	Keys    string
+}
+
+type ListNodeMetadataValuesByKeysRow struct {
+	NodeID int64
+	Key    string
+	Value  string
+}
+
+// Multiple internal metadata values per node, for the given nodes and keys;
+// node_ids and keys are JSON arrays.
+func (q *Queries) ListNodeMetadataValuesByKeys(ctx context.Context, arg ListNodeMetadataValuesByKeysParams) ([]ListNodeMetadataValuesByKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeMetadataValuesByKeys, arg.NodeIds, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeMetadataValuesByKeysRow{}
+	for rows.Next() {
+		var i ListNodeMetadataValuesByKeysRow
+		if err := rows.Scan(&i.NodeID, &i.Key, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQualityScores = `-- name: ListQualityScores :many
 SELECT node_id, value
 FROM node_metadata

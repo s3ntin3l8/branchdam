@@ -200,6 +200,16 @@ func orphanedCompanionIDs(ctx context.Context, q *sqlcgen.Queries, ids []int64) 
 	return out, nil
 }
 
+const qualityScoreMetadataKey = "quality:score"
+
+func parseQualityScore(raw string) (float64, bool) {
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
+
 // qualityScores reads the quality:score of the given nodes in one query.
 // Unscored nodes (and an unparseable value) are absent from the map.
 func qualityScores(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]float64, error) {
@@ -216,11 +226,43 @@ func qualityScores(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[in
 	}
 	out := make(map[int64]float64, len(rows))
 	for _, r := range rows {
-		v, err := strconv.ParseFloat(r.Value, 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-			continue
+		if v, ok := parseQualityScore(r.Value); ok {
+			out[r.NodeID] = v
 		}
-		out[r.NodeID] = v
+	}
+	return out, nil
+}
+
+// internalMetadataByKeys reads the given internal node_metadata keys for the
+// given nodes in one query, grouped by key then node id. Missing keys or nodes
+// are absent.
+func internalMetadataByKeys(ctx context.Context, q *sqlcgen.Queries, ids []int64, keys []string) (map[string]map[int64]string, error) {
+	if len(ids) == 0 || len(keys) == 0 {
+		return nil, nil
+	}
+	rawIDs, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rawKeys, err := json.Marshal(keys)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListNodeMetadataValuesByKeys(ctx, sqlcgen.ListNodeMetadataValuesByKeysParams{
+		NodeIds: string(rawIDs),
+		Keys:    string(rawKeys),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[int64]string, len(keys))
+	for _, r := range rows {
+		byNode := out[r.Key]
+		if byNode == nil {
+			byNode = make(map[int64]string)
+			out[r.Key] = byNode
+		}
+		byNode[r.NodeID] = r.Value
 	}
 	return out, nil
 }

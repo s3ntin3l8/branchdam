@@ -2369,6 +2369,9 @@ type Querier interface {
 	// One internal metadata value per node, for the given nodes; node_ids is a
 	// JSON array. Backs the captureTimeSource field of the asset list.
 	ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error)
+	// Multiple internal metadata values per node, for the given nodes and keys;
+	// node_ids and keys are JSON arrays.
+	ListNodeMetadataValuesByKeys(ctx context.Context, arg ListNodeMetadataValuesByKeysParams) ([]ListNodeMetadataValuesByKeysRow, error)
 	// Every recorded path in [low, high), in any lifecycle state, so a name with
 	// history is never used again.
 	ListNodePathsBetween(ctx context.Context, arg ListNodePathsBetweenParams) ([]string, error)

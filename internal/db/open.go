@@ -203,6 +203,7 @@ func open(ctx context.Context, path string, opts ...Option) (*DB, error) {
 		readerConns = 4
 	}
 	reader.SetMaxOpenConns(readerConns)
+	reader.SetMaxIdleConns(readerConns)
 
 	if err := writer.PingContext(ctx); err != nil {
 		_ = writer.Close()

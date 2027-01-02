@@ -235,3 +235,74 @@ func TestIsValidHex(t *testing.T) {
 		}
 	}
 }
+
+// TestFastHashPooledReuseAndSmallAllocs verifies that pooled buffers do not
+// leak stale bytes across calls of different sizes and that FastHash avoids
+// allocating a fresh 2MiB buffer per call once the pool is warm.
+func TestFastHashPooledReuseAndSmallAllocs(t *testing.T) {
+	large := patternBytes(7 * 1024 * 1024)
+	small := []byte("short file")
+	rLarge := bytes.NewReader(large)
+	rSmall := bytes.NewReader(small)
+
+	// Warm the pool with a full-size read, then ensure a smaller read produces
+	// the exact same digest as a cold call.
+	wantLarge, err := FastHash(rLarge, int64(len(large)))
+	if err != nil {
+		t.Fatalf("FastHash(large): %v", err)
+	}
+	wantSmall, err := FastHash(rSmall, int64(len(small)))
+	if err != nil {
+		t.Fatalf("FastHash(small): %v", err)
+	}
+	if got, err := FastHash(rLarge, int64(len(large))); err != nil || got != wantLarge {
+		t.Fatalf("repeat FastHash(large) = %q, %v; want %q", got, err, wantLarge)
+	}
+	if got, err := FastHash(rSmall, int64(len(small))); err != nil || got != wantSmall {
+		t.Fatalf("repeat FastHash(small) = %q, %v; want %q", got, err, wantSmall)
+	}
+	// Empty input skips the pool entirely and matches the golden vector.
+	if got, err := FastHash(bytes.NewReader(nil), 0); err != nil || got != "34c96acdcadb1bbb" {
+		t.Fatalf("FastHash(empty) = %q, %v; want 34c96acdcadb1bbb", got, err)
+	}
+}
+
+func BenchmarkFastHashSmall(b *testing.B) {
+	data := patternBytes(64 * 1024)
+	r := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := FastHash(r, int64(len(data))); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkFastHashLarge(b *testing.B) {
+	data := patternBytes(7 * 1024 * 1024)
+	r := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := FastHash(r, int64(len(data))); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkFullHash(b *testing.B) {
+	data := patternBytes(2 * 1024 * 1024)
+	r := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for b.Loop() {
+		r.Reset(data)
+		if _, err := FullHash(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

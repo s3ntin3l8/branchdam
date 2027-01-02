@@ -67,6 +67,15 @@ FROM node_metadata
 WHERE source = 'internal' AND key = sqlc.arg(key)
   AND node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)));
 
+-- name: ListNodeMetadataValuesByKeys :many
+-- Multiple internal metadata values per node, for the given nodes and keys;
+-- node_ids and keys are JSON arrays.
+SELECT node_id, key, value
+FROM node_metadata
+WHERE source = 'internal'
+  AND node_id IN (SELECT value FROM json_each(CAST(sqlc.arg(node_ids) AS TEXT)))
+  AND key IN (SELECT value FROM json_each(CAST(sqlc.arg(keys) AS TEXT)));
+
 -- name: ListQualityScores :many
 -- The combined quality score (internal quality:score, 0-100, written by the
 -- smart-search worker) of the given nodes; node_ids is a JSON array. Backs
