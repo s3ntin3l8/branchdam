@@ -42,7 +42,10 @@ function renderBar(selectedIds: number[]) {
         selectAllMatching={false}
         selectedIds={selectedIds}
         currentFilter={{}}
+        collectionLoading={false}
         resolveMatchingIds={async () => selectedIds}
+        onRemoveFromCollection={vi.fn()}
+        batchError={null}
         onSelectAllMatching={vi.fn()}
         onClearSelection={vi.fn()}
         onTrashSelected={vi.fn()}
