@@ -125,9 +125,23 @@ var mapFields = []Field{
 		Apply:    ApplyLive,
 		Get:      func(cfg *config.Config) any { return cfg.Map.Attribution },
 		Set:      func(cfg *config.Config, v any) error { cfg.Map.Attribution = v.(string); return nil },
+		Validate: validateMapAttribution,
 		Editable: true,
 		Doc:      "Attribution text displayed on the map.",
 	},
+}
+
+// validateMapAttribution rejects HTML angle brackets because Leaflet renders
+// map attribution via innerHTML. Plain text (including empty string) is allowed.
+func validateMapAttribution(v any) error {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("must be a string")
+	}
+	if strings.ContainsAny(s, "<>") {
+		return fmt.Errorf("must not contain HTML angle brackets (< or >)")
+	}
+	return nil
 }
 
 var (

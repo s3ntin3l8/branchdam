@@ -1201,3 +1201,38 @@ func TestMapboxRendererConfigAndCSP(t *testing.T) {
 		t.Errorf("PUT https style status = %d, want 422", code)
 	}
 }
+
+func TestMapAttributionValidation(t *testing.T) {
+	t.Parallel()
+	srv := settingsTestServer(t, settingsTestKey(t), nil)
+	handler := srv.Handler()
+
+	put := func(val string) int {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, adminReq(http.MethodPut, "/api/v1/settings", settingsGetJSON(map[string]any{
+			"set": map[string]any{"map.attribution": val},
+		})))
+		return rr.Code
+	}
+
+	for _, bad := range []string{
+		`<img src=x onerror=alert(1)>`,
+		`<script>alert(1)</script>`,
+		`a < b`,
+		`a > b`,
+	} {
+		if code := put(bad); code != http.StatusUnprocessableEntity {
+			t.Errorf("PUT map.attribution %q status = %d, want 422", bad, code)
+		}
+	}
+
+	for _, good := range []string{
+		"© OpenStreetMap contributors",
+		"Map data © OpenStreetMap contributors, SRTM | Map style © OpenTopoMap (CC-BY-SA)",
+		"",
+	} {
+		if code := put(good); code != http.StatusOK {
+			t.Errorf("PUT map.attribution %q status = %d, want 200", good, code)
+		}
+	}
+}
