@@ -51,6 +51,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
@@ -123,7 +124,7 @@ func (s *Service) Setup(ctx context.Context, userID int64, username string) (*Se
 	}
 
 	otpauthURI := fmt.Sprintf("otpauth://totp/branchDAM:%s?secret=%s&issuer=branchDAM&algorithm=%s&digits=%d&period=%d",
-		username, secret, DefaultTOTPAlgo, DefaultTOTPDigits, DefaultTOTPPeriod)
+		url.PathEscape(username), secret, DefaultTOTPAlgo, DefaultTOTPDigits, DefaultTOTPPeriod)
 
 	return &SetupResult{
 		OtpauthURI: otpauthURI,

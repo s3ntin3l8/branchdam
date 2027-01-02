@@ -19,8 +19,9 @@ import (
 //   - Sec-Fetch-Site present: only "same-origin" and "none" (user-initiated)
 //     pass. This header is set by every current browser and cannot be
 //     forged by page script.
-//   - Else Origin present: its host must equal the request's effective host
-//     (X-Forwarded-Host honoured only from trusted proxies).
+//   - Else Origin present: its scheme and host must equal the request's
+//     effective ones (X-Forwarded-Proto and X-Forwarded-Host honoured only
+//     from trusted proxies).
 //   - Neither header (curl, native companion app, PAT tooling): allowed;
 //     those clients don't carry browser-ambient credentials.
 func (s *Server) crossSiteGuard(next http.Handler) http.Handler {
@@ -45,7 +46,8 @@ func (s *Server) crossSiteGuard(next http.Handler) http.Handler {
 		if origin := r.Header.Get("Origin"); origin != "" {
 			u, err := url.Parse(origin)
 			want, werr := url.Parse(requestOrigin(r, currentTrustedProxies(s)))
-			if err != nil || werr != nil || !strings.EqualFold(u.Host, want.Host) {
+			if err != nil || werr != nil || u.Scheme == "" ||
+				!strings.EqualFold(u.Scheme, want.Scheme) || !strings.EqualFold(u.Host, want.Host) {
 				writeJSONError(w, http.StatusForbidden, "cross-origin request refused")
 				return
 			}
