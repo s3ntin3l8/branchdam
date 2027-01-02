@@ -205,7 +205,7 @@ type ListNodeMetadataValuesByKeyRow struct {
 }
 
 // One internal metadata value per node, for the given nodes; node_ids is a
-// JSON array. Backs the captureTimeSource field of the asset list.
+// JSON array.
 func (q *Queries) ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeMetadataValuesByKeyParams) ([]ListNodeMetadataValuesByKeyRow, error) {
 	rows, err := q.db.QueryContext(ctx, listNodeMetadataValuesByKey, arg.Key, arg.NodeIds)
 	if err != nil {
@@ -229,31 +229,37 @@ func (q *Queries) ListNodeMetadataValuesByKey(ctx context.Context, arg ListNodeM
 	return items, nil
 }
 
-const listQualityScores = `-- name: ListQualityScores :many
-SELECT node_id, value
+const listNodeMetadataValuesByKeys = `-- name: ListNodeMetadataValuesByKeys :many
+SELECT node_id, key, value
 FROM node_metadata
-WHERE source = 'internal' AND key = 'quality:score'
+WHERE source = 'internal'
   AND node_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+  AND key IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
 `
 
-type ListQualityScoresRow struct {
+type ListNodeMetadataValuesByKeysParams struct {
+	NodeIds string
+	Keys    string
+}
+
+type ListNodeMetadataValuesByKeysRow struct {
 	NodeID int64
+	Key    string
 	Value  string
 }
 
-// The combined quality score (internal quality:score, 0-100, written by the
-// smart-search worker) of the given nodes; node_ids is a JSON array. Backs
-// the qualityScore field of the asset list and detail DTOs.
-func (q *Queries) ListQualityScores(ctx context.Context, nodeIds string) ([]ListQualityScoresRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQualityScores, nodeIds)
+// Multiple internal metadata values per node, for the given nodes and keys;
+// node_ids and keys are JSON arrays.
+func (q *Queries) ListNodeMetadataValuesByKeys(ctx context.Context, arg ListNodeMetadataValuesByKeysParams) ([]ListNodeMetadataValuesByKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeMetadataValuesByKeys, arg.NodeIds, arg.Keys)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListQualityScoresRow{}
+	items := []ListNodeMetadataValuesByKeysRow{}
 	for rows.Next() {
-		var i ListQualityScoresRow
-		if err := rows.Scan(&i.NodeID, &i.Value); err != nil {
+		var i ListNodeMetadataValuesByKeysRow
+		if err := rows.Scan(&i.NodeID, &i.Key, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

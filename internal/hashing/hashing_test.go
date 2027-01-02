@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"io"
 	"testing"
 )
 
@@ -232,6 +233,128 @@ func TestIsValidHex(t *testing.T) {
 	for _, c := range cases {
 		if got := IsValidHex(c.input, c.length); got != c.want {
 			t.Errorf("IsValidHex(%q, %d) = %v, want %v", c.input, c.length, got, c.want)
+		}
+	}
+}
+
+// TestFastHashPooledReuseAndSmallAllocs verifies that pooled buffers do not
+// leak stale bytes across calls of different sizes and that FastHash avoids
+// allocating a fresh 2MiB buffer per call once the pool is warm.
+func TestFastHashPooledReuseAndSmallAllocs(t *testing.T) {
+	large := patternBytes(7 * 1024 * 1024)
+	small := []byte("short file")
+	rLarge := bytes.NewReader(large)
+	rSmall := bytes.NewReader(small)
+
+	// Warm the pool with a full-size read, then ensure a smaller read produces
+	// the exact same digest as a cold call.
+	wantLarge, err := FastHash(rLarge, int64(len(large)))
+	if err != nil {
+		t.Fatalf("FastHash(large): %v", err)
+	}
+	wantSmall, err := FastHash(rSmall, int64(len(small)))
+	if err != nil {
+		t.Fatalf("FastHash(small): %v", err)
+	}
+	if got, err := FastHash(rLarge, int64(len(large))); err != nil || got != wantLarge {
+		t.Fatalf("repeat FastHash(large) = %q, %v; want %q", got, err, wantLarge)
+	}
+	if got, err := FastHash(rSmall, int64(len(small))); err != nil || got != wantSmall {
+		t.Fatalf("repeat FastHash(small) = %q, %v; want %q", got, err, wantSmall)
+	}
+	// Empty input skips the pool entirely and matches the golden vector.
+	if got, err := FastHash(bytes.NewReader(nil), 0); err != nil || got != "34c96acdcadb1bbb" {
+		t.Fatalf("FastHash(empty) = %q, %v; want 34c96acdcadb1bbb", got, err)
+	}
+
+	// Verify pooled reuse avoids allocating a fresh 2MiB buffer per call.
+	res := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if _, err := FastHash(rSmall, int64(len(small))); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	if got := res.AllocedBytesPerOp(); got >= fastHashSampleSize {
+		t.Fatalf("FastHash(small) allocated %d B/op, want < %d B/op (pooled buffer)", got, fastHashSampleSize)
+	}
+}
+
+type writerToReadRecorder struct {
+	*bytes.Reader
+	maxReadBuf int
+}
+
+func (r *writerToReadRecorder) Read(p []byte) (int, error) {
+	if len(p) > r.maxReadBuf {
+		r.maxReadBuf = len(p)
+	}
+	return r.Reader.Read(p)
+}
+
+func (r *writerToReadRecorder) WriteTo(w io.Writer) (int64, error) {
+	panic("FullHash bypassed pooled buffer via io.WriterTo")
+}
+
+// TestFullHashUsesPooledBuffer verifies that FullHash hides io.WriterTo so
+// io.CopyBuffer uses the pooled 512KiB buffer rather than io.Copy's 32KiB default.
+func TestFullHashUsesPooledBuffer(t *testing.T) {
+	data := patternBytes(2 * 1024 * 1024)
+	rec := &writerToReadRecorder{Reader: bytes.NewReader(data)}
+	want, err := FullHash(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("FullHash(bytes.Reader): %v", err)
+	}
+	got, err := FullHash(rec)
+	if err != nil {
+		t.Fatalf("FullHash(recorder): %v", err)
+	}
+	if got != want {
+		t.Fatalf("FullHash mismatch: got %q, want %q", got, want)
+	}
+	if rec.maxReadBuf != fullHashBufSize {
+		t.Fatalf("FullHash read buffer size = %d, want %d", rec.maxReadBuf, fullHashBufSize)
+	}
+}
+
+func BenchmarkFastHashSmall(b *testing.B) {
+	data := patternBytes(64 * 1024)
+	r := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := FastHash(r, int64(len(data))); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkFastHashLarge(b *testing.B) {
+	data := patternBytes(7 * 1024 * 1024)
+	r := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := FastHash(r, int64(len(data))); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkFullHash(b *testing.B) {
+	data := patternBytes(2 * 1024 * 1024)
+	r := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for b.Loop() {
+		r.Reset(data)
+		if _, err := FullHash(r); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

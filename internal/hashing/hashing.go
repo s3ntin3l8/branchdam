@@ -14,6 +14,7 @@ import (
 	"image"
 	"io"
 	"math/bits"
+	"sync"
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/corona10/goimagehash"
@@ -22,6 +23,25 @@ import (
 
 // fastHashSampleSize is 2MiB per region, matching spec Pillar 1.
 const fastHashSampleSize = 2 * 1024 * 1024
+
+// fullHashBufSize is 512KiB, replacing io.Copy's default 32KiB read buffer
+// while keeping pooled memory bounded.
+const fullHashBufSize = 512 * 1024
+
+var (
+	fastHashBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, fastHashSampleSize)
+			return &b
+		},
+	}
+	fullHashBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, fullHashBufSize)
+			return &b
+		},
+	}
+)
 
 // FastHash computes a cheap xxHash64 fingerprint over the first, middle, and
 // last 2MiB of the file plus its total size, in that order. For files
@@ -32,19 +52,23 @@ const fastHashSampleSize = 2 * 1024 * 1024
 // Returns 16 lowercase hex characters (64 bits).
 func FastHash(r io.ReaderAt, size int64) (string, error) {
 	h := xxhash.New()
-	buf := make([]byte, fastHashSampleSize)
+	if size > 0 {
+		bp := fastHashBufPool.Get().(*[]byte)
+		defer fastHashBufPool.Put(bp)
+		buf := *bp
 
-	for _, reg := range sampleRegions(size) {
-		n := reg.end - reg.start
-		if n == 0 {
-			continue
-		}
-		read, err := r.ReadAt(buf[:n], reg.start)
-		if err != nil && (!errors.Is(err, io.EOF) || int64(read) != n) {
-			return "", fmt.Errorf("fast hash: read region [%d,%d): %w", reg.start, reg.end, err)
-		}
-		if _, err := h.Write(buf[:read]); err != nil {
-			return "", fmt.Errorf("fast hash: %w", err)
+		for _, reg := range sampleRegions(size) {
+			n := reg.end - reg.start
+			if n == 0 {
+				continue
+			}
+			read, err := r.ReadAt(buf[:n], reg.start)
+			if err != nil && (!errors.Is(err, io.EOF) || int64(read) != n) {
+				return "", fmt.Errorf("fast hash: read region [%d,%d): %w", reg.start, reg.end, err)
+			}
+			if _, err := h.Write(buf[:read]); err != nil {
+				return "", fmt.Errorf("fast hash: %w", err)
+			}
 		}
 	}
 
@@ -92,7 +116,11 @@ func sampleRegions(size int64) [3]region {
 // 64 lowercase hex characters (256 bits).
 func FullHash(r io.Reader) (string, error) {
 	h := blake3.New()
-	if _, err := io.Copy(h, r); err != nil {
+	bp := fullHashBufPool.Get().(*[]byte)
+	defer fullHashBufPool.Put(bp)
+	// Hide io.WriterTo so io.CopyBuffer uses our pooled buffer instead of
+	// delegating to *os.File/*bytes.Reader's WriteTo -> io.Copy 32KiB default.
+	if _, err := io.CopyBuffer(h, struct{ io.Reader }{r}, *bp); err != nil {
 		return "", fmt.Errorf("full hash: %w", err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

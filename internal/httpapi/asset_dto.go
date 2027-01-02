@@ -200,27 +200,46 @@ func orphanedCompanionIDs(ctx context.Context, q *sqlcgen.Queries, ids []int64) 
 	return out, nil
 }
 
-// qualityScores reads the quality:score of the given nodes in one query.
-// Unscored nodes (and an unparseable value) are absent from the map.
-func qualityScores(ctx context.Context, q *sqlcgen.Queries, ids []int64) (map[int64]float64, error) {
-	if len(ids) == 0 {
+const qualityScoreMetadataKey = "quality:score"
+
+func parseQualityScore(raw string) (float64, bool) {
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
+
+// internalMetadataByKeys reads the given internal node_metadata keys for the
+// given nodes in one query, grouped by key then node id. Missing keys or nodes
+// are absent.
+func internalMetadataByKeys(ctx context.Context, q *sqlcgen.Queries, ids []int64, keys []string) (map[string]map[int64]string, error) {
+	if len(ids) == 0 || len(keys) == 0 {
 		return nil, nil
 	}
-	raw, err := json.Marshal(ids)
+	rawIDs, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.ListQualityScores(ctx, string(raw))
+	rawKeys, err := json.Marshal(keys)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[int64]float64, len(rows))
+	rows, err := q.ListNodeMetadataValuesByKeys(ctx, sqlcgen.ListNodeMetadataValuesByKeysParams{
+		NodeIds: string(rawIDs),
+		Keys:    string(rawKeys),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[int64]string, len(keys))
 	for _, r := range rows {
-		v, err := strconv.ParseFloat(r.Value, 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-			continue
+		byNode := out[r.Key]
+		if byNode == nil {
+			byNode = make(map[int64]string)
+			out[r.Key] = byNode
 		}
-		out[r.NodeID] = v
+		byNode[r.NodeID] = r.Value
 	}
 	return out, nil
 }
@@ -265,7 +284,7 @@ type personMatchDTO struct {
 // personMatches reads, in one query for the page, the visible appearances of
 // the filtered person. Several appearances of one person in a clip merge into
 // one span; the best frame is the best-scoring appearance's.
-func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids []int64) (map[int64]personMatchDTO, error) {
+func (s *Server) personMatches(ctx context.Context, q *sqlcgen.Queries, person sql.NullString, ids []int64) (map[int64]personMatchDTO, error) {
 	if !person.Valid || len(ids) == 0 {
 		return nil, nil
 	}
@@ -280,7 +299,7 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list person appearances", err)
 	}
-	rows, err := s.db.Reader.ListPersonAppearancesForNodes(ctx, sqlcgen.ListPersonAppearancesForNodesParams{
+	rows, err := q.ListPersonAppearancesForNodes(ctx, sqlcgen.ListPersonAppearancesForNodesParams{
 		PersonName: sql.NullString{String: names[0], Valid: true}, NodeIds: string(raw),
 	})
 	if err != nil {
@@ -290,7 +309,7 @@ func (s *Server) personMatches(ctx context.Context, person sql.NullString, ids [
 	for i, r := range rows {
 		appearanceIDs[i] = r.ID
 	}
-	seen, steps, err := s.faceSightings(ctx, appearanceIDs, ids)
+	seen, steps, err := s.faceSightings(ctx, q, appearanceIDs, ids)
 	if err != nil {
 		return nil, err
 	}

@@ -393,7 +393,7 @@ func (s *Server) handleAssetFaces(ctx context.Context, in *AssetPathInput) (*Ass
 			ids = append(ids, r.ID)
 		}
 	}
-	seen, steps, err := s.faceSightings(ctx, ids, []int64{in.ID})
+	seen, steps, err := s.faceSightings(ctx, s.db.Reader, ids, []int64{in.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +420,7 @@ func (s *Server) handleAssetFaces(ctx context.Context, in *AssetPathInput) (*Ass
 // faceSightings reads the sampled times of the given appearances (ascending
 // per appearance) and the sample step of the given nodes' scans, in two
 // queries. Callers pass only appearances they already show.
-func (s *Server) faceSightings(ctx context.Context, appearanceIDs, nodeIDs []int64) (map[int64][]int64, map[int64]int64, error) {
+func (s *Server) faceSightings(ctx context.Context, q *sqlcgen.Queries, appearanceIDs, nodeIDs []int64) (map[int64][]int64, map[int64]int64, error) {
 	seen, steps := map[int64][]int64{}, map[int64]int64{}
 	if len(appearanceIDs) == 0 {
 		return seen, steps, nil
@@ -429,7 +429,7 @@ func (s *Server) faceSightings(ctx context.Context, appearanceIDs, nodeIDs []int
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("face sightings", err)
 	}
-	rows, err := s.db.Reader.ListFaceAppearanceFrameMs(ctx, string(rawA))
+	rows, err := q.ListFaceAppearanceFrameMs(ctx, string(rawA))
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("face sightings", err)
 	}
@@ -443,7 +443,7 @@ func (s *Server) faceSightings(ctx context.Context, appearanceIDs, nodeIDs []int
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("face sightings", err)
 	}
-	st, err := s.db.Reader.ListFaceSampleSteps(ctx, string(rawN))
+	st, err := q.ListFaceSampleSteps(ctx, string(rawN))
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("face sightings", err)
 	}

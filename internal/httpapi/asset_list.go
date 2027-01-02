@@ -361,16 +361,8 @@ func metadataFilterParams(in *ListAssetsInput) (metadataFilters, error) {
 	case "":
 	case "landscape", "portrait", "square":
 		f.orientation = sql.NullString{String: in.Orientation, Valid: true}
-		videoExt, err := json.Marshal(mediatype.VideoExtensions())
-		if err != nil {
-			return f, huma.Error500InternalServerError("encode video extensions", err)
-		}
-		photoExt, err := json.Marshal(mediatype.PhotoExtensions())
-		if err != nil {
-			return f, huma.Error500InternalServerError("encode photo extensions", err)
-		}
-		f.videoExtensions = sql.NullString{String: string(videoExt), Valid: true}
-		f.photoExtensions = sql.NullString{String: string(photoExt), Valid: true}
+		f.videoExtensions = sql.NullString{String: previewExtensionsJSON, Valid: true}
+		f.photoExtensions = sql.NullString{String: photoExtensionsJSON, Valid: true}
 	default:
 		return f, huma.Error422UnprocessableEntity("orientation must be one of landscape, portrait, square")
 	}
@@ -443,6 +435,27 @@ func (s *Server) handleListAssets(ctx context.Context, in *ListAssetsInput) (*Li
 	return out, nil
 }
 
+var (
+	assetListInternalMetaKeys = []string{
+		qualityScoreMetadataKey,
+		probe.CaptureTimeSourceMetadataKey,
+		probe.ColorProfileMetadataKey,
+	}
+	// previewExtensionsJSON and photoExtensionsJSON are the JSON arrays of
+	// extensions accepted by list queries, computed once at init to match
+	// ocr.CandidateExtensionsJSON.
+	previewExtensionsJSON = func() string {
+		// json.Marshal cannot fail for a []string.
+		raw, _ := json.Marshal(mediatype.VideoExtensions())
+		return string(raw)
+	}()
+	photoExtensionsJSON = func() string {
+		// json.Marshal cannot fail for a []string.
+		raw, _ := json.Marshal(mediatype.PhotoExtensions())
+		return string(raw)
+	}()
+)
+
 // assetListDTOs decorates list rows with everything the asset list shows
 // beside the node, in the rows' order. q and smartBy annotate search matches.
 func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[int64]smartsearch.Match, q string, rows []sqlcgen.MediaNode, columns map[int64]pageColumns) ([]assetDTO, error) {
@@ -450,43 +463,75 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
-	scores, err := qualityScores(ctx, s.db.Reader, ids)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list quality scores", err)
-	}
-	captureSources, err := internalMetadataByKey(ctx, s.db.Reader, ids, probe.CaptureTimeSourceMetadataKey)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list capture time sources", err)
-	}
-	colorProfiles, err := internalMetadataByKey(ctx, s.db.Reader, ids, probe.ColorProfileMetadataKey)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list color profiles", err)
-	}
-	orphans, err := orphanedCompanionIDs(ctx, s.db.Reader, ids)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list orphaned companions", err)
-	}
-	conflicts, companions, cameraPairs, err := tileMarkers(ctx, s.db.Reader, ids)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("list asset markers", err)
-	}
 
-	transcriptMatches, err := s.annotateTranscriptMatches(ctx, rows, f.transcriptSources, q)
-	if err != nil {
-		return nil, err
-	}
-	ocrMatches, err := s.annotateOcrMatches(ctx, rows, f.ocrSources, q)
-	if err != nil {
-		return nil, err
-	}
-
-	personMatches, err := s.personMatches(ctx, f.person, ids)
-	if err != nil {
-		return nil, err
-	}
-
+	var (
+		metaByKey         map[string]map[int64]string
+		orphans           map[int64]bool
+		conflicts         map[int64]bool
+		companions        map[int64]int64
+		cameraPairs       map[int64]bool
+		transcriptMatches map[int64]transcriptMatchDTO
+		ocrMatches        map[int64]ocrMatchDTO
+		personMatchByID   map[int64]personMatchDTO
+	)
 	assets := make([]assetDTO, len(rows))
-	// One LUT resolution (file stats) per distinct profile and camera.
+	for i, r := range rows {
+		assets[i] = s.assetDTOFor(r)
+		setDisplayMetadata(&assets[i], columns[r.ID].display)
+		assets[i].PreviewNodeID = columns[r.ID].previewNodeID
+		assets[i].LensModel = r.LensModel.String
+	}
+	listed := make([]*assetDTO, len(assets))
+	for i := range assets {
+		listed[i] = &assets[i]
+	}
+
+	if err := s.db.ReadTx(ctx, func(rq *sqlcgen.Queries) error {
+		var err error
+		metaByKey, err = internalMetadataByKeys(ctx, rq, ids, assetListInternalMetaKeys)
+		if err != nil {
+			return huma.Error500InternalServerError("list internal asset metadata", err)
+		}
+		orphans, err = orphanedCompanionIDs(ctx, rq, ids)
+		if err != nil {
+			return huma.Error500InternalServerError("list orphaned companions", err)
+		}
+		conflicts, companions, cameraPairs, err = tileMarkers(ctx, rq, ids)
+		if err != nil {
+			return huma.Error500InternalServerError("list asset markers", err)
+		}
+		if err := fillAssetListFields(ctx, rq, assets); err != nil {
+			return huma.Error500InternalServerError("list asset fields", err)
+		}
+		if err := fillPublishStates(ctx, rq, assets); err != nil {
+			return huma.Error500InternalServerError("list publish states", err)
+		}
+		if err := fillFrameSets(ctx, rq, listed...); err != nil {
+			return huma.Error500InternalServerError("list frame sets", err)
+		}
+		transcriptMatches, err = s.annotateTranscriptMatches(ctx, rq, rows, f.transcriptSources, q)
+		if err != nil {
+			return err
+		}
+		ocrMatches, err = s.annotateOcrMatches(ctx, rq, rows, f.ocrSources, q)
+		if err != nil {
+			return err
+		}
+		personMatchByID, err = s.personMatches(ctx, rq, f.person, ids)
+		if err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	captureSources := metaByKey[probe.CaptureTimeSourceMetadataKey]
+	colorProfiles := metaByKey[probe.ColorProfileMetadataKey]
+	qualityMeta := metaByKey[qualityScoreMetadataKey]
+
+	// One LUT resolution (file stats) per distinct profile and camera, kept
+	// outside the read transaction.
 	lutHints := map[[2]string]*displayLutDTO{}
 	lutHint := func(profile, camera string) *displayLutDTO {
 		key := [2]string{profile, camera}
@@ -498,10 +543,6 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		return hint
 	}
 	for i, r := range rows {
-		assets[i] = s.assetDTOFor(r)
-		setDisplayMetadata(&assets[i], columns[r.ID].display)
-		assets[i].PreviewNodeID = columns[r.ID].previewNodeID
-		assets[i].LensModel = r.LensModel.String
 		assets[i].OrphanedCompanion = orphans[r.ID]
 		assets[i].CaptureTimeSource = captureSources[r.ID]
 		assets[i].ColorProfile = colorProfiles[r.ID]
@@ -518,25 +559,14 @@ func (s *Server) assetListDTOs(ctx context.Context, f assetFilters, smartBy map[
 		if m, ok := ocrMatches[r.ID]; ok {
 			assets[i].OcrMatch = &m
 		}
-		if m, ok := personMatches[r.ID]; ok {
+		if m, ok := personMatchByID[r.ID]; ok {
 			assets[i].PersonMatch = &m
 		}
-		if v, ok := scores[r.ID]; ok {
-			assets[i].QualityScore = &v
+		if raw, ok := qualityMeta[r.ID]; ok {
+			if v, ok := parseQualityScore(raw); ok {
+				assets[i].QualityScore = &v
+			}
 		}
-	}
-	if err := fillAssetListFields(ctx, s.db.Reader, assets); err != nil {
-		return nil, huma.Error500InternalServerError("list asset fields", err)
-	}
-	if err := fillPublishStates(ctx, s.db.Reader, assets); err != nil {
-		return nil, huma.Error500InternalServerError("list publish states", err)
-	}
-	listed := make([]*assetDTO, len(assets))
-	for i := range assets {
-		listed[i] = &assets[i]
-	}
-	if err := fillFrameSets(ctx, s.db.Reader, listed...); err != nil {
-		return nil, huma.Error500InternalServerError("list frame sets", err)
 	}
 	return assets, nil
 }
@@ -779,11 +809,7 @@ func (f assetFilters) isDefaultIDDescSort() bool {
 // shared with the metadata export's paging loop. The map holds each node's
 // per-row columns by id (see pageColumns).
 func (s *Server) listAssetPage(ctx context.Context, f assetFilters, limit, offset int64) ([]sqlcgen.MediaNode, map[int64]pageColumns, error) {
-	encoded, err := json.Marshal(mediatype.VideoExtensions())
-	if err != nil {
-		return nil, nil, huma.Error500InternalServerError("encode preview extensions", err)
-	}
-	previewExtensions := sql.NullString{String: string(encoded), Valid: true}
+	previewExtensions := sql.NullString{String: previewExtensionsJSON, Valid: true}
 	if !f.hasFilters() {
 		params := sqlcgen.ListMediaNodesParams{
 			Stack:             f.stack,

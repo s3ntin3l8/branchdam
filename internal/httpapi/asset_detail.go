@@ -111,26 +111,20 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			}
 			out.Body.CatalogEdits = append(out.Body.CatalogEdits, catalogEditDTO{App: e.App, EditedAt: e.EditedAt.Int64, Tools: tools})
 		}
-		for _, field := range []struct {
-			key   string
-			value *string
-		}{
-			{probe.CaptureTimeSourceMetadataKey, &out.Body.CaptureTimeSource},
-			{pipeline.CaptureTZMetadataKey, &out.Body.CaptureTz},
-			{pipeline.CaptureTZSourceMetadataKey, &out.Body.CaptureTzSource},
-			{probe.ColorProfileMetadataKey, &out.Body.ColorProfile},
-		} {
-			value, err := q.GetNodeMetadataValue(ctx, sqlcgen.GetNodeMetadataValueParams{
-				NodeID: node.ID, Source: "internal", Key: field.key,
-			})
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return huma.Error500InternalServerError("get capture time metadata", err)
-			}
-			*field.value = value
+		metaByKey, err := internalMetadataByKeys(ctx, q, []int64{node.ID}, []string{
+			probe.CaptureTimeSourceMetadataKey,
+			pipeline.CaptureTZMetadataKey,
+			pipeline.CaptureTZSourceMetadataKey,
+			probe.ColorProfileMetadataKey,
+			qualityScoreMetadataKey,
+		})
+		if err != nil {
+			return huma.Error500InternalServerError("get capture time metadata", err)
 		}
+		out.Body.CaptureTimeSource = metaByKey[probe.CaptureTimeSourceMetadataKey][node.ID]
+		out.Body.CaptureTz = metaByKey[pipeline.CaptureTZMetadataKey][node.ID]
+		out.Body.CaptureTzSource = metaByKey[pipeline.CaptureTZSourceMetadataKey][node.ID]
+		out.Body.ColorProfile = metaByKey[probe.ColorProfileMetadataKey][node.ID]
 		camera = node.CameraModel.String
 		hint, err := pendingLocationSuggestion(ctx, q, node.ID)
 		if err != nil {
@@ -142,12 +136,10 @@ func (s *Server) handleGetAsset(ctx context.Context, in *AssetPathInput) (*GetAs
 			return huma.Error500InternalServerError("get publish state", err)
 		}
 		out.Body.PublishState = published[0].PublishState
-		scores, err := qualityScores(ctx, q, []int64{node.ID})
-		if err != nil {
-			return huma.Error500InternalServerError("get quality score", err)
-		}
-		if v, ok := scores[node.ID]; ok {
-			out.Body.QualityScore = &v
+		if raw, ok := metaByKey[qualityScoreMetadataKey][node.ID]; ok {
+			if v, ok := parseQualityScore(raw); ok {
+				out.Body.QualityScore = &v
+			}
 		}
 		orphans, err := orphanedCompanionIDs(ctx, q, []int64{node.ID})
 		if err != nil {

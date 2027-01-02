@@ -233,7 +233,7 @@ func mergeSearchHits(sets ...[]searchHit) []searchHit {
 // annotateOcrMatches fills ocrMatch on the page's assets that match q
 // through their on-screen text, using the earliest line that carries a
 // query term (falling back to the first line).
-func (s *Server) annotateOcrMatches(ctx context.Context, rows []sqlcgen.MediaNode, sources map[int64]int64, q string) (map[int64]ocrMatchDTO, error) {
+func (s *Server) annotateOcrMatches(ctx context.Context, queries *sqlcgen.Queries, rows []sqlcgen.MediaNode, sources map[int64]int64, q string) (map[int64]ocrMatchDTO, error) {
 	if len(sources) == 0 || len(rows) == 0 {
 		return nil, nil
 	}
@@ -259,7 +259,7 @@ func (s *Server) annotateOcrMatches(ctx context.Context, rows []sqlcgen.MediaNod
 	if err != nil {
 		return nil, err
 	}
-	lineRows, err := s.db.Reader.ListOcrLinesForNodes(ctx, string(raw))
+	lineRows, err := queries.ListOcrLinesForNodes(ctx, string(raw))
 	if err != nil {
 		return nil, huma.Error500InternalServerError("get ocr lines", err)
 	}

@@ -1226,3 +1226,38 @@ func TestMigration00081ThumbVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestReaderPoolRetainsIdleConns verifies that the reader pool retains all
+// MaxOpenConnections as idle instead of defaulting to Go's 2 and churning
+// connections (re-running pragmas and discarding page cache) under concurrent
+// read bursts.
+func TestReaderPoolRetainsIdleConns(t *testing.T) {
+	database := openTestDB(t)
+	maxOpen := database.reader.Stats().MaxOpenConnections
+	if maxOpen < 4 {
+		t.Fatalf("reader MaxOpenConnections = %d, want >= 4", maxOpen)
+	}
+
+	ctx := context.Background()
+	conns := make([]*sql.Conn, maxOpen)
+	for i := range conns {
+		c, err := database.reader.Conn(ctx)
+		if err != nil {
+			t.Fatalf("acquire reader conn %d: %v", i, err)
+		}
+		conns[i] = c
+	}
+	for i, c := range conns {
+		if err := c.Close(); err != nil {
+			t.Fatalf("release reader conn %d: %v", i, err)
+		}
+	}
+
+	stats := database.reader.Stats()
+	if stats.Idle != maxOpen {
+		t.Errorf("reader Idle = %d, want %d", stats.Idle, maxOpen)
+	}
+	if stats.MaxIdleClosed != 0 {
+		t.Errorf("reader MaxIdleClosed = %d, want 0", stats.MaxIdleClosed)
+	}
+}
