@@ -187,7 +187,7 @@ A person then works with the results:
   as "new". Hiding a visible cluster also collects the faces of them already seen once: an
   unnamed face that is the only face of a visible, unnamed cluster joins it when its
   similarity is at least 0.5. It stays where it is if it was rejected for this person or
-  for another collected face, one of this person's faces was rejected for it, it was marked
+  for another matching face, one of this person's faces was rejected for it, it was marked
   **Not the same** as this cluster or as another matching face's, it shares
   a frame with one of their faces, its asset is archived, trashed or superseded, or is more similar to a named, visible person or to
   another cluster with two or more faces. Each face is compared with the cluster as it was

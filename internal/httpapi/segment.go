@@ -157,6 +157,12 @@ func (s *Server) encodeSegment(ctx context.Context, node sqlcgen.MediaNode, req 
 		return nil, fmt.Errorf("waiting for a free slot: %w", ctx.Err())
 	}
 	defer func() { <-s.segmentSlots }()
+	// The wait can be long: the file may have moved to the trash, or been
+	// replaced by a link to a reserved path, since the first check.
+	if src, err = s.guard.OpenMedia(node.FilePath); err != nil {
+		return nil, fmt.Errorf("open source: %w", err)
+	}
+	_ = src.Close()
 
 	vf, err := mcpBackend{s}.frameTransform(ctx, node.ID, node.CameraModel.String)
 	if err != nil {

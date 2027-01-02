@@ -62,7 +62,7 @@ export default function PeoplePage() {
   const samePairs = useFaceSamePerson(1, 0).data?.total ?? 0;
   const [toast, setToast] = useState<PeopleToast | null>(null);
   const unhide = useSetFaceClusterHidden();
-  const showToast = (message: string) => setToast({ message });
+  const showToast = (message: string, tone?: "error") => setToast({ message, tone });
   // The status line's "Unhide" undoes the hide it reports.
   const undoHide = (id: number) =>
     unhide.mutate(
@@ -222,7 +222,7 @@ function PersonCard({
 }: {
   cluster: FaceCluster;
   named: FaceCluster[];
-  onToast: (message: string) => void;
+  onToast: (message: string, tone?: "error") => void;
   onHidden: (id: number, collected: number) => void;
   onUnhidden: (id: number) => void;
 }) {
@@ -245,7 +245,7 @@ function PersonCard({
         if (hide) onHidden(cluster.id, res.collected ?? 0);
         else onUnhidden(cluster.id);
       },
-      () => {},
+      (err) => onToast(`Could not ${hide ? "hide" : "unhide"}: ${errorMessage(err)}`, "error"),
     );
   };
 
