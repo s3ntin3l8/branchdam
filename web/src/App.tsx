@@ -123,8 +123,8 @@ export function Layout() {
   });
 
   const { disconnected } = useEventStream({ enabled: signedIn && !me?.mfaRequired });
-  const { data: unlinkedCount } = useUnlinkedCount();
-  const { data: config } = useConfig();
+  const { data: unlinkedCount } = useUnlinkedCount({ enabled: signedIn && !me?.mfaRequired });
+  const { data: config } = useConfig({ enabled: signedIn && !me?.mfaRequired });
   const { data: inbox } = useInbox({ enabled: signedIn && !me?.mfaRequired && me?.isAdmin === true });
   const heldCount = inbox?.items?.filter((item) => item.state === "HELD").length ?? 0;
   const { data: retire } = useRetireCandidates({ enabled: signedIn && !me?.mfaRequired && me?.isAdmin === true });

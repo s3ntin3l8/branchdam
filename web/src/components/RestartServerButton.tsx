@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRestartServer } from "../hooks/queries";
 import { errorMessage } from "../lib/errorMessage";
 
@@ -12,6 +12,13 @@ function useRestartConfirm() {
   const restart = useRestartServer();
   const [confirming, setConfirming] = useState(false);
   const [justRestarted, setJustRestarted] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handleConfirm = () => {
     setConfirming(false);
@@ -24,7 +31,11 @@ function useRestartConfirm() {
         // a poll: useStorageHealth's existing 10s refetchInterval and
         // default query retry are what actually detect the server coming
         // back, per useRestartServer's own doc comment.
-        setTimeout(() => setJustRestarted(false), 15_000);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          setJustRestarted(false);
+        }, 15_000);
       },
     });
   };

@@ -33,7 +33,7 @@ vi.mock("./api/client", async (importOriginal) => {
   };
 });
 
-import { useMe, useConfig, usePeopleNavVisible } from "./hooks/queries";
+import { useMe, useConfig, useUnlinkedCount, usePeopleNavVisible } from "./hooks/queries";
 import { useEventStream } from "./hooks/useEventStream";
 import { api } from "./api/client";
 import { storeAssetListQuery, storedAssetListQuery } from "./lib/assetView";
@@ -94,6 +94,39 @@ describe("Layout MFA challenge gate", () => {
     });
 
     expect(screen.queryByText("child content")).not.toBeInTheDocument();
+  });
+
+  it("gates useUnlinkedCount and useConfig on signedIn && !mfaRequired", () => {
+    const unauth = renderLayout({
+      kind: "user",
+      authenticated: false,
+      isAdmin: false,
+    });
+    expect(useUnlinkedCount).toHaveBeenLastCalledWith({ enabled: false });
+    expect(useConfig).toHaveBeenLastCalledWith({ enabled: false });
+    unauth.unmount();
+
+    const mfaPending = renderLayout({
+      kind: "user",
+      authenticated: true,
+      isAdmin: false,
+      isLocal: true,
+      localUserId: 1,
+      mfaRequired: true,
+      mfaVerified: false,
+    });
+    expect(useUnlinkedCount).toHaveBeenLastCalledWith({ enabled: false });
+    expect(useConfig).toHaveBeenLastCalledWith({ enabled: false });
+    mfaPending.unmount();
+
+    renderLayout({
+      kind: "user",
+      authenticated: true,
+      isAdmin: false,
+      mfaRequired: false,
+    });
+    expect(useUnlinkedCount).toHaveBeenLastCalledWith({ enabled: true });
+    expect(useConfig).toHaveBeenLastCalledWith({ enabled: true });
   });
 
   it("renders nav shell and child content when mfaRequired is false", () => {

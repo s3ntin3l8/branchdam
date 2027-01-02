@@ -16,7 +16,7 @@ import { errorMessage } from "../../lib/errorMessage";
 // NOT also cover these. Shared between invalidateEdgeReviewQueries below
 // (the mutation-triggered path) and useEventStream's SSE-nudge path so the
 // two invalidation lists can't drift apart the way they did before #153.
-export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-graph", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-location-suggestion", "asset-people", "asset-processing-failures", "asset-enrichment", "asset-frames", "asset-publish"] as const;
+export const ASSET_DETAIL_QUERY_KEYS = ["asset", "asset-lineage", "asset-similar", "asset-tags", "asset-annotations", "asset-fields", "asset-location", "asset-location-suggestion", "asset-people", "asset-processing-failures", "asset-enrichment", "asset-frames", "asset-publish"] as const;
 
 export function useAssetTrack(assetId: number | null) {
   return useQuery({
@@ -302,7 +302,6 @@ function invalidateAssetLifecycleQueries(queryClient: QueryClient, id: number) {
   void queryClient.invalidateQueries({ queryKey: ["asset", id] });
   void queryClient.invalidateQueries({ queryKey: ["asset-metadata", id] });
   void queryClient.invalidateQueries({ queryKey: ["asset-lineage"] });
-  void queryClient.invalidateQueries({ queryKey: ["asset-graph"] });
   void queryClient.invalidateQueries({ queryKey: ["asset-frames"] });
   void queryClient.invalidateQueries({ queryKey: ["unlinked-count"] });
   void queryClient.invalidateQueries({ queryKey: ["asset-facets"] });
@@ -418,13 +417,14 @@ export function useInheritMetadata() {
   });
 }
 
-export function useUnlinkedCount() {
+export function useUnlinkedCount(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["unlinked-count"],
     queryFn: async () => {
       const res = await api.listAssets({ unlinkedOnly: true, limit: 1 });
       return res.total;
     },
+    enabled: options.enabled ?? true,
   });
 }
 

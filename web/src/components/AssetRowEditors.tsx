@@ -1,6 +1,6 @@
 // The asset list's in-row values for rating, colour label and tags. Each
 // shows plain values, or an editor when the caller may write the asset.
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useSetListedAssetField, useListedAssetTags } from "../hooks/queries";
 import { ASSET_FIELD_LABELS, type Asset } from "../api/types";
 
@@ -140,7 +140,14 @@ export function TagsCell({ asset, canEdit, onError }: EditorProps) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const addRef = useRef<HTMLButtonElement>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tags = asset.tags ?? [];
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   if (!canEdit && tags.length === 0) return "—";
 
@@ -148,7 +155,13 @@ export function TagsCell({ asset, canEdit, onError }: EditorProps) {
     setAdding(false);
     setDraft("");
     // The + button is back only after the render that drops the input.
-    if (refocus) setTimeout(() => addRef.current?.focus(), 0);
+    if (refocus) {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = setTimeout(() => {
+        focusTimerRef.current = null;
+        addRef.current?.focus();
+      }, 0);
+    }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();

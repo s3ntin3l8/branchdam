@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   type QueryClient,
   useMutation,
@@ -23,8 +24,17 @@ export function useStartScan() {
 // trailing refresh once the burst goes quiet.
 const UPLOAD_REFRESH_DELAY_MS = 750;
 let uploadRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let activeUploadHooks = 0;
+
+function clearUploadRefreshTimer() {
+  if (uploadRefreshTimer) {
+    clearTimeout(uploadRefreshTimer);
+    uploadRefreshTimer = null;
+  }
+}
+
 function scheduleUploadRefresh(queryClient: QueryClient) {
-  if (uploadRefreshTimer) clearTimeout(uploadRefreshTimer);
+  clearUploadRefreshTimer();
   uploadRefreshTimer = setTimeout(() => {
     uploadRefreshTimer = null;
     void queryClient.invalidateQueries({ queryKey: ["assets"] });
@@ -35,6 +45,15 @@ function scheduleUploadRefresh(queryClient: QueryClient) {
 
 export function useUploadFile() {
   const queryClient = useQueryClient();
+  useEffect(() => {
+    activeUploadHooks += 1;
+    return () => {
+      activeUploadHooks -= 1;
+      if (activeUploadHooks === 0) {
+        clearUploadRefreshTimer();
+      }
+    };
+  }, []);
   return useMutation({
     mutationFn: ({
       file,

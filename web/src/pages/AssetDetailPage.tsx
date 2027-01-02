@@ -161,8 +161,9 @@ function AssetDetailPageForAsset({ id }: { id: string | undefined }) {
 
   const handleDepthChange = (newDepth: number) => {
     setSearchParams((prev) => {
-      prev.set("depth", String(newDepth));
-      return prev;
+      const next = new URLSearchParams(prev);
+      next.set("depth", String(newDepth));
+      return next;
     });
   };
 

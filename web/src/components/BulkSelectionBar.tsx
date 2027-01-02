@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import {
@@ -169,6 +169,14 @@ export default function BulkSelectionBar({
   const [requestError, setRequestError] = useState<string | null>(null);
   const [progressDone, setProgressDone] = useState(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
   const removeItems = useUpdateCollectionItems();
   const [resolvingRemoval, setResolvingRemoval] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -356,6 +364,9 @@ export default function BulkSelectionBar({
       for (const nodeIds of batches) {
         let afterId: number | undefined;
         while (true) {
+          if (controller.signal.aborted) {
+            throw new DOMException("Bulk edit aborted", "AbortError");
+          }
           const payload: BulkAssetsRequest = selectAllMatching
             ? { filter: currentFilter, ...(afterId !== undefined ? { afterId } : {}), operations }
             : { nodeIds, ...(afterId !== undefined ? { afterId } : {}), operations };
@@ -365,8 +376,11 @@ export default function BulkSelectionBar({
           accSucceeded += res.succeeded;
           accFailed += res.failed;
           accErrors.push(...res.errors);
-          setProgressDone(accTotal);
+          if (mountedRef.current) setProgressDone(accTotal);
 
+          if (controller.signal.aborted) {
+            throw new DOMException("Bulk edit aborted", "AbortError");
+          }
           if (!res.hasMore) {
             break;
           }
@@ -377,17 +391,7 @@ export default function BulkSelectionBar({
         }
       }
 
-      setResult({
-        total: accTotal,
-        succeeded: accSucceeded,
-        failed: accFailed,
-        errors: accErrors,
-        hasMore: false,
-      });
-      setPhase("results");
-      invalidateCaches();
-    } catch (err) {
-      if (accTotal > 0) {
+      if (mountedRef.current) {
         setResult({
           total: accTotal,
           succeeded: accSucceeded,
@@ -395,19 +399,35 @@ export default function BulkSelectionBar({
           errors: accErrors,
           hasMore: false,
         });
+        setPhase("results");
+      }
+      invalidateCaches();
+    } catch (err) {
+      if (accTotal > 0) {
+        if (mountedRef.current) {
+          setResult({
+            total: accTotal,
+            succeeded: accSucceeded,
+            failed: accFailed,
+            errors: accErrors,
+            hasMore: false,
+          });
+        }
         invalidateCaches();
       }
       const aborted = controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError");
-      if (aborted) {
-        setRequestError(
-          accTotal > 0
-            ? `Cancelled after updating ${accSucceeded} of ${accTotal} processed asset(s).`
-            : "Bulk edit cancelled."
-        );
-      } else {
-        setRequestError(errorMessage(err));
+      if (mountedRef.current) {
+        if (aborted) {
+          setRequestError(
+            accTotal > 0
+              ? `Cancelled after updating ${accSucceeded} of ${accTotal} processed asset(s).`
+              : "Bulk edit cancelled."
+          );
+        } else {
+          setRequestError(errorMessage(err));
+        }
+        setPhase("results");
       }
-      setPhase("results");
     } finally {
       abortControllerRef.current = null;
     }
