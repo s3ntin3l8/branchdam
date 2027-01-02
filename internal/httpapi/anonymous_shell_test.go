@@ -65,8 +65,10 @@ func TestAnonymousShellExemptionLeavesAPIGated(t *testing.T) {
 		// Refused one way or another (401, 403, 404 or a redirect to the
 		// gated path), and never the shell.
 		for _, p := range []string{
-			"/mcp", "/mcp/", "/openapi.json", "/openapi.yaml", "/docs", "/schemas/ErrorModel.json",
+			"/mcp", "/mcp/", "/openapi.json", "/openapi.yaml", "/openapi-3.0.json", "/openapi-3.0.yaml",
+			"/docs", "/schemas/ErrorModel.json",
 			"/.well-known/oauth-protected-resource/x", "//api/v1/assets", "/x/../api/v1/assets",
+			"//openapi-3.0.json", "/x/../openapi-3.0.json", "//schemas/ErrorModel.json", "/x/../schemas/ErrorModel.json",
 		} {
 			rr := anonymousRequest(h, http.MethodGet, p)
 			assert.NotEqual(t, http.StatusOK, rr.Code, "%s: GET %s", mode, p)
@@ -84,9 +86,15 @@ func TestIsPublicShellRequest(t *testing.T) {
 	t.Parallel()
 	for target, want := range map[string]bool{
 		"/": true, "/login": true, "/healthz": true, "/apiary": true, "/mcp-help": true,
-		"/api": false, "/api/v1/assets": false, "/mcp": false, "/docs/x": false,
-		"/openapi.json": false, "/openapi/x": false, "/schemas/x": false, "/.well-known/x": false,
+		"/openapiary": true, "/docs-help": true, "/schematics": true,
+		"/api": false, "/api/v1/assets": false, "/mcp": false, "/docs": false, "/docs/x": false,
+		"/openapi": false, "/openapi.json": false, "/openapi.yaml": false,
+		"/openapi-3.0.json": false, "/openapi-3.0.yaml": false, "/openapi/x": false,
+		"/schemas": false, "/schemas/x": false, "/.well-known/x": false,
 		"//api/v1/assets": false, "/x/../api/v1/assets": false, "/api/../login": false,
+		"//openapi-3.0.json": false, "/x/../openapi-3.0.json": false,
+		"//schemas/ErrorModel.json": false, "/x/../schemas/ErrorModel.json": false,
+		"/schemas/../login": false,
 	} {
 		assert.Equal(t, want, isPublicShellRequest(httptest.NewRequest(http.MethodGet, target, nil)), target)
 	}
