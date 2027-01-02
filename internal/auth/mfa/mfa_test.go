@@ -3,7 +3,9 @@ package mfa
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -484,4 +486,30 @@ func TestValidateTOTPCode_ConcurrentReplayAcceptsOnce(t *testing.T) {
 	close(start)
 	wg.Wait()
 	assert.EqualValues(t, 1, accepted.Load(), "a TOTP code must be accepted exactly once")
+}
+
+func TestSetup_EscapesUsernameInOtpauthURI(t *testing.T) {
+	svc, database := newTestService(t)
+	const username = "eve?secret=AAAA&digits=8#frag%zz"
+	userID := createTestUser(t, database, username)
+
+	result, err := svc.Setup(context.Background(), userID, username)
+	require.NoError(t, err)
+
+	u, err := url.Parse(result.OtpauthURI)
+	require.NoError(t, err)
+	assert.Equal(t, "otpauth", u.Scheme)
+	assert.Equal(t, "totp", u.Host)
+	assert.Equal(t, "/branchDAM:"+username, u.Path)
+	assert.Empty(t, u.Fragment)
+
+	q, err := url.ParseQuery(u.RawQuery)
+	require.NoError(t, err)
+	assert.Len(t, q, 5)
+	assert.NotEqual(t, []string{"AAAA"}, q["secret"])
+	assert.Len(t, q["secret"], 1)
+	assert.Equal(t, "branchDAM", q.Get("issuer"))
+	assert.Equal(t, DefaultTOTPAlgo, q.Get("algorithm"))
+	assert.Equal(t, strconv.Itoa(DefaultTOTPDigits), q.Get("digits"))
+	assert.Equal(t, strconv.Itoa(DefaultTOTPPeriod), q.Get("period"))
 }

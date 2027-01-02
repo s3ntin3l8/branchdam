@@ -36,7 +36,9 @@ func TestCrossSiteGuard(t *testing.T) {
 		{"user-initiated POST ok", http.MethodPost, "/api/v1/restart", map[string]string{"Sec-Fetch-Site": "none"}, http.StatusNoContent},
 		{"same-site (sibling subdomain) POST refused", http.MethodPost, "/api/v1/restart", map[string]string{"Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
 		{"cross-site POST refused", http.MethodPost, "/api/v1/assets/1/trash", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
-		{"matching Origin ok (no Sec-Fetch-Site)", http.MethodPost, "/api/v1/login", map[string]string{"Origin": "https://dam.example.com"}, http.StatusNoContent},
+		{"matching Origin ok (no Sec-Fetch-Site)", http.MethodPost, "/api/v1/login", map[string]string{"Origin": "http://dam.example.com"}, http.StatusNoContent},
+		{"Origin scheme mismatch refused", http.MethodPost, "/api/v1/login", map[string]string{"Origin": "https://dam.example.com"}, http.StatusForbidden},
+		{"scheme-less Origin refused", http.MethodPost, "/api/v1/login", map[string]string{"Origin": "//dam.example.com"}, http.StatusForbidden},
 		{"foreign Origin refused", http.MethodPost, "/api/v1/login", map[string]string{"Origin": "https://evil.example.org"}, http.StatusForbidden},
 		{"sibling-subdomain Origin refused", http.MethodDelete, "/api/v1/x", map[string]string{"Origin": "https://blog.example.com"}, http.StatusForbidden},
 		{"no browser headers (curl/PAT/companion) ok", http.MethodPost, "/api/v1/restart", nil, http.StatusNoContent},
@@ -61,4 +63,25 @@ func TestDecodeSmallJSON_RejectsOversizeBody(t *testing.T) {
 	r = httptest.NewRequest(http.MethodPost, "/api/v1/login", strings.NewReader(`{"username":"alice"}`))
 	assert.NoError(t, decodeSmallJSON(httptest.NewRecorder(), r, &body))
 	assert.Equal(t, "alice", body.Username)
+}
+
+func TestCrossSiteGuard_OriginSchemeThroughHandler(t *testing.T) {
+	t.Parallel()
+	h := localAuthTestServer(t).Handler()
+	post := func(origin string) *httptest.ResponseRecorder {
+		// An https target gives the request a TLS state, so its effective
+		// scheme is https. No Sec-Fetch-Site, so Origin decides.
+		r := httptest.NewRequest(http.MethodPost, "https://example.com/api/v1/setup/admin",
+			strings.NewReader(`{"username":"alice","password":"correct-horse-battery"}`))
+		r.Header.Set("Origin", origin)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		return rr
+	}
+	refused := post("http://example.com")
+	assert.Equal(t, http.StatusForbidden, refused.Code)
+	assert.Contains(t, refused.Body.String(), "cross-origin request refused")
+
+	ok := post("https://example.com")
+	assert.Less(t, ok.Code, http.StatusMultipleChoices, ok.Body.String())
 }

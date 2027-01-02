@@ -129,9 +129,12 @@ navigations from external links carry the cookie, but cross-site `POST`s
 do not. `SameSite=Lax` still treats a sibling subdomain as same-site, so
 the server additionally refuses state-changing requests (`POST`/`PUT`/
 `PATCH`/`DELETE`, except machine `/agent/` routes) that the browser marks
-`Sec-Fetch-Site: same-site|cross-site`, or whose `Origin` host differs
-from the request host. Requests carrying neither header (curl, PAT
-tooling, the native companion app) are unaffected.
+`Sec-Fetch-Site: same-site|cross-site`, or, when that header is absent,
+whose `Origin` scheme or host differs from the request's (the forwarded
+ones are read only from `http.trustedProxies`). A TLS-terminating proxy
+must therefore be trusted and send `X-Forwarded-Proto`, or browsers that
+omit `Sec-Fetch-Site` are refused. Requests carrying neither header (curl,
+PAT tooling, the native companion app) are unaffected.
 
 The `Secure` attribute is conditional on the request's transport —
 a plain-HTTP request from `make dev-api` (loopback) is intentionally
