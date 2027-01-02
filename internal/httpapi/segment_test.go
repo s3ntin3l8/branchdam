@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -372,6 +373,48 @@ func TestSegmentConcurrencyAndCancel(t *testing.T) {
 	close(shutdown)
 	assert.Equal(t, http.StatusServiceUnavailable, <-third)
 	require.Eventually(t, func() bool { return len(e.temps(t)) == 0 && len(e.srv.segmentSlots) == 0 }, wait, 10*time.Millisecond)
+}
+
+// doneSignal closes reached the first time Done is asked for, which
+// encodeSegment first does when it starts to wait for a slot.
+type doneSignal struct {
+	context.Context
+	once    sync.Once
+	reached chan struct{}
+}
+
+func (c *doneSignal) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.reached) })
+	return c.Context.Done()
+}
+
+func TestSegmentRechecksSourceAfterWaiting(t *testing.T) {
+	t.Parallel()
+	e := newSegmentEnv(t)
+	for range cap(e.srv.segmentSlots) {
+		e.srv.segmentSlots <- struct{}{}
+	}
+	ctx := &doneSignal{Context: context.Background(), reached: make(chan struct{})}
+	result := make(chan error, 1)
+	go func() {
+		f, err := e.srv.encodeSegment(ctx, e.video, segmentRequest{toMs: 500, quality: probe.SegmentPreview})
+		if f != nil {
+			_ = f.Close()
+		}
+		result <- err
+	}()
+	<-ctx.reached
+
+	// The file moves to the trash and a link takes its place.
+	trash := filepath.Join(filepath.Dir(e.video.FilePath), ".trash")
+	require.NoError(t, os.MkdirAll(trash, 0o700))
+	moved := filepath.Join(trash, filepath.Base(e.video.FilePath))
+	require.NoError(t, os.Rename(e.video.FilePath, moved))
+	require.NoError(t, os.Symlink(moved, e.video.FilePath))
+	<-e.srv.segmentSlots
+
+	require.ErrorContains(t, <-result, "open source")
+	e.requireNoTemp(t)
 }
 
 func TestSegmentRemovesLeftoversAtStart(t *testing.T) {

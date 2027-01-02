@@ -82,6 +82,9 @@ export default function SamePersonPage() {
               key={pairKey(pair)}
               pair={pair}
               onAnswer={() => answering(i)}
+              onAnswerError={() => {
+                if (answered.current?.key === pairKey(pair)) answered.current = null;
+              }}
               rowRef={(el) => {
                 if (el) rows.current.set(pairKey(pair), el);
                 else rows.current.delete(pairKey(pair));
@@ -103,10 +106,12 @@ export default function SamePersonPage() {
 function PairRow({
   pair,
   onAnswer,
+  onAnswerError,
   rowRef,
 }: {
   pair: FaceSamePersonPair;
   onAnswer: () => void;
+  onAnswerError: () => void;
   rowRef: (el: HTMLLIElement | null) => void;
 }) {
   const merge = useMergeFaceCluster();
@@ -122,12 +127,12 @@ function PairRow({
     dismiss.reset();
     // The larger group survives (the server keeps a hidden one regardless).
     const [from, into] = first.count < second.count ? [first, second] : [second, first];
-    merge.mutate({ id: from.id, into: into.id });
+    merge.mutate({ id: from.id, into: into.id }, { onError: onAnswerError });
   };
   const notSame = () => {
     onAnswer();
     merge.reset();
-    dismiss.mutate({ clusterId: first.id, otherClusterId: second.id });
+    dismiss.mutate({ clusterId: first.id, otherClusterId: second.id }, { onError: onAnswerError });
   };
 
   return (

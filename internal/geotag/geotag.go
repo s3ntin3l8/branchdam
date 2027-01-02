@@ -18,7 +18,10 @@
 //     resolver's own rule: an active PROXY_OF from an mp4/mov to an .srt in
 //     the same directory with the same stem;
 //  3. the winning parent's location (lineage), ranked exactly as
-//     pipeline.PickWinningParent.
+//     pipeline.PickWinningParent, except that a parent with no location that
+//     could not pass one on is skipped first: one that is trashed, archived,
+//     superseded or not a photo or video (mediatype.LocatableExtensions). A
+//     FRAME_OF edge is a location parent too.
 //
 // Coordinates become city, region and country through internal/geo, fully
 // offline. A location a person set (source 'user') outranks all of these:

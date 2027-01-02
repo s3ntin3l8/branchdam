@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -42,7 +42,7 @@ function renderPage(entry = "/people/same") {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return router;
+  return Object.assign(router, { queryClient });
 }
 
 const button = (verb: string, a: number, b: number) =>
@@ -110,6 +110,19 @@ describe("SamePersonPage", () => {
     await userEvent.click(button("Not the same", 3, 4));
     await waitFor(() => expect(screen.queryByTestId("same-person-3-4")).not.toBeInTheDocument());
     expect(api.dismissFaceSamePerson).toHaveBeenCalledWith(3, 4);
+  });
+
+  it("does not move the focus when a row whose answer failed leaves the list later", async () => {
+    vi.mocked(api.mergeFaceCluster).mockRejectedValueOnce(new ApiError(404, "person not found"));
+    const queryClient = renderPage().queryClient;
+    const row = await screen.findByTestId("same-person-3-4");
+    await userEvent.click(button("Same person", 3, 4));
+    await within(row).findByRole("alert");
+    (document.activeElement as HTMLElement).blur();
+    drop(3);
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(row).not.toBeInTheDocument());
+    expect(document.body).toHaveFocus();
   });
 
   it("says that no groups look alike when there are no pairs", async () => {

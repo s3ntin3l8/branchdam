@@ -219,7 +219,7 @@ func TestAgentUpload_AudioCompanionNaming(t *testing.T) {
 		req.Header.Set("X-API-Key", routeTestAgentKey)
 		req.Header.Set("X-Filename", filename)
 		req.Header.Set("X-Camera-Model", camera)
-		req.Header.Set("X-Captured-At", "1786797296")
+		req.Header.Set("X-Capture-Timestamp", "1786797296")
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())

@@ -214,6 +214,16 @@ describe("PeoplePage", () => {
   });
 
   it.each([
+    ["Hide Ben", "Could not hide: boom", () => vi.mocked(api.hideFaceCluster).mockRejectedValue(new Error("boom")), "person-2"],
+    ["Unhide Unnamed", "Could not unhide: boom", () => vi.mocked(api.unhideFaceCluster).mockRejectedValue(new Error("boom")), "person-5"],
+  ])("says so when %s on a card fails", async (name, message, fail, card) => {
+    fail();
+    renderPeople("/people?hidden=1");
+    await userEvent.click(within(await screen.findByTestId(card)).getByRole("button", { name }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it.each([
     [1, "1 similar face seen once was hidden as well."],
     [3, "3 similar faces seen once were hidden as well."],
   ])("says how many faces seen once were hidden as well (%i)", async (collected, text) => {
