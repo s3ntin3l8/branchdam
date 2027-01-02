@@ -37,9 +37,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // Version identifies what this package extracts from files. Bump it
@@ -66,6 +69,10 @@ const Version = "16"
 // binary was not found on PATH at Prober construction time.
 var ErrToolUnavailable = errors.New("probe: required external tool is not installed")
 
+// ErrNoGuard is returned when a direct media or sidecar read is attempted on a
+// Prober that has no storage.Guard configured via WithGuard.
+var ErrNoGuard = errors.New("probe: storage guard not configured")
+
 // Prober resolves exiftool, ffprobe, and ffmpeg's paths once and reuses
 // them.
 type Prober struct {
@@ -73,6 +80,7 @@ type Prober struct {
 	exiftoolPool *exiftoolPool
 	ffprobePath  string
 	ffmpegPath   string
+	guard        *storage.Guard
 	// maxExiftoolOutput overrides exiftoolOutputLimit in tests.
 	maxExiftoolOutput int
 	// maxFrameOutput overrides MaxToolOutputBytes for ffmpeg frames in tests.
@@ -116,6 +124,21 @@ func (p *Prober) Close() {
 	if p.exiftoolPool != nil {
 		p.exiftoolPool.close()
 	}
+}
+
+// WithGuard attaches a storage.Guard so direct in-process media and sidecar
+// reads (perceptual hashing and sidecar ownership checks) route through
+// Guard.OpenRead instead of bare os.Open.
+func (p *Prober) WithGuard(guard *storage.Guard) *Prober {
+	p.guard = guard
+	return p
+}
+
+func (p *Prober) openRead(path string) (*os.File, error) {
+	if p == nil || p.guard == nil {
+		return nil, ErrNoGuard
+	}
+	return p.guard.OpenRead(path)
 }
 
 // HasExiftool reports whether exiftool was found at construction time.

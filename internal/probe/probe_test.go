@@ -478,7 +478,7 @@ func TestExtractPHashDirectImage(t *testing.T) {
 	}
 	_ = f.Close()
 
-	p := New()
+	p := New().WithGuard(guardForRoot(t, dir))
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
@@ -499,7 +499,7 @@ func TestExtractPHashNonImageFile(t *testing.T) {
 		t.Fatalf("write text file: %v", err)
 	}
 
-	p := New()
+	p := New().WithGuard(guardForRoot(t, dir))
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 

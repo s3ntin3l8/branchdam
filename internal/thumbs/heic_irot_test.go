@@ -22,9 +22,10 @@ func TestHEICContainerRotationOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	probetest.RequireHEIC(t, path)
-	prober := probe.New()
+	guard := tempDirGuard(t)
+	prober := probe.New().WithGuard(guard)
 
-	thumb, err := New(t.TempDir(), tempDirGuard(t), prober, 0).Generate(t.Context(), path)
+	thumb, err := New(t.TempDir(), guard, prober, 0).Generate(t.Context(), path)
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}

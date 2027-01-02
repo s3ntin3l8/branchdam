@@ -59,11 +59,12 @@ func TestHeifContainerOrientationReachesCallers(t *testing.T) {
 				"done\n"
 			writeHeifFile(t, filepath.Join(dir, "exiftool"), []byte(script), 0o755)
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			prober := probe.New()
+			guard := tempDirGuard(t)
+			prober := probe.New().WithGuard(guard)
 
 			photo := filepath.Join(dir, "photo.HEIC")
 			writeHeifFile(t, photo, []byte("not decodable by Go"), 0o644)
-			c := New(t.TempDir(), tempDirGuard(t), prober, 0)
+			c := New(t.TempDir(), guard, prober, 0)
 			still, err := c.Frame(context.Background(), photo, 1600)
 			if err != nil {
 				t.Fatal(err)

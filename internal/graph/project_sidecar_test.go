@@ -9,8 +9,8 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/config"
 	"github.com/s3ntin3l8/branchdam/internal/graph"
-	"github.com/s3ntin3l8/branchdam/internal/storage"
 	_ "github.com/s3ntin3l8/branchdam/internal/projectfile"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 type mockLookup struct {

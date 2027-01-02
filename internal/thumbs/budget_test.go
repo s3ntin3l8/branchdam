@@ -93,8 +93,9 @@ func TestNoThumbnailPathNestsShares(t *testing.T) {
 	raw := writeFile(filepath.Join(dir, "shot.arw"), []byte("raw"))
 	video := writeFile(filepath.Join(dir, "clip.mp4"), []byte("video"))
 
-	prober := probe.New()
-	cache := New(t.TempDir(), tempDirGuard(t), prober, 0)
+	guard := tempDirGuard(t)
+	prober := probe.New().WithGuard(guard)
+	cache := New(t.TempDir(), guard, prober, 0)
 	for _, path := range []string{photo, raw, video} {
 		if _, err := cache.Generate(ctx, path); err != nil {
 			t.Errorf("Generate(%s): %v", filepath.Base(path), err)
@@ -180,7 +181,7 @@ func TestCostMatchesAllocations(t *testing.T) {
 			return nil
 		}},
 		{"phash", decodebudget.Use{PHash: true}, func() error {
-			_, err := probe.New().ExtractPHash(ctx, path)
+			_, err := probe.New().WithGuard(tempDirGuard(t)).ExtractPHash(ctx, path)
 			return err
 		}},
 	} {

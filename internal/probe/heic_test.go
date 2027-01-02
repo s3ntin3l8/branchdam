@@ -31,7 +31,7 @@ func TestExtractPreviewImageHEICStitchesUnrotated(t *testing.T) {
 
 func TestExtractPHashHEIC(t *testing.T) {
 	probetest.RequireHEIC(t, heicFixture)
-	hash, err := New().ExtractPHash(t.Context(), heicFixture)
+	hash, err := New().WithGuard(guardForRoot(t, filepath.Dir(heicFixture))).ExtractPHash(t.Context(), heicFixture)
 	if err != nil || hash == nil {
 		t.Fatalf("ExtractPHash = %v, %v; want a hash", hash, err)
 	}

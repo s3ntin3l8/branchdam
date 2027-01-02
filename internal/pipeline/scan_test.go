@@ -351,10 +351,11 @@ func scanTestDepsN(t *testing.T, database *db.DB, rootPath string, locationID in
 	poolCtx, cancelPool := context.WithCancel(context.Background())
 	t.Cleanup(cancelPool)
 	pool.Run(poolCtx)
+	guard := storage.NewGuard([]storage.Location{{ID: locationID, Name: "test-export", RootPath: rootPath, Tier: "TIER2_EXPORTS", ReadOnly: false}})
 	return ScanDeps{
 		DB:             database,
-		Guard:          storage.NewGuard([]storage.Location{{ID: locationID, Name: "test-export", RootPath: rootPath, Tier: "TIER2_EXPORTS", ReadOnly: false}}),
-		Prober:         probe.New(),
+		Guard:          guard,
+		Prober:         probe.New().WithGuard(guard),
 		Pool:           pool,
 		FullHashPolicy: "never",
 	}

@@ -134,7 +134,7 @@ func TestWebUpload_ProcessesRW2And3GP(t *testing.T) {
 printf '%s\n' '{"format":{"format_name":"3gp"}}'
 `), 0o755))
 	t.Setenv("PATH", binDir)
-	srv.prober = probe.New()
+	srv.prober = probe.New().WithGuard(srv.guard)
 	handler := srv.Handler()
 
 	upload := func(t *testing.T, name string, content []byte) sqlcgen.MediaNode {

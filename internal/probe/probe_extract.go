@@ -23,6 +23,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/decodebudget"
 	"github.com/s3ntin3l8/branchdam/internal/hashing"
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // ExtractPreviewJPEG extracts a decodable embedded preview image from path
@@ -492,8 +493,13 @@ func (p *Prober) ExtractPHash(ctx context.Context, path string) (*int64, error) 
 // orientation (1-8) so callers that already ran Exif do not spawn a second
 // exiftool process. Pass 0 when orientation is unknown.
 func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, orientation int) (*int64, error) {
-	if ph, err := p.decodeFileAndHash(ctx, path, orientation); err == nil {
+	ph, err := p.decodeFileAndHash(ctx, path, orientation)
+	if err == nil {
 		return ph, nil
+	}
+	var unknown *storage.ErrUnknownLocation
+	if errors.Is(err, ErrNoGuard) || errors.As(err, &unknown) {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("probe: phash %s: %w", path, err)
@@ -522,7 +528,7 @@ func (p *Prober) ExtractPHashWithOrientation(ctx context.Context, path string, o
 }
 
 func (p *Prober) decodeFileAndHash(ctx context.Context, path string, orientation int) (*int64, error) {
-	f, err := os.Open(path)
+	f, err := p.openRead(path)
 	if err != nil {
 		return nil, err
 	}

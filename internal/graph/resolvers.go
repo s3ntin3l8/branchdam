@@ -74,6 +74,7 @@ func isDJITelemetryVideo(ext string) bool {
 
 func sniffDjiTelemetry(guard *storage.Guard, filePath string) (pt djisrt.Point, hasFix, ok bool) {
 	if guard == nil {
+		slog.Warn("filename_stem resolver missing storage guard", "path", filePath)
 		return djisrt.Point{}, false, false
 	}
 	f, err := guard.OpenRead(filePath)

@@ -550,7 +550,7 @@ func (p *Prober) readSidecarRow(ctx context.Context, path string) (map[string]an
 	if err := json.Unmarshal(response.stdout, &rows); err != nil || len(rows) == 0 {
 		return nil, nil, nil //nolint:nilerr // an unreadable sidecar contributes no metadata
 	}
-	if own, ok := ownedSidecar(sidecar); ok {
+	if own, ok := p.ownedSidecar(sidecar); ok {
 		dropOwnedValues(rows[0], own)
 	}
 	return rows[0], takeEditSettings(rows[0], sidecar), nil

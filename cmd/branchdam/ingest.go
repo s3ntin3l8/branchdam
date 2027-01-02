@@ -68,7 +68,7 @@ func startIngest(ctx context.Context, stop context.CancelFunc, log *slog.Logger,
 	const maxExiftoolProcesses = 8
 	// Before anything decodes: every image decode shares this budget.
 	decodebudget.Configure(cfg.Workers.DecodeMemoryMB)
-	prober := probe.NewWithExiftoolPool(min(probeWorkers, maxExiftoolProcesses))
+	prober := probe.NewWithExiftoolPool(min(probeWorkers, maxExiftoolProcesses)).WithGuard(guard)
 	if !prober.HasExiftool() {
 		log.Warn("exiftool not found on PATH -- EXIF/XMP extraction disabled, falling back to fast_hash indexing per spec directive 9.4")
 	}

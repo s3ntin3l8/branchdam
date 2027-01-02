@@ -117,11 +117,8 @@ func NameSidecarPath(path string) string { return nameSidecarPath(path) }
 // branchDAM write marker. A larger file is not one branchDAM wrote.
 const maxOwnedSidecarBytes = 4 << 20
 
-func ownedSidecar(path string) (metadata.Ownership, bool) {
-	// A deliberate os.Open, not storage.Guard.OpenRead: probe cannot import
-	// storage (import cycle), and this is a bounded read-only look at a
-	// sidecar, like the exiftool read of the same file.
-	f, err := os.Open(path)
+func (p *Prober) ownedSidecar(path string) (metadata.Ownership, bool) {
+	f, err := p.openRead(path)
 	if err != nil {
 		return metadata.Ownership{}, false
 	}
