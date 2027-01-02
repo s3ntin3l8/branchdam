@@ -692,7 +692,7 @@ func TestInheritMetadataWritesResolvedPlace(t *testing.T) {
 		t.Fatalf("setup nodes: %v", err)
 	}
 
-	deps := InheritDeps{DB: database, Prober: probe.New()}
+	deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 	if !deps.Prober.HasExiftool() {
 		t.Fatal("the exiftool double was not picked up on PATH")
 	}
@@ -827,7 +827,7 @@ func TestInheritMetadataKeepsTheChildOwnCity(t *testing.T) {
 		t.Fatalf("setup nodes: %v", err)
 	}
 
-	deps := InheritDeps{DB: database, Prober: probe.New()}
+	deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
 	if err != nil {
 		t.Fatalf("PlanInheritMetadata: %v", err)
@@ -964,7 +964,7 @@ func TestInheritMetadataKeepsTheCityTheFileCarries(t *testing.T) {
 	}
 	_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
 
-	deps := InheritDeps{DB: database, Prober: probe.New()}
+	deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
 	if err != nil {
 		t.Fatalf("PlanInheritMetadata: %v", err)
@@ -1010,7 +1010,7 @@ func TestInheritMetadataDoesNotNameTheParentsPlaceOnAChildWithItsOwnCoordinates(
 	paris := [2]float64{48.8566, 2.3522}
 	_, child := seedPlaceFixture(t, database, locID, dir, childPath, &paris)
 
-	deps := InheritDeps{DB: database, Prober: probe.New()}
+	deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
 	if err != nil {
 		t.Fatalf("PlanInheritMetadata: %v", err)
@@ -1050,7 +1050,7 @@ func TestInheritMetadataIsIdempotent(t *testing.T) {
 	}
 	_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
 
-	deps := InheritDeps{DB: database, Prober: probe.New()}
+	deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 	tags, err := InheritMetadata(ctx, deps, child.ID)
 	if err != nil {
 		t.Fatalf("InheritMetadata: %v", err)
@@ -1104,7 +1104,7 @@ func TestInheritMetadataKeepsTheLocationShownStructTheFileCarries(t *testing.T) 
 	}
 	_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
 
-	deps := InheritDeps{DB: database, Prober: probe.New()}
+	deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 	plan, err := PlanInheritMetadata(ctx, deps, child.ID)
 	if err != nil {
 		t.Fatalf("PlanInheritMetadata: %v", err)
@@ -1153,7 +1153,7 @@ func TestInheritMetadataResultReportsPlaceStamped(t *testing.T) {
 		}
 		_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
 
-		deps := InheritDeps{DB: database, Prober: probe.New()}
+		deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 		res, err := InheritMetadataResult(ctx, deps, child.ID)
 		if err != nil {
 			t.Fatalf("InheritMetadataResult: %v", err)
@@ -1211,7 +1211,7 @@ exit 1
 		}
 		_, child := seedPlaceFixture(t, database, locID, dir, childPath, nil)
 
-		deps := InheritDeps{DB: database, Prober: probe.New()}
+		deps := InheritDeps{DB: database, Guard: storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}}), Prober: probe.New()}
 		plan, err := PlanInheritMetadata(ctx, deps, child.ID)
 		if err != nil {
 			t.Fatalf("PlanInheritMetadata: %v", err)

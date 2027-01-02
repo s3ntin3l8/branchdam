@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/s3ntin3l8/branchdam/internal/mediatype"
 	"github.com/s3ntin3l8/branchdam/internal/naming"
 	"github.com/s3ntin3l8/branchdam/internal/projectfile"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 var exportExts = map[string]bool{
@@ -72,8 +72,12 @@ func isDJITelemetryVideo(ext string) bool {
 	return norm == "mp4" || norm == "mov"
 }
 
-func sniffDjiTelemetry(filePath string) (pt djisrt.Point, hasFix, ok bool) {
-	f, err := os.Open(filePath)
+func sniffDjiTelemetry(guard *storage.Guard, filePath string) (pt djisrt.Point, hasFix, ok bool) {
+	if guard == nil {
+		slog.Warn("filename_stem resolver missing storage guard", "path", filePath)
+		return djisrt.Point{}, false, false
+	}
+	f, err := guard.OpenRead(filePath)
 	if err != nil {
 		return djisrt.Point{}, false, false
 	}
@@ -288,7 +292,9 @@ const indexMatchConfidenceCap = 0.89
 // An XMP sidecar is excluded at either endpoint. The project sidecar
 // resolver links it as a companion. The filename extension also identifies
 // XMP when an agent rebase has left file_ext stale.
-type FilenameStemResolver struct{}
+type FilenameStemResolver struct {
+	Guard *storage.Guard
+}
 
 func (FilenameStemResolver) Name() string { return "filename_stem" }
 func (FilenameStemResolver) Tier() int    { return 2 }
@@ -306,7 +312,7 @@ func isCrossSetFramePair(aRoot, aPath, aName, bRoot, bPath, bName string) bool {
 	return bOK && isDifferentFrameSet(aPath, aInfo, bPath, bInfo)
 }
 
-func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
+func (r FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Lookup) ([]Candidate, error) {
 	if child.FilenameStem == "" || isXMPFile(child.FileName, child.FileExt) {
 		return nil, nil
 	}
@@ -370,7 +376,7 @@ func (FilenameStemResolver) Resolve(ctx context.Context, child Node, lookup Look
 				continue
 			}
 
-			pt, hasFix, ok := sniffDjiTelemetry(srtNode.FilePath)
+			pt, hasFix, ok := sniffDjiTelemetry(r.Guard, srtNode.FilePath)
 			if !ok {
 				continue
 			}
@@ -879,11 +885,12 @@ func sameDirectory(a, b string) bool {
 type ProjectSidecarResolver struct {
 	mu       sync.RWMutex
 	rewrites []config.PathRewrite
+	guard    *storage.Guard
 }
 
 // NewProjectSidecarResolver creates a new Tier-1 ProjectSidecarResolver.
-func NewProjectSidecarResolver(rewrites []config.PathRewrite) *ProjectSidecarResolver {
-	return &ProjectSidecarResolver{rewrites: rewrites}
+func NewProjectSidecarResolver(rewrites []config.PathRewrite, guard *storage.Guard) *ProjectSidecarResolver {
+	return &ProjectSidecarResolver{rewrites: rewrites, guard: guard}
 }
 
 // SetRewrites dynamically updates the operator prefix rewrites used for resolving paths.
@@ -919,7 +926,11 @@ func (r *ProjectSidecarResolver) ResolveWithReferences(ctx context.Context, chil
 		return nil, nil, nil
 	}
 
-	f, err := os.Open(child.FilePath)
+	if r.guard == nil {
+		slog.Warn("project_sidecar resolver missing storage guard", "path", child.FilePath)
+		return nil, nil, nil
+	}
+	f, err := r.guard.OpenRead(child.FilePath)
 	if err != nil {
 		slog.Warn("project_sidecar resolver unable to open file", "path", child.FilePath, "err", err)
 		return nil, nil, nil

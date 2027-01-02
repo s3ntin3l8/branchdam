@@ -24,8 +24,8 @@ var renderedAt = time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
 func newFinalEnv(t *testing.T) *editEnv {
 	t.Helper()
 	e := newEditEnv(t)
-	e.deps.Engine = graph.NewEngine(e.db, nil, graph.NewProjectSidecarResolver(nil),
-		graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{})
+	e.deps.Engine = graph.NewEngine(e.db, nil, graph.NewProjectSidecarResolver(nil, e.guard),
+		graph.XMPOriginalDocumentIDResolver{}, graph.FilenameStemResolver{Guard: e.guard})
 	e.p = NewPoller(e.db, e.guard, nil, WithFiling(e.deps, e.userID))
 	return e
 }

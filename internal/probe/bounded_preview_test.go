@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/s3ntin3l8/branchdam/internal/probe/probetest"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // fakeTool writes an executable that prints data and returns its path.
@@ -49,8 +50,10 @@ func smallJPEG(t *testing.T) []byte {
 
 func TestOverLimitPreviewIsNotDecoded(t *testing.T) {
 	tool := fakeTool(t, probetest.OverLimitJPEG(t))
-	p := &Prober{exiftoolPath: tool, ffmpegPath: tool}
 	path := rawFile(t)
+	p := (&Prober{exiftoolPath: tool, ffmpegPath: tool}).WithGuard(storage.NewGuard([]storage.Location{{
+		ID: 1, Name: "test", RootPath: filepath.Dir(path), Tier: "TIER1_CACHE",
+	}}))
 	ctx := t.Context()
 
 	t.Run("preview", func(t *testing.T) {

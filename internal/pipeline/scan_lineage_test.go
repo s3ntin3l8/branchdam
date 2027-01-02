@@ -189,7 +189,11 @@ func TestManifestScannedBeforeMasterLinkedAcrossPasses(t *testing.T) {
 		t.Fatalf("seed locations: %v", err)
 	}
 
-	engine := graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil))
+	guard := storage.NewGuard([]storage.Location{
+		{ID: exportsLocID, Name: "exports", RootPath: exportsDir, Tier: "TIER2_EXPORTS"},
+		{ID: archiveLocID, Name: "archive", RootPath: archiveDir, Tier: "TIER3_MASTER_ARCHIVE", ReadOnly: true},
+	})
+	engine := graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil, guard))
 
 	// Pass 1: scan exports containing the manifest before its master exists.
 	deps1 := scanTestDeps(t, database, exportsDir, exportsLocID)

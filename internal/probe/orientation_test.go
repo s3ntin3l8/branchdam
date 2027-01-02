@@ -222,7 +222,7 @@ func TestDecodeWebPTIFFBMP(t *testing.T) {
 		{name: "sample.bmp", data: bmpBuf.Bytes(), wantW: 8, wantH: 6},
 	}
 
-	p := New()
+	p := New().WithGuard(guardForRoot(t, dir))
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
@@ -343,7 +343,7 @@ func TestExtractPHashOrientationMatchesRotated(t *testing.T) {
 		t.Fatalf("write upright.jpg: %v", err)
 	}
 
-	p := New()
+	p := New().WithGuard(guardForRoot(t, dir))
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 
@@ -458,7 +458,7 @@ func TestExtractPHashSkipsNativeDecodeForDNG(t *testing.T) {
 	if err := os.WriteFile(fakeExiftool, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake exiftool: %v", err)
 	}
-	p := &Prober{exiftoolPath: fakeExiftool}
+	p := (&Prober{exiftoolPath: fakeExiftool}).WithGuard(guardForRoot(t, dir))
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Timeout(t, 5*time.Second))
 	defer cancel()
 

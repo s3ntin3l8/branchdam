@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // TestInheritMetadataStampsDerivedFromWithRealExiftool runs a real exiftool,
@@ -44,7 +45,8 @@ func testStampsDerivedFrom(t *testing.T, prober *probe.Prober, stripped bool) {
 	childPath := filepath.Join(t.TempDir(), "child.jpg")
 	require.NoError(t, os.WriteFile(childPath, img.Bytes(), 0o644))
 	parent, child := seedPlaceFixture(t, database, locID, filepath.Dir(childPath), childPath, nil)
-	deps := InheritDeps{DB: database, Prober: prober}
+	guard := storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: filepath.Dir(childPath), Tier: "TIER2_EXPORTS"}})
+	deps := InheritDeps{DB: database, Guard: guard, Prober: prober}
 	if stripped {
 		// Leave everything else inherited, so only the identity tags are
 		// planned and the short circuit is what decides.

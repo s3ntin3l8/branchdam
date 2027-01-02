@@ -91,8 +91,8 @@ func assertNoPartFiles(t *testing.T, root string) {
 func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 	installUploadExiftoolDouble(t)
 	srv, _, archiveDir := setupUploadTestArchive(t)
-	srv.prober = probe.New()
-	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{})
+	srv.prober = probe.New().WithGuard(srv.guard)
+	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{Guard: srv.guard})
 
 	videoPayload := []byte("QuickTime:Encoder=DJI NEO2\nQuickTime:CreateDate=2026:08:15 12:34:56\n")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/upload", bytes.NewReader(videoPayload))
@@ -156,8 +156,8 @@ func TestAgentUpload_ProbesQuickTimeEncoderAndDateBeforePathing(t *testing.T) {
 func TestAgentUpload_CameraMakeTemplateAndCompanion(t *testing.T) {
 	installUploadExiftoolDouble(t)
 	srv, _, archiveDir := setupUploadTestArchive(t)
-	srv.prober = probe.New()
-	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{})
+	srv.prober = probe.New().WithGuard(srv.guard)
+	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{Guard: srv.guard})
 	srv.cfgProvider = staticConfigProvider{cfg: &config.Config{
 		Ingest: config.Ingest{NamingTemplate: "{yyyy}/{camera_make}/{camera_model}/{original_name}"},
 	}}
@@ -417,8 +417,8 @@ func TestRepathPlan_MatchesUploadNamingTemplate(t *testing.T) {
 func TestTUSUpload_ProbesAndKeepsSidecarWithMaster(t *testing.T) {
 	installUploadExiftoolDouble(t)
 	srv, loc, archiveDir := setupTUSUploadServer(t)
-	srv.prober = probe.New()
-	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{})
+	srv.prober = probe.New().WithGuard(srv.guard)
+	srv.engine = graph.NewEngine(srv.db, slog.New(slog.DiscardHandler), graph.FilenameStemResolver{Guard: srv.guard})
 
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

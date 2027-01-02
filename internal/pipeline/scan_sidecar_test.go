@@ -52,7 +52,7 @@ func TestProjectSidecarScanIntegration(t *testing.T) {
 	locationID := seedPipelineLocation(t, database, resolvedRoot)
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
 
-	sidecarResolver := graph.NewProjectSidecarResolver(nil)
+	sidecarResolver := graph.NewProjectSidecarResolver(nil, deps.Guard)
 	deps.Engine = graph.NewEngine(database, nil, sidecarResolver)
 
 	location := storage.Location{
@@ -141,7 +141,7 @@ func TestSidecarEdgeRetriedAfterLateMediaCommit(t *testing.T) {
 	ctx := context.Background()
 	locationID := seedPipelineLocation(t, database, resolvedRoot)
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
-	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil))
+	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil, deps.Guard))
 
 	deps.WalkFn = func(ctx context.Context, root string, onFile func(indexer.Record) error, _ func(string, bool, error)) error {
 		sidecarInfo, err := os.Stat(damJSONPath)
@@ -260,7 +260,7 @@ func TestSidecarPartialResolutionRetriedWithoutDoubleCounting(t *testing.T) {
 	ctx := context.Background()
 	locationID := seedPipelineLocation(t, database, resolvedRoot)
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
-	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil))
+	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil, deps.Guard))
 
 	waitVisible := func(path string) error {
 		deadline := time.Now().Add(5 * time.Second)
@@ -367,7 +367,7 @@ func TestRunScanResolvesXMPSidecar(t *testing.T) {
 	database := openTestDB(t)
 	locationID := seedPipelineLocation(t, database, resolvedRoot)
 	deps := scanTestDeps(t, database, resolvedRoot, locationID)
-	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil))
+	deps.Engine = graph.NewEngine(database, nil, graph.NewProjectSidecarResolver(nil, deps.Guard))
 
 	location := storage.Location{
 		ID: locationID, Name: "test-xmp-scan", RootPath: resolvedRoot,

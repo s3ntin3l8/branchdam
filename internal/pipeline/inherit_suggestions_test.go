@@ -8,6 +8,7 @@ import (
 
 	"github.com/s3ntin3l8/branchdam/internal/db/sqlcgen"
 	"github.com/s3ntin3l8/branchdam/internal/probe"
+	"github.com/s3ntin3l8/branchdam/internal/storage"
 )
 
 // An inherit that gives the child a capture time expires the proposals
@@ -37,7 +38,8 @@ func TestInheritMetadataExpiresLocationSuggestionWhenCaptureTimeMoves(t *testing
 		t.Fatal(err)
 	}
 
-	if _, err := InheritMetadata(ctx, InheritDeps{DB: database, Prober: probe.New()}, child.ID); err != nil {
+	guard := storage.NewGuard([]storage.Location{{ID: locID, Name: "test", RootPath: dir, Tier: "TIER2_EXPORTS"}})
+	if _, err := InheritMetadata(ctx, InheritDeps{DB: database, Guard: guard, Prober: probe.New()}, child.ID); err != nil {
 		t.Fatalf("InheritMetadata: %v", err)
 	}
 	got, err := database.Reader.GetMediaNodeByID(ctx, child.ID)
